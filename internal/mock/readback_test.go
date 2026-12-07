@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/baazhq/wattplane/internal/driver/sunspec"
 	"github.com/baazhq/wattplane/internal/mock"
-	"github.com/baazhq/wattplane/internal/sunspec"
 )
 
 const dataFile = "../../testdata/wattplane-sunspec-mock.yaml"

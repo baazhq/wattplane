@@ -40,12 +40,13 @@ Scans a device and prints every implemented point. It only reads.
 | `-model` | all | comma-separated model IDs |
 | `-point` | all | comma-separated point names, case-insensitive |
 | `-all` | off | also show points that are not implemented |
+| `-site` | off | show off-grid site summary instead of raw points |
 | `-json` | off | JSON output |
 | `-watch` | off | read again at this interval |
 
 It works against any SunSpec int+SF device, not only the mock. Models with no embedded definition are listed but not decoded.
 
-## How decoding works (`internal/sunspec`)
+## How decoding works (`internal/driver/sunspec`)
 
 1. **Scan.** Look for `0x5375 0x6E53` ("SunS") at 40000, then 0, then 50000. Walk the blocks: each starts with its ID and length L, and the next starts at `addr + 2 + L`. Stop at ID `0xFFFF`.
 2. **Read.** Read each model whole, in reads of at most 125 registers.
@@ -66,4 +67,4 @@ It works against any SunSpec int+SF device, not only the mock. Models with no em
   - that nothing outside the file's lists decodes as implemented
 
   It also checks the exception for out-of-range reads and the HTTP switch.
-- **`internal/sunspec`** tests the scanner, read splitting and decoding against in-memory registers.
+- **`internal/driver/sunspec`** tests the scanner, read splitting and decoding against in-memory registers, and verifies `SiteReader` against all 8 mock scenarios over Modbus TCP.

@@ -5,7 +5,7 @@ It reads a hybrid inverter over Modbus TCP using SunSpec, and works out how many
 It then sets GPU power limits through NVML so the node stays within that budget.
 It only reads the energy side. Its only writes are GPU power limits.
 
-**Status: phase 1, in progress.** Working now: the SunSpec scanner and decoder, the mock inverter (`wattplane-sim`) and a query client (`wattplane-query`). Still to come: the budget logic, the GPU backends and the agent.
+**Status: phase 1, in progress.** Working now: the SunSpec scanner, decoder and site driver, the mock inverter (`wattplane-sim`) and a query client (`wattplane-query`). Still to come: the budget logic, the GPU backends and the agent.
 
 ## Site assumption: off-grid
 
@@ -41,6 +41,10 @@ bin/wattplane-query -model 124,160 -point ChaState,MinRsvPct,ChaSt,DCW
 bin/wattplane-query -point ChaState,DCW -json -watch 2s
 ```
 
+```bash
+bin/wattplane-query -site -watch 2s
+```
+
 Switch scenarios while it runs:
 
 ```bash
@@ -58,14 +62,15 @@ See [docs/mock-and-query.md](docs/mock-and-query.md) for flags, the HTTP routes 
 ## Layout
 
 ```
-cmd/wattplane-sim/     mock inverter
-cmd/wattplane-query/   read-only SunSpec client
-internal/sunspec/      model definitions (embedded JSON), scanner, decoder
-internal/mock/         loads the data file, serves registers
-testdata/              mock data: register layout, 8 scenarios, expected values
+cmd/wattplane-sim/            mock inverter
+cmd/wattplane-query/          read-only SunSpec client (raw points & -site summary)
+internal/site/reading.go      canonical Reading struct and Reader interface
+internal/driver/sunspec/      SunSpec driver (models, scanner, decoder, site_driver.go)
+internal/mock/                loads the data file, serves registers
+testdata/                     mock data: register layout, 8 scenarios, expected values
 docs/
 ```
 
 ## License
 
-Apache-2.0. The SunSpec model definitions in `internal/sunspec/models/` come from [sunspec/models](https://github.com/sunspec/models), also Apache-2.0.
+Apache-2.0. The SunSpec model definitions in `internal/driver/sunspec/models/` come from [sunspec/models](https://github.com/sunspec/models), also Apache-2.0.

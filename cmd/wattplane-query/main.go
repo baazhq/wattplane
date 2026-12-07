@@ -5,9 +5,14 @@
 //	wattplane-query -model 124 -point ChaState,MinRsvPct,ChaSt
 //	wattplane-query -model 160 -point DCW -json
 //	wattplane-query -point W -watch 2s
+//	wattplane-query -site -watch 2s
+//
+// TODO: Once more site drivers are added, replace the direct sunspec.Dial call
+// with a shared driver.Open(...) factory in internal/driver/open.go (and a -driver flag).
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -19,7 +24,8 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/baazhq/wattplane/internal/sunspec"
+	"github.com/baazhq/wattplane/internal/driver/sunspec"
+	"github.com/baazhq/wattplane/internal/site"
 )
 
 type row struct {
@@ -41,9 +47,10 @@ func main() {
 		timeout = flag.Duration("timeout", 3*time.Second, "request timeout")
 		models  = flag.String("model", "", "comma-separated model IDs to show (default: all)")
 		points  = flag.String("point", "", "comma-separated point names to show, case-insensitive (default: all)")
-		all     = flag.Bool("all", false, "also show points that are not implemented")
-		asJSON  = flag.Bool("json", false, "print JSON")
-		watch   = flag.Duration("watch", 0, "read again at this interval until interrupted")
+		all      = flag.Bool("all", false, "also show points that are not implemented")
+		siteMode = flag.Bool("site", false, "show off-grid site summary instead of raw points")
+		asJSON   = flag.Bool("json", false, "print JSON")
+		watch    = flag.Duration("watch", 0, "read again at this interval until interrupted")
 	)
 	flag.Parse()
 
@@ -68,19 +75,27 @@ func main() {
 	defer c.Close()
 
 	for {
-		dev, err := sunspec.ReadDevice(c)
-		if err != nil {
-			fail(err)
-		}
-		rows := collect(dev, modelSet, pointSet, *all)
-		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
-			if *watch == 0 {
-				enc.SetIndent("", "  ")
+		if *siteMode {
+			r, err := sunspec.NewSiteReader(c).Read(context.Background())
+			if err != nil {
+				fail(err)
 			}
-			enc.Encode(rows)
+			if *asJSON {
+				writeJSON(os.Stdout, *watch == 0, toSiteJSON(r))
+			} else {
+				printSiteTable(os.Stdout, r)
+			}
 		} else {
-			printTable(os.Stdout, dev, rows)
+			dev, err := sunspec.ReadDevice(c)
+			if err != nil {
+				fail(err)
+			}
+			rows := collect(dev, modelSet, pointSet, *all)
+			if *asJSON {
+				writeJSON(os.Stdout, *watch == 0, rows)
+			} else {
+				printTable(os.Stdout, dev, rows)
+			}
 		}
 		if *watch == 0 {
 			return
@@ -185,7 +200,47 @@ func printTable(w io.Writer, dev *sunspec.Device, rows []row) {
 	tw.Flush()
 }
 
+func writeJSON(w io.Writer, pretty bool, v any) {
+	enc := json.NewEncoder(w)
+	if pretty {
+		enc.SetIndent("", "  ")
+	}
+	enc.Encode(v)
+}
+
 func fail(err error) {
 	fmt.Fprintln(os.Stderr, "wattplane-query:", err)
 	os.Exit(1)
+}
+
+type siteSummary struct {
+	site.Reading
+	UsableWhAboveReserve float64  `json:"usable_wh_above_reserve"`
+	AvailableNowW        float64  `json:"available_now_w"`
+	HoursAtThisLoad      *float64 `json:"hours_at_this_load"`
+}
+
+func toSiteJSON(r site.Reading) siteSummary {
+	s := siteSummary{
+		Reading:              r,
+		UsableWhAboveReserve: math.Round(r.UsableWhAboveReserve()),
+		AvailableNowW:        r.AvailableNowW(),
+	}
+	if hrs, ok := r.HoursAtThisLoad(); ok {
+		rounded := math.Round(hrs*100) / 100
+		s.HoursAtThisLoad = &rounded
+	}
+	return s
+}
+
+func printSiteTable(w io.Writer, r site.Reading) {
+	hrs := "-"
+	if h, ok := r.HoursAtThisLoad(); ok {
+		hrs = fmt.Sprintf("%.2f", h)
+	}
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "PV_W\tBATTERY_W\tLOAD_W\tSOC_PCT\tRESERVE_PCT\tUSABLE_WH\tAVAILABLE_W\tHOURS_AT_LOAD")
+	fmt.Fprintf(tw, "%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%s\n",
+		r.PVW, r.BatteryW, r.LoadW, r.SoCPct, r.ReservePct, r.UsableWhAboveReserve(), r.AvailableNowW(), hrs)
+	tw.Flush()
 }

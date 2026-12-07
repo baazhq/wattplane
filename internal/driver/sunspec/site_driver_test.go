@@ -1,0 +1,99 @@
+package sunspec_test
+
+import (
+	"context"
+	"math"
+	"net"
+	"testing"
+	"time"
+
+	"github.com/baazhq/wattplane/internal/driver/sunspec"
+	"github.com/baazhq/wattplane/internal/mock"
+	"github.com/baazhq/wattplane/internal/site"
+)
+
+const dataFile = "../../../testdata/wattplane-sunspec-mock.yaml"
+
+func TestSiteReaderScenarios(t *testing.T) {
+	d, err := mock.Load(dataFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, err := mock.NewServer(d, d.Scenarios[0].ID, d.HowToServe.UnitID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := l.Addr().String()
+	l.Close()
+
+	if err := srv.Start(addr); err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Stop()
+
+	c, err := sunspec.Dial(addr, d.HowToServe.UnitID, 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var reader site.Reader = sunspec.NewSiteReader(c)
+
+	for _, sc := range d.Scenarios {
+		t.Run(sc.ID, func(t *testing.T) {
+			if err := srv.SetScenario(sc.ID); err != nil {
+				t.Fatal(err)
+			}
+			got, err := reader.Read(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			assertClose(t, "PVW", got.PVW, sc.Site["pv_w"], 1e-6)
+			assertClose(t, "BatteryW", got.BatteryW, sc.Site["battery_w"], 1e-6)
+			assertClose(t, "SoCPct", got.SoCPct, sc.Site["soc_pct"], 1e-6)
+			assertClose(t, "LoadW", got.LoadW, sc.Expected.LoadW, 1e-6)
+
+			assertClose(t, "ReservePct", got.ReservePct, d.Site.Battery.ReservePct, 1e-6)
+			assertClose(t, "RatedACW", got.RatedACW, d.Site.Inverter.RatedACW, 1e-6)
+			assertClose(t, "CapacityWh", got.CapacityWh, d.Site.Battery.CapacityWh, 1e-6)
+			assertClose(t, "MaxDischargeW", got.MaxDischargeW, d.Site.Battery.MaxDischargeW, 1e-6)
+
+			assertClose(t, "UsableWhAboveReserve", got.UsableWhAboveReserve(), sc.Expected.UsableWhAboveReserve, 1.0)
+			assertClose(t, "AvailableNowW", got.AvailableNowW(), sc.Expected.AvailableNowW, 1e-6)
+
+			hrs, ok := got.HoursAtThisLoad()
+			if sc.Expected.HoursAtThisLoad == nil {
+				if ok {
+					t.Errorf("HoursAtThisLoad = (%v, true), want false", hrs)
+				}
+			} else {
+				if !ok {
+					t.Fatalf("HoursAtThisLoad ok = false, want %v", *sc.Expected.HoursAtThisLoad)
+				}
+				assertClose(t, "HoursAtThisLoad", hrs, *sc.Expected.HoursAtThisLoad, 0.01)
+			}
+		})
+	}
+}
+
+func TestFromDeviceErrors(t *testing.T) {
+	if _, err := sunspec.FromDevice(nil); err == nil {
+		t.Fatal("expected error for nil device")
+	}
+	if _, err := sunspec.FromDevice(&sunspec.Device{}); err == nil {
+		t.Fatal("expected error for empty device")
+	}
+}
+
+func assertClose(t *testing.T, name string, got, want, tol float64) {
+	t.Helper()
+	if math.Abs(got-want) > tol {
+		t.Errorf("%s = %v, want %v (tol %v)", name, got, want, tol)
+	}
+}
