@@ -42,7 +42,7 @@ type row struct {
 
 func main() {
 	var (
-		addr    = flag.String("addr", "localhost:5020", "Modbus TCP address of the device")
+		addr     = flag.String("addr", "localhost:5020", "comma-separated Modbus TCP address(es) of SunSpec device(s)")
 		unit    = flag.Uint("unit", 1, "Modbus unit ID")
 		timeout = flag.Duration("timeout", 3*time.Second, "request timeout")
 		models  = flag.String("model", "", "comma-separated model IDs to show (default: all)")
@@ -68,15 +68,52 @@ func main() {
 		}
 	}
 
-	c, err := sunspec.Dial(*addr, uint8(*unit), *timeout)
-	if err != nil {
-		fail(fmt.Errorf("connecting to %s: %w", *addr, err))
+	var addrs []string
+	for _, a := range strings.Split(*addr, ",") {
+		if a = strings.TrimSpace(a); a != "" {
+			addrs = append(addrs, a)
+		}
 	}
-	defer c.Close()
+	if len(addrs) == 0 {
+		fail(fmt.Errorf("at least one -addr is required"))
+	}
+	if len(addrs) > 1 && !*siteMode {
+		fail(fmt.Errorf("multiple -addr values require -site mode"))
+	}
+
+	var readers []site.Reader
+	var clients []*sunspec.Client
+	for _, a := range addrs {
+		c, err := sunspec.Dial(a, uint8(*unit), *timeout)
+		if err != nil {
+			fail(fmt.Errorf("connecting to %s: %w", a, err))
+		}
+		clients = append(clients, c)
+		readers = append(readers, sunspec.NewSiteReader(c))
+	}
+	defer func() {
+		for _, c := range clients {
+			c.Close()
+		}
+	}()
 
 	for {
-		if *siteMode {
-			r, err := sunspec.NewSiteReader(c).Read(context.Background())
+		if *siteMode && len(readers) > 1 {
+			mr, err := site.NewMultiReader(readers...)
+			if err != nil {
+				fail(err)
+			}
+			sup, err := mr.ReadAll(context.Background())
+			if err != nil {
+				fail(err)
+			}
+			if *asJSON {
+				writeJSON(os.Stdout, *watch == 0, sup)
+			} else {
+				printSupplyTable(os.Stdout, sup)
+			}
+		} else if *siteMode {
+			r, err := readers[0].Read(context.Background())
 			if err != nil {
 				fail(err)
 			}
@@ -86,7 +123,7 @@ func main() {
 				printSiteTable(os.Stdout, r)
 			}
 		} else {
-			dev, err := sunspec.ReadDevice(c)
+			dev, err := sunspec.ReadDevice(clients[0])
 			if err != nil {
 				fail(err)
 			}
@@ -242,5 +279,20 @@ func printSiteTable(w io.Writer, r site.Reading) {
 	fmt.Fprintln(tw, "PV_W\tBATTERY_W\tLOAD_W\tSOC_PCT\tRESERVE_PCT\tUSABLE_WH\tAVAILABLE_W\tHOURS_AT_LOAD")
 	fmt.Fprintf(tw, "%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%s\n",
 		r.PVW, r.BatteryW, r.LoadW, r.SoCPct, r.ReservePct, r.UsableWhAboveReserve(), r.AvailableNowW(), hrs)
+	tw.Flush()
+}
+
+func printSupplyTable(w io.Writer, s site.Supply) {
+	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(tw, "INVERTERS\tPV_W\tBATTERY_W\tLOAD_W\tMIN_SOC_PCT\tRESERVE_PCT\tAVAILABLE_W")
+	fmt.Fprintf(tw, "%d\t%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\n",
+		len(s.Inverters),
+		float64(s.PVMW)/1000.0,
+		float64(s.BatteryMW)/1000.0,
+		float64(s.LoadMW)/1000.0,
+		s.MinSoCPct,
+		s.MaxReservePct,
+		float64(s.AvailableNowMW)/1000.0,
+	)
 	tw.Flush()
 }

@@ -5,7 +5,7 @@ It reads a hybrid inverter over Modbus TCP using SunSpec, and works out how many
 It then sets GPU power limits through NVML so the node stays within that budget.
 It only reads the energy side. Its only writes are GPU power limits.
 
-**Status: phase 1, in progress.** Working now: the SunSpec scanner, decoder and site driver, the mock inverter (`wattplane-sim`) and a query client (`wattplane-query`). Still to come: the budget logic, the GPU backends and the agent.
+**Status: phase 1, in progress.** Working now: the SunSpec scanner, decoder and site driver, multi-inverter supply aggregation, the mock inverter (`wattplane-sim`), a query client (`wattplane-query`), the cluster inventory contract/mock (`internal/inventory`), and the per-GPU decision loop (`internal/decision`, `wattplane-controller`). Still to come: the real Node Agent and Postgres Inventory (see [docs/gpu_follows_supply.md](docs/gpu_follows_supply.md)).
 
 ## Site assumption: off-grid
 
@@ -57,19 +57,35 @@ curl localhost:8020/scenarios
 
 Or let the mock step through every scenario on its own: `bin/wattplane-sim -cycle 10s`.
 
-See [docs/mock-and-query.md](docs/mock-and-query.md) for flags, the HTTP routes and how decoding works.
+Run the site controller against the mock inverter and mock 2-node cluster, then inspect live per-GPU decisions:
+
+```bash
+bin/wattplane-controller -addrs localhost:5020 -cluster testdata/wattplane-cluster-mock.yaml
+curl -s localhost:8080/status
+```
+
+See [docs/mock-and-query.md](docs/mock-and-query.md) for flags, the HTTP routes and how decoding works, and [docs/gpu_follows_supply.md](docs/gpu_follows_supply.md) for Use Case 1.1 (multi-inverter supply, mock cluster, and decision loop).
 
 ## Layout
 
 ```
 cmd/wattplane-sim/            mock inverter
 cmd/wattplane-query/          read-only SunSpec client (raw points & -site summary)
-internal/site/reading.go      canonical Reading struct and Reader interface
+cmd/wattplane-controller/     site controller (multi-inverter supply reader & decision loop)
+internal/site/                canonical Reading struct, Reader interface, and MultiReader
 internal/driver/sunspec/      SunSpec driver (models, scanner, decoder, site_driver.go)
+internal/inventory/           cluster inventory contract and YAML/in-memory mock store
+internal/decision/            per-GPU power decision math (mW) with hysteresis
+internal/controller/          controller loop and /healthz, /status HTTP server
 internal/mock/                loads the data file, serves registers
-testdata/                     mock data: register layout, 8 scenarios, expected values
-docs/
+testdata/                     mock inverter & cluster data
+docs/                         documentation and implementation plans
 ```
+
+## Docs
+
+- [Mock inverter and query client](docs/mock-and-query.md) — flags, HTTP control routes, and SunSpec decoding details.
+- [Use Case 1.1: GPU power follows the supply](docs/gpu_follows_supply.md) — multi-inverter supply reader, cluster inventory contract, and per-GPU decision loop plan.
 
 ## License
 
