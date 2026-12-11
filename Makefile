@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt sim query controller clean
+.PHONY: build test lint fmt proto-lint sim query controller clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -12,6 +12,11 @@ lint:
 
 fmt:
 	golangci-lint fmt ./...
+
+# Needs buf: https://buf.build/docs/cli/installation/
+proto-lint:
+	buf lint
+	buf format --diff --exit-code
 
 sim: build
 	bin/wattplane-sim

@@ -5,6 +5,7 @@
 - Go 1.22 or later
 - `make`
 - [golangci-lint](https://golangci-lint.run/docs/welcome/install/) v2, for `make lint` and `make fmt`
+- [buf](https://buf.build/docs/cli/installation/), for `make proto-lint`, only when changing files under `proto/`
 
 No inverter and no GPU are needed. Everything runs against mocks.
 
@@ -16,6 +17,7 @@ No inverter and no GPU are needed. Everything runs against mocks.
 | `make test` | Runs all tests |
 | `make lint` | Runs the linters in `.golangci.yml` |
 | `make fmt` | Formats code and sorts imports |
+| `make proto-lint` | Lints and format-checks the `.proto` files |
 | `make sim` | Builds and starts the mock inverter |
 | `make controller` | Builds and starts the controller against the mock cluster |
 

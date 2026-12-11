@@ -1,0 +1,47 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// ControlService is what the site controller calls, once per tick of its
+// control loop: record the supply, read the cluster, record its decisions.
+service ControlService {
+  // RecordSupplyReading stores one tick's supply reading, or the error if
+  // the read failed. Each call also renews the limits handed to agents.
+  rpc RecordSupplyReading(RecordSupplyReadingRequest) returns (RecordSupplyReadingResponse);
+
+  // GetClusterSnapshot returns every node and GPU that is not removed.
+  rpc GetClusterSnapshot(GetClusterSnapshotRequest) returns (GetClusterSnapshotResponse);
+
+  // RecordDecisions stores limit changes and sets each GPU's wanted limit.
+  // All of the decisions are stored, or none.
+  rpc RecordDecisions(RecordDecisionsRequest) returns (RecordDecisionsResponse);
+}
+
+message RecordSupplyReadingRequest {
+  // The id field is ignored.
+  SupplyReading reading = 1;
+}
+
+message RecordSupplyReadingResponse {
+  // The id given to the reading, to pass to RecordDecisions.
+  int64 supply_reading_id = 1;
+}
+
+message GetClusterSnapshotRequest {}
+
+message GetClusterSnapshotResponse {
+  google.protobuf.Timestamp captured_at = 1;
+  repeated Node nodes = 2;
+}
+
+message RecordDecisionsRequest {
+  // The id fields are ignored.
+  repeated Decision decisions = 1;
+}
+
+message RecordDecisionsResponse {}

@@ -1,0 +1,55 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// AgentService is what node agents call.
+service AgentService {
+  // RegisterNode stores what an agent discovered about its node and GPUs.
+  // The agent calls it at start and again whenever discovery changes. It
+  // replaces the node's earlier registration: a GPU that is no longer listed
+  // is marked removed.
+  rpc RegisterNode(RegisterNodeRequest) returns (RegisterNodeResponse);
+
+  // ReportSamples stores the latest reading of each GPU on a node and marks
+  // the node as seen. The response carries the limits wanted for the node's
+  // GPUs, so the same call is how limits reach the agent.
+  rpc ReportSamples(ReportSamplesRequest) returns (ReportSamplesResponse);
+}
+
+message RegisterNodeRequest {
+  NodeInfo node = 1;
+  // Every GPU on the node.
+  repeated GpuInfo gpus = 2;
+}
+
+message RegisterNodeResponse {
+  // How often the agent should call ReportSamples.
+  google.protobuf.Duration report_interval = 1;
+}
+
+message ReportSamplesRequest {
+  string node_name = 1;
+  // When the agent took the samples, by the node's clock.
+  google.protobuf.Timestamp sampled_at = 2;
+  repeated GpuSample samples = 3;
+}
+
+message ReportSamplesResponse {
+  // The limit wanted for each GPU that has one.
+  repeated GpuLimit limits = 1;
+  // How long the limits stay valid, counted from when the agent receives
+  // this response. After that, with no fresh response, the agent sets every
+  // GPU to its safe limit. A duration avoids relying on synchronised clocks.
+  // Zero means the limits must not be applied: the site controller has
+  // stopped renewing them.
+  google.protobuf.Duration limits_valid_for = 2;
+  // True if the inventory does not know this node, for example after the
+  // database was reset. The agent must call RegisterNode again.
+  bool register_required = 3;
+}

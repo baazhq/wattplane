@@ -56,6 +56,7 @@ curl -s localhost:8080/status
 | Doc | What it covers |
 |---|---|
 | [Architecture](docs/architecture.md) | The services, how they talk, and what is built so far |
+| [Inventory design](docs/inventory-design.md) | The inventory manager's gRPC API and Postgres tables |
 | [Roadmap](docs/roadmap.md) | The order of work, one use case at a time |
 | [Development](docs/development.md) | Building, testing, linting, code layout and conventions |
 | [Mock inverter and query client](docs/mock-and-query.md) | Flags, HTTP routes and how SunSpec decoding works |

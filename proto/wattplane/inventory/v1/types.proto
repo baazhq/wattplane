@@ -1,0 +1,167 @@
+syntax = "proto3";
+
+// Package wattplane.inventory.v1 is the API of the inventory manager, the
+// only service that reads and writes the inventory database.
+//
+// Units: power is in milliwatts (mW) and energy in millijoules (mJ),
+// matching NVML. Battery power is positive when discharging.
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// NodeStatus says whether a node's agent is reporting.
+enum NodeStatus {
+  NODE_STATUS_UNSPECIFIED = 0;
+  // The node reported within the stale window.
+  NODE_STATUS_LIVE = 1;
+  // The node has stopped reporting. Its last limits are assumed in force.
+  NODE_STATUS_STALE = 2;
+}
+
+// BatteryState says what a battery is doing.
+enum BatteryState {
+  BATTERY_STATE_UNSPECIFIED = 0;
+  BATTERY_STATE_OFF = 1;
+  BATTERY_STATE_EMPTY = 2;
+  BATTERY_STATE_DISCHARGING = 3;
+  BATTERY_STATE_CHARGING = 4;
+  BATTERY_STATE_FULL = 5;
+  BATTERY_STATE_HOLDING = 6;
+  BATTERY_STATE_TESTING = 7;
+}
+
+// NodeInfo is what a node agent discovers about its node. It changes rarely.
+message NodeInfo {
+  // The Kubernetes node name. Unique within a site.
+  string name = 1;
+  // Node labels kept for mapping and debugging. Never used in power maths.
+  map<string, string> labels = 2;
+  string kernel_version = 3;
+  // The GPU driver version, as NVML reports it.
+  string driver_version = 4;
+  string agent_version = 5;
+  // Everything on the node that is not a GPU: CPUs, fans, power supply.
+  // Configured on the agent until a meter reading replaces it.
+  int64 base_power_mw = 6;
+}
+
+// GpuInfo is what a node agent discovers about one GPU. It changes rarely.
+message GpuInfo {
+  // The NVML UUID. Unique across all sites.
+  string uuid = 1;
+  // The NVML index on its node.
+  int32 index = 2;
+  string model = 3;
+  string pci_bus_id = 4;
+  int64 memory_bytes = 5;
+  // The lowest and highest power limit the GPU accepts.
+  int64 min_limit_mw = 6;
+  int64 max_limit_mw = 7;
+  // The limit the GPU has after a reboot or driver reload.
+  int64 default_limit_mw = 8;
+  // The limit the GPU falls to when wattplane cannot see the supply.
+  // Zero means "use min_limit_mw".
+  int64 safe_limit_mw = 9;
+  // The temperature at which the GPU slows itself down. Zero if unknown.
+  int32 slowdown_temp_c = 10;
+}
+
+// GpuSample is one live reading of one GPU.
+message GpuSample {
+  string uuid = 1;
+  int64 power_draw_mw = 2;
+  // The limit the GPU is enforcing now, read back from the GPU.
+  int64 enforced_limit_mw = 3;
+  int32 gpu_temp_c = 4;
+  int32 mem_temp_c = 5;
+  double utilization_pct = 6;
+  // The GPU's lifetime energy counter. It resets on a driver reload.
+  uint64 energy_mj = 7;
+}
+
+// GpuLimit is the limit the site controller wants on one GPU.
+message GpuLimit {
+  string uuid = 1;
+  int64 limit_mw = 2;
+}
+
+// Gpu is one GPU as the inventory holds it: what was discovered, the latest
+// sample, and the limit wanted for it.
+message Gpu {
+  GpuInfo info = 1;
+  // The latest sample. Unset until the node has reported one.
+  GpuSample sample = 2;
+  google.protobuf.Timestamp sampled_at = 3;
+  // The limit the site controller last decided. Zero if none yet.
+  int64 desired_limit_mw = 4;
+  google.protobuf.Timestamp desired_limit_set_at = 5;
+}
+
+// Node is one node as the inventory holds it, with its GPUs.
+message Node {
+  NodeInfo info = 1;
+  NodeStatus status = 2;
+  google.protobuf.Timestamp registered_at = 3;
+  google.protobuf.Timestamp last_seen_at = 4;
+  repeated Gpu gpus = 5;
+}
+
+// InverterReading is one inverter's power and battery state at one moment.
+message InverterReading {
+  // The address the controller reads the inverter at, such as "host:502".
+  string inverter = 1;
+  google.protobuf.Timestamp read_at = 2;
+  BatteryState battery_state = 3;
+  int64 pv_mw = 4;
+  // Positive when discharging, negative when charging.
+  int64 battery_mw = 5;
+  int64 load_mw = 6;
+  double soc_pct = 7;
+  double reserve_pct = 8;
+  int64 rated_ac_mw = 9;
+  double capacity_wh = 10;
+  int64 max_charge_mw = 11;
+  int64 max_discharge_mw = 12;
+}
+
+// SupplyReading is what the site could supply at one tick of the control
+// loop, summed over its inverters. A tick whose read failed has error set
+// and no numbers.
+message SupplyReading {
+  // Assigned by the inventory manager. Zero in a request.
+  int64 id = 1;
+  google.protobuf.Timestamp read_at = 2;
+  // Why the read failed. Empty for a good reading.
+  string error = 3;
+  int64 available_now_mw = 4;
+  int64 pv_mw = 5;
+  int64 battery_mw = 6;
+  int64 load_mw = 7;
+  int64 rated_ac_mw = 8;
+  int64 max_discharge_mw = 9;
+  // The lowest charge level and the highest reserve across the inverters.
+  double min_soc_pct = 10;
+  double max_reserve_pct = 11;
+  repeated InverterReading inverters = 12;
+}
+
+// Decision is one change of one GPU's power limit.
+message Decision {
+  // Assigned by the inventory manager. Zero in a request.
+  int64 id = 1;
+  google.protobuf.Timestamp decided_at = 2;
+  string node_name = 3;
+  string gpu_uuid = 4;
+  int64 old_limit_mw = 5;
+  int64 new_limit_mw = 6;
+  // Why, as a short stable word such as "supply_follow" or "supply_stale".
+  string reason = 7;
+  // The site power the decision was computed from, after the margin.
+  int64 available_site_mw = 8;
+  // True when the decision was a fallback because supply readings stopped.
+  bool stale = 9;
+  // The supply reading that caused the decision. Zero if there was none.
+  int64 supply_reading_id = 10;
+}

@@ -1,0 +1,72 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// QueryService is read-only. A console backend, reports and command-line
+// tools call it.
+service QueryService {
+  // ListNodes returns nodes with their GPUs, ordered by node name.
+  rpc ListNodes(ListNodesRequest) returns (ListNodesResponse);
+
+  // ListSupplyReadings returns supply readings, newest first.
+  rpc ListSupplyReadings(ListSupplyReadingsRequest) returns (ListSupplyReadingsResponse);
+
+  // ListDecisions returns decisions, newest first.
+  rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
+}
+
+message ListNodesRequest {
+  // Also return GPUs that are marked removed.
+  bool include_removed_gpus = 1;
+}
+
+message ListNodesResponse {
+  repeated Node nodes = 1;
+}
+
+message ListSupplyReadingsRequest {
+  // Only readings at or after this time. Unset means no lower bound.
+  google.protobuf.Timestamp start_time = 1;
+  // Only readings before this time. Unset means no upper bound.
+  google.protobuf.Timestamp end_time = 2;
+  // The most readings to return. Zero means the default of 100; the most
+  // allowed is 1000.
+  int32 page_size = 3;
+  // The next_page_token of an earlier response, to get the page after it.
+  string page_token = 4;
+  // Leave out each reading's per-inverter detail.
+  bool omit_inverters = 5;
+}
+
+message ListSupplyReadingsResponse {
+  repeated SupplyReading readings = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+message ListDecisionsRequest {
+  // Only decisions at or after this time. Unset means no lower bound.
+  google.protobuf.Timestamp start_time = 1;
+  // Only decisions before this time. Unset means no upper bound.
+  google.protobuf.Timestamp end_time = 2;
+  // Only decisions for this node. Empty means every node.
+  string node_name = 3;
+  // Only decisions for this GPU. Empty means every GPU.
+  string gpu_uuid = 4;
+  // The most decisions to return. Zero means the default of 100; the most
+  // allowed is 1000.
+  int32 page_size = 5;
+  // The next_page_token of an earlier response, to get the page after it.
+  string page_token = 6;
+}
+
+message ListDecisionsResponse {
+  repeated Decision decisions = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
