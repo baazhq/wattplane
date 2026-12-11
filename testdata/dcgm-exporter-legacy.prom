@@ -1,0 +1,8 @@
+# What an older dcgm-exporter serves with its default metric list: the same
+# GPU as dcgm-exporter.prom under the earlier metric names, and no enforced
+# power limit.
+DCGM_FI_DEV_POWER_USAGE{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1"} 412.537
+DCGM_FI_DEV_TOTAL_ENERGY_CONSUMPTION{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1"} 1234567800
+DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1"} 63
+DCGM_FI_DEV_FB_USED{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1"} 1559
+DCGM_FI_DEV_FB_FREE{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1"} 80000

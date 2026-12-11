@@ -1,0 +1,8 @@
+# Helm values for the fake GPU operator (github.com/run-ai/fake-gpu-operator).
+# Every node labelled run.ai/simulated-gpu-node-pool=default gets these GPUs.
+topology:
+  nodePools:
+    default:
+      gpuProduct: NVIDIA-L40S
+      gpuCount: 4
+      gpuMemory: 46068

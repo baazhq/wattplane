@@ -1,0 +1,171 @@
+# wattplane on a local kind cluster: Postgres, the inventory manager and the
+# node agent. Development only: the database password is in this file and
+# the database keeps nothing across a restart.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wattplane
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - {name: POSTGRES_USER, value: wattplane}
+            - {name: POSTGRES_PASSWORD, value: wattplane}
+            - {name: POSTGRES_DB, value: wattplane}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, wattplane, -d, wattplane]
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: wattplane
+spec:
+  selector: {app: postgres}
+  ports:
+    - port: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-inventory-manager
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-inventory-manager}
+  template:
+    metadata:
+      labels: {app: wattplane-inventory-manager}
+    spec:
+      containers:
+        - name: inventory-manager
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-inventory-manager]
+          args: [-listen, ":9090"]
+          env:
+            - name: WATTPLANE_DATABASE_URL
+              value: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            grpc:
+              port: 9090
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-inventory-manager
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-inventory-manager}
+  ports:
+    - port: 9090
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wattplane-node-agent
+  namespace: wattplane
+---
+# The agent reads its own Node: labels and kernel version.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wattplane-node-agent
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: wattplane-node-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: wattplane-node-agent
+subjects:
+  - kind: ServiceAccount
+    name: wattplane-node-agent
+    namespace: wattplane
+---
+# The agent finds the DCGM exporter pod on its node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wattplane-node-agent
+  namespace: gpu-operator
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wattplane-node-agent
+  namespace: gpu-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wattplane-node-agent
+subjects:
+  - kind: ServiceAccount
+    name: wattplane-node-agent
+    namespace: wattplane
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wattplane-node-agent
+  namespace: wattplane
+spec:
+  selector:
+    matchLabels: {app: wattplane-node-agent}
+  template:
+    metadata:
+      labels: {app: wattplane-node-agent}
+    spec:
+      serviceAccountName: wattplane-node-agent
+      # The GPU operator, real or fake, puts this label on every node it
+      # runs a DCGM exporter on.
+      nodeSelector:
+        nvidia.com/gpu.deploy.dcgm-exporter: "true"
+      containers:
+        - name: node-agent
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-node-agent]
+          args:
+            - -inventory=wattplane-inventory-manager.wattplane:9090
+            - -cluster=kind
+            - -base-power-mw=200000
+            # The fake GPU operator's exporter reports no power.
+            - -simulate-power
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName

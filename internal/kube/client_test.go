@@ -1,0 +1,129 @@
+package kube_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/baazhq/wattplane/internal/kube"
+)
+
+const _token = "test-token"
+
+// apiServer answers like a Kubernetes API server that holds one node and
+// its pods, and wants _token.
+func apiServer(t *testing.T) *kube.Client {
+	t.Helper()
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v1/nodes/worker-1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"metadata":{"name":"worker-1","labels":{"zone":"a","kubernetes.io/hostname":"worker-1"}},
+			"status":{"nodeInfo":{"kernelVersion":"6.8.0-test","osImage":"ignored"}}}`))
+	})
+	mux.HandleFunc("GET /api/v1/namespaces/gpu-operator/pods", func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if q.Get("labelSelector") != "app=nvidia-dcgm-exporter" || q.Get("fieldSelector") != "spec.nodeName=worker-1" {
+			_, _ = w.Write([]byte(`{"items":[]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"items":[
+			{"status":{"phase":"Pending"}},
+			{"status":{"phase":"Running","podIP":"10.0.0.7"}},
+			{"status":{"phase":"Succeeded","podIP":"10.0.0.8"}}]}`))
+	})
+	mux.HandleFunc("GET /api/v1/nodes/forbidden", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","message":"nodes \"forbidden\" is forbidden"}`))
+	})
+	mux.HandleFunc("GET /api/v1/nodes/garbled", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`not json`))
+	})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+_token {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte(_token+"\n"), 0o600); err != nil {
+		t.Fatalf("write token: %v", err)
+	}
+	c, err := kube.New(srv.URL+"/", tokenFile, srv.Client())
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return c
+}
+
+func TestNodeReturnsLabelsAndKernel(t *testing.T) {
+	node, err := apiServer(t).Node(context.Background(), "worker-1")
+	if err != nil {
+		t.Fatalf("node: %v", err)
+	}
+	if node.KernelVersion != "6.8.0-test" {
+		t.Errorf("kernel version %q", node.KernelVersion)
+	}
+	if len(node.Labels) != 2 || node.Labels["zone"] != "a" {
+		t.Errorf("labels %v", node.Labels)
+	}
+}
+
+func TestPodIPsReturnsRunningPodsOnTheNode(t *testing.T) {
+	c := apiServer(t)
+
+	ips, err := c.PodIPs(context.Background(), "gpu-operator", "app=nvidia-dcgm-exporter", "worker-1")
+	if err != nil {
+		t.Fatalf("pod IPs: %v", err)
+	}
+	if len(ips) != 1 || ips[0] != "10.0.0.7" {
+		t.Errorf("got %v, want only the running pod's IP", ips)
+	}
+
+	ips, err = c.PodIPs(context.Background(), "gpu-operator", "app=nvidia-dcgm-exporter", "worker-2")
+	if err != nil {
+		t.Fatalf("pod IPs on another node: %v", err)
+	}
+	if len(ips) != 0 {
+		t.Errorf("got %v on a node with no such pod", ips)
+	}
+}
+
+func TestErrors(t *testing.T) {
+	c := apiServer(t)
+
+	if _, err := c.Node(context.Background(), "missing"); !errors.Is(err, kube.ErrNotFound) {
+		t.Errorf("missing node: got %v, want ErrNotFound", err)
+	}
+	if _, err := c.Node(context.Background(), "forbidden"); err == nil || !strings.Contains(err.Error(), "is forbidden") {
+		t.Errorf("forbidden node: got %v, want the server's message", err)
+	}
+	if _, err := c.Node(context.Background(), "garbled"); err == nil {
+		t.Error("a response that is not JSON gave no error")
+	}
+}
+
+func TestNewRejectsBadAddress(t *testing.T) {
+	for _, addr := range []string{"", "localhost:8001", "ftp://host"} {
+		if _, err := kube.New(addr, "", nil); err == nil {
+			t.Errorf("address %q gave no error", addr)
+		}
+	}
+}
+
+func TestMissingTokenFileIsAnError(t *testing.T) {
+	c, err := kube.New("http://127.0.0.1:1", filepath.Join(t.TempDir(), "none"), nil)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	if _, err := c.Node(context.Background(), "n"); err == nil {
+		t.Error("got no error")
+	}
+}

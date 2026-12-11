@@ -1,7 +1,7 @@
 # wattplane
 
 wattplane sets every GPU's power limit to match what an energy site can supply, as the supply changes.
-It reads the site's inverters over Modbus TCP (SunSpec) and reads every GPU through NVML.
+It reads the site's inverters over Modbus TCP (SunSpec) and reads every GPU from the DCGM exporter on its node.
 It then keeps the GPUs' total draw inside the supply.
 It only reads the energy side. Its only writes are GPU power limits.
 
@@ -12,14 +12,16 @@ It only reads the energy side. Its only writes are GPU power limits.
 - the site controller's decision loop (`wattplane-controller`) against a mock inventory
 
 - the inventory manager (`wattplane-inventory-manager`): the gRPC API on Postgres
+- the node agent (`wattplane-node-agent`): reads its node from Kubernetes and its GPUs from the DCGM exporter, registers them with the inventory manager and reports their readings
+- a local kind cluster with the fake GPU operator (`make kind-up`)
 
-Next: the node agent, the controller on the inventory manager, and a local Kubernetes setup. See the [roadmap](docs/roadmap.md).
+Next: the controller on the inventory manager, in the same local cluster. See the [roadmap](docs/roadmap.md).
 
 **Site assumption: off-grid.** Solar and a battery feed a hybrid inverter, and the inverter feeds the GPU nodes. There is no grid. The register map follows the SunSpec layout as used by Fronius GEN24-style hybrid inverters.
 
 ## Quick start
 
-Needs Go 1.22 or later.
+Needs Go 1.24 or later.
 
 ```bash
 make build

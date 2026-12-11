@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -36,6 +36,14 @@ controller: build
 # Needs WATTPLANE_DATABASE_URL, the URL of a Postgres database.
 inventory-manager: build
 	bin/wattplane-inventory-manager
+
+# Needs docker, kind, kubectl and helm. Runs wattplane on a local cluster
+# with fake GPUs and checks that every GPU reaches Postgres.
+kind-up:
+	hack/kind-up.sh
+
+kind-down:
+	hack/kind-up.sh down
 
 clean:
 	rm -rf bin

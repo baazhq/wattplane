@@ -1,0 +1,20 @@
+# Runs wattplane on a kind cluster with the fake GPU operator and checks
+# that every fake GPU reaches Postgres.
+name: kind
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  kind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # ubuntu-latest has docker, kind, kubectl and helm installed.
+      - run: hack/kind-up.sh

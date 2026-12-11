@@ -1,6 +1,6 @@
 # Inventory manager: API and database design
 
-**Status: built.** `wattplane-inventory-manager` implements this design. The node agent and the site controller do not call it yet.
+**Status: built.** `wattplane-inventory-manager` implements this design. The node agent calls it; the site controller does not yet.
 
 - `proto/wattplane/inventory/v1/*.proto`: the gRPC API
 - `gen/wattplane/inventory/v1/`: the Go code generated from it (`make proto`)

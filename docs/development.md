@@ -23,6 +23,7 @@ No inverter and no GPU are needed. Everything else runs against mocks.
 | `make inventory-manager` | Builds and starts the inventory manager. Needs `WATTPLANE_DATABASE_URL` |
 | `make sim` | Builds and starts the mock inverter |
 | `make controller` | Builds and starts the controller against the mock cluster |
+| `make kind-up` | Runs wattplane on a local kind cluster with the fake GPU operator and checks that every GPU reaches Postgres. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster |
 
 Run `make test lint` before every commit. Both must pass.
 
@@ -34,8 +35,12 @@ Run `make test lint` before every commit. Both must pass.
 - **`internal/decision`** tests the per-GPU allocation, the stale fallbacks and the raise limits.
 - **`internal/controller`** tests the control loop end to end against a mock inventory.
 - **`internal/inventorymanager`** starts the inventory manager on a real Postgres and calls every method over gRPC. **`internal/inventorymanager/postgres`** tests the migrations.
+- **`internal/kube`** tests the Kubernetes client against a stubbed API server.
+- **`internal/gpu/dcgm`** reads recorded DCGM exporter pages (`testdata/dcgm-*.prom`): the fake GPU operator's, and NVIDIA's under both generations of metric names. It also tests the simulated power and the exporter pod lookup.
+- **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, and registering again. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
+- **`hack/kind-up.sh`** is the test on a real cluster: kind, the fake GPU operator and every wattplane service. The `kind` workflow runs it on pull requests.
 
-The inventory manager's tests need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
+The inventory manager's tests, and the node agent's test against it, need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
 
 ```sh
 docker run -d --name wattplane-test-pg -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:16

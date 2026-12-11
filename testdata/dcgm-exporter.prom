@@ -1,0 +1,18 @@
+# What NVIDIA's dcgm-exporter serves for a node with one GPU, with the
+# enforced power limit turned on in its metric list. Metric names carry
+# their unit; older exporters use the names in dcgm-exporter-legacy.prom.
+# HELP DCGM_FI_DEV_BOARD_POWER_WATTS Power draw (in W).
+# TYPE DCGM_FI_DEV_BOARD_POWER_WATTS gauge
+DCGM_FI_DEV_BOARD_POWER_WATTS{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1",DCGM_FI_SYSTEM_DRIVER_VERSION="570.86.15"} 412.537
+# HELP DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS Effective board power limit enforced by the driver after all limiters (in W).
+# TYPE DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS gauge
+DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1",DCGM_FI_SYSTEM_DRIVER_VERSION="570.86.15"} 500
+# HELP DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL GPU energy consumed since the driver was reloaded in joules.
+# TYPE DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL counter
+DCGM_FI_DEV_GPU_ENERGY_JOULES_TOTAL{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1",DCGM_FI_SYSTEM_DRIVER_VERSION="570.86.15"} 1.2345678e+06
+# HELP DCGM_FI_DEV_GPU_UTIL_RATIO GPU utilization as a ratio.
+# TYPE DCGM_FI_DEV_GPU_UTIL_RATIO gauge
+DCGM_FI_DEV_GPU_UTIL_RATIO{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1",DCGM_FI_SYSTEM_DRIVER_VERSION="570.86.15"} 0.63
+# HELP DCGM_FI_DEV_FB_CAPACITY_BYTES Total framebuffer capacity in bytes.
+# TYPE DCGM_FI_DEV_FB_CAPACITY_BYTES gauge
+DCGM_FI_DEV_FB_CAPACITY_BYTES{gpu="0",UUID="GPU-5f2d7c1a-9b3e-4a6d-8c0f-1e2a3b4c5d6e",pci_bus_id="00000000:17:00.0",device="nvidia0",modelName="NVIDIA-H100-80GB-HBM3",Hostname="gpu-node-1",DCGM_FI_SYSTEM_DRIVER_VERSION="570.86.15"} 8.5520809984e+10

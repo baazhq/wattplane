@@ -20,14 +20,14 @@ flowchart TB
     subgraph cluster["Kubernetes cluster, namespace wattplane"]
         subgraph nodes["Every GPU node"]
             agent["node-agent<br/>DaemonSet<br/>discovers GPUs, reports readings,<br/>applies limits"]
-            gpus["GPUs<br/>(NVML, or fake GPUs in development)"]
+            gpus["DCGM exporter<br/>(of the GPU operator, or of the<br/>fake GPU operator in development)"]
         end
         ctl["site-controller<br/>Deployment<br/>supply reader + decision loop"]
         im["inventory-manager<br/>Deployment<br/>the only service that talks to the database"]
         pg[("Postgres<br/>nodes, gpus,<br/>supply_readings, decisions")]
     end
 
-    agent -- "NVML" --> gpus
+    agent -- "HTTP: metrics" --> gpus
     agent -- "gRPC: Register, Report" --> im
     ctl -- "Modbus TCP, read-only" --> inv
     ctl -- "gRPC: snapshot, readings, decisions" --> im
@@ -40,8 +40,8 @@ flowchart TB
 |---|---|---|---|
 | `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
 | `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters, aggregates the supply, decides a limit per GPU | Built, against a mock inventory |
-| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Planned |
-| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; nothing calls it yet |
+| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; does not apply limits yet. See [Node agent](node-agent.md) |
+| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent calls it, the controller not yet |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
 
 `wattplane-query` is a command-line client for people, not a service: it reads a SunSpec device and prints its points or a site summary.
@@ -57,9 +57,9 @@ A browser cannot speak native gRPC. A future web console will call a small conso
 
 ## Data flow
 
-**Discovery (agent start, then on change).** The node agent lists its GPUs: identity (UUID, model, PCI bus) and power bounds (minimum, maximum, default and safe limit). It registers them with the inventory manager, which upserts the node and GPU rows.
+**Discovery (agent start, then on change).** The node agent reads its node's labels from Kubernetes and lists its GPUs from the DCGM exporter: identity (UUID, model, PCI bus). Power bounds (minimum, maximum, default and safe limit) come from a table by GPU product. It registers them with the inventory manager, which upserts the node and GPU rows.
 
-**Live readings (every few seconds).** The agent reports each GPU's draw, enforced limit and temperature. The inventory manager updates the GPU rows and the node's last-seen time. A node that stops reporting becomes `stale`.
+**Live readings (every few seconds).** The agent reports each GPU's draw, enforced limit, utilization and energy counter. The inventory manager updates the GPU rows and the node's last-seen time. A node that stops reporting becomes `stale`.
 
 **The decision loop (every poll interval).**
 
@@ -81,7 +81,7 @@ sequenceDiagram
     M->>P: insert decisions, set desired limits
 ```
 
-**Applying limits (after the foundation step).** The agent picks up each GPU's desired limit from the inventory manager, sets it through NVML, reads back what the GPU enforces, and reports it.
+**Applying limits (after the foundation step).** The agent picks up each GPU's desired limit from the inventory manager, sets it on the GPU, reads back what the GPU enforces, and reports it.
 
 ## Fail-safe behaviour
 
@@ -103,13 +103,20 @@ sequenceDiagram
 cmd/wattplane-sim/            mock inverter
 cmd/wattplane-query/          SunSpec query client
 cmd/wattplane-controller/     site controller
+cmd/wattplane-inventory-manager/  inventory manager (gRPC on Postgres)
+cmd/wattplane-node-agent/     node agent
 internal/site/                Reading, Supply, the Reader interface, multi-inverter aggregation
 internal/driver/sunspec/      SunSpec scanner, decoder, register layouts, Modbus client
 internal/inventory/           cluster inventory contract and in-memory mock
 internal/decision/            per-GPU limit maths
 internal/controller/          the control loop and its HTTP status
+internal/inventorymanager/    the inventory manager's gRPC service and its SQL
+internal/gpu/                 the GPU backend contract; internal/gpu/dcgm reads the DCGM exporter
+internal/kube/                the small Kubernetes API client the agent uses
+internal/nodeagent/           the node agent's loop: discover, register, report
 internal/mock/                mock inverter data loader and Modbus server
-testdata/                     mock inverter scenarios, mock cluster
+testdata/                     mock inverter scenarios, mock cluster, DCGM exporter pages
+deploy/kind/, hack/           the local kind cluster and its setup script
 ```
 
 The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. Today the store is an in-memory mock. The Postgres-backed store will be a gRPC client of the inventory manager behind the same interface, so the decision code does not change.
