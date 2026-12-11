@@ -5,7 +5,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/...
+# The node agent loads NVML (libnvidia-ml.so.1) at run time, which needs cgo
+# and so glibc in the final image. The other programs stay static.
+RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/... \
+ && CGO_ENABLED=1 go build -trimpath -o /out/ ./cmd/wattplane-node-agent
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/

@@ -1,7 +1,9 @@
 // Command wattplane-node-agent runs on every GPU node. It reads its node
 // from Kubernetes and its GPUs from the DCGM exporter on the node, registers
 // them with the inventory manager and reports a sample of each GPU every few
-// seconds.
+// seconds. The limit wanted for each GPU comes back with each report: the
+// agent sets it through NVML (-limit-mode=autonomous) or logs it as a
+// recommendation (-limit-mode=recommend).
 package main
 
 import (
@@ -17,7 +19,9 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/gpu"
 	"github.com/baazhq/wattplane/internal/gpu/dcgm"
+	"github.com/baazhq/wattplane/internal/gpu/nvml"
 	"github.com/baazhq/wattplane/internal/kube"
 	"github.com/baazhq/wattplane/internal/nodeagent"
 )
@@ -49,6 +53,10 @@ func run() error {
 		dcgmPort      = flag.Int("dcgm-port", dcgm.DefaultPort, "metrics port of the DCGM exporter pods")
 		powerProfiles = flag.String("power-profiles", "", "YAML file with the power limits of each GPU product (default: built in)")
 		simulatePower = flag.Bool("simulate-power", false, "simulate each GPU's power draw, enforced limit and energy; for fake GPUs, whose DCGM exporter reports no power")
+		limitMode     = flag.String("limit-mode", string(nodeagent.ModeRecommend), "what to do with the limit wanted for a GPU: \"recommend\" logs it for a person to apply, \"autonomous\" sets it")
+		useNVML       = flag.Bool("nvml", false, "read each GPU's limits from NVML and set limits through it; needs libnvidia-ml.so.1, and root to set a limit")
+		nvmlLibrary   = flag.String("nvml-library", "", "path of libnvidia-ml.so.1 (default: the dynamic loader's search path)")
+		nvmlByIndex   = flag.Bool("nvml-by-index", false, "address a GPU by index when NVML does not know its UUID; only for a development cluster whose mock NVML and fake DCGM exporter disagree on UUIDs")
 		rediscover    = flag.Duration("rediscover-interval", nodeagent.DefaultRediscoverInterval, "how often to look for a change in the node and its GPUs")
 	)
 	flag.Parse()
@@ -102,7 +110,21 @@ func run() error {
 	if *dcgmURL != "" {
 		scraper = &dcgm.URLScraper{URL: *dcgmURL}
 	}
-	backend, err := dcgm.New(scraper, dcgm.Options{Profiles: profiles, SimulatePower: *simulatePower})
+	mode := nodeagent.LimitMode(*limitMode)
+	if mode == nodeagent.ModeAutonomous && !*useNVML && !*simulatePower {
+		return errors.New("-limit-mode=autonomous needs a way to set limits: turn on -nvml")
+	}
+
+	var driver gpu.Driver
+	if *useNVML {
+		lib, err := nvml.Open(nvml.Options{LibraryPath: *nvmlLibrary, MatchByIndex: *nvmlByIndex})
+		if err != nil {
+			return err
+		}
+		defer func() { _ = lib.Close() }()
+		driver = lib
+	}
+	backend, err := dcgm.New(scraper, dcgm.Options{Profiles: profiles, Driver: driver, SimulatePower: *simulatePower})
 	if err != nil {
 		return err
 	}
@@ -118,6 +140,7 @@ func run() error {
 		NodeName:           *nodeName,
 		BasePowerMW:        *basePowerMW,
 		AgentVersion:       _version,
+		LimitMode:          mode,
 		RediscoverInterval: *rediscover,
 	})
 	if err != nil {

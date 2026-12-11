@@ -1,5 +1,6 @@
 # wattplane on a local kind cluster: Postgres, the inventory manager and the
-# node agent. Development only: the database password is in this file and
+# node agent. The node agent needs NVIDIA's nvml-mock on its node first; see
+# hack/kind-up.sh. Development only: the database password is in this file and
 # the database keeps nothing across a restart.
 apiVersion: v1
 kind: Namespace
@@ -164,8 +165,34 @@ spec:
             - -base-power-mw=200000
             # The fake GPU operator's exporter reports no power.
             - -simulate-power
+            # Set each wanted limit on its GPU, through NVML. On this
+            # cluster NVML is NVIDIA's nvml-mock, on the node's disk.
+            - -limit-mode=autonomous
+            - -nvml
+            - -nvml-library=/var/lib/nvml-mock/driver/usr/lib64/libnvidia-ml.so.1
+            # nvml-mock and the fake GPU operator give the same GPU
+            # different UUIDs. Real nodes never need this flag.
+            - -nvml-by-index
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # Where nvml-mock keeps the GPUs' description and the limits
+            # set on them, shared by every process on the node.
+            - name: MOCK_NVML_CONFIG
+              value: /var/lib/nvml-mock/driver/config/config.yaml
+            - name: MOCK_NVML_OVERRIDES
+              value: /var/lib/nvml-mock/driver/config/overrides.yaml
+          # Setting a power limit needs root, here as on a real node.
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+          volumeMounts:
+            - name: nvml-mock
+              mountPath: /var/lib/nvml-mock
+      volumes:
+        - name: nvml-mock
+          hostPath:
+            path: /var/lib/nvml-mock
+            type: Directory

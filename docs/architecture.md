@@ -40,7 +40,7 @@ flowchart TB
 |---|---|---|---|
 | `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
 | `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters, aggregates the supply, decides a limit per GPU | Built, against a mock inventory |
-| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; does not apply limits yet. See [Node agent](node-agent.md) |
+| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; sets limits through NVML, or only recommends them. See [Node agent](node-agent.md) |
 | `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent calls it, the controller not yet |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
 
@@ -57,7 +57,7 @@ A browser cannot speak native gRPC. A future web console will call a small conso
 
 ## Data flow
 
-**Discovery (agent start, then on change).** The node agent reads its node's labels from Kubernetes and lists its GPUs from the DCGM exporter: identity (UUID, model, PCI bus). Power bounds (minimum, maximum, default and safe limit) come from a table by GPU product. It registers them with the inventory manager, which upserts the node and GPU rows.
+**Discovery (agent start, then on change).** The node agent reads its node's labels from Kubernetes and lists its GPUs from the DCGM exporter: identity (UUID, model, PCI bus). Power bounds (minimum, maximum and default limit) come from NVML when the agent uses it, and otherwise from a table by GPU product, as the safe limit always does. It registers them with the inventory manager, which upserts the node and GPU rows.
 
 **Live readings (every few seconds).** The agent reports each GPU's draw, enforced limit, utilization and energy counter. The inventory manager updates the GPU rows and the node's last-seen time. A node that stops reporting becomes `stale`.
 
@@ -81,7 +81,7 @@ sequenceDiagram
     M->>P: insert decisions, set desired limits
 ```
 
-**Applying limits (after the foundation step).** The agent picks up each GPU's desired limit from the inventory manager, sets it on the GPU, reads back what the GPU enforces, and reports it.
+**Applying limits.** The agent picks up each GPU's desired limit from the inventory manager with every report. In `autonomous` mode it sets it on the GPU through NVML, reads back what the GPU enforces, and reports it. In `recommend` mode, the default, it logs the limit for a person to apply and changes nothing.
 
 ## Fail-safe behaviour
 
@@ -111,9 +111,9 @@ internal/inventory/           cluster inventory contract and in-memory mock
 internal/decision/            per-GPU limit maths
 internal/controller/          the control loop and its HTTP status
 internal/inventorymanager/    the inventory manager's gRPC service and its SQL
-internal/gpu/                 the GPU backend contract; internal/gpu/dcgm reads the DCGM exporter
+internal/gpu/                 the GPU backend contract; internal/gpu/dcgm reads the DCGM exporter, internal/gpu/nvml sets limits through NVML
 internal/kube/                the small Kubernetes API client the agent uses
-internal/nodeagent/           the node agent's loop: discover, register, report
+internal/nodeagent/           the node agent's loop: discover, register, report, limit
 internal/mock/                mock inverter data loader and Modbus server
 testdata/                     mock inverter scenarios, mock cluster, DCGM exporter pages
 deploy/kind/, hack/           the local kind cluster and its setup script

@@ -1,6 +1,8 @@
 // Package nodeagent is the node agent's loop: discover the node's GPUs,
 // register them with the inventory manager, then report a sample of every
-// GPU at the interval the inventory manager asks for.
+// GPU at the interval the inventory manager asks for. Each report's answer
+// carries the limits wanted for the node's GPUs; limits.go says what the
+// agent does with them.
 package nodeagent
 
 import (
@@ -49,6 +51,9 @@ type Config struct {
 	// BasePowerMW is everything on the node that is not a GPU.
 	BasePowerMW  int64
 	AgentVersion string
+	// LimitMode says what the agent does with the limits it is handed.
+	// Empty means ModeRecommend.
+	LimitMode LimitMode
 
 	// RediscoverInterval is how often the agent lists the GPUs again and
 	// registers again if they changed.
@@ -85,6 +90,12 @@ type Agent struct {
 	// reportFailing is true while reports are not going through, so that
 	// an outage is logged when it starts and ends, not on every tick.
 	reportFailing bool
+
+	// setter sets limits in ModeAutonomous. Nil in ModeRecommend.
+	setter gpu.LimitSetter
+	// noted is the last thing logged about each GPU's wanted limit, by
+	// UUID, so that the same thing is not logged again on every tick.
+	noted map[string]limitNote
 }
 
 // New returns an agent that reads its node from nodes and its GPUs from
@@ -113,7 +124,22 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
-	return &Agent{client: client, nodes: nodes, backend: backend, cfg: cfg}, nil
+
+	a := &Agent{client: client, nodes: nodes, backend: backend, cfg: cfg, noted: make(map[string]limitNote)}
+	switch cfg.LimitMode {
+	case "":
+		a.cfg.LimitMode = ModeRecommend
+	case ModeRecommend:
+	case ModeAutonomous:
+		setter, ok := backend.(gpu.LimitSetter)
+		if !ok {
+			return nil, fmt.Errorf("limit mode %q: the GPU backend cannot set limits", cfg.LimitMode)
+		}
+		a.setter = setter
+	default:
+		return nil, fmt.Errorf("limit mode %q: must be %q or %q", cfg.LimitMode, ModeRecommend, ModeAutonomous)
+	}
+	return a, nil
 }
 
 // Run registers the node and reports samples until ctx is done. A call that
@@ -204,6 +230,7 @@ func (a *Agent) register(ctx context.Context) (time.Duration, error) {
 			DriverVersion: driverVersion(node.Labels),
 			AgentVersion:  a.cfg.AgentVersion,
 			BasePowerMw:   a.cfg.BasePowerMW,
+			LimitMode:     protoLimitMode(a.cfg.LimitMode),
 		},
 		Gpus: make([]*inventoryv1.GpuInfo, len(infos)),
 	}
@@ -271,7 +298,7 @@ func (a *Agent) report(parent context.Context) bool {
 	ctx, cancel := context.WithTimeout(parent, a.cfg.CallTimeout)
 	defer cancel()
 
-	resp, err := a.sendSamples(ctx)
+	resp, samples, err := a.sendSamples(ctx)
 	if err != nil {
 		// A call cut short because the agent is stopping is not a failure.
 		if parent.Err() == nil && !a.reportFailing {
@@ -285,19 +312,18 @@ func (a *Agent) report(parent context.Context) bool {
 		a.cfg.Logf("reporting samples again")
 	}
 
-	// The response also carries the limits wanted for the node's GPUs. The
-	// agent does not apply them yet: that is roadmap step 1.
 	if resp.GetRegisterRequired() {
 		a.cfg.Logf("the inventory manager asked for a new registration")
 		return true
 	}
+	a.handleLimits(ctx, resp, samples)
 	return false
 }
 
-func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResponse, error) {
+func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResponse, []gpu.Sample, error) {
 	samples, err := a.backend.Sample(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sample GPUs: %w", err)
+		return nil, nil, fmt.Errorf("sample GPUs: %w", err)
 	}
 
 	req := &inventoryv1.ReportSamplesRequest{
@@ -315,7 +341,8 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 			EnergyMj:        s.EnergyMJ,
 		}
 	}
-	return a.client.ReportSamples(ctx, req)
+	resp, err := a.client.ReportSamples(ctx, req)
+	return resp, samples, err
 }
 
 // The labels the GPU operator's feature discovery puts on a node for its

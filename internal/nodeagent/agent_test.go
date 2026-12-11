@@ -46,6 +46,9 @@ type recorder struct {
 	registerRequired bool
 	// reportInterval is sent to the agent. Zero sends none.
 	reportInterval time.Duration
+	// limits and limitsValidFor are sent with every report's answer.
+	limits         []*inventoryv1.GpuLimit
+	limitsValidFor time.Duration
 }
 
 func (r *recorder) RegisterNode(_ context.Context, req *inventoryv1.RegisterNodeRequest) (*inventoryv1.RegisterNodeResponse, error) {
@@ -71,7 +74,11 @@ func (r *recorder) ReportSamples(_ context.Context, req *inventoryv1.ReportSampl
 		return nil, status.Error(codes.Unavailable, "not now")
 	}
 	r.reports = append(r.reports, req)
-	resp := &inventoryv1.ReportSamplesResponse{RegisterRequired: r.registerRequired}
+	resp := &inventoryv1.ReportSamplesResponse{
+		RegisterRequired: r.registerRequired,
+		Limits:           r.limits,
+		LimitsValidFor:   durationpb.New(r.limitsValidFor),
+	}
 	r.registerRequired = false
 	return resp, nil
 }
@@ -274,6 +281,7 @@ func TestAgentRegistersWhatItDiscoversThenReports(t *testing.T) {
 		DriverVersion: "570.86.15",
 		AgentVersion:  "test",
 		BasePowerMw:   200_000,
+		LimitMode:     inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND,
 	}
 	if got := rec.registers[0].GetNode(); !proto.Equal(got, wantNode) {
 		t.Errorf("registered node %v, want %v", got, wantNode)
