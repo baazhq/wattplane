@@ -12,10 +12,10 @@ import (
 	"github.com/baazhq/wattplane/internal/site"
 )
 
-const dataFile = "../../../testdata/wattplane-sunspec-mock.yaml"
+const _dataFile = "../../../testdata/wattplane-sunspec-mock.yaml"
 
 func TestSiteReaderScenarios(t *testing.T) {
-	d, err := mock.Load(dataFile)
+	d, err := mock.Load(_dataFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,6 +52,17 @@ func TestSiteReaderScenarios(t *testing.T) {
 			got, err := reader.Read(context.Background())
 			if err != nil {
 				t.Fatal(err)
+			}
+
+			if got.Time.IsZero() {
+				t.Error("Time is zero, want the time of the read")
+			}
+			for _, ps := range sc.Points {
+				if ps.Model == 124 && ps.Point == "ChaSt" {
+					if want := site.BatteryState(*ps.Raw); got.BatteryState != want {
+						t.Errorf("BatteryState = %v, want %v", got.BatteryState, want)
+					}
+				}
 			}
 
 			assertClose(t, "PVW", got.PVW, sc.Site["pv_w"], 1e-6)

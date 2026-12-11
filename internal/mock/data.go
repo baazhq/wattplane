@@ -101,7 +101,7 @@ func Load(path string) (*Data, error) {
 	if len(d.Scenarios) == 0 {
 		return nil, fmt.Errorf("%s: no scenarios", path)
 	}
-	seen := map[string]bool{}
+	seen := make(map[string]bool)
 	for _, s := range d.Scenarios {
 		if s.ID == "" || seen[s.ID] {
 			return nil, fmt.Errorf("%s: scenario id %q missing or repeated", path, s.ID)

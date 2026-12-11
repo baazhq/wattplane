@@ -46,6 +46,30 @@ Scans a device and prints every implemented point. It only reads.
 
 It works against any SunSpec int+SF device, not only the mock. Models with no embedded definition are listed but not decoded.
 
+Examples:
+
+```bash
+bin/wattplane-query -addr localhost:5020
+```
+
+```bash
+bin/wattplane-query -model 124,160 -point ChaState,MinRsvPct,ChaSt,DCW
+```
+
+```bash
+bin/wattplane-query -point ChaState,DCW -json -watch 2s
+```
+
+```bash
+bin/wattplane-query -site -watch 2s
+```
+
+With `-site` and several addresses, it prints the supply summed across the inverters:
+
+```bash
+bin/wattplane-query -addr localhost:5020,localhost:5021 -site
+```
+
 ## How decoding works (`internal/driver/sunspec`)
 
 1. **Scan.** Look for `0x5375 0x6E53` ("SunS") at 40000, then 0, then 50000. Walk the blocks: each starts with its ID and length L, and the next starts at `addr + 2 + L`. Stop at ID `0xFFFF`.

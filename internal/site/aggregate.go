@@ -2,6 +2,7 @@ package site
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 )
@@ -24,7 +25,7 @@ type Supply struct {
 // AvailableNowMW is the sum of each inverter's AvailableNowW() converted to milliwatts.
 func AggregateReadings(readings []Reading) (Supply, error) {
 	if len(readings) == 0 {
-		return Supply{}, fmt.Errorf("site: at least one inverter reading is required")
+		return Supply{}, errors.New("site: at least one inverter reading is required")
 	}
 
 	s := Supply{
@@ -56,7 +57,7 @@ type MultiReader struct {
 // NewMultiReader wraps one or more site.Readers.
 func NewMultiReader(readers ...Reader) (*MultiReader, error) {
 	if len(readers) == 0 {
-		return nil, fmt.Errorf("site: at least one Reader is required")
+		return nil, errors.New("site: at least one Reader is required")
 	}
 	for i, r := range readers {
 		if r == nil {

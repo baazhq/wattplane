@@ -13,8 +13,12 @@ import (
 // NodeStatus represents whether a node is actively reporting samples.
 type NodeStatus string
 
+// Node statuses.
 const (
-	NodeLive  NodeStatus = "live"
+	// NodeLive means the node's agent is reporting.
+	NodeLive NodeStatus = "live"
+	// NodeStale means the node has stopped reporting; its last limits are
+	// assumed still in force.
 	NodeStale NodeStatus = "stale"
 )
 

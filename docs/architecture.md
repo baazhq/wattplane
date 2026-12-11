@@ -1,0 +1,115 @@
+# Architecture
+
+wattplane runs one control loop per site, every few seconds:
+
+1. **Read the supply.** Ask the inverters what the site can give right now.
+2. **Read the GPUs.** Every node reports its GPUs, their limits and their draw.
+3. **Decide.** Subtract everything that isn't a GPU, keep a margin, and split the rest into a limit per GPU.
+4. **Apply and record.** Set the limits and store each change with the reading that caused it.
+
+If any part loses sight of another, the GPUs fall to a safe limit.
+
+## Services
+
+```mermaid
+flowchart TB
+    subgraph site["Energy site"]
+        inv["Inverters<br/>(wattplane-sim in development)"]
+    end
+
+    subgraph cluster["Kubernetes cluster, namespace wattplane"]
+        subgraph nodes["Every GPU node"]
+            agent["node-agent<br/>DaemonSet<br/>discovers GPUs, reports readings,<br/>applies limits"]
+            gpus["GPUs<br/>(NVML, or fake GPUs in development)"]
+        end
+        ctl["site-controller<br/>Deployment<br/>supply reader + decision loop"]
+        im["inventory-manager<br/>Deployment<br/>the only service that talks to the database"]
+        pg[("Postgres<br/>nodes, gpus,<br/>supply_readings, decisions")]
+    end
+
+    agent -- "NVML" --> gpus
+    agent -- "gRPC: Register, Report" --> im
+    ctl -- "Modbus TCP, read-only" --> inv
+    ctl -- "gRPC: snapshot, readings, decisions" --> im
+    im -- "SQL" --> pg
+    you(["Operator"]) -. "HTTP: switch scenario" .-> inv
+    you -. "HTTP: /status" .-> ctl
+```
+
+| Service | Runs as | Does | State |
+|---|---|---|---|
+| `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
+| `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters, aggregates the supply, decides a limit per GPU | Built, against a mock inventory |
+| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Planned |
+| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Planned |
+| Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
+
+`wattplane-query` is a command-line client for people, not a service: it reads a SunSpec device and prints its points or a site summary.
+
+## How the services talk
+
+- **gRPC between services.** The messages are defined once in `.proto` files, so the agent, the controller and the inventory manager share one contract. Traffic is unencrypted inside a local cluster for now; mutual TLS comes before any real site.
+- **Modbus TCP to the inverters, read-only.** wattplane never writes to an inverter or battery.
+- **HTTP only where a person is on the other end:** the simulator's scenario switch, and the controller's `/healthz` and `/status`.
+- **Only the inventory manager talks to Postgres.** A future console backend, fleet service or billing job calls the inventory manager; none of them gets database credentials.
+
+A browser cannot speak native gRPC. A future web console will call a small console backend over HTTP with JSON, and that backend will call the inventory manager over gRPC.
+
+## Data flow
+
+**Discovery (agent start, then on change).** The node agent lists its GPUs: identity (UUID, model, PCI bus) and power bounds (minimum, maximum, default and safe limit). It registers them with the inventory manager, which upserts the node and GPU rows.
+
+**Live readings (every few seconds).** The agent reports each GPU's draw, enforced limit and temperature. The inventory manager updates the GPU rows and the node's last-seen time. A node that stops reporting becomes `stale`.
+
+**The decision loop (every poll interval).**
+
+```mermaid
+sequenceDiagram
+    participant C as site-controller
+    participant I as Inverters
+    participant M as inventory-manager
+    participant P as Postgres
+    C->>I: read SunSpec models (Modbus)
+    I-->>C: PV, battery, charge level, limits
+    C->>M: record supply reading
+    M->>P: insert supply_readings
+    C->>M: get cluster snapshot
+    M->>P: select nodes, gpus
+    M-->>C: every node and GPU
+    Note over C: decide a limit per GPU
+    C->>M: record decisions
+    M->>P: insert decisions, set desired limits
+```
+
+**Applying limits (after the foundation step).** The agent picks up each GPU's desired limit from the inventory manager, sets it through NVML, reads back what the GPU enforces, and reports it.
+
+## Fail-safe behaviour
+
+| What is lost | What happens | State |
+|---|---|---|
+| Controller can't read an inverter for 15 s | Every GPU is set to its safe limit | Built |
+| A node stops reporting | The node is marked stale. Its last limits are counted as still drawn, and the remaining budget is split among live nodes | Built in the decision maths |
+| Agent can't get fresh limits | The agent drops its GPUs to the safe limit by itself. Limits will carry an expiry time so a stopped controller is noticed | Planned |
+
+## Units and signs
+
+- Power is in **milliwatts** and energy in **millijoules** inside the code, matching NVML. Watts are for display only.
+- Battery power is **positive when discharging** and negative when charging.
+- Off-grid, the nodes draw `pv + battery`.
+
+## Code layout
+
+```
+cmd/wattplane-sim/            mock inverter
+cmd/wattplane-query/          SunSpec query client
+cmd/wattplane-controller/     site controller
+internal/site/                Reading, Supply, the Reader interface, multi-inverter aggregation
+internal/driver/sunspec/      SunSpec scanner, decoder, register layouts, Modbus client
+internal/inventory/           cluster inventory contract and in-memory mock
+internal/decision/            per-GPU limit maths
+internal/controller/          the control loop and its HTTP status
+internal/mock/                mock inverter data loader and Modbus server
+testdata/                     mock inverter scenarios, mock cluster
+```
+
+The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. Today the store is an in-memory mock. The Postgres-backed store will be a gRPC client of the inventory manager behind the same interface, so the decision code does not change.

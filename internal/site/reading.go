@@ -4,7 +4,44 @@ package site
 import (
 	"context"
 	"math"
+	"time"
 )
+
+// BatteryState says what the battery is doing.
+type BatteryState int
+
+// Battery states. The zero value means the inverter did not report one.
+const (
+	BatteryOff BatteryState = iota + 1
+	BatteryEmpty
+	BatteryDischarging
+	BatteryCharging
+	BatteryFull
+	BatteryHolding
+	BatteryTesting
+)
+
+// String returns the state's lower-case name.
+func (s BatteryState) String() string {
+	switch s {
+	case BatteryOff:
+		return "off"
+	case BatteryEmpty:
+		return "empty"
+	case BatteryDischarging:
+		return "discharging"
+	case BatteryCharging:
+		return "charging"
+	case BatteryFull:
+		return "full"
+	case BatteryHolding:
+		return "holding"
+	case BatteryTesting:
+		return "testing"
+	default:
+		return "unknown"
+	}
+}
 
 // Reader reads a site's current power and battery state.
 type Reader interface {
@@ -14,15 +51,23 @@ type Reader interface {
 // Reading is one snapshot of an off-grid site's power and battery state.
 // BatteryW is positive when discharging and negative when charging.
 type Reading struct {
-	PVW           float64 `json:"pv_w"`
-	BatteryW      float64 `json:"battery_w"`
-	LoadW         float64 `json:"load_w"`
-	SoCPct        float64 `json:"soc_pct"`
-	ReservePct    float64 `json:"reserve_pct"`
-	RatedACW      float64 `json:"rated_ac_w"`
-	CapacityWh    float64 `json:"capacity_wh"`
-	MaxChargeW    float64 `json:"max_charge_w"`
-	MaxDischargeW float64 `json:"max_discharge_w"`
+	// Time is when the reading was taken. Zero if the reader did not stamp it.
+	Time          time.Time    `json:"time"`
+	BatteryState  BatteryState `json:"battery_state"`
+	PVW           float64      `json:"pv_w"`
+	BatteryW      float64      `json:"battery_w"`
+	LoadW         float64      `json:"load_w"`
+	SoCPct        float64      `json:"soc_pct"`
+	ReservePct    float64      `json:"reserve_pct"`
+	RatedACW      float64      `json:"rated_ac_w"`
+	CapacityWh    float64      `json:"capacity_wh"`
+	MaxChargeW    float64      `json:"max_charge_w"`
+	MaxDischargeW float64      `json:"max_discharge_w"`
+}
+
+// MarshalText writes the state's name, so JSON shows "discharging" not 3.
+func (s BatteryState) MarshalText() ([]byte, error) {
+	return []byte(s.String()), nil
 }
 
 // UsableWhAboveReserve returns the battery energy currently stored above ReservePct.

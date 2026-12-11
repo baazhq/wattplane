@@ -1,6 +1,7 @@
 package mock
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"github.com/simonvetter/modbus"
 )
 
+var _ modbus.RequestHandler = (*Server)(nil)
+
 // Server serves one scenario at a time as read-only holding registers.
 type Server struct {
 	data *Data
@@ -21,14 +24,12 @@ type Server struct {
 	mu      sync.RWMutex
 	current int
 
-	mb   *modbus.ModbusServer
-	stop chan struct{}
-	once sync.Once
+	mb *modbus.ModbusServer
 }
 
 // NewServer prepares a server for the given scenario and unit ID.
 func NewServer(data *Data, scenario string, unit uint8) (*Server, error) {
-	s := &Server{data: data, unit: unit, stop: make(chan struct{})}
+	s := &Server{data: data, unit: unit}
 	if err := s.SetScenario(scenario); err != nil {
 		return nil, err
 	}
@@ -53,12 +54,12 @@ func (s *Server) Start(addr string) error {
 	return nil
 }
 
-// Stop stops the Modbus server and any scenario cycling.
-func (s *Server) Stop() {
-	s.once.Do(func() { close(s.stop) })
-	if s.mb != nil {
-		s.mb.Stop()
+// Stop stops the Modbus server.
+func (s *Server) Stop() error {
+	if s.mb == nil {
+		return nil
 	}
+	return s.mb.Stop()
 }
 
 // SetScenario switches the scenario being served.
@@ -81,14 +82,14 @@ func (s *Server) Current() *Scenario {
 	return &s.data.Scenarios[s.current]
 }
 
-// Cycle steps through the scenarios in order every interval until Stop.
-// onChange, if not nil, is called after each switch.
-func (s *Server) Cycle(every time.Duration, onChange func(*Scenario)) {
+// Cycle steps through the scenarios in order every interval until ctx is
+// done. onChange, if not nil, is called after each switch.
+func (s *Server) Cycle(ctx context.Context, every time.Duration, onChange func(*Scenario)) {
 	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {
-		case <-s.stop:
+		case <-ctx.Done():
 			return
 		case <-t.C:
 			s.mu.Lock()
@@ -186,5 +187,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.WriteHeader(code)
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	enc.Encode(v)
+	// The status line is already sent; a failed write means the client left.
+	_ = enc.Encode(v)
 }

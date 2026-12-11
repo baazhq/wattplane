@@ -24,7 +24,16 @@ import (
 	"github.com/baazhq/wattplane/internal/site"
 )
 
+const _shutdownTimeout = 5 * time.Second
+
 func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "wattplane-controller:", err)
+		os.Exit(1)
+	}
+}
+
+func run() (err error) {
 	var (
 		addrs         = flag.String("addrs", "localhost:5020", "comma-separated Modbus TCP addresses of SunSpec inverters")
 		unit          = flag.Uint("unit", 1, "Modbus unit ID")
@@ -40,7 +49,7 @@ func main() {
 	flag.Parse()
 
 	if *unit > 247 {
-		log.Fatalf("wattplane-controller: unit ID must be 0-247")
+		return fmt.Errorf("unit ID %d: must be 0-247", *unit)
 	}
 
 	var readers []site.Reader
@@ -60,20 +69,20 @@ func main() {
 	}
 	defer func() {
 		for _, c := range closers {
-			_ = c.Close()
+			err = errors.Join(err, c.Close())
 		}
 	}()
 
 	supplyReader, err := site.NewMultiReader(readers...)
 	if err != nil {
-		log.Fatalf("wattplane-controller: %v", err)
+		return err
 	}
 
 	var invStore inventory.Store
 	if *clusterFile != "" {
 		invStore, err = inventory.LoadMockYAML(*clusterFile)
 		if err != nil {
-			log.Fatalf("wattplane-controller: %v", err)
+			return err
 		}
 	} else {
 		invStore = inventory.NewDefaultMock()
@@ -92,35 +101,42 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	go srv.Run(ctx)
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		srv.Run(ctx)
+	}()
 
 	httpSrv := &http.Server{
 		Addr:              *listen,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-
-	errCh := make(chan error, 1)
+	httpErr := make(chan error, 1)
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		log.Printf("wattplane-controller listening on %s (inverters=%s unit=%d)", *listen, *addrs, *unit)
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errCh <- err
+		if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			httpErr <- err
 		}
-		close(errCh)
 	}()
 
+	var runErr error
 	select {
-	case err := <-errCh:
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "wattplane-controller:", err)
-			os.Exit(1)
-		}
 	case <-ctx.Done():
 		log.Println("wattplane-controller shutting down")
-		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = httpSrv.Shutdown(shutCtx)
+	case err := <-httpErr:
+		runErr = fmt.Errorf("HTTP server on %s: %w", *listen, err)
 	}
+	stop()
+
+	shutCtx, cancel := context.WithTimeout(context.Background(), _shutdownTimeout)
+	defer cancel()
+	runErr = errors.Join(runErr, httpSrv.Shutdown(shutCtx))
+	wg.Wait()
+	return runErr
 }
 
 // reconnectingReader wraps sunspec.Dial so the controller recovers automatically

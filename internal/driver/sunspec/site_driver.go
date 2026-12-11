@@ -2,129 +2,205 @@ package sunspec
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/baazhq/wattplane/internal/site"
 )
 
+var _ site.Reader = (*SiteReader)(nil)
+
+// PointRef names one SunSpec point: a model, an optional 1-based instance of
+// the model's repeating group (0 for the model's own points), and the point.
+type PointRef struct {
+	Model    int
+	Instance int
+	Point    string
+}
+
+func (r PointRef) String() string {
+	if r.Instance > 0 {
+		return fmt.Sprintf("model %d instance %d point %s", r.Model, r.Instance, r.Point)
+	}
+	return fmt.Sprintf("model %d point %s", r.Model, r.Point)
+}
+
+// Term is one point's contribution to a site value: Sign x point value.
+type Term struct {
+	Ref  PointRef
+	Sign float64
+}
+
+// Layout says which SunSpec points make up each value of a site.Reading.
+// Each value is the sum of its terms. Inverter families lay SunSpec out
+// differently, so a new family is a new Layout, not new code.
+type Layout struct {
+	Name string
+
+	PVW           []Term
+	BatteryW      []Term // positive when discharging
+	LoadW         []Term
+	SoCPct        []Term
+	ReservePct    []Term
+	RatedACW      []Term
+	CapacityWh    []Term
+	MaxChargeW    []Term
+	MaxDischargeW []Term
+
+	// BatteryState is optional: a device that does not report it gives the
+	// zero BatteryState.
+	BatteryState PointRef
+}
+
+func plus(model, instance int, point string) Term {
+	return Term{Ref: PointRef{Model: model, Instance: instance, Point: point}, Sign: 1}
+}
+
+func minus(model, instance int, point string) Term {
+	return Term{Ref: PointRef{Model: model, Instance: instance, Point: point}, Sign: -1}
+}
+
+// HybridMPPTLayout is the layout of hybrid inverters that report the battery
+// as inputs of the MPPT model: models 103, 120, 124 and 160, with model 160
+// inputs 1-2 the PV strings, 3 battery charge and 4 battery discharge.
+//
+// Model 103 DCW is deliberately unused: on this layout it is net DC into the
+// AC stage, not PV power.
+func HybridMPPTLayout() Layout {
+	return Layout{
+		Name:          "hybrid-mppt",
+		PVW:           []Term{plus(160, 1, "DCW"), plus(160, 2, "DCW")},
+		BatteryW:      []Term{plus(160, 4, "DCW"), minus(160, 3, "DCW")},
+		LoadW:         []Term{plus(103, 0, "W")},
+		SoCPct:        []Term{plus(124, 0, "ChaState")},
+		ReservePct:    []Term{plus(124, 0, "MinRsvPct")},
+		RatedACW:      []Term{plus(120, 0, "WRtg")},
+		CapacityWh:    []Term{plus(120, 0, "WHRtg")},
+		MaxChargeW:    []Term{plus(120, 0, "MaxChaRte")},
+		MaxDischargeW: []Term{plus(120, 0, "MaxDisChaRte")},
+		BatteryState:  PointRef{Model: 124, Point: "ChaSt"},
+	}
+}
+
+// Reading builds a site.Reading from a decoded device. Every point a term
+// names must be present and valid. Reading.Time is left zero.
+func (l Layout) Reading(dev *Device) (site.Reading, error) {
+	if dev == nil {
+		return site.Reading{}, errors.New("sunspec: nil device")
+	}
+	var r site.Reading
+	fields := []struct {
+		dst   *float64
+		terms []Term
+	}{
+		{dst: &r.PVW, terms: l.PVW},
+		{dst: &r.BatteryW, terms: l.BatteryW},
+		{dst: &r.LoadW, terms: l.LoadW},
+		{dst: &r.SoCPct, terms: l.SoCPct},
+		{dst: &r.ReservePct, terms: l.ReservePct},
+		{dst: &r.RatedACW, terms: l.RatedACW},
+		{dst: &r.CapacityWh, terms: l.CapacityWh},
+		{dst: &r.MaxChargeW, terms: l.MaxChargeW},
+		{dst: &r.MaxDischargeW, terms: l.MaxDischargeW},
+	}
+	for _, f := range fields {
+		for _, t := range f.terms {
+			p, err := lookupPoint(dev, t.Ref)
+			if err != nil {
+				return site.Reading{}, err
+			}
+			*f.dst += t.Sign * p.Value
+		}
+	}
+	if l.BatteryState.Point != "" {
+		if p, err := lookupPoint(dev, l.BatteryState); err == nil {
+			r.BatteryState = batteryState(p.Raw)
+		}
+	}
+	return r, nil
+}
+
+// lookupPoint finds a point and requires it to hold a usable value.
+func lookupPoint(dev *Device, ref PointRef) (*Point, error) {
+	m := dev.Model(ref.Model)
+	if m == nil {
+		return nil, fmt.Errorf("sunspec: model %d not found", ref.Model)
+	}
+	g := m.Group
+	if ref.Instance > 0 {
+		if ref.Instance > len(m.Groups) {
+			return nil, fmt.Errorf("sunspec: model %d has %d instances, need %d", ref.Model, len(m.Groups), ref.Instance)
+		}
+		g = m.Groups[ref.Instance-1]
+	}
+	p := g.Point(ref.Point)
+	if p == nil || !p.Valid() {
+		return nil, fmt.Errorf("sunspec: %s missing or invalid", ref)
+	}
+	return p, nil
+}
+
+// batteryState maps the SunSpec ChaSt enumeration to site.BatteryState.
+func batteryState(chaSt int64) site.BatteryState {
+	switch chaSt {
+	case 1:
+		return site.BatteryOff
+	case 2:
+		return site.BatteryEmpty
+	case 3:
+		return site.BatteryDischarging
+	case 4:
+		return site.BatteryCharging
+	case 5:
+		return site.BatteryFull
+	case 6:
+		return site.BatteryHolding
+	case 7:
+		return site.BatteryTesting
+	default:
+		return 0
+	}
+}
+
+// FromDevice builds a site.Reading from a decoded device using
+// HybridMPPTLayout.
+func FromDevice(dev *Device) (site.Reading, error) {
+	return HybridMPPTLayout().Reading(dev)
+}
+
 // SiteReader implements site.Reader for a SunSpec hybrid inverter.
 type SiteReader struct {
-	r Reader
+	r      Reader
+	layout Layout
+	now    func() time.Time
 }
 
-// NewSiteReader wraps a SunSpec Reader (such as *Client) as a site.Reader.
+// NewSiteReader wraps a SunSpec Reader (such as *Client) as a site.Reader
+// using HybridMPPTLayout.
 func NewSiteReader(r Reader) *SiteReader {
-	return &SiteReader{r: r}
+	return NewSiteReaderWithLayout(r, HybridMPPTLayout())
 }
 
-// Read scans the SunSpec device and extracts a normalized site.Reading.
-func (s *SiteReader) Read(_ context.Context) (site.Reading, error) {
+// NewSiteReaderWithLayout is NewSiteReader for another register layout.
+func NewSiteReaderWithLayout(r Reader, l Layout) *SiteReader {
+	return &SiteReader{r: r, layout: l, now: time.Now}
+}
+
+// Read scans the SunSpec device and extracts a normalized site.Reading,
+// stamped with the time of the read.
+func (s *SiteReader) Read(ctx context.Context) (site.Reading, error) {
+	if err := ctx.Err(); err != nil {
+		return site.Reading{}, err
+	}
 	dev, err := ReadDevice(s.r)
 	if err != nil {
 		return site.Reading{}, err
 	}
-	return FromDevice(dev)
-}
-
-// FromDevice extracts a site.Reading from a decoded Fronius GEN24-style
-// SunSpec device (models 103, 120, 124, and 160).
-func FromDevice(dev *Device) (site.Reading, error) {
-	if dev == nil {
-		return site.Reading{}, fmt.Errorf("sunspec: nil device")
-	}
-
-	m103, err := requireModel(dev, 103)
+	reading, err := s.layout.Reading(dev)
 	if err != nil {
 		return site.Reading{}, err
 	}
-	m120, err := requireModel(dev, 120)
-	if err != nil {
-		return site.Reading{}, err
-	}
-	m124, err := requireModel(dev, 124)
-	if err != nil {
-		return site.Reading{}, err
-	}
-	m160, err := requireModel(dev, 160)
-	if err != nil {
-		return site.Reading{}, err
-	}
-
-	loadW, err := requirePoint(m103.Group, 103, "W")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	ratedACW, err := requirePoint(m120.Group, 120, "WRtg")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	capacityWh, err := requirePoint(m120.Group, 120, "WHRtg")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	maxChargeW, err := requirePoint(m120.Group, 120, "MaxChaRte")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	maxDischargeW, err := requirePoint(m120.Group, 120, "MaxDisChaRte")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	socPct, err := requirePoint(m124.Group, 124, "ChaState")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	reservePct, err := requirePoint(m124.Group, 124, "MinRsvPct")
-	if err != nil {
-		return site.Reading{}, err
-	}
-
-	mods := m160.Instances("module")
-	if len(mods) < 4 {
-		return site.Reading{}, fmt.Errorf("sunspec: model 160 has %d modules, need at least 4", len(mods))
-	}
-	pv1W, err := requirePoint(mods[0], 160, "DCW")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	pv2W, err := requirePoint(mods[1], 160, "DCW")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	batChargeW, err := requirePoint(mods[2], 160, "DCW")
-	if err != nil {
-		return site.Reading{}, err
-	}
-	batDischargeW, err := requirePoint(mods[3], 160, "DCW")
-	if err != nil {
-		return site.Reading{}, err
-	}
-
-	return site.Reading{
-		PVW:           pv1W + pv2W,
-		BatteryW:      batDischargeW - batChargeW,
-		LoadW:         loadW,
-		SoCPct:        socPct,
-		ReservePct:    reservePct,
-		RatedACW:      ratedACW,
-		CapacityWh:    capacityWh,
-		MaxChargeW:    maxChargeW,
-		MaxDischargeW: maxDischargeW,
-	}, nil
-}
-
-func requireModel(dev *Device, id int) (*Model, error) {
-	m := dev.Model(id)
-	if m == nil {
-		return nil, fmt.Errorf("sunspec: model %d not found", id)
-	}
-	return m, nil
-}
-
-func requirePoint(g *Group, modelID int, name string) (float64, error) {
-	p := g.Point(name)
-	if p == nil || !p.Valid() {
-		return 0, fmt.Errorf("sunspec: model %d point %s missing or invalid", modelID, name)
-	}
-	return p.Value, nil
+	reading.Time = s.now()
+	return reading, nil
 }

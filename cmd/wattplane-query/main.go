@@ -14,13 +14,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"math"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -41,12 +44,22 @@ type row struct {
 }
 
 func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx)
+	stop()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "wattplane-query:", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) (err error) {
 	var (
 		addr     = flag.String("addr", "localhost:5020", "comma-separated Modbus TCP address(es) of SunSpec device(s)")
-		unit    = flag.Uint("unit", 1, "Modbus unit ID")
-		timeout = flag.Duration("timeout", 3*time.Second, "request timeout")
-		models  = flag.String("model", "", "comma-separated model IDs to show (default: all)")
-		points  = flag.String("point", "", "comma-separated point names to show, case-insensitive (default: all)")
+		unit     = flag.Uint("unit", 1, "Modbus unit ID")
+		timeout  = flag.Duration("timeout", 3*time.Second, "request timeout")
+		models   = flag.String("model", "", "comma-separated model IDs to show (default: all)")
+		points   = flag.String("point", "", "comma-separated point names to show, case-insensitive (default: all)")
 		all      = flag.Bool("all", false, "also show points that are not implemented")
 		siteMode = flag.Bool("site", false, "show off-grid site summary instead of raw points")
 		asJSON   = flag.Bool("json", false, "print JSON")
@@ -55,101 +68,132 @@ func main() {
 	flag.Parse()
 
 	if *unit > 247 {
-		fail(fmt.Errorf("unit ID must be 0-247"))
+		return fmt.Errorf("unit ID %d: must be 0-247", *unit)
 	}
 	modelSet, err := parseIDs(*models)
 	if err != nil {
-		fail(err)
+		return err
 	}
-	pointSet := map[string]bool{}
-	for _, p := range strings.Split(*points, ",") {
-		if p = strings.TrimSpace(p); p != "" {
-			pointSet[strings.ToLower(p)] = true
-		}
+	pointSet := make(map[string]bool)
+	for _, p := range splitList(*points) {
+		pointSet[strings.ToLower(p)] = true
 	}
-
-	var addrs []string
-	for _, a := range strings.Split(*addr, ",") {
-		if a = strings.TrimSpace(a); a != "" {
-			addrs = append(addrs, a)
-		}
-	}
+	addrs := splitList(*addr)
 	if len(addrs) == 0 {
-		fail(fmt.Errorf("at least one -addr is required"))
+		return errors.New("at least one -addr is required")
 	}
 	if len(addrs) > 1 && !*siteMode {
-		fail(fmt.Errorf("multiple -addr values require -site mode"))
+		return errors.New("multiple -addr values require -site mode")
 	}
 
-	var readers []site.Reader
-	var clients []*sunspec.Client
+	clients := make([]*sunspec.Client, 0, len(addrs))
+	defer func() {
+		for _, c := range clients {
+			err = errors.Join(err, c.Close())
+		}
+	}()
+	readers := make([]site.Reader, 0, len(addrs))
 	for _, a := range addrs {
 		c, err := sunspec.Dial(a, uint8(*unit), *timeout)
 		if err != nil {
-			fail(fmt.Errorf("connecting to %s: %w", a, err))
+			return fmt.Errorf("connect to %s: %w", a, err)
 		}
 		clients = append(clients, c)
 		readers = append(readers, sunspec.NewSiteReader(c))
 	}
-	defer func() {
-		for _, c := range clients {
-			c.Close()
-		}
-	}()
 
+	q := query{
+		clients:  clients,
+		readers:  readers,
+		models:   modelSet,
+		points:   pointSet,
+		all:      *all,
+		siteMode: *siteMode,
+		asJSON:   *asJSON,
+		pretty:   *watch == 0,
+	}
 	for {
-		if *siteMode && len(readers) > 1 {
-			mr, err := site.NewMultiReader(readers...)
-			if err != nil {
-				fail(err)
-			}
-			sup, err := mr.ReadAll(context.Background())
-			if err != nil {
-				fail(err)
-			}
-			if *asJSON {
-				writeJSON(os.Stdout, *watch == 0, sup)
-			} else {
-				printSupplyTable(os.Stdout, sup)
-			}
-		} else if *siteMode {
-			r, err := readers[0].Read(context.Background())
-			if err != nil {
-				fail(err)
-			}
-			if *asJSON {
-				writeJSON(os.Stdout, *watch == 0, toSiteJSON(r))
-			} else {
-				printSiteTable(os.Stdout, r)
-			}
-		} else {
-			dev, err := sunspec.ReadDevice(clients[0])
-			if err != nil {
-				fail(err)
-			}
-			rows := collect(dev, modelSet, pointSet, *all)
-			if *asJSON {
-				writeJSON(os.Stdout, *watch == 0, rows)
-			} else {
-				printTable(os.Stdout, dev, rows)
-			}
+		if err := q.once(ctx, os.Stdout); err != nil {
+			return err
 		}
 		if *watch == 0 {
-			return
+			return nil
 		}
-		time.Sleep(*watch)
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(*watch):
+		}
 		if !*asJSON {
 			fmt.Println()
 		}
 	}
 }
 
-func parseIDs(s string) (map[int]bool, error) {
-	set := map[int]bool{}
-	for _, f := range strings.Split(s, ",") {
-		if f = strings.TrimSpace(f); f == "" {
-			continue
+// query is one configured read of the device(s).
+type query struct {
+	clients  []*sunspec.Client
+	readers  []site.Reader
+	models   map[int]bool
+	points   map[string]bool
+	all      bool
+	siteMode bool
+	asJSON   bool
+	pretty   bool
+}
+
+// once reads the device(s) and prints the result to w.
+func (q query) once(ctx context.Context, w io.Writer) error {
+	switch {
+	case q.siteMode && len(q.readers) > 1:
+		mr, err := site.NewMultiReader(q.readers...)
+		if err != nil {
+			return err
 		}
+		sup, err := mr.ReadAll(ctx)
+		if err != nil {
+			return err
+		}
+		if q.asJSON {
+			return writeJSON(w, q.pretty, sup)
+		}
+		return printSupplyTable(w, sup)
+	case q.siteMode:
+		r, err := q.readers[0].Read(ctx)
+		if err != nil {
+			return err
+		}
+		if q.asJSON {
+			return writeJSON(w, q.pretty, toSiteJSON(r))
+		}
+		return printSiteTable(w, r)
+	default:
+		dev, err := sunspec.ReadDevice(q.clients[0])
+		if err != nil {
+			return err
+		}
+		rows := collect(dev, q.models, q.points, q.all)
+		if q.asJSON {
+			return writeJSON(w, q.pretty, rows)
+		}
+		return printTable(w, dev, rows)
+	}
+}
+
+// splitList splits a comma-separated flag value, dropping empty entries.
+func splitList(s string) []string {
+	var out []string
+	for _, f := range strings.Split(s, ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+func parseIDs(s string) (map[int]bool, error) {
+	set := make(map[int]bool)
+	for _, f := range splitList(s) {
 		id, err := strconv.Atoi(f)
 		if err != nil {
 			return nil, fmt.Errorf("bad model ID %q", f)
@@ -203,8 +247,8 @@ func toRow(model, inst int, p *sunspec.Point) row {
 	return r
 }
 
-func printTable(w io.Writer, dev *sunspec.Device, rows []row) {
-	var hdr []string
+func printTable(w io.Writer, dev *sunspec.Device, rows []row) error {
+	hdr := make([]string, 0, len(dev.Models))
 	for _, m := range dev.Models {
 		name := m.Name
 		if name == "" {
@@ -212,10 +256,13 @@ func printTable(w io.Writer, dev *sunspec.Device, rows []row) {
 		}
 		hdr = append(hdr, fmt.Sprintf("%d %s @%d", m.ID, name, m.Addr))
 	}
-	fmt.Fprintf(w, "SunSpec base %d, models: %s\n\n", dev.Base, strings.Join(hdr, ", "))
+	if _, err := fmt.Fprintf(w, "SunSpec base %d, models: %s\n\n", dev.Base, strings.Join(hdr, ", ")); err != nil {
+		return err
+	}
 
+	// tabwriter buffers: write errors surface at Flush.
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "MODEL\tINST\tPOINT\tADDR\tTYPE\tRAW\tVALUE\tUNITS")
+	_, _ = fmt.Fprintln(tw, "MODEL\tINST\tPOINT\tADDR\tTYPE\tRAW\tVALUE\tUNITS")
 	for _, r := range rows {
 		inst, raw, val := "", "", "-"
 		if r.Instance > 0 {
@@ -232,22 +279,18 @@ func printTable(w io.Writer, dev *sunspec.Device, rows []row) {
 				val = strconv.FormatFloat(v, 'f', -1, 64)
 			}
 		}
-		fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", r.Model, inst, r.Point, r.Addr, r.Type, raw, val, r.Units)
+		_, _ = fmt.Fprintf(tw, "%d\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n",
+			r.Model, inst, r.Point, r.Addr, r.Type, raw, val, r.Units)
 	}
-	tw.Flush()
+	return tw.Flush()
 }
 
-func writeJSON(w io.Writer, pretty bool, v any) {
+func writeJSON(w io.Writer, pretty bool, v any) error {
 	enc := json.NewEncoder(w)
 	if pretty {
 		enc.SetIndent("", "  ")
 	}
-	enc.Encode(v)
-}
-
-func fail(err error) {
-	fmt.Fprintln(os.Stderr, "wattplane-query:", err)
-	os.Exit(1)
+	return enc.Encode(v)
 }
 
 type siteSummary struct {
@@ -270,22 +313,23 @@ func toSiteJSON(r site.Reading) siteSummary {
 	return s
 }
 
-func printSiteTable(w io.Writer, r site.Reading) {
+func printSiteTable(w io.Writer, r site.Reading) error {
 	hrs := "-"
 	if h, ok := r.HoursAtThisLoad(); ok {
-		hrs = fmt.Sprintf("%.2f", h)
+		hrs = strconv.FormatFloat(h, 'f', 2, 64)
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "PV_W\tBATTERY_W\tLOAD_W\tSOC_PCT\tRESERVE_PCT\tUSABLE_WH\tAVAILABLE_W\tHOURS_AT_LOAD")
-	fmt.Fprintf(tw, "%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\t%.0f\t%s\n",
-		r.PVW, r.BatteryW, r.LoadW, r.SoCPct, r.ReservePct, r.UsableWhAboveReserve(), r.AvailableNowW(), hrs)
-	tw.Flush()
+	_, _ = fmt.Fprintln(tw, "PV_W\tBATTERY_W\tLOAD_W\tSOC_PCT\tRESERVE_PCT\tBATTERY\tUSABLE_WH\tAVAILABLE_W\tHOURS_AT_LOAD")
+	_, _ = fmt.Fprintf(tw, "%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%s\t%.0f\t%.0f\t%s\n",
+		r.PVW, r.BatteryW, r.LoadW, r.SoCPct, r.ReservePct, r.BatteryState,
+		r.UsableWhAboveReserve(), r.AvailableNowW(), hrs)
+	return tw.Flush()
 }
 
-func printSupplyTable(w io.Writer, s site.Supply) {
+func printSupplyTable(w io.Writer, s site.Supply) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(tw, "INVERTERS\tPV_W\tBATTERY_W\tLOAD_W\tMIN_SOC_PCT\tRESERVE_PCT\tAVAILABLE_W")
-	fmt.Fprintf(tw, "%d\t%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\n",
+	_, _ = fmt.Fprintln(tw, "INVERTERS\tPV_W\tBATTERY_W\tLOAD_W\tMIN_SOC_PCT\tRESERVE_PCT\tAVAILABLE_W")
+	_, _ = fmt.Fprintf(tw, "%d\t%.0f\t%.0f\t%.0f\t%.1f\t%.1f\t%.0f\n",
 		len(s.Inverters),
 		float64(s.PVMW)/1000.0,
 		float64(s.BatteryMW)/1000.0,
@@ -294,5 +338,5 @@ func printSupplyTable(w io.Writer, s site.Supply) {
 		s.MaxReservePct,
 		float64(s.AvailableNowMW)/1000.0,
 	)
-	tw.Flush()
+	return tw.Flush()
 }

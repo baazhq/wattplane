@@ -33,7 +33,7 @@ func TestPlanProportionalHeterogeneousCluster(t *testing.T) {
 		t.Fatalf("got %d decisions, want 6", len(decs))
 	}
 
-	byUUID := map[string]inventory.Decision{}
+	byUUID := make(map[string]inventory.Decision)
 	for _, d := range decs {
 		byUUID[d.GPUUUID] = d
 		if d.Reason != "supply_follow" {

@@ -9,6 +9,8 @@ import (
 	"github.com/simonvetter/modbus"
 )
 
+var _ Reader = (*Client)(nil)
+
 // Client reads a SunSpec device over Modbus TCP. It only reads.
 type Client struct {
 	mc *modbus.ModbusClient

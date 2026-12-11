@@ -14,13 +14,16 @@ type Reader interface {
 // MaxRegistersPerRead is the most registers one Modbus read may return.
 const MaxRegistersPerRead = 125
 
-// Bases are the addresses where a SunSpec map may start, in the order tried.
-var Bases = []uint16{40000, 0, 50000}
+const (
+	// "SunS": the two registers at the start of a SunSpec map.
+	_markerHi = 0x5375
+	_markerLo = 0x6E53
+	// ID of the block that ends the model chain.
+	_endID = 0xFFFF
+)
 
-// Marker is "SunS", the two registers at the start of a SunSpec map.
-var Marker = [2]uint16{0x5375, 0x6E53}
-
-const endID = 0xFFFF
+// baseAddresses are where a SunSpec map may start, in the order tried.
+func baseAddresses() []uint16 { return []uint16{40000, 0, 50000} }
 
 // ErrNoSunSpec means no base address held the SunSpec marker.
 var ErrNoSunSpec = errors.New("sunspec: no SunS marker at any base address")
@@ -37,9 +40,9 @@ type Location struct {
 func Scan(r Reader) (uint16, []Location, error) {
 	base, ok := uint16(0), false
 	var tried []string
-	for _, b := range Bases {
+	for _, b := range baseAddresses() {
 		w, err := r.ReadHoldingRegisters(b, 2)
-		if err == nil && len(w) == 2 && w[0] == Marker[0] && w[1] == Marker[1] {
+		if err == nil && len(w) == 2 && w[0] == _markerHi && w[1] == _markerLo {
 			base, ok = b, true
 			break
 		}
@@ -67,7 +70,7 @@ func Scan(r Reader) (uint16, []Location, error) {
 		if len(w) != 2 {
 			return base, locs, fmt.Errorf("sunspec: model header at %d: got %d registers", addr, len(w))
 		}
-		if w[0] == endID {
+		if w[0] == _endID {
 			return base, locs, nil
 		}
 		locs = append(locs, Location{ID: int(w[0]), Addr: uint16(addr), Length: int(w[1])})

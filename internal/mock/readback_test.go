@@ -1,6 +1,7 @@
 package mock_test
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"net"
@@ -14,11 +15,11 @@ import (
 	"github.com/baazhq/wattplane/internal/mock"
 )
 
-const dataFile = "../../testdata/wattplane-sunspec-mock.yaml"
+const _dataFile = "../../testdata/wattplane-sunspec-mock.yaml"
 
 func loadData(t *testing.T) *mock.Data {
 	t.Helper()
-	d, err := mock.Load(dataFile)
+	d, err := mock.Load(_dataFile)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +46,7 @@ func startMock(t *testing.T, d *mock.Data, scenario string) (*mock.Server, *suns
 	if err := srv.Start(addr); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(srv.Stop)
+	t.Cleanup(func() { srv.Stop() })
 	c, err := sunspec.Dial(addr, d.HowToServe.UnitID, 2*time.Second)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +71,7 @@ func find(dev *sunspec.Device, ps mock.PointSpec) (*sunspec.Point, error) {
 	}
 	p := g.Point(ps.Point)
 	if p == nil {
-		return nil, fmt.Errorf("point not decoded")
+		return nil, errors.New("point not decoded")
 	}
 	return p, nil
 }
@@ -144,7 +145,7 @@ func TestReadBack(t *testing.T) {
 				t.Errorf("layout %v, want %v", gotLayout, wantLayout)
 			}
 
-			listed := map[uint16]bool{}
+			listed := make(map[uint16]bool)
 			for _, ps := range append(append([]mock.PointSpec{}, d.StaticPoints...), sc.Points...) {
 				listed[ps.Addr] = true
 				p, err := find(dev, ps)

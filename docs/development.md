@@ -1,0 +1,61 @@
+# Development
+
+## Requirements
+
+- Go 1.22 or later
+- `make`
+- [golangci-lint](https://golangci-lint.run/docs/welcome/install/) v2, for `make lint` and `make fmt`
+
+No inverter and no GPU are needed. Everything runs against mocks.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `make build` | Builds every program into `bin/` |
+| `make test` | Runs all tests |
+| `make lint` | Runs the linters in `.golangci.yml` |
+| `make fmt` | Formats code and sorts imports |
+| `make sim` | Builds and starts the mock inverter |
+| `make controller` | Builds and starts the controller against the mock cluster |
+
+Run `make test lint` before every commit. Both must pass.
+
+## Tests
+
+- **`internal/mock`** starts the mock inverter on a real TCP port and reads every scenario back over Modbus: 608 scenario values, plus a check that nothing else decodes as a real value.
+- **`internal/driver/sunspec`** tests the scanner, read splitting and decoding against in-memory registers, and the site reading against all 8 scenarios over Modbus.
+- **`internal/site`** tests multi-inverter aggregation.
+- **`internal/decision`** tests the per-GPU allocation, the stale fallbacks and the raise limits.
+- **`internal/controller`** tests the control loop end to end against a mock inventory.
+
+The mock data in `testdata/` is the source of truth for expected values. Don't hard-code a register address or an expected number that the data file already holds.
+
+## Conventions
+
+We follow the [Uber Go Style Guide](https://github.com/uber-go/guide/blob/master/style.md). The points that come up most in this code:
+
+- **Exit once, in `main`.** Each program's `main` calls `run() error` and is the only place that calls `os.Exit`. Nothing else exits or calls `log.Fatal`.
+- **No panics** outside start-up checks of data built into the binary (the embedded SunSpec definitions).
+- **Handle every error once.** Return it with context (`fmt.Errorf("read model %d: %w", id, err)`) or log it, not both. Use `errors.New` for fixed messages. Don't start messages with "failed to".
+- **No mutable globals.** Unexported package-level names start with `_` (`_defs`, `_endID`). Error values are the exception: `ErrNoSunSpec`.
+- **Check interface compliance at compile time:** `var _ site.Reader = (*SiteReader)(nil)`.
+- **Don't leak goroutines.** Every goroutine stops on a context and is waited for.
+- **Enums start at 1,** so the zero value means "not set" (`site.BatteryState`).
+- **Use `time.Time` and `time.Duration`** for times, never bare integers.
+- **Imports in two groups:** standard library, then everything else. `make fmt` does this.
+- **Table-driven tests** where cases share a shape.
+
+Project rules on top of the guide:
+
+- **Milliwatts and millijoules inside the code,** matching NVML. Convert to watts only for display.
+- **Read-only towards the energy side.** Nothing writes to an inverter or battery.
+- **Keep it generic.** No customer or site names in code, comments, commit messages, test data or docs.
+- **Few dependencies.** Add one only when the standard library can't reasonably do the job.
+- **Small commits,** one logical change each.
+
+## Adding an inverter layout
+
+Inverter families lay out SunSpec differently. The mapping from SunSpec points to a site reading is a table, `sunspec.Layout`, in `internal/driver/sunspec/site_driver.go`. To support another family, add a function that returns a new `Layout` and pass it to `NewSiteReaderWithLayout`. No decoding code changes.
+
+A device that doesn't speak SunSpec gets its own package under `internal/driver/` that implements `site.Reader`.

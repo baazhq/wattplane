@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-	"sync"
 )
 
 // The official model definitions from github.com/sunspec/models (Apache-2.0).
 //
 //go:embed models/model_*.json
-var modelFS embed.FS
+var _modelFS embed.FS
+
+// _defs holds the embedded definitions by model ID. They are part of the
+// binary, so a definition that does not parse is a build defect: loading
+// panics at start-up, like template.Must.
+var _defs = mustLoadDefs()
 
 // ModelDef is one SunSpec model definition.
 type ModelDef struct {
@@ -51,6 +55,7 @@ type Count struct {
 	IsSet bool
 }
 
+// UnmarshalJSON accepts a number, a numeric string or a point name.
 func (c *Count) UnmarshalJSON(b []byte) error {
 	c.IsSet = true
 	var s string
@@ -73,6 +78,7 @@ type SFRef struct {
 	IsSet bool
 }
 
+// UnmarshalJSON accepts a point name or a constant exponent.
 func (s *SFRef) UnmarshalJSON(b []byte) error {
 	s.IsSet = true
 	var name string
@@ -87,49 +93,44 @@ func (s *SFRef) UnmarshalJSON(b []byte) error {
 	return json.Unmarshal(b, &s.Const)
 }
 
-var (
-	defsOnce sync.Once
-	defs     map[int]*ModelDef
-	defsErr  error
-)
-
-func loadDefs() {
-	defs = map[int]*ModelDef{}
-	entries, err := modelFS.ReadDir("models")
+func mustLoadDefs() map[int]*ModelDef {
+	defs, err := loadDefs()
 	if err != nil {
-		defsErr = err
-		return
+		panic("sunspec: embedded model definitions: " + err.Error())
 	}
+	return defs
+}
+
+func loadDefs() (map[int]*ModelDef, error) {
+	entries, err := _modelFS.ReadDir("models")
+	if err != nil {
+		return nil, err
+	}
+	defs := make(map[int]*ModelDef, len(entries))
 	for _, e := range entries {
-		b, err := modelFS.ReadFile("models/" + e.Name())
+		b, err := _modelFS.ReadFile("models/" + e.Name())
 		if err != nil {
-			defsErr = err
-			return
+			return nil, err
 		}
 		var d ModelDef
 		if err := json.Unmarshal(b, &d); err != nil {
-			defsErr = fmt.Errorf("%s: %w", e.Name(), err)
-			return
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
 		}
 		defs[d.ID] = &d
 	}
+	return defs, nil
 }
 
 // Def returns the embedded definition for a model ID.
 func Def(id int) (*ModelDef, bool) {
-	defsOnce.Do(loadDefs)
-	if defsErr != nil {
-		panic("sunspec: embedded model definitions are broken: " + defsErr.Error())
-	}
-	d, ok := defs[id]
+	d, ok := _defs[id]
 	return d, ok
 }
 
 // KnownModels lists the IDs of the embedded definitions.
 func KnownModels() []int {
-	defsOnce.Do(loadDefs)
-	ids := make([]int, 0, len(defs))
-	for id := range defs {
+	ids := make([]int, 0, len(_defs))
+	for id := range _defs {
 		ids = append(ids, id)
 	}
 	sort.Ints(ids)

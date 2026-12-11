@@ -1,0 +1,43 @@
+# Roadmap
+
+We build one use case at a time. Each step ends with something that runs and can be checked, and the next step starts only after that check passes.
+
+Use case numbers (1.1, 2.2 and so on) are the ones in the product vision.
+
+## Milestone 1: simulated site
+
+Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake GPUs and the mock inverter.
+
+| Step | Use case | What gets built | Done when |
+|---|---|---|---|
+| 0 | Foundation: discovery and inventory | Node agent with fake GPUs. Inventory manager on Postgres. Controller stores supply readings and decisions. Setup script for a local cluster | After setup, every fake GPU is in Postgres. With the simulator and controller running, switching a scenario leaves readings and decisions in Postgres |
+| 1 | 1.1 GPU power follows the supply | The agent applies each GPU's limit and reports what the GPU enforces. Limits carry an expiry time | Switching scenarios changes the enforced limit of every fake GPU, with no overdraw |
+| 2 | 2.2 Safe floor when readings stop | Controller falls back when the inverter stops answering. Agent falls back when its limits expire | Cutting the inverter link, or stopping the controller, drops every GPU to its safe limit within 15 seconds |
+| 3 | 3.2 Record of every power decision | Each decision links to the supply reading that caused it. A query lists decisions by GPU and time | Every limit change in a test run can be traced to a reading |
+| 4 | 1.4 More GPUs on one connection | A site ceiling (inverter rating or breaker size) caps the total | The total never passes the ceiling, whatever the supply |
+| 5 | 2.1 Graceful step-down on low battery | Limits step down as the battery nears its reserve | A replayed night shows limits falling in stages before the reserve |
+| 6 | 3.1 Energy per GPU | Energy counters per GPU, stored over time | Energy per GPU for a run matches the sum of its readings |
+| 7 | Replayed day and site view | The mock replays a recorded day. A console shows the site | A replayed day and night drives every limit with no overdraw |
+
+**Already built before step 0:** the mock inverter, the SunSpec reader, multi-inverter aggregation and the decision maths for 1.1, run against an in-memory inventory.
+
+### Step 0 in detail
+
+This is the current step.
+
+1. Housekeeping: docs, lint, code conventions.
+2. Design: the gRPC messages and the Postgres tables. Reviewed before any service is built on them.
+3. Inventory manager: gRPC service, Postgres, migrations.
+4. Node agent: fake GPU backend, discovery, register and report.
+5. Site controller: use the inventory manager in place of the mock; store readings and decisions.
+6. Container image, Kubernetes manifests, setup script.
+
+## Later milestones
+
+| Milestone | Use cases |
+|---|---|
+| 2 Pilot site | A reader for the pilot site's inverters, real GPUs, 1.2 spare solar, 2.3 capping for heat, 3.3 savings checked by a meter, the limit helper |
+| 3 Fleet | Fleet view across sites, 3.1 energy per job and tenant, 2.1 jobs saved and nodes drained, 2.4 replicas moved on power loss |
+| 4 Efficiency and health | 1.3 allowed slowdown per workload, 3.1 energy per token, 1.5 power moved to busy GPUs, 4.1 to 4.5 health checks |
+
+No milestone is dated.
