@@ -11,7 +11,9 @@ It only reads the energy side. Its only writes are GPU power limits.
 - a SunSpec reader and query client (`wattplane-query`)
 - the site controller's decision loop (`wattplane-controller`) against a mock inventory
 
-Next: the node agent, the inventory manager on Postgres, and a local Kubernetes setup. See the [roadmap](docs/roadmap.md).
+- the inventory manager (`wattplane-inventory-manager`): the gRPC API on Postgres
+
+Next: the node agent, the controller on the inventory manager, and a local Kubernetes setup. See the [roadmap](docs/roadmap.md).
 
 **Site assumption: off-grid.** Solar and a battery feed a hybrid inverter, and the inverter feeds the GPU nodes. There is no grid. The register map follows the SunSpec layout as used by Fronius GEN24-style hybrid inverters.
 

@@ -41,7 +41,7 @@ flowchart TB
 | `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
 | `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters, aggregates the supply, decides a limit per GPU | Built, against a mock inventory |
 | `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Planned |
-| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Planned |
+| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; nothing calls it yet |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
 
 `wattplane-query` is a command-line client for people, not a service: it reads a SunSpec device and prints its points or a site summary.

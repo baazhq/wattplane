@@ -1,9 +1,11 @@
 # Inventory manager: API and database design
 
-**Status: for review.** Nothing is built on this yet. The files under review:
+**Status: built.** `wattplane-inventory-manager` implements this design. The node agent and the site controller do not call it yet.
 
 - `proto/wattplane/inventory/v1/*.proto`: the gRPC API
+- `gen/wattplane/inventory/v1/`: the Go code generated from it (`make proto`)
 - `internal/inventorymanager/postgres/migrations/0001_init.sql`: the Postgres schema
+- `internal/inventorymanager/`: the service; `internal/inventorymanager/postgres/`: its SQL
 
 The inventory manager is the only service that connects to Postgres. Every other service calls its gRPC API.
 
@@ -33,6 +35,7 @@ erDiagram
 
     nodes {
         bigint id PK
+        text cluster UK
         text name UK
         jsonb labels
         bigint base_power_mw
@@ -74,6 +77,7 @@ erDiagram
         bigint id PK
         timestamptz decided_at
         text gpu_uuid FK
+        text cluster
         text node_name
         bigint old_limit_mw
         bigint new_limit_mw
@@ -107,11 +111,17 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 
 **GPU identity is the NVML UUID.** It is unique across sites and survives a reboot. A GPU that moves to another node keeps its row and its history.
 
+**A node is identified by its cluster name and its node name.** A node name is unique only within one Kubernetes cluster, and a site may run more than one. The agent is configured with its cluster's name and sends it in `RegisterNode` and `ReportSamples`. Each decision copies the cluster and node name, and `ListDecisions` filters on either.
+
 **Node status is computed, not stored.** A node is `stale` when `last_seen_at` is older than the stale window (default 5 seconds). A stored status would go wrong the moment the agent that should update it dies.
 
-**A GPU that disappears is marked, not deleted.** If a node registers without a GPU it had before, `removed_at` is set. Its decisions stay readable. It comes back if the GPU returns.
+**A GPU that disappears is marked, not deleted.** If a node registers without a GPU it had before, `removed_at` is set. Its decisions stay readable. It comes back if the GPU returns. `ListNodes` returns removed GPUs on request, with the time they were removed.
+
+**An agent that is out of step is told to register.** `ReportSamples` answers `register_required` when it does not know the node, or when a sample is for a GPU that is not a present GPU of that node. Such a sample is dropped; the node's other samples are stored.
 
 **Only the latest GPU reading is kept.** `ReportSamples` overwrites the reading columns. A history of GPU readings comes with use case 3.1 (energy per GPU), as its own table.
+
+**Every tick's supply reading is kept.** At one reading every 2 seconds, a site writes about 43,000 `supply_readings` rows a day. Each tick is a row, so a gap in the rows shows when the controller was not running. A retention period will be added later.
 
 **A failed supply read is also a row.** It has `error` set and no numbers; a check constraint enforces one or the other. This way a "supply went stale" fallback has a recorded cause.
 
@@ -123,7 +133,11 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 
 **Limits reach the agent in the `ReportSamples` response.** The agent already calls every few seconds, so no second connection or stream is needed. A limit takes at most one report interval to arrive.
 
-**Limits expire.** The response says how long the limits stay valid (`limits_valid_for`), counted from when the agent receives it. Each `RecordSupplyReading` renews them through `control_state.controller_seen_at`. If the controller stops, the validity runs down to zero and agents fall to the safe limit. If the agent cannot reach the inventory manager, its last validity runs out the same way. A duration is used, not a timestamp, so node clocks need not agree.
+**Limits expire.** The response says how long the limits stay valid (`limits_valid_for`), counted from when the agent receives it. Each `RecordSupplyReading` renews them, a failed read included, through `control_state.controller_seen_at`. If the controller stops, the validity runs down to zero and agents fall to the safe limit. If the agent cannot reach the inventory manager, its last validity runs out the same way. A duration is used, not a timestamp, so node clocks need not agree.
+
+**The inventory manager's clock stamps every row.** Times it assigns (`registered_at`, `last_seen_at`, `controller_seen_at`) and the staleness and validity sums come from one clock, not from the database's or a caller's. A request may leave `read_at`, `decided_at` or `sampled_at` unset to get that clock's time.
+
+**Lists page by position, not by offset.** A page token holds the time and id of the last row returned, so a list read while new rows arrive neither repeats nor skips a row.
 
 **No site column.** One site has one inventory manager and one database. A fleet service will collect from the sites.
 
@@ -156,12 +170,23 @@ Adding a field later is safe: protobuf and the migrations both allow it without 
 | Limit validity | 15 s | Inventory manager flag |
 | List page size | 100, at most 1000 | `QueryService` |
 
-## Open questions
+## Settled questions
 
-1. **How long do we keep supply readings?** At one reading every 2 seconds, a site writes about 43,000 `supply_readings` rows a day. The plan is to keep every tick for now and add a retention period later. The alternative is to store a row only when the supply changes.
-2. **Is the node name enough to identify a node?** It is unique within one cluster. If one site ever runs two clusters, we need a cluster name as well.
+1. **How long do we keep supply readings?** Every tick is kept. The alternative, a row only when the supply changes, was turned down. A retention period is still to come.
+2. **Is the node name enough to identify a node?** No. A node is identified by cluster name and node name.
+
+## Running it
+
+```sh
+export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane'
+bin/wattplane-inventory-manager -listen :9090
+```
+
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the three services.
 
 ## How this was checked
+
+The design, before anything was built:
 
 - `buf lint` and `buf build` pass on the proto files.
 - The schema was applied to Postgres 16.
@@ -174,3 +199,5 @@ Adding a field later is safe: protobuf and the migrations both allow it without 
   - a decision for an unknown GPU
   - a second `control_state` row
   - deleting a GPU that has decisions
+
+The service: tests in `internal/inventorymanager` start it on a new schema of a real Postgres and call every method over gRPC. See [Development](development.md#tests) for how to run them.

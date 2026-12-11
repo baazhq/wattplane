@@ -34,7 +34,8 @@ enum BatteryState {
 
 // NodeInfo is what a node agent discovers about its node. It changes rarely.
 message NodeInfo {
-  // The Kubernetes node name. Unique within a site.
+  // The Kubernetes node name. Unique within its cluster; a node is
+  // identified by cluster and name together.
   string name = 1;
   // Node labels kept for mapping and debugging. Never used in power maths.
   map<string, string> labels = 2;
@@ -45,6 +46,9 @@ message NodeInfo {
   // Everything on the node that is not a GPU: CPUs, fans, power supply.
   // Configured on the agent until a meter reading replaces it.
   int64 base_power_mw = 6;
+  // The name of the Kubernetes cluster the node is in, configured on the
+  // agent. Required. A site may run more than one cluster.
+  string cluster = 7;
 }
 
 // GpuInfo is what a node agent discovers about one GPU. It changes rarely.
@@ -97,6 +101,9 @@ message Gpu {
   // The limit the site controller last decided. Zero if none yet.
   int64 desired_limit_mw = 4;
   google.protobuf.Timestamp desired_limit_set_at = 5;
+  // When the node registered without this GPU. Unset for a GPU that is
+  // present. Only ListNodes with include_removed_gpus returns removed GPUs.
+  google.protobuf.Timestamp removed_at = 6;
 }
 
 // Node is one node as the inventory holds it, with its GPUs.
@@ -164,4 +171,7 @@ message Decision {
   bool stale = 9;
   // The supply reading that caused the decision. Zero if there was none.
   int64 supply_reading_id = 10;
+  // The cluster of the node the GPU was on. In a request, cluster and
+  // node_name may both be left empty to mean the node the GPU is on now.
+  string cluster = 11;
 }

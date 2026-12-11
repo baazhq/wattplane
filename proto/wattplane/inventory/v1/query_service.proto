@@ -54,7 +54,8 @@ message ListDecisionsRequest {
   google.protobuf.Timestamp start_time = 1;
   // Only decisions before this time. Unset means no upper bound.
   google.protobuf.Timestamp end_time = 2;
-  // Only decisions for this node. Empty means every node.
+  // Only decisions for nodes of this name. Empty means every node. Set
+  // cluster as well to pick one node when clusters share node names.
   string node_name = 3;
   // Only decisions for this GPU. Empty means every GPU.
   string gpu_uuid = 4;
@@ -63,6 +64,8 @@ message ListDecisionsRequest {
   int32 page_size = 5;
   // The next_page_token of an earlier response, to get the page after it.
   string page_token = 6;
+  // Only decisions for this cluster. Empty means every cluster.
+  string cluster = 7;
 }
 
 message ListDecisionsResponse {

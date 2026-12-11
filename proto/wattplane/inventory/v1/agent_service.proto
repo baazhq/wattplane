@@ -34,10 +34,13 @@ message RegisterNodeResponse {
 }
 
 message ReportSamplesRequest {
+  // With cluster, the node the samples are from.
   string node_name = 1;
   // When the agent took the samples, by the node's clock.
   google.protobuf.Timestamp sampled_at = 2;
   repeated GpuSample samples = 3;
+  // The node's cluster, as in NodeInfo.
+  string cluster = 4;
 }
 
 message ReportSamplesResponse {
@@ -50,6 +53,7 @@ message ReportSamplesResponse {
   // stopped renewing them.
   google.protobuf.Duration limits_valid_for = 2;
   // True if the inventory does not know this node, for example after the
-  // database was reset. The agent must call RegisterNode again.
+  // database was reset, or does not know one of the sampled GPUs on it. The
+  // agent must call RegisterNode again.
   bool register_required = 3;
 }

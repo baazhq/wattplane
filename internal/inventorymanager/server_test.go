@@ -1,0 +1,1088 @@
+package inventorymanager_test
+
+import (
+	"context"
+	"math"
+	"net"
+	"sync"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventorymanager"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres/postgrestest"
+)
+
+// _t0 is when every test's clock starts. Postgres keeps microseconds, so
+// test times carry nothing finer.
+var _t0 = time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+
+// clock is a clock tests move by hand.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// harness is an inventory manager on its own database, reached over gRPC the
+// way real callers reach it.
+type harness struct {
+	clock   *clock
+	agent   inventoryv1.AgentServiceClient
+	control inventoryv1.ControlServiceClient
+	query   inventoryv1.QueryServiceClient
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+
+	store := postgrestest.Open(t)
+	clk := &clock{now: _t0}
+
+	srv := grpc.NewServer()
+	inventorymanager.New(store, inventorymanager.Config{Now: clk.Now}).Register(srv)
+	lis := bufconn.Listen(1 << 20)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(lis)
+	}()
+	t.Cleanup(func() {
+		srv.Stop()
+		<-done
+	})
+
+	conn, err := grpc.NewClient("passthrough:///inventory",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	return &harness{
+		clock:   clk,
+		agent:   inventoryv1.NewAgentServiceClient(conn),
+		control: inventoryv1.NewControlServiceClient(conn),
+		query:   inventoryv1.NewQueryServiceClient(conn),
+	}
+}
+
+func gpuInfo(uuid string, index int32) *inventoryv1.GpuInfo {
+	return &inventoryv1.GpuInfo{
+		Uuid:           uuid,
+		Index:          index,
+		Model:          "Test GPU 300W",
+		PciBusId:       "0000:01:00.0",
+		MemoryBytes:    24 << 30,
+		MinLimitMw:     100_000,
+		MaxLimitMw:     300_000,
+		DefaultLimitMw: 300_000,
+		SafeLimitMw:    120_000,
+		SlowdownTempC:  90,
+	}
+}
+
+// register registers a node with one GPU per UUID.
+func (h *harness) register(t *testing.T, cluster, name string, uuids ...string) {
+	t.Helper()
+	req := &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{
+			Cluster:       cluster,
+			Name:          name,
+			Labels:        map[string]string{"zone": "a"},
+			KernelVersion: "6.8.0",
+			DriverVersion: "550.54",
+			AgentVersion:  "test",
+			BasePowerMw:   200_000,
+		},
+	}
+	for i, u := range uuids {
+		req.Gpus = append(req.Gpus, gpuInfo(u, int32(i)))
+	}
+	if _, err := h.agent.RegisterNode(context.Background(), req); err != nil {
+		t.Fatalf("register %s/%s: %v", cluster, name, err)
+	}
+}
+
+func (h *harness) listNodes(t *testing.T, includeRemoved bool) []*inventoryv1.Node {
+	t.Helper()
+	resp, err := h.query.ListNodes(context.Background(),
+		&inventoryv1.ListNodesRequest{IncludeRemovedGpus: includeRemoved})
+	if err != nil {
+		t.Fatalf("list nodes: %v", err)
+	}
+	return resp.GetNodes()
+}
+
+func (h *harness) snapshot(t *testing.T) *inventoryv1.GetClusterSnapshotResponse {
+	t.Helper()
+	resp, err := h.control.GetClusterSnapshot(context.Background(), &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	return resp
+}
+
+func goodReading(at time.Time) *inventoryv1.SupplyReading {
+	return &inventoryv1.SupplyReading{
+		ReadAt:         timestamppb.New(at),
+		AvailableNowMw: 5_000_000,
+		PvMw:           4_000_000,
+		BatteryMw:      -500_000,
+		LoadMw:         1_200_000,
+		RatedAcMw:      10_000_000,
+		MaxDischargeMw: 6_000_000,
+		MinSocPct:      62.5,
+		MaxReservePct:  20,
+		Inverters: []*inventoryv1.InverterReading{
+			{
+				Inverter:       "inverter-a:502",
+				ReadAt:         timestamppb.New(at.Add(-100 * time.Millisecond)),
+				BatteryState:   inventoryv1.BatteryState_BATTERY_STATE_CHARGING,
+				PvMw:           2_500_000,
+				BatteryMw:      -500_000,
+				LoadMw:         700_000,
+				SocPct:         62.5,
+				ReservePct:     20,
+				RatedAcMw:      5_000_000,
+				CapacityWh:     13_500,
+				MaxChargeMw:    3_000_000,
+				MaxDischargeMw: 3_000_000,
+			},
+			{
+				Inverter:       "inverter-b:502",
+				BatteryState:   inventoryv1.BatteryState_BATTERY_STATE_FULL,
+				PvMw:           1_500_000,
+				LoadMw:         500_000,
+				SocPct:         100,
+				ReservePct:     10,
+				RatedAcMw:      5_000_000,
+				CapacityWh:     13_500,
+				MaxChargeMw:    3_000_000,
+				MaxDischargeMw: 3_000_000,
+			},
+		},
+	}
+}
+
+func (h *harness) recordReading(t *testing.T, r *inventoryv1.SupplyReading) int64 {
+	t.Helper()
+	resp, err := h.control.RecordSupplyReading(context.Background(),
+		&inventoryv1.RecordSupplyReadingRequest{Reading: r})
+	if err != nil {
+		t.Fatalf("record supply reading: %v", err)
+	}
+	if resp.GetSupplyReadingId() <= 0 {
+		t.Fatalf("supply reading id = %d, want positive", resp.GetSupplyReadingId())
+	}
+	return resp.GetSupplyReadingId()
+}
+
+func (h *harness) recordDecisions(t *testing.T, decisions ...*inventoryv1.Decision) {
+	t.Helper()
+	_, err := h.control.RecordDecisions(context.Background(),
+		&inventoryv1.RecordDecisionsRequest{Decisions: decisions})
+	if err != nil {
+		t.Fatalf("record decisions: %v", err)
+	}
+}
+
+func (h *harness) listDecisions(t *testing.T, req *inventoryv1.ListDecisionsRequest) *inventoryv1.ListDecisionsResponse {
+	t.Helper()
+	resp, err := h.query.ListDecisions(context.Background(), req)
+	if err != nil {
+		t.Fatalf("list decisions: %v", err)
+	}
+	return resp
+}
+
+func (h *harness) report(t *testing.T, req *inventoryv1.ReportSamplesRequest) *inventoryv1.ReportSamplesResponse {
+	t.Helper()
+	resp, err := h.agent.ReportSamples(context.Background(), req)
+	if err != nil {
+		t.Fatalf("report samples: %v", err)
+	}
+	return resp
+}
+
+func wantCode(t *testing.T, err error, want codes.Code) {
+	t.Helper()
+	if got := status.Code(err); got != want {
+		t.Errorf("status = %s (%v), want %s", got, err, want)
+	}
+}
+
+func gpuUUIDs(n *inventoryv1.Node) []string {
+	var out []string
+	for _, g := range n.GetGpus() {
+		out = append(out, g.GetInfo().GetUuid())
+	}
+	return out
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func TestRegisterNodeStoresNodeAndGPUs(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	req := &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{
+			Cluster:       "c1",
+			Name:          "node-1",
+			Labels:        map[string]string{"zone": "a", "rack": "7"},
+			KernelVersion: "6.8.0",
+			DriverVersion: "550.54",
+			AgentVersion:  "0.1.0",
+			BasePowerMw:   200_000,
+		},
+		Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-b", 1), gpuInfo("GPU-a", 0)},
+	}
+	resp, err := h.agent.RegisterNode(ctx, req)
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if got := resp.GetReportInterval().AsDuration(); got != inventorymanager.DefaultReportInterval {
+		t.Errorf("report interval = %s, want %s", got, inventorymanager.DefaultReportInterval)
+	}
+
+	nodes := h.listNodes(t, false)
+	if len(nodes) != 1 {
+		t.Fatalf("got %d nodes, want 1", len(nodes))
+	}
+	n := nodes[0]
+	if !proto.Equal(n.GetInfo(), req.GetNode()) {
+		t.Errorf("node info = %v, want %v", n.GetInfo(), req.GetNode())
+	}
+	if n.GetStatus() != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+		t.Errorf("status = %s, want live", n.GetStatus())
+	}
+	if !n.GetRegisteredAt().AsTime().Equal(_t0) || !n.GetLastSeenAt().AsTime().Equal(_t0) {
+		t.Errorf("registered at %s, last seen %s, want both %s",
+			n.GetRegisteredAt().AsTime(), n.GetLastSeenAt().AsTime(), _t0)
+	}
+
+	// GPUs come back in index order, whatever order they were sent in.
+	if len(n.GetGpus()) != 2 {
+		t.Fatalf("got %d gpus, want 2", len(n.GetGpus()))
+	}
+	for i, want := range []*inventoryv1.GpuInfo{req.GetGpus()[1], req.GetGpus()[0]} {
+		g := n.GetGpus()[i]
+		if !proto.Equal(g.GetInfo(), want) {
+			t.Errorf("gpu %d info = %v, want %v", i, g.GetInfo(), want)
+		}
+		if g.GetSample() != nil || g.GetSampledAt() != nil {
+			t.Errorf("gpu %d has a sample before any report", i)
+		}
+		if g.GetDesiredLimitMw() != 0 || g.GetDesiredLimitSetAt() != nil {
+			t.Errorf("gpu %d has a wanted limit before any decision", i)
+		}
+	}
+}
+
+func TestRegisterNodeReplacesEarlierRegistration(t *testing.T) {
+	h := newHarness(t)
+
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	h.clock.Advance(time.Minute)
+	removedAt := h.clock.Now()
+	h.register(t, "c1", "node-1", "GPU-a")
+
+	// The controller no longer sees the missing GPU.
+	snap := h.snapshot(t)
+	if got := gpuUUIDs(snap.GetNodes()[0]); !equalStrings(got, []string{"GPU-a"}) {
+		t.Errorf("snapshot gpus = %v, want [GPU-a]", got)
+	}
+	if got := gpuUUIDs(h.listNodes(t, false)[0]); !equalStrings(got, []string{"GPU-a"}) {
+		t.Errorf("listed gpus = %v, want [GPU-a]", got)
+	}
+
+	// It is marked, not deleted.
+	all := h.listNodes(t, true)[0]
+	if got := gpuUUIDs(all); !equalStrings(got, []string{"GPU-a", "GPU-b"}) {
+		t.Fatalf("gpus with removed = %v, want [GPU-a GPU-b]", got)
+	}
+	if all.GetGpus()[0].GetRemovedAt() != nil {
+		t.Error("GPU-a is marked removed")
+	}
+	if got := all.GetGpus()[1].GetRemovedAt(); got == nil || !got.AsTime().Equal(removedAt) {
+		t.Errorf("GPU-b removed at %v, want %s", got, removedAt)
+	}
+	if !all.GetRegisteredAt().AsTime().Equal(removedAt) {
+		t.Errorf("registered at %s, want the later registration %s", all.GetRegisteredAt().AsTime(), removedAt)
+	}
+
+	// It comes back when the node lists it again.
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	back := h.listNodes(t, false)[0]
+	if got := gpuUUIDs(back); !equalStrings(got, []string{"GPU-a", "GPU-b"}) {
+		t.Fatalf("gpus after return = %v, want [GPU-a GPU-b]", got)
+	}
+	if back.GetGpus()[1].GetRemovedAt() != nil {
+		t.Error("GPU-b is still marked removed after it returned")
+	}
+}
+
+func TestNodesAreIdentifiedByClusterAndName(t *testing.T) {
+	h := newHarness(t)
+
+	h.register(t, "c2", "node-1", "GPU-c2")
+	h.register(t, "c1", "node-1", "GPU-c1")
+
+	nodes := h.listNodes(t, false)
+	if len(nodes) != 2 {
+		t.Fatalf("got %d nodes, want 2: the same name in two clusters is two nodes", len(nodes))
+	}
+	// Ordered by cluster, then name.
+	for i, want := range []struct{ cluster, gpu string }{{"c1", "GPU-c1"}, {"c2", "GPU-c2"}} {
+		if got := nodes[i].GetInfo().GetCluster(); got != want.cluster {
+			t.Errorf("node %d cluster = %q, want %q", i, got, want.cluster)
+		}
+		if got := gpuUUIDs(nodes[i]); !equalStrings(got, []string{want.gpu}) {
+			t.Errorf("node %d gpus = %v, want [%s]", i, got, want.gpu)
+		}
+	}
+
+	// A report reaches only the node of its own cluster.
+	h.clock.Advance(10 * time.Second)
+	h.report(t, &inventoryv1.ReportSamplesRequest{Cluster: "c2", NodeName: "node-1"})
+	nodes = h.listNodes(t, false)
+	if nodes[0].GetStatus() != inventoryv1.NodeStatus_NODE_STATUS_STALE {
+		t.Errorf("c1/node-1 status = %s, want stale", nodes[0].GetStatus())
+	}
+	if nodes[1].GetStatus() != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+		t.Errorf("c2/node-1 status = %s, want live", nodes[1].GetStatus())
+	}
+}
+
+func TestGPUKeepsHistoryWhenItMovesNodes(t *testing.T) {
+	h := newHarness(t)
+
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	h.recordDecisions(t, &inventoryv1.Decision{GpuUuid: "GPU-b", NewLimitMw: 150_000, Reason: "supply_follow"})
+
+	// GPU-b is fitted to another node, which registers it.
+	h.register(t, "c1", "node-2", "GPU-b")
+
+	nodes := h.listNodes(t, false)
+	if got := gpuUUIDs(nodes[0]); !equalStrings(got, []string{"GPU-a"}) {
+		t.Errorf("node-1 gpus = %v, want [GPU-a]", got)
+	}
+	if got := gpuUUIDs(nodes[1]); !equalStrings(got, []string{"GPU-b"}) {
+		t.Fatalf("node-2 gpus = %v, want [GPU-b]", got)
+	}
+	if got := nodes[1].GetGpus()[0].GetDesiredLimitMw(); got != 150_000 {
+		t.Errorf("wanted limit after the move = %d, want 150000", got)
+	}
+
+	// The old decision still says where the GPU was at the time.
+	decisions := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{GpuUuid: "GPU-b"}).GetDecisions()
+	if len(decisions) != 1 || decisions[0].GetNodeName() != "node-1" {
+		t.Errorf("decisions = %v, want one on node-1", decisions)
+	}
+
+	// node-1 registering again without it does not disturb it on node-2.
+	h.register(t, "c1", "node-1", "GPU-a")
+	if got := gpuUUIDs(h.listNodes(t, false)[1]); !equalStrings(got, []string{"GPU-b"}) {
+		t.Errorf("node-2 gpus = %v, want [GPU-b]", got)
+	}
+}
+
+func TestReportSamplesStoresLatestSample(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+
+	h.clock.Advance(2 * time.Second)
+	sampledAt := h.clock.Now().Add(-50 * time.Millisecond)
+	sample := &inventoryv1.GpuSample{
+		Uuid:            "GPU-a",
+		PowerDrawMw:     180_500,
+		EnforcedLimitMw: 200_000,
+		GpuTempC:        71,
+		MemTempC:        68,
+		UtilizationPct:  93.5,
+		// The largest value NVML's unsigned 64-bit counter can hold.
+		EnergyMj: math.MaxUint64,
+	}
+	resp := h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster:   "c1",
+		NodeName:  "node-1",
+		SampledAt: timestamppb.New(sampledAt),
+		Samples:   []*inventoryv1.GpuSample{sample},
+	})
+	if resp.GetRegisterRequired() {
+		t.Error("register required for a registered node")
+	}
+
+	n := h.listNodes(t, false)[0]
+	if !n.GetLastSeenAt().AsTime().Equal(h.clock.Now()) {
+		t.Errorf("last seen at %s, want %s", n.GetLastSeenAt().AsTime(), h.clock.Now())
+	}
+	a, b := n.GetGpus()[0], n.GetGpus()[1]
+	if !proto.Equal(a.GetSample(), sample) {
+		t.Errorf("GPU-a sample = %v, want %v", a.GetSample(), sample)
+	}
+	if !a.GetSampledAt().AsTime().Equal(sampledAt) {
+		t.Errorf("GPU-a sampled at %s, want %s", a.GetSampledAt().AsTime(), sampledAt)
+	}
+	if b.GetSample() != nil {
+		t.Errorf("GPU-b has a sample, but none was reported: %v", b.GetSample())
+	}
+
+	// A later report overwrites; only the latest is kept.
+	h.clock.Advance(2 * time.Second)
+	sample.PowerDrawMw = 99_000
+	sample.EnergyMj = 12_345
+	h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{sample},
+	})
+	a = h.listNodes(t, false)[0].GetGpus()[0]
+	if !proto.Equal(a.GetSample(), sample) {
+		t.Errorf("GPU-a sample after second report = %v, want %v", a.GetSample(), sample)
+	}
+	// With no sampled_at, the inventory manager's clock is used.
+	if !a.GetSampledAt().AsTime().Equal(h.clock.Now()) {
+		t.Errorf("GPU-a sampled at %s, want %s", a.GetSampledAt().AsTime(), h.clock.Now())
+	}
+}
+
+func TestNodeGoesStaleWhenReportsStop(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a")
+
+	status := func() inventoryv1.NodeStatus {
+		t.Helper()
+		return h.snapshot(t).GetNodes()[0].GetStatus()
+	}
+
+	h.clock.Advance(inventorymanager.DefaultStaleAfter)
+	if got := status(); got != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+		t.Errorf("status at the stale window = %s, want live", got)
+	}
+	h.clock.Advance(time.Millisecond)
+	if got := status(); got != inventoryv1.NodeStatus_NODE_STATUS_STALE {
+		t.Errorf("status past the stale window = %s, want stale", got)
+	}
+
+	// The node is still in the snapshot, and a report brings it back.
+	h.report(t, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1"})
+	if got := status(); got != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+		t.Errorf("status after a report = %s, want live", got)
+	}
+	if snap := h.snapshot(t); !snap.GetCapturedAt().AsTime().Equal(h.clock.Now()) {
+		t.Errorf("captured at %s, want %s", snap.GetCapturedAt().AsTime(), h.clock.Now())
+	}
+}
+
+func TestReportSamplesAsksUnknownNodeToRegister(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a")
+	h.recordReading(t, goodReading(h.clock.Now()))
+	h.recordDecisions(t, &inventoryv1.Decision{GpuUuid: "GPU-a", NewLimitMw: 150_000, Reason: "supply_follow"})
+
+	// Right name, wrong cluster: not a node the inventory knows.
+	resp := h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c9", NodeName: "node-1",
+		Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a", PowerDrawMw: 1}},
+	})
+	if !resp.GetRegisterRequired() {
+		t.Error("register not required for an unknown node")
+	}
+	if len(resp.GetLimits()) != 0 || resp.GetLimitsValidFor().AsDuration() != 0 {
+		t.Errorf("unknown node got limits %v valid for %s, want none",
+			resp.GetLimits(), resp.GetLimitsValidFor().AsDuration())
+	}
+	if h.listNodes(t, false)[0].GetGpus()[0].GetSample() != nil {
+		t.Error("a sample from an unknown node was stored")
+	}
+}
+
+func TestReportSamplesAsksToRegisterForUnknownGPU(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a")
+	h.register(t, "c1", "node-2", "GPU-other")
+
+	for _, stray := range []string{"GPU-new", "GPU-other"} {
+		resp := h.report(t, &inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1",
+			Samples: []*inventoryv1.GpuSample{
+				{Uuid: "GPU-a", PowerDrawMw: 111_000},
+				{Uuid: stray, PowerDrawMw: 222_000},
+			},
+		})
+		if !resp.GetRegisterRequired() {
+			t.Errorf("register not required after a sample for %s", stray)
+		}
+	}
+
+	nodes := h.listNodes(t, false)
+	// The known GPU's sample is stored all the same.
+	if got := nodes[0].GetGpus()[0].GetSample().GetPowerDrawMw(); got != 111_000 {
+		t.Errorf("GPU-a power draw = %d, want 111000", got)
+	}
+	// A node cannot write a sample onto another node's GPU.
+	if nodes[1].GetGpus()[0].GetSample() != nil {
+		t.Error("node-1 stored a sample on node-2's GPU")
+	}
+}
+
+func TestLimitsReachAgentAndExpire(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b", "GPU-gone")
+	h.register(t, "c1", "node-2", "GPU-c")
+	req := &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1"}
+
+	// Before the controller has run there is nothing to apply.
+	resp := h.report(t, req)
+	if len(resp.GetLimits()) != 0 || resp.GetLimitsValidFor().AsDuration() != 0 {
+		t.Errorf("before any decision: limits %v valid for %s, want none",
+			resp.GetLimits(), resp.GetLimitsValidFor().AsDuration())
+	}
+
+	// One controller tick: reading, then decisions.
+	id := h.recordReading(t, goodReading(h.clock.Now()))
+	h.recordDecisions(t,
+		&inventoryv1.Decision{GpuUuid: "GPU-a", NewLimitMw: 150_000, Reason: "supply_follow", SupplyReadingId: id},
+		&inventoryv1.Decision{GpuUuid: "GPU-gone", NewLimitMw: 160_000, Reason: "supply_follow", SupplyReadingId: id},
+		&inventoryv1.Decision{GpuUuid: "GPU-c", NewLimitMw: 170_000, Reason: "supply_follow", SupplyReadingId: id},
+	)
+	// The node then registers without one of its GPUs.
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+
+	// The agent gets its own present GPUs' limits: not GPU-b (no limit
+	// decided), not GPU-gone (removed), not GPU-c (another node).
+	resp = h.report(t, req)
+	if len(resp.GetLimits()) != 1 ||
+		resp.GetLimits()[0].GetUuid() != "GPU-a" || resp.GetLimits()[0].GetLimitMw() != 150_000 {
+		t.Errorf("limits = %v, want GPU-a at 150000 only", resp.GetLimits())
+	}
+	if got := resp.GetLimitsValidFor().AsDuration(); got != inventorymanager.DefaultLimitsValidFor {
+		t.Errorf("valid for %s right after a reading, want %s", got, inventorymanager.DefaultLimitsValidFor)
+	}
+
+	// The validity runs down while the controller is silent...
+	h.clock.Advance(10 * time.Second)
+	if got := h.report(t, req).GetLimitsValidFor().AsDuration(); got != 5*time.Second {
+		t.Errorf("valid for %s after 10s of silence, want 5s", got)
+	}
+	// ...to zero, never below.
+	h.clock.Advance(10 * time.Second)
+	if got := h.report(t, req).GetLimitsValidFor().AsDuration(); got != 0 {
+		t.Errorf("valid for %s after 20s of silence, want 0", got)
+	}
+
+	// A failed supply read is still a tick: the controller is alive and
+	// renews the limits.
+	h.recordReading(t, &inventoryv1.SupplyReading{Error: "modbus: timeout"})
+	if got := h.report(t, req).GetLimitsValidFor().AsDuration(); got != inventorymanager.DefaultLimitsValidFor {
+		t.Errorf("valid for %s after a new tick, want %s", got, inventorymanager.DefaultLimitsValidFor)
+	}
+}
+
+func TestRecordSupplyReadingRoundTrip(t *testing.T) {
+	h := newHarness(t)
+
+	good := goodReading(_t0)
+	goodID := h.recordReading(t, good)
+
+	h.clock.Advance(2 * time.Second)
+	// A failed read carries no numbers; stray ones are not stored. With no
+	// read_at it gets the inventory manager's time.
+	failedID := h.recordReading(t, &inventoryv1.SupplyReading{Error: "modbus: timeout", PvMw: 123})
+	if failedID <= goodID {
+		t.Errorf("ids %d then %d, want increasing", goodID, failedID)
+	}
+
+	resp, err := h.query.ListSupplyReadings(context.Background(), &inventoryv1.ListSupplyReadingsRequest{})
+	if err != nil {
+		t.Fatalf("list supply readings: %v", err)
+	}
+	if len(resp.GetReadings()) != 2 || resp.GetNextPageToken() != "" {
+		t.Fatalf("got %d readings and token %q, want 2 and no token",
+			len(resp.GetReadings()), resp.GetNextPageToken())
+	}
+
+	// Newest first.
+	wantFailed := &inventoryv1.SupplyReading{
+		Id: failedID, ReadAt: timestamppb.New(h.clock.Now()), Error: "modbus: timeout",
+	}
+	if got := resp.GetReadings()[0]; !proto.Equal(got, wantFailed) {
+		t.Errorf("failed reading = %v, want %v", got, wantFailed)
+	}
+
+	wantGood := proto.Clone(good).(*inventoryv1.SupplyReading)
+	wantGood.Id = goodID
+	// An inverter with no read time of its own gets the reading's.
+	wantGood.Inverters[1].ReadAt = timestamppb.New(_t0)
+	if got := resp.GetReadings()[1]; !proto.Equal(got, wantGood) {
+		t.Errorf("good reading = %v, want %v", got, wantGood)
+	}
+
+	resp, err = h.query.ListSupplyReadings(context.Background(),
+		&inventoryv1.ListSupplyReadingsRequest{OmitInverters: true})
+	if err != nil {
+		t.Fatalf("list supply readings without inverters: %v", err)
+	}
+	wantGood.Inverters = nil
+	if got := resp.GetReadings()[1]; !proto.Equal(got, wantGood) {
+		t.Errorf("good reading without inverters = %v, want %v", got, wantGood)
+	}
+}
+
+func TestListSupplyReadingsPagesAndRanges(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// Five ticks 2s apart, then two more that share the last tick's time,
+	// so a page boundary can fall between rows of equal time.
+	var ids []int64
+	for i := range 7 {
+		at := _t0.Add(time.Duration(min(i, 4)) * 2 * time.Second)
+		ids = append(ids, h.recordReading(t, &inventoryv1.SupplyReading{
+			ReadAt: timestamppb.New(at), AvailableNowMw: int64(i),
+		}))
+	}
+
+	var got []int64
+	token := ""
+	pages := 0
+	for {
+		resp, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{
+			PageSize: 3, PageToken: token, OmitInverters: true,
+		})
+		if err != nil {
+			t.Fatalf("page %d: %v", pages+1, err)
+		}
+		pages++
+		if len(resp.GetReadings()) > 3 {
+			t.Fatalf("page %d has %d readings, want at most 3", pages, len(resp.GetReadings()))
+		}
+		for _, r := range resp.GetReadings() {
+			got = append(got, r.GetId())
+		}
+		token = resp.GetNextPageToken()
+		if token == "" {
+			break
+		}
+		if pages > 7 {
+			t.Fatal("paging does not end")
+		}
+	}
+	if pages != 3 {
+		t.Errorf("got %d pages, want 3", pages)
+	}
+	// Every row once, newest first; equal times fall back to newest id.
+	want := []int64{ids[6], ids[5], ids[4], ids[3], ids[2], ids[1], ids[0]}
+	if len(got) != len(want) {
+		t.Fatalf("paged ids = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("paged ids = %v, want %v", got, want)
+		}
+	}
+
+	// start_time is inclusive, end_time exclusive.
+	resp, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{
+		StartTime: timestamppb.New(_t0.Add(2 * time.Second)),
+		EndTime:   timestamppb.New(_t0.Add(6 * time.Second)),
+	})
+	if err != nil {
+		t.Fatalf("list range: %v", err)
+	}
+	if rs := resp.GetReadings(); len(rs) != 2 || rs[0].GetId() != ids[2] || rs[1].GetId() != ids[1] {
+		t.Errorf("range returned %v, want ids %d then %d", rs, ids[2], ids[1])
+	}
+}
+
+func TestRecordDecisionsStoresAuditAndWantedLimit(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	readingID := h.recordReading(t, goodReading(_t0))
+
+	decidedAt := _t0.Add(300 * time.Millisecond)
+	first := &inventoryv1.Decision{
+		DecidedAt:       timestamppb.New(decidedAt),
+		Cluster:         "c1",
+		NodeName:        "node-1",
+		GpuUuid:         "GPU-a",
+		OldLimitMw:      300_000,
+		NewLimitMw:      180_000,
+		Reason:          "supply_follow",
+		AvailableSiteMw: 4_800_000,
+		SupplyReadingId: readingID,
+	}
+	// A fallback with no reading behind it, and the node left for the
+	// inventory manager to fill in.
+	second := &inventoryv1.Decision{
+		GpuUuid:    "GPU-b",
+		OldLimitMw: 300_000,
+		NewLimitMw: 120_000,
+		Reason:     "supply_stale",
+		Stale:      true,
+	}
+	h.clock.Advance(time.Second)
+	h.recordDecisions(t, first, second)
+
+	// Every limit change traces to its reading.
+	decisions := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{}).GetDecisions()
+	if len(decisions) != 2 {
+		t.Fatalf("got %d decisions, want 2", len(decisions))
+	}
+	wantSecond := proto.Clone(second).(*inventoryv1.Decision)
+	wantSecond.Id = decisions[0].GetId()
+	wantSecond.DecidedAt = timestamppb.New(h.clock.Now())
+	wantSecond.Cluster, wantSecond.NodeName = "c1", "node-1"
+	if !proto.Equal(decisions[0], wantSecond) {
+		t.Errorf("newest decision = %v, want %v", decisions[0], wantSecond)
+	}
+	wantFirst := proto.Clone(first).(*inventoryv1.Decision)
+	wantFirst.Id = decisions[1].GetId()
+	if !proto.Equal(decisions[1], wantFirst) {
+		t.Errorf("oldest decision = %v, want %v", decisions[1], wantFirst)
+	}
+	if decisions[0].GetId() <= 0 || decisions[1].GetId() <= 0 {
+		t.Errorf("decision ids %d and %d, want positive", decisions[0].GetId(), decisions[1].GetId())
+	}
+
+	// The wanted state agrees with the record.
+	gpus := h.snapshot(t).GetNodes()[0].GetGpus()
+	if got := gpus[0].GetDesiredLimitMw(); got != 180_000 {
+		t.Errorf("GPU-a wanted limit = %d, want 180000", got)
+	}
+	if got := gpus[0].GetDesiredLimitSetAt().AsTime(); !got.Equal(decidedAt) {
+		t.Errorf("GPU-a wanted limit set at %s, want %s", got, decidedAt)
+	}
+	if got := gpus[1].GetDesiredLimitMw(); got != 120_000 {
+		t.Errorf("GPU-b wanted limit = %d, want 120000", got)
+	}
+}
+
+func TestRecordDecisionsIsAllOrNothing(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a")
+	readingID := h.recordReading(t, goodReading(_t0))
+	ok := &inventoryv1.Decision{GpuUuid: "GPU-a", NewLimitMw: 180_000, Reason: "supply_follow", SupplyReadingId: readingID}
+
+	tests := []struct {
+		name string
+		bad  *inventoryv1.Decision
+	}{
+		{
+			name: "unknown gpu",
+			bad:  &inventoryv1.Decision{GpuUuid: "GPU-nope", NewLimitMw: 1, Reason: "supply_follow"},
+		},
+		{
+			name: "unknown supply reading",
+			bad:  &inventoryv1.Decision{GpuUuid: "GPU-a", NewLimitMw: 1, Reason: "supply_follow", SupplyReadingId: readingID + 1000},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := h.control.RecordDecisions(context.Background(),
+				&inventoryv1.RecordDecisionsRequest{Decisions: []*inventoryv1.Decision{ok, tt.bad}})
+			wantCode(t, err, codes.NotFound)
+
+			// The good decision before the bad one was not kept.
+			if got := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{}).GetDecisions(); len(got) != 0 {
+				t.Errorf("%d decisions stored, want none", len(got))
+			}
+			if got := h.snapshot(t).GetNodes()[0].GetGpus()[0].GetDesiredLimitMw(); got != 0 {
+				t.Errorf("wanted limit = %d, want none", got)
+			}
+		})
+	}
+
+	// An empty request is a tick with nothing to change.
+	h.recordDecisions(t)
+}
+
+func TestListDecisionsFiltersAndPages(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	h.register(t, "c1", "node-2", "GPU-c")
+	h.register(t, "c2", "node-1", "GPU-d")
+
+	// Four ticks; each changes every GPU, so each tick's four decisions
+	// share one time.
+	gpus := []string{"GPU-a", "GPU-b", "GPU-c", "GPU-d"}
+	for tick := range 4 {
+		at := timestamppb.New(_t0.Add(time.Duration(tick) * 2 * time.Second))
+		var batch []*inventoryv1.Decision
+		for _, g := range gpus {
+			batch = append(batch, &inventoryv1.Decision{
+				DecidedAt: at, GpuUuid: g, NewLimitMw: int64(100_000 + tick), Reason: "supply_follow",
+			})
+		}
+		h.recordDecisions(t, batch...)
+	}
+
+	tests := []struct {
+		name string
+		req  *inventoryv1.ListDecisionsRequest
+		want int
+	}{
+		{"everything", &inventoryv1.ListDecisionsRequest{}, 16},
+		{"one gpu", &inventoryv1.ListDecisionsRequest{GpuUuid: "GPU-b"}, 4},
+		{"node name in every cluster", &inventoryv1.ListDecisionsRequest{NodeName: "node-1"}, 12},
+		{"one node", &inventoryv1.ListDecisionsRequest{Cluster: "c1", NodeName: "node-1"}, 8},
+		{"one cluster", &inventoryv1.ListDecisionsRequest{Cluster: "c1"}, 12},
+		{"gpu on another node", &inventoryv1.ListDecisionsRequest{NodeName: "node-2", GpuUuid: "GPU-a"}, 0},
+		{
+			"time range",
+			&inventoryv1.ListDecisionsRequest{
+				StartTime: timestamppb.New(_t0.Add(2 * time.Second)),
+				EndTime:   timestamppb.New(_t0.Add(6 * time.Second)),
+			},
+			8,
+		},
+		{
+			"gpu and time range",
+			&inventoryv1.ListDecisionsRequest{GpuUuid: "GPU-d", StartTime: timestamppb.New(_t0.Add(6 * time.Second))},
+			1,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Walk the pages three rows at a time; a boundary falls
+			// inside a tick's equal times.
+			tt.req.PageSize = 3
+			seen := make(map[int64]bool)
+			var lastAt time.Time
+			var lastID int64
+			for page := 0; ; page++ {
+				if page > 16 {
+					t.Fatal("paging does not end")
+				}
+				resp := h.listDecisions(t, tt.req)
+				for _, d := range resp.GetDecisions() {
+					if seen[d.GetId()] {
+						t.Fatalf("decision %d returned twice", d.GetId())
+					}
+					at := d.GetDecidedAt().AsTime()
+					if len(seen) > 0 && (at.After(lastAt) || (at.Equal(lastAt) && d.GetId() > lastID)) {
+						t.Fatalf("decision %d at %s follows %d at %s: not newest first",
+							d.GetId(), at, lastID, lastAt)
+					}
+					seen[d.GetId()] = true
+					lastAt, lastID = at, d.GetId()
+				}
+				tt.req.PageToken = resp.GetNextPageToken()
+				if tt.req.GetPageToken() == "" {
+					break
+				}
+			}
+			if len(seen) != tt.want {
+				t.Errorf("got %d decisions, want %d", len(seen), tt.want)
+			}
+		})
+	}
+}
+
+func TestPageSizeDefaultsAndCap(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a")
+
+	// 1,005 decisions: more than the largest page.
+	const total = 1005
+	batch := make([]*inventoryv1.Decision, 0, total)
+	for i := range total {
+		batch = append(batch, &inventoryv1.Decision{
+			DecidedAt: timestamppb.New(_t0.Add(time.Duration(i) * time.Second)),
+			GpuUuid:   "GPU-a", NewLimitMw: int64(100_000 + i), Reason: "supply_follow",
+		})
+	}
+	h.recordDecisions(t, batch...)
+
+	tests := []struct {
+		size int32
+		want int
+	}{
+		{size: 0, want: 100},
+		{size: 7, want: 7},
+		{size: 1000, want: 1000},
+		{size: 5000, want: 1000},
+	}
+	for _, tt := range tests {
+		resp := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{PageSize: tt.size})
+		if len(resp.GetDecisions()) != tt.want {
+			t.Errorf("page_size %d returned %d decisions, want %d", tt.size, len(resp.GetDecisions()), tt.want)
+		}
+		if resp.GetNextPageToken() == "" {
+			t.Errorf("page_size %d: no next page token with rows left", tt.size)
+		}
+	}
+}
+
+func TestInvalidRequestsAreRejected(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.register(t, "c1", "node-1", "GPU-a")
+
+	node := func() *inventoryv1.NodeInfo { return &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-9"} }
+	badTime := &timestamppb.Timestamp{Seconds: 1, Nanos: -5}
+
+	registerNode := func(n *inventoryv1.NodeInfo, edit func(*inventoryv1.GpuInfo)) func() error {
+		return func() error {
+			req := &inventoryv1.RegisterNodeRequest{Node: n}
+			if edit != nil {
+				g := gpuInfo("GPU-x", 0)
+				edit(g)
+				req.Gpus = []*inventoryv1.GpuInfo{g}
+			}
+			_, err := h.agent.RegisterNode(ctx, req)
+			return err
+		}
+	}
+	report := func(req *inventoryv1.ReportSamplesRequest) func() error {
+		return func() error {
+			_, err := h.agent.ReportSamples(ctx, req)
+			return err
+		}
+	}
+	reading := func(r *inventoryv1.SupplyReading) func() error {
+		return func() error {
+			_, err := h.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: r})
+			return err
+		}
+	}
+	decision := func(d *inventoryv1.Decision) func() error {
+		return func() error {
+			_, err := h.control.RecordDecisions(ctx,
+				&inventoryv1.RecordDecisionsRequest{Decisions: []*inventoryv1.Decision{d}})
+			return err
+		}
+	}
+
+	tests := []struct {
+		name string
+		call func() error
+	}{
+		{"register: no node", registerNode(nil, nil)},
+		{"register: no cluster", registerNode(&inventoryv1.NodeInfo{Name: "node-9"}, nil)},
+		{"register: no name", registerNode(&inventoryv1.NodeInfo{Cluster: "c1"}, nil)},
+		{"register: negative base power", registerNode(&inventoryv1.NodeInfo{Cluster: "c1", Name: "node-9", BasePowerMw: -1}, nil)},
+		{"register: gpu without uuid", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.Uuid = "" })},
+		{"register: gpu without model", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.Model = "" })},
+		{"register: gpu with negative index", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.Index = -1 })},
+		{"register: gpu with negative minimum", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.MinLimitMw = -1 })},
+		{"register: gpu maximum below minimum", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.MaxLimitMw = g.MinLimitMw - 1 })},
+		{"register: gpu safe limit below minimum", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.SafeLimitMw = g.MinLimitMw - 1 })},
+		{"register: gpu safe limit above maximum", registerNode(node(), func(g *inventoryv1.GpuInfo) { g.SafeLimitMw = g.MaxLimitMw + 1 })},
+		{"register: gpu listed twice", func() error {
+			_, err := h.agent.RegisterNode(ctx, &inventoryv1.RegisterNodeRequest{
+				Node: node(), Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-x", 0), gpuInfo("GPU-x", 1)},
+			})
+			return err
+		}},
+
+		{"report: no cluster", report(&inventoryv1.ReportSamplesRequest{NodeName: "node-1"})},
+		{"report: no node name", report(&inventoryv1.ReportSamplesRequest{Cluster: "c1"})},
+		{"report: bad sample time", report(&inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1", SampledAt: badTime})},
+		{"report: sample without uuid", report(&inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{}},
+		})},
+		{"report: gpu sampled twice", report(&inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a"}, {Uuid: "GPU-a"}},
+		})},
+		{"report: utilisation not a number", report(&inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a", UtilizationPct: math.NaN()}},
+		})},
+
+		{"reading: none", reading(nil)},
+		{"reading: bad time", reading(&inventoryv1.SupplyReading{ReadAt: badTime})},
+		{"reading: charge level not a number", reading(&inventoryv1.SupplyReading{MinSocPct: math.Inf(1)})},
+		{"reading: inverter without address", reading(&inventoryv1.SupplyReading{
+			Inverters: []*inventoryv1.InverterReading{{}},
+		})},
+		{"reading: unknown battery state", reading(&inventoryv1.SupplyReading{
+			Inverters: []*inventoryv1.InverterReading{{Inverter: "a:502", BatteryState: 42}},
+		})},
+
+		{"decision: no gpu", decision(&inventoryv1.Decision{Reason: "supply_follow"})},
+		{"decision: no reason", decision(&inventoryv1.Decision{GpuUuid: "GPU-a"})},
+		{"decision: negative limit", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", NewLimitMw: -1})},
+		{"decision: negative reading id", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", SupplyReadingId: -1})},
+		{"decision: node name without cluster", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", NodeName: "node-1"})},
+		{"decision: cluster without node name", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", Cluster: "c1"})},
+		{"decision: bad time", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", DecidedAt: badTime})},
+
+		{"list readings: negative page size", func() error {
+			_, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{PageSize: -1})
+			return err
+		}},
+		{"list readings: made-up page token", func() error {
+			_, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{PageToken: "not a token"})
+			return err
+		}},
+		{"list readings: bad start time", func() error {
+			_, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{StartTime: badTime})
+			return err
+		}},
+		{"list decisions: negative page size", func() error {
+			_, err := h.query.ListDecisions(ctx, &inventoryv1.ListDecisionsRequest{PageSize: -1})
+			return err
+		}},
+		{"list decisions: made-up page token", func() error {
+			_, err := h.query.ListDecisions(ctx, &inventoryv1.ListDecisionsRequest{PageToken: "bm90LWEtdG9rZW4"})
+			return err
+		}},
+		{"list decisions: bad end time", func() error {
+			_, err := h.query.ListDecisions(ctx, &inventoryv1.ListDecisionsRequest{EndTime: badTime})
+			return err
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wantCode(t, tt.call(), codes.InvalidArgument)
+		})
+	}
+
+	// None of it left a trace.
+	nodes := h.listNodes(t, true)
+	if len(nodes) != 1 || len(nodes[0].GetGpus()) != 1 || nodes[0].GetGpus()[0].GetSample() != nil {
+		t.Errorf("inventory changed by rejected requests: %v", nodes)
+	}
+	readings, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{})
+	if err != nil {
+		t.Fatalf("list supply readings: %v", err)
+	}
+	if len(readings.GetReadings()) != 0 {
+		t.Errorf("%d supply readings stored by rejected requests", len(readings.GetReadings()))
+	}
+	if got := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{}).GetDecisions(); len(got) != 0 {
+		t.Errorf("%d decisions stored by rejected requests", len(got))
+	}
+}

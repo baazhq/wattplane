@@ -5,12 +5,15 @@
 --
 -- Only the inventory manager connects to this database.
 
--- One row per GPU node. Written by RegisterNode; last_seen_at by every
--- ReportSamples. A node is "stale" when last_seen_at is older than the
--- inventory manager's stale window; that is computed on read, not stored.
+-- One row per GPU node, identified by its cluster and its name: a site may
+-- run more than one cluster, and a node name is unique only within one.
+-- Written by RegisterNode; last_seen_at by every ReportSamples. A node is
+-- "stale" when last_seen_at is older than the inventory manager's stale
+-- window; that is computed on read, not stored.
 CREATE TABLE nodes (
     id             bigint      GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name           text        NOT NULL UNIQUE,
+    cluster        text        NOT NULL CHECK (cluster <> ''),
+    name           text        NOT NULL CHECK (name <> ''),
     labels         jsonb       NOT NULL DEFAULT '{}',
     kernel_version text        NOT NULL DEFAULT '',
     driver_version text        NOT NULL DEFAULT '',
@@ -18,7 +21,9 @@ CREATE TABLE nodes (
     -- Everything on the node that is not a GPU.
     base_power_mw  bigint      NOT NULL DEFAULT 0 CHECK (base_power_mw >= 0),
     registered_at  timestamptz NOT NULL DEFAULT now(),
-    last_seen_at   timestamptz NOT NULL DEFAULT now()
+    last_seen_at   timestamptz NOT NULL DEFAULT now(),
+
+    UNIQUE (cluster, name)
 );
 
 -- One row per physical GPU, keyed by its NVML UUID.
@@ -124,6 +129,7 @@ CREATE TABLE decisions (
     recorded_at       timestamptz NOT NULL DEFAULT now(),
     gpu_uuid          text        NOT NULL REFERENCES gpus (uuid),
     -- Copied, so the record still reads correctly if the GPU moves nodes.
+    cluster           text        NOT NULL,
     node_name         text        NOT NULL,
     old_limit_mw      bigint      NOT NULL,
     new_limit_mw      bigint      NOT NULL CHECK (new_limit_mw >= 0),

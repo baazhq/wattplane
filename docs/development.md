@@ -2,12 +2,13 @@
 
 ## Requirements
 
-- Go 1.22 or later
+- Go 1.24 or later (gRPC needs it)
 - `make`
 - [golangci-lint](https://golangci-lint.run/docs/welcome/install/) v2, for `make lint` and `make fmt`
-- [buf](https://buf.build/docs/cli/installation/), for `make proto-lint`, only when changing files under `proto/`
+- [buf](https://buf.build/docs/cli/installation/) with `protoc-gen-go` and `protoc-gen-go-grpc`, for `make proto` and `make proto-lint`, only when changing files under `proto/`
+- Postgres 16, for the inventory manager and its tests
 
-No inverter and no GPU are needed. Everything runs against mocks.
+No inverter and no GPU are needed. Everything else runs against mocks.
 
 ## Commands
 
@@ -18,6 +19,8 @@ No inverter and no GPU are needed. Everything runs against mocks.
 | `make lint` | Runs the linters in `.golangci.yml` |
 | `make fmt` | Formats code and sorts imports |
 | `make proto-lint` | Lints and format-checks the `.proto` files |
+| `make proto` | Regenerates `gen/` from the `.proto` files. Commit the result |
+| `make inventory-manager` | Builds and starts the inventory manager. Needs `WATTPLANE_DATABASE_URL` |
 | `make sim` | Builds and starts the mock inverter |
 | `make controller` | Builds and starts the controller against the mock cluster |
 
@@ -30,6 +33,17 @@ Run `make test lint` before every commit. Both must pass.
 - **`internal/site`** tests multi-inverter aggregation.
 - **`internal/decision`** tests the per-GPU allocation, the stale fallbacks and the raise limits.
 - **`internal/controller`** tests the control loop end to end against a mock inventory.
+- **`internal/inventorymanager`** starts the inventory manager on a real Postgres and calls every method over gRPC. **`internal/inventorymanager/postgres`** tests the migrations.
+
+The inventory manager's tests need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
+
+```sh
+docker run -d --name wattplane-test-pg -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:16
+export WATTPLANE_TEST_DATABASE_URL='postgres://postgres:test@localhost:5432/postgres?sslmode=disable'
+make test
+```
+
+Each test works in a schema of its own and drops it at the end, so the tests can share one database and run in parallel.
 
 The mock data in `testdata/` is the source of truth for expected values. Don't hard-code a register address or an expected number that the data file already holds.
 
@@ -54,6 +68,7 @@ Project rules on top of the guide:
 - **Read-only towards the energy side.** Nothing writes to an inverter or battery.
 - **Keep it generic.** No customer or site names in code, comments, commit messages, test data or docs.
 - **Few dependencies.** Add one only when the standard library can't reasonably do the job.
+- **Generated code is committed.** `gen/` is written by `make proto`. Never edit it by hand.
 - **Small commits,** one logical change each.
 
 ## Adding an inverter layout
