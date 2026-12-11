@@ -49,6 +49,9 @@ func validateRegistration(req *inventoryv1.RegisterNodeRequest) error {
 	case node.GetBasePowerMw() < 0:
 		return invalid("node.base_power_mw: must not be negative")
 	}
+	if _, ok := inventoryv1.LimitMode_name[int32(node.GetLimitMode())]; !ok {
+		return invalid("node.limit_mode: unknown mode %d", node.GetLimitMode())
+	}
 
 	seen := make(map[string]struct{}, len(req.GetGpus()))
 	for i, g := range req.GetGpus() {
@@ -169,6 +172,17 @@ func validateDecisions(decisions []*inventoryv1.Decision) error {
 		}
 		if err := checkTime(field+".decided_at", d.GetDecidedAt()); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// validateStatuses rejects a status filter that names no real status.
+func validateStatuses(statuses []inventoryv1.RecommendationStatus) error {
+	for i, st := range statuses {
+		_, known := inventoryv1.RecommendationStatus_name[int32(st)]
+		if !known || st == inventoryv1.RecommendationStatus_RECOMMENDATION_STATUS_UNSPECIFIED {
+			return invalid("statuses[%d]: not a status", i)
 		}
 	}
 	return nil

@@ -1,5 +1,5 @@
 // Package inventorymanager implements the inventory manager's gRPC API: the
-// AgentService, ControlService and QueryService of wattplane.inventory.v1.
+// AgentService, ControlService, QueryService and RecommendationService of wattplane.inventory.v1.
 //
 // The server checks each request, applies the settings that depend on time
 // (node staleness, how long limits stay valid) and leaves the SQL to the
@@ -26,6 +26,10 @@ const (
 	DefaultReportInterval = 2 * time.Second
 	DefaultStaleAfter     = 5 * time.Second
 	DefaultLimitsValidFor = 15 * time.Second
+	// DefaultRecommendationToleranceMw is one watt: the site controller
+	// decides limits in whole watts, and a GPU may report the limit it
+	// enforces rounded to one.
+	DefaultRecommendationToleranceMw = 1000
 )
 
 const (
@@ -43,15 +47,20 @@ type Config struct {
 	// LimitsValidFor is how long limits stay valid after the site
 	// controller last recorded a supply reading.
 	LimitsValidFor time.Duration
+	// RecommendationToleranceMw is how far the limit a GPU enforces may be
+	// from the recommended one and still count as the same limit. Zero
+	// means the default; negative means they must be equal.
+	RecommendationToleranceMw int64
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 }
 
-// Server implements the three inventory services on one database.
+// Server implements the four inventory services on one database.
 type Server struct {
 	inventoryv1.UnimplementedAgentServiceServer
 	inventoryv1.UnimplementedControlServiceServer
 	inventoryv1.UnimplementedQueryServiceServer
+	inventoryv1.UnimplementedRecommendationServiceServer
 
 	store *postgres.Store
 	cfg   Config
@@ -61,6 +70,8 @@ var (
 	_ inventoryv1.AgentServiceServer   = (*Server)(nil)
 	_ inventoryv1.ControlServiceServer = (*Server)(nil)
 	_ inventoryv1.QueryServiceServer   = (*Server)(nil)
+
+	_ inventoryv1.RecommendationServiceServer = (*Server)(nil)
 )
 
 // New returns a server that reads and writes store.
@@ -74,17 +85,24 @@ func New(store *postgres.Store, cfg Config) *Server {
 	if cfg.LimitsValidFor <= 0 {
 		cfg.LimitsValidFor = DefaultLimitsValidFor
 	}
+	switch {
+	case cfg.RecommendationToleranceMw == 0:
+		cfg.RecommendationToleranceMw = DefaultRecommendationToleranceMw
+	case cfg.RecommendationToleranceMw < 0:
+		cfg.RecommendationToleranceMw = 0
+	}
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
 	return &Server{store: store, cfg: cfg}
 }
 
-// Register adds the three services to a gRPC server.
+// Register adds the four services to a gRPC server.
 func (s *Server) Register(r grpc.ServiceRegistrar) {
 	inventoryv1.RegisterAgentServiceServer(r, s)
 	inventoryv1.RegisterControlServiceServer(r, s)
 	inventoryv1.RegisterQueryServiceServer(r, s)
+	inventoryv1.RegisterRecommendationServiceServer(r, s)
 }
 
 // RegisterNode implements AgentService.
@@ -112,7 +130,11 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 		sampledAt = req.GetSampledAt().AsTime()
 	}
 
-	res, err := s.store.ReportSamples(ctx, now, req.GetCluster(), req.GetNodeName(), sampledAt, req.GetSamples())
+	res, err := s.store.ReportSamples(ctx, now, req.GetCluster(), req.GetNodeName(), sampledAt, req.GetSamples(),
+		postgres.RecommendationRule{
+			LimitsValidSince: now.Add(-s.cfg.LimitsValidFor),
+			ToleranceMw:      s.cfg.RecommendationToleranceMw,
+		})
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}
@@ -281,10 +303,57 @@ func toStatus(ctx context.Context, err error) error {
 	if errors.As(err, &notFound) {
 		return status.Error(codes.NotFound, notFound.Error())
 	}
+	var resolved *postgres.ResolvedError
+	if errors.As(err, &resolved) {
+		return status.Error(codes.FailedPrecondition, resolved.Error())
+	}
 	// A call the client gave up on fails in the store with a context
 	// error; report it as that, not as a fault of the inventory manager.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return status.FromContextError(ctxErr).Err()
 	}
 	return status.Error(codes.Internal, err.Error())
+}
+
+// ListRecommendations implements RecommendationService.
+func (s *Server) ListRecommendations(ctx context.Context, req *inventoryv1.ListRecommendationsRequest) (*inventoryv1.ListRecommendationsResponse, error) {
+	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+	if err := validateStatuses(req.GetStatuses()); err != nil {
+		return nil, err
+	}
+
+	size := page.Limit
+	page.Limit = size + 1
+	recs, err := s.store.ListRecommendations(ctx, page, postgres.RecommendationFilter{
+		Statuses: req.GetStatuses(),
+		Cluster:  req.GetCluster(),
+		NodeName: req.GetNodeName(),
+		GPUUUID:  req.GetGpuUuid(),
+	})
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+
+	resp := &inventoryv1.ListRecommendationsResponse{Recommendations: recs}
+	if len(recs) > size {
+		resp.Recommendations = recs[:size]
+		last := resp.GetRecommendations()[size-1]
+		resp.NextPageToken = encodePageToken(postgres.Cursor{At: last.GetCreatedAt().AsTime(), ID: last.GetId()})
+	}
+	return resp, nil
+}
+
+// DismissRecommendation implements RecommendationService.
+func (s *Server) DismissRecommendation(ctx context.Context, req *inventoryv1.DismissRecommendationRequest) (*inventoryv1.DismissRecommendationResponse, error) {
+	if req.GetId() <= 0 {
+		return nil, invalid("id: required")
+	}
+	rec, err := s.store.DismissRecommendation(ctx, s.cfg.Now(), req.GetId())
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.DismissRecommendationResponse{Recommendation: rec}, nil
 }

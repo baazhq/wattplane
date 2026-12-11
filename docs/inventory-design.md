@@ -4,14 +4,14 @@
 
 - `proto/wattplane/inventory/v1/*.proto`: the gRPC API
 - `gen/wattplane/inventory/v1/`: the Go code generated from it (`make proto`)
-- `internal/inventorymanager/postgres/migrations/0001_init.sql`: the Postgres schema
+- `internal/inventorymanager/postgres/migrations/`: the Postgres schema (`0001_init.sql`, then `0002_recommendations.sql`)
 - `internal/inventorymanager/`: the service; `internal/inventorymanager/postgres/`: its SQL
 
 The inventory manager is the only service that connects to Postgres. Every other service calls its gRPC API.
 
 ## Who calls what
 
-The API is three services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later.
+The API is four services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later.
 
 | Service | Caller | Method | What it does |
 |---|---|---|---|
@@ -23,6 +23,8 @@ The API is three services, split by caller. A caller gets only the methods it ne
 | `QueryService` | console backend, tools | `ListNodes` | Nodes with their GPUs |
 | | | `ListSupplyReadings` | Supply readings by time range, newest first, paged |
 | | | `ListDecisions` | Decisions by time range, node or GPU, newest first, paged |
+| `RecommendationService` | console backend | `ListRecommendations` | Recommendations by status, time range, node or GPU, newest first, paged |
+| | | `DismissRecommendation` | Marks a pending recommendation as dismissed |
 
 ## Tables
 
@@ -32,6 +34,8 @@ erDiagram
     gpus ||--o{ decisions : "limit changes"
     supply_readings ||--o{ inverter_readings : "per inverter"
     supply_readings |o--o{ decisions : caused
+    gpus ||--o{ recommendations : "limits to apply"
+    decisions |o--o{ recommendations : "set the limit"
 
     nodes {
         bigint id PK
@@ -41,6 +45,7 @@ erDiagram
         bigint base_power_mw
         timestamptz registered_at
         timestamptz last_seen_at
+        smallint limit_mode
     }
     gpus {
         text uuid PK
@@ -84,6 +89,19 @@ erDiagram
         text reason
         bigint supply_reading_id FK
     }
+    recommendations {
+        bigint id PK
+        timestamptz created_at
+        text gpu_uuid FK
+        text cluster
+        text node_name
+        bigint current_limit_mw
+        bigint recommended_limit_mw
+        text reason
+        bigint decision_id FK
+        text status
+        timestamptz resolved_at
+    }
     control_state {
         boolean id PK
         timestamptz controller_seen_at
@@ -99,6 +117,7 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 | `supply_readings` | tick of the control loop | `RecordSupplyReading` | Yes |
 | `inverter_readings` | inverter per tick | `RecordSupplyReading` | Yes |
 | `decisions` | limit change of one GPU | `RecordDecisions` | Yes, on change only |
+| `recommendations` | limit recommended for one GPU | `ReportSamples` (made and resolved), `DismissRecommendation` | Yes, on change only |
 | `control_state` | (single row) | `RecordSupplyReading` | No |
 
 ## How the three goals map to it
@@ -135,6 +154,22 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 
 **Limits expire.** The response says how long the limits stay valid (`limits_valid_for`), counted from when the agent receives it. Each `RecordSupplyReading` renews them, a failed read included, through `control_state.controller_seen_at`. If the controller stops, the validity runs down to zero and agents fall to the safe limit. If the agent cannot reach the inventory manager, its last validity runs out the same way. A duration is used, not a timestamp, so node clocks need not agree.
 
+**A node says what its agent does with limits.** `RegisterNode` carries `limit_mode`: `recommend` (a person applies the limits) or `autonomous` (the agent applies them). An agent that does not say is neither: nothing is recommended for its node.
+
+**Recommendations are made by the inventory manager, not by the agent.** It already holds both sides: the limit wanted for a GPU and the limit the GPU reports as enforced. On each `ReportSamples` from a node in recommend mode, a GPU whose wanted limit differs from its enforced limit by more than one watt gets a `pending` recommendation, with the reason of the decision that set the limit. The agent needs no extra call.
+
+**A recommendation is pending once, then resolved once.** A GPU has at most one pending recommendation; a unique index enforces it. Resolved rows are kept as the history of what was recommended and what became of it.
+
+| Status | Set when |
+|---|---|
+| `pending` | The recommendation is made |
+| `applied` | The GPU reports the recommended limit as enforced, to within one watt |
+| `dismissed` | A person dismisses it through `DismissRecommendation`. The same limit is not recommended again until the wanted limit changes |
+| `superseded` | The wanted limit changed, the GPU was removed, or its node left recommend mode |
+| `expired` | The site controller stopped renewing limits (see "Limits expire"). The limit is recommended again if the controller returns |
+
+Statuses change when the node next reports, so a stale node's pending recommendations stay pending.
+
 **The inventory manager's clock stamps every row.** Times it assigns (`registered_at`, `last_seen_at`, `controller_seen_at`) and the staleness and validity sums come from one clock, not from the database's or a caller's. A request may leave `read_at`, `decided_at` or `sampled_at` unset to get that clock's time.
 
 **Lists page by position, not by offset.** A page token holds the time and id of the last row returned, so a list read while new rows arrive neither repeats nor skips a row.
@@ -151,6 +186,7 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 | `ControlService`, `supply_readings`, `inverter_readings`, `decisions`, `gpus.desired_limit_mw` | Step 0 |
 | `QueryService` | Step 0, for the setup's checks |
 | `ReportSamples` response (`limits`, `limits_valid_for`), `control_state` | When the agent applies limits |
+| `NodeInfo.limit_mode`, `RecommendationService`, `recommendations` | When the agent has a recommend mode; shown by the console |
 
 ## Left out on purpose
 
@@ -168,7 +204,8 @@ Adding a field later is safe: protobuf and the migrations both allow it without 
 | Agent report interval | 2 s | Inventory manager flag; sent to agents in `RegisterNodeResponse` |
 | Node stale window | 5 s | Inventory manager flag |
 | Limit validity | 15 s | Inventory manager flag |
-| List page size | 100, at most 1000 | `QueryService` |
+| List page size | 100, at most 1000 | `QueryService`, `RecommendationService` |
+| Recommendation tolerance | 1 W | Inventory manager |
 
 ## Settled questions
 
@@ -182,7 +219,7 @@ export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane
 bin/wattplane-inventory-manager -listen :9090
 ```
 
-At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the three services.
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the four services.
 
 ## How this was checked
 

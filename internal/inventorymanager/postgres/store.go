@@ -100,8 +100,8 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 		var nodeID int64
 		err := tx.QueryRow(ctx, `
 			INSERT INTO nodes (cluster, name, labels, kernel_version, driver_version, agent_version,
-				base_power_mw, registered_at, last_seen_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+				base_power_mw, registered_at, last_seen_at, limit_mode)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
 			ON CONFLICT (cluster, name) DO UPDATE SET
 				labels         = EXCLUDED.labels,
 				kernel_version = EXCLUDED.kernel_version,
@@ -109,10 +109,11 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 				agent_version  = EXCLUDED.agent_version,
 				base_power_mw  = EXCLUDED.base_power_mw,
 				registered_at  = EXCLUDED.registered_at,
-				last_seen_at   = EXCLUDED.last_seen_at
+				last_seen_at   = EXCLUDED.last_seen_at,
+				limit_mode     = EXCLUDED.limit_mode
 			RETURNING id`,
 			node.GetCluster(), node.GetName(), labels, node.GetKernelVersion(), node.GetDriverVersion(),
-			node.GetAgentVersion(), node.GetBasePowerMw(), now,
+			node.GetAgentVersion(), node.GetBasePowerMw(), now, int16(node.GetLimitMode()),
 		).Scan(&nodeID)
 		if err != nil {
 			return fmt.Errorf("upsert node %s: %w", node.GetName(), err)
@@ -175,16 +176,22 @@ type ReportResult struct {
 }
 
 // ReportSamples overwrites the latest sample of each GPU on a node, marks
-// the node as seen, and returns the limits wanted for the node's GPUs.
-func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeName string, sampledAt time.Time, samples []*inventoryv1.GpuSample) (ReportResult, error) {
+// the node as seen, and returns the limits wanted for the node's GPUs. It
+// then brings the node's recommendations up to date, as rule says.
+func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeName string, sampledAt time.Time, samples []*inventoryv1.GpuSample, rule RecommendationRule) (ReportResult, error) {
 	var res ReportResult
 
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		var nodeID int64
+		// The update locks the node's row, so two reports of one node
+		// never bring its recommendations up to date at the same time.
+		var (
+			nodeID    int64
+			limitMode int16
+		)
 		err := tx.QueryRow(ctx,
-			`UPDATE nodes SET last_seen_at = $3 WHERE cluster = $1 AND name = $2 RETURNING id`,
+			`UPDATE nodes SET last_seen_at = $3 WHERE cluster = $1 AND name = $2 RETURNING id, limit_mode`,
 			cluster, nodeName, now,
-		).Scan(&nodeID)
+		).Scan(&nodeID, &limitMode)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -222,6 +229,12 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 		}
 		if seen != nil {
 			res.ControllerSeenAt = *seen
+		}
+
+		recommend := inventoryv1.LimitMode(limitMode) == inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
+		limitsValid := seen != nil && seen.After(rule.LimitsValidSince)
+		if err := syncRecommendations(ctx, tx, nodeID, now, recommend, limitsValid, rule.ToleranceMw); err != nil {
+			return fmt.Errorf("update recommendations of node %s: %w", nodeName, err)
 		}
 		return nil
 	})
@@ -407,7 +420,7 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventoryv1.Node, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT n.id, n.cluster, n.name, n.labels, n.kernel_version, n.driver_version, n.agent_version,
-			n.base_power_mw, n.registered_at, n.last_seen_at,
+			n.base_power_mw, n.registered_at, n.last_seen_at, n.limit_mode,
 			g.uuid, g.gpu_index, g.model, g.pci_bus_id, g.memory_bytes, g.min_limit_mw,
 			g.max_limit_mw, g.default_limit_mw, g.safe_limit_mw, g.slowdown_temp_c, g.removed_at,
 			g.sampled_at, g.power_draw_mw, g.enforced_limit_mw, g.gpu_temp_c, g.mem_temp_c,
@@ -430,10 +443,11 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 			info         = &inventoryv1.NodeInfo{}
 			registeredAt time.Time
 			lastSeenAt   time.Time
+			limitMode    int16
 			g            gpuRow
 		)
 		err := rows.Scan(&nodeID, &info.Cluster, &info.Name, &info.Labels, &info.KernelVersion, &info.DriverVersion,
-			&info.AgentVersion, &info.BasePowerMw, &registeredAt, &lastSeenAt,
+			&info.AgentVersion, &info.BasePowerMw, &registeredAt, &lastSeenAt, &limitMode,
 			&g.uuid, &g.index, &g.model, &g.pciBusID, &g.memoryBytes, &g.minLimit,
 			&g.maxLimit, &g.defaultLimit, &g.safeLimit, &g.slowdownTemp, &g.removedAt,
 			&g.sampledAt, &g.powerDraw, &g.enforcedLimit, &g.gpuTemp, &g.memTemp,
@@ -445,6 +459,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 
 		if cur == nil || curID != nodeID {
 			curID = nodeID
+			info.LimitMode = inventoryv1.LimitMode(limitMode)
 			if len(info.GetLabels()) == 0 {
 				info.Labels = nil
 			}

@@ -32,6 +32,35 @@ enum BatteryState {
   BATTERY_STATE_TESTING = 7;
 }
 
+// LimitMode says what a node's agent does with the limits it is handed.
+enum LimitMode {
+  // The agent did not say. No recommendations are stored for the node.
+  LIMIT_MODE_UNSPECIFIED = 0;
+  // The agent applies no limit. Each limit wanted for one of the node's
+  // GPUs is stored as a recommendation for a person to apply.
+  LIMIT_MODE_RECOMMEND = 1;
+  // The agent applies the limits itself.
+  LIMIT_MODE_AUTONOMOUS = 2;
+}
+
+// RecommendationStatus says what became of a recommendation. Only a pending
+// recommendation changes status, and it changes once.
+enum RecommendationStatus {
+  RECOMMENDATION_STATUS_UNSPECIFIED = 0;
+  // Waiting for a person. A GPU has at most one pending recommendation.
+  RECOMMENDATION_STATUS_PENDING = 1;
+  // The GPU reported the recommended limit as the one it enforces.
+  RECOMMENDATION_STATUS_APPLIED = 2;
+  // A person dismissed it. The same limit is not recommended again until
+  // the limit wanted for the GPU changes.
+  RECOMMENDATION_STATUS_DISMISSED = 3;
+  // It no longer holds: the limit wanted for the GPU changed, the GPU was
+  // removed, or its node left recommend mode.
+  RECOMMENDATION_STATUS_SUPERSEDED = 4;
+  // The site controller stopped renewing limits while it was pending.
+  RECOMMENDATION_STATUS_EXPIRED = 5;
+}
+
 // NodeInfo is what a node agent discovers about its node. It changes rarely.
 message NodeInfo {
   // The Kubernetes node name. Unique within its cluster; a node is
@@ -49,6 +78,8 @@ message NodeInfo {
   // The name of the Kubernetes cluster the node is in, configured on the
   // agent. Required. A site may run more than one cluster.
   string cluster = 7;
+  // What the agent does with limits, configured on the agent.
+  LimitMode limit_mode = 8;
 }
 
 // GpuInfo is what a node agent discovers about one GPU. It changes rarely.
@@ -174,4 +205,27 @@ message Decision {
   // The cluster of the node the GPU was on. In a request, cluster and
   // node_name may both be left empty to mean the node the GPU is on now.
   string cluster = 11;
+}
+
+// Recommendation is a power limit recommended for one GPU on a node whose
+// agent is in recommend mode, for a person to apply.
+message Recommendation {
+  // Assigned by the inventory manager.
+  int64 id = 1;
+  google.protobuf.Timestamp created_at = 2;
+  // The node the GPU was on when the recommendation was made.
+  string cluster = 3;
+  string node_name = 4;
+  string gpu_uuid = 5;
+  // The limit the GPU was enforcing when the recommendation was made.
+  int64 current_limit_mw = 6;
+  int64 recommended_limit_mw = 7;
+  // Why, copied from the decision: a short stable word such as
+  // "supply_follow".
+  string reason = 8;
+  // The decision that set the recommended limit. Zero if there was none.
+  int64 decision_id = 9;
+  RecommendationStatus status = 10;
+  // When it stopped being pending. Unset while it is pending.
+  google.protobuf.Timestamp resolved_at = 11;
 }
