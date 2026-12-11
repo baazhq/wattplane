@@ -3,7 +3,13 @@
 // them with the inventory manager and reports a sample of each GPU every few
 // seconds. The limit wanted for each GPU comes back with each report: the
 // agent sets it through NVML (-limit-mode=autonomous) or logs it as a
-// recommendation (-limit-mode=recommend).
+// recommendation (-limit-mode=recommend). When the limits run out, because
+// the site controller stopped or the inventory manager cannot be reached, it
+// brings every GPU down to its safe limit.
+//
+// -limit-mode and -rediscover-interval are what the agent starts with. A
+// value stored in the inventory manager's settings takes its place, with no
+// restart.
 package main
 
 import (
@@ -141,6 +147,7 @@ func run() error {
 		BasePowerMW:        *basePowerMW,
 		AgentVersion:       _version,
 		LimitMode:          mode,
+		NoLimitSetter:      !*useNVML && !*simulatePower,
 		RediscoverInterval: *rediscover,
 	})
 	if err != nil {

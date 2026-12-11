@@ -49,6 +49,15 @@ type recorder struct {
 	// limits and limitsValidFor are sent with every report's answer.
 	limits         []*inventoryv1.GpuLimit
 	limitsValidFor time.Duration
+	// settings is sent with every answer. Nil sends none.
+	settings *inventoryv1.AgentSettings
+}
+
+// set changes what the recorder answers from now on.
+func (r *recorder) set(change func(r *recorder)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	change(r)
 }
 
 func (r *recorder) RegisterNode(_ context.Context, req *inventoryv1.RegisterNodeRequest) (*inventoryv1.RegisterNodeResponse, error) {
@@ -59,7 +68,7 @@ func (r *recorder) RegisterNode(_ context.Context, req *inventoryv1.RegisterNode
 		return nil, status.Error(codes.Unavailable, "not yet")
 	}
 	r.registers = append(r.registers, req)
-	resp := &inventoryv1.RegisterNodeResponse{}
+	resp := &inventoryv1.RegisterNodeResponse{Settings: r.settings}
 	if r.reportInterval > 0 {
 		resp.ReportInterval = durationpb.New(r.reportInterval)
 	}
@@ -78,6 +87,7 @@ func (r *recorder) ReportSamples(_ context.Context, req *inventoryv1.ReportSampl
 		RegisterRequired: r.registerRequired,
 		Limits:           r.limits,
 		LimitsValidFor:   durationpb.New(r.limitsValidFor),
+		Settings:         r.settings,
 	}
 	r.registerRequired = false
 	return resp, nil

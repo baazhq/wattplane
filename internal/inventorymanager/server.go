@@ -1,5 +1,6 @@
 // Package inventorymanager implements the inventory manager's gRPC API: the
-// AgentService, ControlService, QueryService and RecommendationService of wattplane.inventory.v1.
+// AgentService, ControlService, QueryService, RecommendationService and
+// SettingsService of wattplane.inventory.v1.
 //
 // The server checks each request, applies the settings that depend on time
 // (node staleness, how long limits stay valid) and leaves the SQL to the
@@ -37,8 +38,11 @@ const (
 	_maxPageSize     = 1000
 )
 
-// Config holds the inventory manager's settings. A zero duration means its
-// default.
+// Config holds what the inventory manager starts with. A zero duration
+// means its default.
+//
+// The three durations are the defaults of settings: a value stored through
+// SettingsService takes their place. See settings.go.
 type Config struct {
 	// ReportInterval is how often agents are told to call ReportSamples.
 	ReportInterval time.Duration
@@ -55,15 +59,19 @@ type Config struct {
 	Now func() time.Time
 }
 
-// Server implements the four inventory services on one database.
+// Server implements the five inventory services on one database.
 type Server struct {
 	inventoryv1.UnimplementedAgentServiceServer
 	inventoryv1.UnimplementedControlServiceServer
 	inventoryv1.UnimplementedQueryServiceServer
 	inventoryv1.UnimplementedRecommendationServiceServer
+	inventoryv1.UnimplementedSettingsServiceServer
 
 	store *postgres.Store
 	cfg   Config
+	// defs describes every setting; cache holds the ones in force.
+	defs  []settingDef
+	cache settingsCache
 }
 
 var (
@@ -72,37 +80,44 @@ var (
 	_ inventoryv1.QueryServiceServer   = (*Server)(nil)
 
 	_ inventoryv1.RecommendationServiceServer = (*Server)(nil)
+	_ inventoryv1.SettingsServiceServer       = (*Server)(nil)
 )
+
+func (c Config) withDefaults() Config {
+	if c.ReportInterval <= 0 {
+		c.ReportInterval = DefaultReportInterval
+	}
+	if c.StaleAfter <= 0 {
+		c.StaleAfter = DefaultStaleAfter
+	}
+	if c.LimitsValidFor <= 0 {
+		c.LimitsValidFor = DefaultLimitsValidFor
+	}
+	switch {
+	case c.RecommendationToleranceMw == 0:
+		c.RecommendationToleranceMw = DefaultRecommendationToleranceMw
+	case c.RecommendationToleranceMw < 0:
+		c.RecommendationToleranceMw = 0
+	}
+	if c.Now == nil {
+		c.Now = time.Now
+	}
+	return c
+}
 
 // New returns a server that reads and writes store.
 func New(store *postgres.Store, cfg Config) *Server {
-	if cfg.ReportInterval <= 0 {
-		cfg.ReportInterval = DefaultReportInterval
-	}
-	if cfg.StaleAfter <= 0 {
-		cfg.StaleAfter = DefaultStaleAfter
-	}
-	if cfg.LimitsValidFor <= 0 {
-		cfg.LimitsValidFor = DefaultLimitsValidFor
-	}
-	switch {
-	case cfg.RecommendationToleranceMw == 0:
-		cfg.RecommendationToleranceMw = DefaultRecommendationToleranceMw
-	case cfg.RecommendationToleranceMw < 0:
-		cfg.RecommendationToleranceMw = 0
-	}
-	if cfg.Now == nil {
-		cfg.Now = time.Now
-	}
-	return &Server{store: store, cfg: cfg}
+	cfg = cfg.withDefaults()
+	return &Server{store: store, cfg: cfg, defs: settingDefs(cfg)}
 }
 
-// Register adds the four services to a gRPC server.
+// Register adds the five services to a gRPC server.
 func (s *Server) Register(r grpc.ServiceRegistrar) {
 	inventoryv1.RegisterAgentServiceServer(r, s)
 	inventoryv1.RegisterControlServiceServer(r, s)
 	inventoryv1.RegisterQueryServiceServer(r, s)
 	inventoryv1.RegisterRecommendationServiceServer(r, s)
+	inventoryv1.RegisterSettingsServiceServer(r, s)
 }
 
 // RegisterNode implements AgentService.
@@ -110,11 +125,16 @@ func (s *Server) RegisterNode(ctx context.Context, req *inventoryv1.RegisterNode
 	if err := validateRegistration(req); err != nil {
 		return nil, err
 	}
+	set, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.store.RegisterNode(ctx, s.cfg.Now(), req.GetNode(), req.GetGpus()); err != nil {
 		return nil, toStatus(ctx, err)
 	}
 	return &inventoryv1.RegisterNodeResponse{
-		ReportInterval: durationpb.New(s.cfg.ReportInterval),
+		ReportInterval: durationpb.New(set.reportInterval),
+		Settings:       set.agent,
 	}, nil
 }
 
@@ -124,6 +144,10 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 		return nil, err
 	}
 
+	set, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := s.cfg.Now()
 	sampledAt := now
 	if req.GetSampledAt() != nil {
@@ -132,7 +156,7 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 
 	res, err := s.store.ReportSamples(ctx, now, req.GetCluster(), req.GetNodeName(), sampledAt, req.GetSamples(),
 		postgres.RecommendationRule{
-			LimitsValidSince: now.Add(-s.cfg.LimitsValidFor),
+			LimitsValidSince: now.Add(-set.limitsValidFor),
 			ToleranceMw:      s.cfg.RecommendationToleranceMw,
 		})
 	if err != nil {
@@ -144,28 +168,30 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 		return &inventoryv1.ReportSamplesResponse{
 			LimitsValidFor:   durationpb.New(0),
 			RegisterRequired: true,
+			Settings:         set.agent,
 		}, nil
 	}
 	return &inventoryv1.ReportSamplesResponse{
 		Limits:           res.Limits,
-		LimitsValidFor:   durationpb.New(s.limitsValidFor(now, res.ControllerSeenAt)),
+		LimitsValidFor:   durationpb.New(limitsValidFor(set.limitsValidFor, now, res.ControllerSeenAt)),
 		RegisterRequired: len(res.UnknownGPUs) > 0,
+		Settings:         set.agent,
 	}, nil
 }
 
 // limitsValidFor returns how much of the validity window is left, given when
 // the site controller was last seen. It is zero if the controller has never
 // been seen or the window has run out.
-func (s *Server) limitsValidFor(now, controllerSeenAt time.Time) time.Duration {
+func limitsValidFor(window time.Duration, now, controllerSeenAt time.Time) time.Duration {
 	if controllerSeenAt.IsZero() {
 		return 0
 	}
-	left := s.cfg.LimitsValidFor - now.Sub(controllerSeenAt)
+	left := window - now.Sub(controllerSeenAt)
 	switch {
 	case left < 0:
 		return 0
-	case left > s.cfg.LimitsValidFor:
-		return s.cfg.LimitsValidFor
+	case left > window:
+		return window
 	default:
 		return left
 	}
@@ -192,6 +218,10 @@ func (s *Server) RecordSupplyReading(ctx context.Context, req *inventoryv1.Recor
 
 // GetClusterSnapshot implements ControlService.
 func (s *Server) GetClusterSnapshot(ctx context.Context, _ *inventoryv1.GetClusterSnapshotRequest) (*inventoryv1.GetClusterSnapshotResponse, error) {
+	set, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	now := s.cfg.Now()
 	nodes, err := s.listNodes(ctx, now, false)
 	if err != nil {
@@ -200,6 +230,7 @@ func (s *Server) GetClusterSnapshot(ctx context.Context, _ *inventoryv1.GetClust
 	return &inventoryv1.GetClusterSnapshotResponse{
 		CapturedAt: timestamppb.New(now),
 		Nodes:      nodes,
+		Settings:   set.controller,
 	}, nil
 }
 
@@ -233,13 +264,17 @@ func (s *Server) ListNodes(ctx context.Context, req *inventoryv1.ListNodesReques
 
 // listNodes reads the nodes and works out each one's status at now.
 func (s *Server) listNodes(ctx context.Context, now time.Time, includeRemoved bool) ([]*inventoryv1.Node, error) {
+	set, err := s.settings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	nodes, err := s.store.ListNodes(ctx, includeRemoved)
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}
 	for _, n := range nodes {
 		n.Status = inventoryv1.NodeStatus_NODE_STATUS_LIVE
-		if now.Sub(n.GetLastSeenAt().AsTime()) > s.cfg.StaleAfter {
+		if now.Sub(n.GetLastSeenAt().AsTime()) > set.staleAfter {
 			n.Status = inventoryv1.NodeStatus_NODE_STATUS_STALE
 		}
 	}

@@ -29,8 +29,11 @@ message RegisterNodeRequest {
 }
 
 message RegisterNodeResponse {
-  // How often the agent should call ReportSamples.
+  // How often the agent should call ReportSamples. The same value is in
+  // settings; this field stays for agents that do not read settings.
   google.protobuf.Duration report_interval = 1;
+  // The settings in force.
+  AgentSettings settings = 2;
 }
 
 message ReportSamplesRequest {
@@ -56,4 +59,7 @@ message ReportSamplesResponse {
   // database was reset, or does not know one of the sampled GPUs on it. The
   // agent must call RegisterNode again.
   bool register_required = 3;
+  // The settings in force. A change made in the settings reaches the agent
+  // here, within one report interval, with no restart.
+  AgentSettings settings = 4;
 }

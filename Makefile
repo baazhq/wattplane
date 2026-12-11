@@ -30,15 +30,17 @@ sim: build
 query: build
 	bin/wattplane-query
 
+# Needs an inventory manager on localhost:9090 and an inverter (make sim).
 controller: build
-	bin/wattplane-controller -cluster testdata/wattplane-cluster-mock.yaml
+	bin/wattplane-controller
 
 # Needs WATTPLANE_DATABASE_URL, the URL of a Postgres database.
 inventory-manager: build
 	bin/wattplane-inventory-manager
 
 # Needs docker, kind, kubectl and helm. Runs wattplane on a local cluster
-# with fake GPUs and checks that every GPU reaches Postgres.
+# with fake GPUs and a mock inverter, and checks one use case end to end.
+# See docs/demo.md.
 kind-up:
 	hack/kind-up.sh
 

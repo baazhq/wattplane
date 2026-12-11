@@ -41,9 +41,9 @@ func run() error {
 		listen         = flag.String("listen", ":9090", "gRPC listen address")
 		databaseURL    = flag.String("database-url", "", "Postgres connection URL (default: $"+_databaseURLEnv+")")
 		migrate        = flag.Bool("migrate", true, "apply pending schema migrations at start")
-		reportInterval = flag.Duration("report-interval", inventorymanager.DefaultReportInterval, "how often agents are told to report samples")
-		staleAfter     = flag.Duration("stale-after", inventorymanager.DefaultStaleAfter, "mark a node stale after this long without a report")
-		limitsValidFor = flag.Duration("limits-valid-for", inventorymanager.DefaultLimitsValidFor, "how long limits stay valid after the controller's last supply reading")
+		reportInterval = flag.Duration("report-interval", inventorymanager.DefaultReportInterval, "how often agents are told to report samples; the default of the agent.report_interval setting")
+		staleAfter     = flag.Duration("stale-after", inventorymanager.DefaultStaleAfter, "mark a node stale after this long without a report; the default of the inventory.node_stale_after setting")
+		limitsValidFor = flag.Duration("limits-valid-for", inventorymanager.DefaultLimitsValidFor, "how long limits stay valid after the controller's last supply reading; the default of the inventory.limits_valid_for setting")
 	)
 	flag.Parse()
 
@@ -62,6 +62,15 @@ func run() error {
 		if d <= 0 {
 			return fmt.Errorf("-%s %s: must be positive", name, d)
 		}
+	}
+
+	cfg := inventorymanager.Config{
+		ReportInterval: *reportInterval,
+		StaleAfter:     *staleAfter,
+		LimitsValidFor: *limitsValidFor,
+	}
+	if err := cfg.Check(); err != nil {
+		return err
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -88,11 +97,7 @@ func run() error {
 	}
 
 	srv := grpc.NewServer()
-	inventorymanager.New(store, inventorymanager.Config{
-		ReportInterval: *reportInterval,
-		StaleAfter:     *staleAfter,
-		LimitsValidFor: *limitsValidFor,
-	}).Register(srv)
+	inventorymanager.New(store, cfg).Register(srv)
 	healthSrv := health.NewServer()
 	healthpb.RegisterHealthServer(srv, healthSrv)
 

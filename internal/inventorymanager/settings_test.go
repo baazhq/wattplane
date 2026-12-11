@@ -1,0 +1,286 @@
+package inventorymanager_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+)
+
+// update stores values for settings, given as key, value pairs.
+func (h *harness) update(t *testing.T, pairs ...string) []*inventoryv1.Setting {
+	t.Helper()
+	resp, err := h.sets.UpdateSettings(context.Background(), changes(pairs...))
+	if err != nil {
+		t.Fatalf("update settings %v: %v", pairs, err)
+	}
+	return resp.GetSettings()
+}
+
+func changes(pairs ...string) *inventoryv1.UpdateSettingsRequest {
+	req := &inventoryv1.UpdateSettingsRequest{}
+	for i := 0; i < len(pairs); i += 2 {
+		req.Changes = append(req.Changes, &inventoryv1.SettingChange{Key: pairs[i], Value: pairs[i+1]})
+	}
+	return req
+}
+
+func byKey(settings []*inventoryv1.Setting) map[string]*inventoryv1.Setting {
+	out := make(map[string]*inventoryv1.Setting, len(settings))
+	for _, s := range settings {
+		out[s.GetKey()] = s
+	}
+	return out
+}
+
+func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
+	h := newHarness(t)
+
+	resp, err := h.sets.ListSettings(context.Background(), &inventoryv1.ListSettingsRequest{})
+	if err != nil {
+		t.Fatalf("list settings: %v", err)
+	}
+	want := map[string]string{
+		"agent.call_timeout":            "5s",
+		"agent.limit_mode":              "recommend",
+		"agent.rediscover_interval":     "30s",
+		"agent.report_interval":         "2s",
+		"controller.inverter_timeout":   "3s",
+		"controller.margin":             "0",
+		"controller.min_raise":          "5",
+		"controller.poll_interval":      "2s",
+		"controller.raise_cooldown":     "2s",
+		"controller.supply_stale_after": "15s",
+		"gpu.safe_limit":                "0",
+		"inventory.limits_valid_for":    "15s",
+		"inventory.node_stale_after":    "5s",
+	}
+	if len(resp.GetSettings()) != len(want) {
+		t.Fatalf("got %d settings, want %d", len(resp.GetSettings()), len(want))
+	}
+	prev := ""
+	for _, s := range resp.GetSettings() {
+		if s.GetKey() <= prev {
+			t.Errorf("settings are not ordered by key: %s after %s", s.GetKey(), prev)
+		}
+		prev = s.GetKey()
+		if s.GetDefaultValue() != want[s.GetKey()] {
+			t.Errorf("%s: default %q, want %q", s.GetKey(), s.GetDefaultValue(), want[s.GetKey()])
+		}
+		if s.GetValue() != "" || s.GetUpdatedAt() != nil {
+			t.Errorf("%s: has a stored value %q before any was stored", s.GetKey(), s.GetValue())
+		}
+		if s.GetDescription() == "" || s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_UNSPECIFIED {
+			t.Errorf("%s: no description or kind", s.GetKey())
+		}
+		// The inventory manager applies its own three and the safe limit;
+		// agents and the controller keep their flags for the rest.
+		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit"
+		if s.GetDefaultFromFlag() == own {
+			t.Errorf("%s: default_from_flag = %v", s.GetKey(), s.GetDefaultFromFlag())
+		}
+	}
+}
+
+func TestSettingsAreStoredAndReachAgentsAndTheController(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.register(t, "c1", "node-a", "GPU-1")
+
+	// Nothing stored: the agent is told the report interval and nothing
+	// else, and the controller nothing.
+	report, err := h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	as := report.GetSettings()
+	if as.GetReportInterval().AsDuration() != 2*time.Second || as.GetRediscoverInterval() != nil || as.GetCallTimeout() != nil ||
+		as.GetLimitMode() != inventoryv1.LimitMode_LIMIT_MODE_UNSPECIFIED || as.GetSafeLimitMw() != 0 {
+		t.Errorf("agent settings with nothing stored: %v", as)
+	}
+	snap, err := h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	cs := snap.GetSettings()
+	if cs.GetPollInterval() != nil || cs.GetSupplyStaleAfter() != nil || cs.GetInverterTimeout() != nil ||
+		cs.GetRaiseCooldown() != nil || cs.MarginMw != nil || cs.MinRaiseMw != nil || cs.GetSafeLimitMw() != 0 {
+		t.Errorf("controller settings with nothing stored: %v", cs)
+	}
+
+	h.clock.Advance(time.Minute)
+	after := byKey(h.update(t,
+		"agent.report_interval", "1000ms",
+		"agent.rediscover_interval", "1m",
+		"agent.call_timeout", "3s",
+		"agent.limit_mode", "autonomous",
+		"gpu.safe_limit", "150.5",
+		"controller.poll_interval", "1s",
+		"controller.supply_stale_after", "20s",
+		"controller.inverter_timeout", "2s",
+		"controller.raise_cooldown", "0s",
+		"controller.margin", "250",
+		"controller.min_raise", "10",
+	))
+	// Values are stored in one form, whatever form they were written in.
+	if got := after["agent.report_interval"]; got.GetValue() != "1s" || !got.GetUpdatedAt().AsTime().Equal(_t0.Add(time.Minute)) {
+		t.Errorf("stored report interval: %v", got)
+	}
+	if got := after["inventory.node_stale_after"]; got.GetValue() != "" {
+		t.Errorf("a setting that was not changed has a stored value: %v", got)
+	}
+
+	// The next answers carry the new values: no restart, no new call.
+	register, err := h.agent.RegisterNode(ctx, &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-a"},
+		Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-1", 0)},
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	report, err = h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if register.GetReportInterval().AsDuration() != time.Second {
+		t.Errorf("report interval at registration: %s, want 1s", register.GetReportInterval().AsDuration())
+	}
+	for name, as := range map[string]*inventoryv1.AgentSettings{"register": register.GetSettings(), "report": report.GetSettings()} {
+		if as.GetReportInterval().AsDuration() != time.Second || as.GetRediscoverInterval().AsDuration() != time.Minute ||
+			as.GetCallTimeout().AsDuration() != 3*time.Second ||
+			as.GetLimitMode() != inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS || as.GetSafeLimitMw() != 150_500 {
+			t.Errorf("agent settings in the answer to %s: %v", name, as)
+		}
+	}
+	snap, err = h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	cs = snap.GetSettings()
+	if cs.GetPollInterval().AsDuration() != time.Second || cs.GetSupplyStaleAfter().AsDuration() != 20*time.Second ||
+		cs.GetInverterTimeout().AsDuration() != 2*time.Second ||
+		cs.GetRaiseCooldown() == nil || cs.GetRaiseCooldown().AsDuration() != 0 ||
+		cs.GetMarginMw() != 250_000 || cs.GetMinRaiseMw() != 10_000 || cs.GetSafeLimitMw() != 150_500 {
+		t.Errorf("controller settings: %v", cs)
+	}
+
+	// An empty value removes the stored one: the default is back.
+	after = byKey(h.update(t, "agent.report_interval", "", "controller.margin", ""))
+	if got := after["agent.report_interval"]; got.GetValue() != "" || got.GetUpdatedAt() != nil {
+		t.Errorf("report interval after its value was removed: %v", got)
+	}
+	report, err = h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got := report.GetSettings().GetReportInterval().AsDuration(); got != 2*time.Second {
+		t.Errorf("report interval after its value was removed: %s, want 2s", got)
+	}
+	snap, err = h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if snap.GetSettings().MarginMw != nil {
+		t.Errorf("margin after its value was removed: %d", snap.GetSettings().GetMarginMw())
+	}
+}
+
+func TestSettingsChangeTheStaleWindowAndTheLifetimeOfLimits(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.register(t, "c1", "node-a", "GPU-1")
+	if _, err := h.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{
+		Reading: &inventoryv1.SupplyReading{ReadAt: timestamppb.New(h.clock.Now()), Error: "no inverter in this test"},
+	}); err != nil {
+		t.Fatalf("record supply reading: %v", err)
+	}
+
+	// 10 s on, the node is stale by the default of 5 s, and 5 s of the
+	// default 15 s of the limits are left.
+	h.clock.Advance(10 * time.Second)
+	nodes, err := h.query.ListNodes(ctx, &inventoryv1.ListNodesRequest{})
+	if err != nil {
+		t.Fatalf("list nodes: %v", err)
+	}
+	if got := nodes.GetNodes()[0].GetStatus(); got != inventoryv1.NodeStatus_NODE_STATUS_STALE {
+		t.Errorf("node status by the default window: %s, want stale", got)
+	}
+
+	h.update(t, "inventory.node_stale_after", "30s", "inventory.limits_valid_for", "1m")
+	nodes, err = h.query.ListNodes(ctx, &inventoryv1.ListNodesRequest{})
+	if err != nil {
+		t.Fatalf("list nodes: %v", err)
+	}
+	if got := nodes.GetNodes()[0].GetStatus(); got != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+		t.Errorf("node status by a window of 30 s: %s, want live", got)
+	}
+	report, err := h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got := report.GetLimitsValidFor().AsDuration(); got != 50*time.Second {
+		t.Errorf("limits valid for %s, want 50s of the 1m", got)
+	}
+
+	h.update(t, "inventory.limits_valid_for", "8s")
+	report, err = h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got := report.GetLimitsValidFor().AsDuration(); got != 0 {
+		t.Errorf("limits valid for %s, want 0: 10 s have passed of 8 s", got)
+	}
+}
+
+func TestSettingsThatAreNotAcceptedChangeNothing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	for name, tc := range map[string]struct {
+		pairs []string
+		want  string
+	}{
+		"no change":          {nil, "at least one"},
+		"unknown key":        {[]string{"agent.colour", "blue"}, "no such setting"},
+		"same key twice":     {[]string{"gpu.safe_limit", "100", "gpu.safe_limit", "120"}, "changed twice"},
+		"not a duration":     {[]string{"agent.report_interval", "fast"}, "not a duration"},
+		"number, no unit":    {[]string{"agent.report_interval", "2"}, "not a duration"},
+		"too short":          {[]string{"agent.report_interval", "1ms"}, "below the lowest"},
+		"too long":           {[]string{"agent.report_interval", "2h"}, "above the highest"},
+		"not a power":        {[]string{"gpu.safe_limit", "a lot"}, "not a power"},
+		"negative power":     {[]string{"gpu.safe_limit", "-5"}, "below the lowest"},
+		"not a mode":         {[]string{"agent.limit_mode", "manual"}, "not one of"},
+		"stale under report": {[]string{"inventory.node_stale_after", "1s"}, "must be longer than agent.report_interval"},
+		"limits under report": {
+			[]string{"agent.report_interval", "20s", "inventory.node_stale_after", "1m"},
+			"inventory.limits_valid_for (15s) must be longer than agent.report_interval (20s)",
+		},
+		"limits under poll": {[]string{"controller.poll_interval", "30s"}, "must be longer than controller.poll_interval"},
+		// The first change is fine; the second fails the whole call.
+		"one good, one bad": {[]string{"gpu.safe_limit", "100", "agent.call_timeout", "0s"}, "below the lowest"},
+	} {
+		_, err := h.sets.UpdateSettings(ctx, changes(tc.pairs...))
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), tc.want) {
+			t.Errorf("%s: got %v, want InvalidArgument with %q", name, err, tc.want)
+		}
+	}
+
+	resp, err := h.sets.ListSettings(ctx, &inventoryv1.ListSettingsRequest{})
+	if err != nil {
+		t.Fatalf("list settings: %v", err)
+	}
+	for _, s := range resp.GetSettings() {
+		if s.GetValue() != "" {
+			t.Errorf("%s: stored %q by a call that failed", s.GetKey(), s.GetValue())
+		}
+	}
+
+	// Values that fit together only as a pair go through in one call.
+	h.update(t, "agent.report_interval", "20s", "inventory.node_stale_after", "1m", "inventory.limits_valid_for", "2m")
+}

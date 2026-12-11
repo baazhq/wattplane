@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/durationpb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/gpu"
@@ -180,18 +182,250 @@ func TestRecommendingAgentLogsTheLimitAndSetsNothing(t *testing.T) {
 	})
 }
 
-func TestLimitsThatAreNotValidAreLeftAlone(t *testing.T) {
+func TestLimitsThatAreNotValidAreNotApplied(t *testing.T) {
 	// Zero validity: the site controller has stopped renewing the limits.
+	// The wanted 200 W is not set; the GPUs go to their safe limit, which
+	// for a GPU that names none is its lowest limit, 100 W.
 	rec, conn := limitsServer(t, 0, limit("GPU-1", 200_000))
 	backend := settable()
+	logs := &logLines{}
+	cfg := config(t)
+	cfg.LimitMode = nodeagent.ModeAutonomous
+	cfg.Logf = logs.logf
+	start(t, conn, nodeA(), backend, cfg)
+
+	afterReports(t, rec, 5)
+	got := backend.setCalls()
+	slices.Sort(got)
+	if want := []string{"GPU-1=100000", "GPU-2=100000"}; !slices.Equal(got, want) {
+		t.Errorf("set calls with limits that are not valid: got %v, want %v", got, want)
+	}
+	if n := logs.count("limits are no longer in force"); n != 1 {
+		t.Errorf("logged that limits ran out %d times, want once", n)
+	}
+}
+
+func TestAgentFallsToTheSafeLimitWhenTheControllerStops(t *testing.T) {
+	rec, conn := limitsServer(t, 15*time.Second, limit("GPU-1", 250_000), limit("GPU-2", 250_000))
+	// The site's safe limit is 150 W.
+	rec.settings = &inventoryv1.AgentSettings{SafeLimitMw: 150_000}
+	backend := settable()
+	logs := &logLines{}
+	cfg := config(t)
+	cfg.LimitMode = nodeagent.ModeAutonomous
+	cfg.Logf = logs.logf
+	start(t, conn, nodeA(), backend, cfg)
+
+	eventually(t, "both limits are set", func() bool { return len(backend.setCalls()) == 2 })
+
+	// The controller stops: the inventory manager says the limits ran out.
+	rec.set(func(r *recorder) { r.limitsValidFor = 0 })
+	eventually(t, "both GPUs are at the safe limit", func() bool {
+		got := backend.setCalls()
+		return len(got) == 4 && strings.HasSuffix(got[2], "=150000") && strings.HasSuffix(got[3], "=150000")
+	})
+	// Held, not set again and again.
+	afterReports(t, rec, 5)
+	if got := backend.setCalls(); len(got) != 4 {
+		t.Errorf("set calls while holding the safe limit: %v", got)
+	}
+	if n := logs.count("GPU-1", "limit set from 250 W to the safe limit of 150 W"); n != 1 {
+		t.Errorf("logged the fall %d times, want once: %v", n, logs.lines)
+	}
+
+	// The controller is back: the wanted limits are set again.
+	rec.set(func(r *recorder) { r.limitsValidFor = 15 * time.Second })
+	eventually(t, "the wanted limits are back", func() bool {
+		got := backend.setCalls()
+		return len(got) == 6 && strings.HasSuffix(got[5], "=250000")
+	})
+	if n := logs.count("limits are in force again"); n != 1 {
+		t.Errorf("logged the recovery %d times, want once", n)
+	}
+}
+
+func TestAgentFallsToTheSafeLimitWhenTheInventoryManagerIsGone(t *testing.T) {
+	rec, conn := limitsServer(t, 15*time.Second, limit("GPU-1", 250_000))
+	backend := settable()
+	clk := &testClock{now: _t0}
+	cfg := config(t)
+	cfg.LimitMode = nodeagent.ModeAutonomous
+	cfg.Now = clk.Now
+	start(t, conn, nodeA(), backend, cfg)
+
+	eventually(t, "the limit is set", func() bool { return len(backend.setCalls()) == 1 })
+
+	// Reports fail from here on. The limits the agent holds are valid for
+	// 15 s more, so nothing changes at first.
+	rec.set(func(r *recorder) { r.failReports = 1 << 30 })
+	clk.Advance(10 * time.Second)
+	time.Sleep(20 * _tick)
+	if got := backend.setCalls(); len(got) != 1 {
+		t.Fatalf("set calls before the limits ran out: %v", got)
+	}
+
+	// GPU-2 never had a wanted limit and enforces 300 W: it falls too.
+	clk.Advance(6 * time.Second)
+	eventually(t, "both GPUs are at the safe limit", func() bool { return len(backend.setCalls()) == 3 })
+	got := backend.setCalls()[1:]
+	slices.Sort(got)
+	if want := []string{"GPU-1=100000", "GPU-2=100000"}; !slices.Equal(got, want) {
+		t.Errorf("set calls after the limits ran out: got %v, want %v", got, want)
+	}
+}
+
+func TestSafeLimitNeverRaisesAGPU(t *testing.T) {
+	// The site's safe limit is 200 W; GPU-1 enforces 120 W already.
+	rec, conn := limitsServer(t, 0)
+	rec.settings = &inventoryv1.AgentSettings{SafeLimitMw: 200_000}
+	backend := settable()
+	backend.enforced["GPU-1"] = 120_000
 	cfg := config(t)
 	cfg.LimitMode = nodeagent.ModeAutonomous
 	start(t, conn, nodeA(), backend, cfg)
 
 	afterReports(t, rec, 5)
-	if got := backend.setCalls(); len(got) != 0 {
-		t.Errorf("set calls with limits that are not valid: %v", got)
+	if got := backend.setCalls(); len(got) != 1 || got[0] != "GPU-2=200000" {
+		t.Errorf("set calls: got %v, want only GPU-2 to 200000", got)
 	}
+}
+
+func TestSafeLimitIsFittedIntoTheRangeOfTheGPU(t *testing.T) {
+	// The stub GPUs accept 100 W to 300 W; the site asks for 50 W.
+	rec, conn := limitsServer(t, 0)
+	rec.settings = &inventoryv1.AgentSettings{SafeLimitMw: 50_000}
+	backend := settable()
+	cfg := config(t)
+	cfg.LimitMode = nodeagent.ModeAutonomous
+	start(t, conn, nodeA(), backend, cfg)
+
+	eventually(t, "both GPUs are set", func() bool { return len(backend.setCalls()) == 2 })
+	for _, call := range backend.setCalls() {
+		if !strings.HasSuffix(call, "=100000") {
+			t.Errorf("set call %s: want the lowest limit the GPU accepts, 100000", call)
+		}
+	}
+}
+
+func TestRecommendingAgentLogsTheSafeLimitAndSetsNothing(t *testing.T) {
+	rec, conn := limitsServer(t, 0)
+	backend := settable()
+	logs := &logLines{}
+	cfg := config(t)
+	cfg.Logf = logs.logf
+	start(t, conn, nodeA(), backend, cfg)
+
+	afterReports(t, rec, 5)
+	if got := backend.setCalls(); len(got) != 0 {
+		t.Errorf("set calls in recommend mode: %v", got)
+	}
+	if n := logs.count("GPU-1", "recommended safe limit 100 W", "enforcing 300 W", "nvidia-smi -i GPU-1 -pl 100"); n != 1 {
+		t.Errorf("logged the safe limit %d times, want once: %v", n, logs.lines)
+	}
+}
+
+func TestLimitModeFromTheSettingsWinsOverTheFlag(t *testing.T) {
+	rec, conn := limitsServer(t, 15*time.Second, limit("GPU-1", 200_000))
+	backend := settable()
+	cfg := config(t) // started in recommend mode
+	start(t, conn, nodeA(), backend, cfg)
+
+	afterReports(t, rec, 3)
+	if got := backend.setCalls(); len(got) != 0 {
+		t.Fatalf("set calls in recommend mode: %v", got)
+	}
+
+	// The settings turn the site to autonomous: the agent says so in a
+	// new registration, and sets the limit.
+	rec.set(func(r *recorder) {
+		r.settings = &inventoryv1.AgentSettings{LimitMode: inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS}
+	})
+	eventually(t, "the limit is set", func() bool { return len(backend.setCalls()) == 1 })
+	rec.mu.Lock()
+	last := rec.registers[len(rec.registers)-1].GetNode().GetLimitMode()
+	rec.mu.Unlock()
+	if last != inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS {
+		t.Errorf("limit mode of the last registration: got %v, want autonomous", last)
+	}
+
+	// The setting is removed: back to the mode of the flag.
+	rec.set(func(r *recorder) {
+		r.settings = &inventoryv1.AgentSettings{}
+		r.limits = []*inventoryv1.GpuLimit{limit("GPU-1", 150_000)}
+	})
+	eventually(t, "the agent registers in recommend mode", func() bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+		return rec.registers[len(rec.registers)-1].GetNode().GetLimitMode() == inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
+	})
+	afterReports(t, rec, 3)
+	if got := backend.setCalls(); len(got) != 1 {
+		t.Errorf("set calls after going back to recommend mode: %v", got)
+	}
+}
+
+func TestAgentThatCannotSetLimitsStaysInRecommendMode(t *testing.T) {
+	rec, conn := limitsServer(t, 15*time.Second, limit("GPU-1", 200_000))
+	rec.settings = &inventoryv1.AgentSettings{LimitMode: inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS}
+	backend := settable()
+	logs := &logLines{}
+	cfg := config(t)
+	cfg.NoLimitSetter = true
+	cfg.Logf = logs.logf
+	start(t, conn, nodeA(), backend, cfg)
+
+	afterReports(t, rec, 5)
+	if got := backend.setCalls(); len(got) != 0 {
+		t.Errorf("set calls by an agent that cannot set limits: %v", got)
+	}
+	registers, _ := rec.counts()
+	rec.mu.Lock()
+	mode := rec.registers[0].GetNode().GetLimitMode()
+	rec.mu.Unlock()
+	if registers != 1 || mode != inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND {
+		t.Errorf("got %d registrations, the first in %v mode; want one, in recommend mode", registers, mode)
+	}
+	if n := logs.count("no way to set limits"); n != 1 {
+		t.Errorf("logged the refusal %d times, want once", n)
+	}
+}
+
+func TestReportIntervalFromTheSettingsTakesEffectWithoutARestart(t *testing.T) {
+	rec := &recorder{reportInterval: _tick, settings: &inventoryv1.AgentSettings{ReportInterval: durationpb.New(_tick)}}
+	conn := serve(t, func(s *grpc.Server) { inventoryv1.RegisterAgentServiceServer(s, rec) })
+	logs := &logLines{}
+	cfg := config(t)
+	cfg.RediscoverInterval = time.Hour
+	cfg.Logf = logs.logf
+	start(t, conn, nodeA(), twoGPUs(), cfg)
+
+	afterReports(t, rec, 3)
+	rec.set(func(r *recorder) {
+		r.settings = &inventoryv1.AgentSettings{ReportInterval: durationpb.New(2 * _tick), RediscoverInterval: durationpb.New(time.Minute)}
+	})
+	eventually(t, "the agent takes the new intervals", func() bool {
+		return logs.count("settings: reporting every 10ms, was 5ms") == 1 &&
+			logs.count("settings: looking for changes every 1m0s, was 1h0m0s") == 1
+	})
+	afterReports(t, rec, 3)
+}
+
+// testClock is a clock a test moves by hand.
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
 }
 
 func TestLimitOutsideTheRangeIsNotSet(t *testing.T) {

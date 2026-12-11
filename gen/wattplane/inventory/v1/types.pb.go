@@ -15,6 +15,7 @@ package inventoryv1
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	durationpb "google.golang.org/protobuf/types/known/durationpb"
 	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
@@ -264,6 +265,62 @@ func (x RecommendationStatus) Number() protoreflect.EnumNumber {
 // Deprecated: Use RecommendationStatus.Descriptor instead.
 func (RecommendationStatus) EnumDescriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{3}
+}
+
+// SettingKind says how the value of a setting is written.
+type SettingKind int32
+
+const (
+	SettingKind_SETTING_KIND_UNSPECIFIED SettingKind = 0
+	// A length of time such as "2s", "500ms" or "1m30s".
+	SettingKind_SETTING_KIND_DURATION SettingKind = 1
+	// A power in watts, as a decimal number such as "150" or "0.5".
+	SettingKind_SETTING_KIND_WATTS SettingKind = 2
+	// One of the words in Setting.choices.
+	SettingKind_SETTING_KIND_CHOICE SettingKind = 3
+)
+
+// Enum value maps for SettingKind.
+var (
+	SettingKind_name = map[int32]string{
+		0: "SETTING_KIND_UNSPECIFIED",
+		1: "SETTING_KIND_DURATION",
+		2: "SETTING_KIND_WATTS",
+		3: "SETTING_KIND_CHOICE",
+	}
+	SettingKind_value = map[string]int32{
+		"SETTING_KIND_UNSPECIFIED": 0,
+		"SETTING_KIND_DURATION":    1,
+		"SETTING_KIND_WATTS":       2,
+		"SETTING_KIND_CHOICE":      3,
+	}
+)
+
+func (x SettingKind) Enum() *SettingKind {
+	p := new(SettingKind)
+	*p = x
+	return p
+}
+
+func (x SettingKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SettingKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_wattplane_inventory_v1_types_proto_enumTypes[4].Descriptor()
+}
+
+func (SettingKind) Type() protoreflect.EnumType {
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[4]
+}
+
+func (x SettingKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SettingKind.Descriptor instead.
+func (SettingKind) EnumDescriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
 }
 
 // NodeInfo is what a node agent discovers about its node. It changes rarely.
@@ -1353,11 +1410,329 @@ func (x *Recommendation) GetResolvedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+// Setting is one setting of the site as the inventory manager holds it: the
+// value a person stored, if any, and what applies when none is stored.
+type Setting struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// A stable name such as "agent.report_interval". The part before the dot
+	// is the program that uses the setting.
+	Key  string      `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
+	Kind SettingKind `protobuf:"varint,2,opt,name=kind,proto3,enum=wattplane.inventory.v1.SettingKind" json:"kind,omitempty"`
+	// What the setting does, for a person.
+	Description string `protobuf:"bytes,3,opt,name=description,proto3" json:"description,omitempty"`
+	// The stored value. Empty if none is stored.
+	Value string `protobuf:"bytes,4,opt,name=value,proto3" json:"value,omitempty"`
+	// The value used when none is stored. For a setting marked
+	// default_from_flag it is the default of that program's flag; a program
+	// started with another flag value uses that value instead.
+	DefaultValue string `protobuf:"bytes,5,opt,name=default_value,json=defaultValue,proto3" json:"default_value,omitempty"`
+	// True if, with no stored value, each program uses its own start-up flag.
+	// False if the inventory manager applies default_value itself.
+	DefaultFromFlag bool `protobuf:"varint,6,opt,name=default_from_flag,json=defaultFromFlag,proto3" json:"default_from_flag,omitempty"`
+	// The lowest and highest value accepted. Empty if there is no bound.
+	MinValue string `protobuf:"bytes,7,opt,name=min_value,json=minValue,proto3" json:"min_value,omitempty"`
+	MaxValue string `protobuf:"bytes,8,opt,name=max_value,json=maxValue,proto3" json:"max_value,omitempty"`
+	// The values accepted for a SETTING_KIND_CHOICE setting.
+	Choices []string `protobuf:"bytes,9,rep,name=choices,proto3" json:"choices,omitempty"`
+	// When the stored value was last changed. Unset if none is stored.
+	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Setting) Reset() {
+	*x = Setting{}
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Setting) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Setting) ProtoMessage() {}
+
+func (x *Setting) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Setting.ProtoReflect.Descriptor instead.
+func (*Setting) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *Setting) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *Setting) GetKind() SettingKind {
+	if x != nil {
+		return x.Kind
+	}
+	return SettingKind_SETTING_KIND_UNSPECIFIED
+}
+
+func (x *Setting) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *Setting) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+func (x *Setting) GetDefaultValue() string {
+	if x != nil {
+		return x.DefaultValue
+	}
+	return ""
+}
+
+func (x *Setting) GetDefaultFromFlag() bool {
+	if x != nil {
+		return x.DefaultFromFlag
+	}
+	return false
+}
+
+func (x *Setting) GetMinValue() string {
+	if x != nil {
+		return x.MinValue
+	}
+	return ""
+}
+
+func (x *Setting) GetMaxValue() string {
+	if x != nil {
+		return x.MaxValue
+	}
+	return ""
+}
+
+func (x *Setting) GetChoices() []string {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+func (x *Setting) GetUpdatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.UpdatedAt
+	}
+	return nil
+}
+
+// AgentSettings is the settings a node agent follows, sent with every
+// answer to it. An unset field means the agent uses its own start-up flag.
+type AgentSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How often the agent calls ReportSamples. Always set.
+	ReportInterval *durationpb.Duration `protobuf:"bytes,1,opt,name=report_interval,json=reportInterval,proto3" json:"report_interval,omitempty"`
+	// How often the agent looks for a change in its node and GPUs.
+	RediscoverInterval *durationpb.Duration `protobuf:"bytes,2,opt,name=rediscover_interval,json=rediscoverInterval,proto3" json:"rediscover_interval,omitempty"`
+	// How long the agent waits for one call to the inventory manager or to
+	// its GPU backend.
+	CallTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=call_timeout,json=callTimeout,proto3" json:"call_timeout,omitempty"`
+	// What the agent does with limits. An agent that cannot set limits stays
+	// in recommend mode whatever this says.
+	LimitMode LimitMode `protobuf:"varint,4,opt,name=limit_mode,json=limitMode,proto3,enum=wattplane.inventory.v1.LimitMode" json:"limit_mode,omitempty"`
+	// The site's safe limit, fitted by the agent into the range each GPU
+	// accepts. Zero means each GPU's own safe limit, GpuInfo.safe_limit_mw.
+	SafeLimitMw   int64 `protobuf:"varint,5,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AgentSettings) Reset() {
+	*x = AgentSettings{}
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AgentSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AgentSettings) ProtoMessage() {}
+
+func (x *AgentSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
+func (*AgentSettings) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *AgentSettings) GetReportInterval() *durationpb.Duration {
+	if x != nil {
+		return x.ReportInterval
+	}
+	return nil
+}
+
+func (x *AgentSettings) GetRediscoverInterval() *durationpb.Duration {
+	if x != nil {
+		return x.RediscoverInterval
+	}
+	return nil
+}
+
+func (x *AgentSettings) GetCallTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.CallTimeout
+	}
+	return nil
+}
+
+func (x *AgentSettings) GetLimitMode() LimitMode {
+	if x != nil {
+		return x.LimitMode
+	}
+	return LimitMode_LIMIT_MODE_UNSPECIFIED
+}
+
+func (x *AgentSettings) GetSafeLimitMw() int64 {
+	if x != nil {
+		return x.SafeLimitMw
+	}
+	return 0
+}
+
+// ControllerSettings is the settings the site controller follows, sent with
+// every cluster snapshot. An unset field means the controller uses its own
+// start-up flag.
+type ControllerSettings struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// How often the control loop runs.
+	PollInterval *durationpb.Duration `protobuf:"bytes,1,opt,name=poll_interval,json=pollInterval,proto3" json:"poll_interval,omitempty"`
+	// How long after the last good supply reading the supply counts as stale.
+	SupplyStaleAfter *durationpb.Duration `protobuf:"bytes,2,opt,name=supply_stale_after,json=supplyStaleAfter,proto3" json:"supply_stale_after,omitempty"`
+	// How long the controller waits for one inverter request.
+	InverterTimeout *durationpb.Duration `protobuf:"bytes,3,opt,name=inverter_timeout,json=inverterTimeout,proto3" json:"inverter_timeout,omitempty"`
+	// The least time between two raises of one GPU's limit.
+	RaiseCooldown *durationpb.Duration `protobuf:"bytes,4,opt,name=raise_cooldown,json=raiseCooldown,proto3" json:"raise_cooldown,omitempty"`
+	// Power held back from what the site can supply.
+	MarginMw *int64 `protobuf:"varint,5,opt,name=margin_mw,json=marginMw,proto3,oneof" json:"margin_mw,omitempty"`
+	// The smallest raise of a GPU's limit worth making.
+	MinRaiseMw *int64 `protobuf:"varint,6,opt,name=min_raise_mw,json=minRaiseMw,proto3,oneof" json:"min_raise_mw,omitempty"`
+	// The site's safe limit, as in AgentSettings. Zero means each GPU's own.
+	SafeLimitMw   int64 `protobuf:"varint,7,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ControllerSettings) Reset() {
+	*x = ControllerSettings{}
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ControllerSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ControllerSettings) ProtoMessage() {}
+
+func (x *ControllerSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ControllerSettings.ProtoReflect.Descriptor instead.
+func (*ControllerSettings) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *ControllerSettings) GetPollInterval() *durationpb.Duration {
+	if x != nil {
+		return x.PollInterval
+	}
+	return nil
+}
+
+func (x *ControllerSettings) GetSupplyStaleAfter() *durationpb.Duration {
+	if x != nil {
+		return x.SupplyStaleAfter
+	}
+	return nil
+}
+
+func (x *ControllerSettings) GetInverterTimeout() *durationpb.Duration {
+	if x != nil {
+		return x.InverterTimeout
+	}
+	return nil
+}
+
+func (x *ControllerSettings) GetRaiseCooldown() *durationpb.Duration {
+	if x != nil {
+		return x.RaiseCooldown
+	}
+	return nil
+}
+
+func (x *ControllerSettings) GetMarginMw() int64 {
+	if x != nil && x.MarginMw != nil {
+		return *x.MarginMw
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetMinRaiseMw() int64 {
+	if x != nil && x.MinRaiseMw != nil {
+		return *x.MinRaiseMw
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetSafeLimitMw() int64 {
+	if x != nil {
+		return x.SafeLimitMw
+	}
+	return 0
+}
+
 var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
-	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\x92\x03\n" +
+	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\x92\x03\n" +
 	"\bNodeInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12D\n" +
 	"\x06labels\x18\x02 \x03(\v2,.wattplane.inventory.v1.NodeInfo.LabelsEntryR\x06labels\x12%\n" +
@@ -1478,7 +1853,39 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x06status\x18\n" +
 	" \x01(\x0e2,.wattplane.inventory.v1.RecommendationStatusR\x06status\x12;\n" +
 	"\vresolved_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"resolvedAt*V\n" +
+	"resolvedAt\"\xec\x02\n" +
+	"\aSetting\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
+	"\x04kind\x18\x02 \x01(\x0e2#.wattplane.inventory.v1.SettingKindR\x04kind\x12 \n" +
+	"\vdescription\x18\x03 \x01(\tR\vdescription\x12\x14\n" +
+	"\x05value\x18\x04 \x01(\tR\x05value\x12#\n" +
+	"\rdefault_value\x18\x05 \x01(\tR\fdefaultValue\x12*\n" +
+	"\x11default_from_flag\x18\x06 \x01(\bR\x0fdefaultFromFlag\x12\x1b\n" +
+	"\tmin_value\x18\a \x01(\tR\bminValue\x12\x1b\n" +
+	"\tmax_value\x18\b \x01(\tR\bmaxValue\x12\x18\n" +
+	"\achoices\x18\t \x03(\tR\achoices\x129\n" +
+	"\n" +
+	"updated_at\x18\n" +
+	" \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"\xc3\x02\n" +
+	"\rAgentSettings\x12B\n" +
+	"\x0freport_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x0ereportInterval\x12J\n" +
+	"\x13rediscover_interval\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x12rediscoverInterval\x12<\n" +
+	"\fcall_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\vcallTimeout\x12@\n" +
+	"\n" +
+	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
+	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\"\xb1\x03\n" +
+	"\x12ControllerSettings\x12>\n" +
+	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
+	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
+	"\x10inverter_timeout\x18\x03 \x01(\v2\x19.google.protobuf.DurationR\x0finverterTimeout\x12@\n" +
+	"\x0eraise_cooldown\x18\x04 \x01(\v2\x19.google.protobuf.DurationR\rraiseCooldown\x12 \n" +
+	"\tmargin_mw\x18\x05 \x01(\x03H\x00R\bmarginMw\x88\x01\x01\x12%\n" +
+	"\fmin_raise_mw\x18\x06 \x01(\x03H\x01R\n" +
+	"minRaiseMw\x88\x01\x01\x12\"\n" +
+	"\rsafe_limit_mw\x18\a \x01(\x03R\vsafeLimitMwB\f\n" +
+	"\n" +
+	"_margin_mwB\x0f\n" +
+	"\r_min_raise_mw*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -1503,7 +1910,12 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x1dRECOMMENDATION_STATUS_APPLIED\x10\x02\x12#\n" +
 	"\x1fRECOMMENDATION_STATUS_DISMISSED\x10\x03\x12$\n" +
 	" RECOMMENDATION_STATUS_SUPERSEDED\x10\x04\x12!\n" +
-	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*w\n" +
+	"\vSettingKind\x12\x1c\n" +
+	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15SETTING_KIND_DURATION\x10\x01\x12\x16\n" +
+	"\x12SETTING_KIND_WATTS\x10\x02\x12\x17\n" +
+	"\x13SETTING_KIND_CHOICE\x10\x03BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_types_proto_rawDescOnce sync.Once
@@ -1517,52 +1929,67 @@ func file_wattplane_inventory_v1_types_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_types_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_wattplane_inventory_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
+var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
+var file_wattplane_inventory_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_wattplane_inventory_v1_types_proto_goTypes = []any{
 	(NodeStatus)(0),               // 0: wattplane.inventory.v1.NodeStatus
 	(BatteryState)(0),             // 1: wattplane.inventory.v1.BatteryState
 	(LimitMode)(0),                // 2: wattplane.inventory.v1.LimitMode
 	(RecommendationStatus)(0),     // 3: wattplane.inventory.v1.RecommendationStatus
-	(*NodeInfo)(nil),              // 4: wattplane.inventory.v1.NodeInfo
-	(*GpuInfo)(nil),               // 5: wattplane.inventory.v1.GpuInfo
-	(*GpuSample)(nil),             // 6: wattplane.inventory.v1.GpuSample
-	(*GpuLimit)(nil),              // 7: wattplane.inventory.v1.GpuLimit
-	(*Gpu)(nil),                   // 8: wattplane.inventory.v1.Gpu
-	(*Node)(nil),                  // 9: wattplane.inventory.v1.Node
-	(*InverterReading)(nil),       // 10: wattplane.inventory.v1.InverterReading
-	(*SupplyReading)(nil),         // 11: wattplane.inventory.v1.SupplyReading
-	(*Decision)(nil),              // 12: wattplane.inventory.v1.Decision
-	(*Recommendation)(nil),        // 13: wattplane.inventory.v1.Recommendation
-	nil,                           // 14: wattplane.inventory.v1.NodeInfo.LabelsEntry
-	(*timestamppb.Timestamp)(nil), // 15: google.protobuf.Timestamp
+	(SettingKind)(0),              // 4: wattplane.inventory.v1.SettingKind
+	(*NodeInfo)(nil),              // 5: wattplane.inventory.v1.NodeInfo
+	(*GpuInfo)(nil),               // 6: wattplane.inventory.v1.GpuInfo
+	(*GpuSample)(nil),             // 7: wattplane.inventory.v1.GpuSample
+	(*GpuLimit)(nil),              // 8: wattplane.inventory.v1.GpuLimit
+	(*Gpu)(nil),                   // 9: wattplane.inventory.v1.Gpu
+	(*Node)(nil),                  // 10: wattplane.inventory.v1.Node
+	(*InverterReading)(nil),       // 11: wattplane.inventory.v1.InverterReading
+	(*SupplyReading)(nil),         // 12: wattplane.inventory.v1.SupplyReading
+	(*Decision)(nil),              // 13: wattplane.inventory.v1.Decision
+	(*Recommendation)(nil),        // 14: wattplane.inventory.v1.Recommendation
+	(*Setting)(nil),               // 15: wattplane.inventory.v1.Setting
+	(*AgentSettings)(nil),         // 16: wattplane.inventory.v1.AgentSettings
+	(*ControllerSettings)(nil),    // 17: wattplane.inventory.v1.ControllerSettings
+	nil,                           // 18: wattplane.inventory.v1.NodeInfo.LabelsEntry
+	(*timestamppb.Timestamp)(nil), // 19: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 20: google.protobuf.Duration
 }
 var file_wattplane_inventory_v1_types_proto_depIdxs = []int32{
-	14, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
+	18, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
 	2,  // 1: wattplane.inventory.v1.NodeInfo.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
-	5,  // 2: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
-	6,  // 3: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
-	15, // 4: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
-	15, // 5: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
-	15, // 6: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
-	4,  // 7: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
+	6,  // 2: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
+	7,  // 3: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
+	19, // 4: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
+	19, // 5: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
+	19, // 6: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
+	5,  // 7: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
 	0,  // 8: wattplane.inventory.v1.Node.status:type_name -> wattplane.inventory.v1.NodeStatus
-	15, // 9: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
-	15, // 10: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
-	8,  // 11: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
-	15, // 12: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
+	19, // 9: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
+	19, // 10: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
+	9,  // 11: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
+	19, // 12: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
 	1,  // 13: wattplane.inventory.v1.InverterReading.battery_state:type_name -> wattplane.inventory.v1.BatteryState
-	15, // 14: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
-	10, // 15: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
-	15, // 16: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
-	15, // 17: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
+	19, // 14: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
+	11, // 15: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
+	19, // 16: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
+	19, // 17: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
 	3,  // 18: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
-	15, // 19: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
-	20, // [20:20] is the sub-list for method output_type
-	20, // [20:20] is the sub-list for method input_type
-	20, // [20:20] is the sub-list for extension type_name
-	20, // [20:20] is the sub-list for extension extendee
-	0,  // [0:20] is the sub-list for field type_name
+	19, // 19: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
+	4,  // 20: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
+	19, // 21: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
+	20, // 22: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
+	20, // 23: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
+	20, // 24: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
+	2,  // 25: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
+	20, // 26: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
+	20, // 27: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
+	20, // 28: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
+	20, // 29: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
+	30, // [30:30] is the sub-list for method output_type
+	30, // [30:30] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_types_proto_init() }
@@ -1570,13 +1997,14 @@ func file_wattplane_inventory_v1_types_proto_init() {
 	if File_wattplane_inventory_v1_types_proto != nil {
 		return
 	}
+	file_wattplane_inventory_v1_types_proto_msgTypes[12].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_types_proto_rawDesc), len(file_wattplane_inventory_v1_types_proto_rawDesc)),
-			NumEnums:      4,
-			NumMessages:   11,
+			NumEnums:      5,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

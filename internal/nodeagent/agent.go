@@ -1,8 +1,9 @@
 // Package nodeagent is the node agent's loop: discover the node's GPUs,
 // register them with the inventory manager, then report a sample of every
 // GPU at the interval the inventory manager asks for. Each report's answer
-// carries the limits wanted for the node's GPUs; limits.go says what the
-// agent does with them.
+// carries the limits wanted for the node's GPUs, and the settings in force;
+// limits.go says what the agent does with the limits, settings.go with the
+// settings.
 package nodeagent
 
 import (
@@ -41,7 +42,10 @@ const (
 	_retryMax = 30 * time.Second
 )
 
-// Config holds the agent's settings. A zero duration means its default.
+// Config holds what the agent starts with. A zero duration means its
+// default. LimitMode, RediscoverInterval and CallTimeout are also settings
+// of the site: a value stored in the inventory manager takes their place
+// while it is stored.
 type Config struct {
 	// Cluster is the name of the Kubernetes cluster the node is in.
 	// Required.
@@ -54,6 +58,10 @@ type Config struct {
 	// LimitMode says what the agent does with the limits it is handed.
 	// Empty means ModeRecommend.
 	LimitMode LimitMode
+	// NoLimitSetter says that the backend has no way to set a limit, even
+	// if it has the method for it. The agent then never leaves
+	// ModeRecommend, whatever the settings say.
+	NoLimitSetter bool
 
 	// RediscoverInterval is how often the agent lists the GPUs again and
 	// registers again if they changed.
@@ -81,7 +89,19 @@ type Agent struct {
 	client  inventoryv1.AgentServiceClient
 	nodes   NodeReader
 	backend gpu.Backend
-	cfg     Config
+	// cfg is the configuration in force: base with the settings the
+	// inventory manager last sent put over it.
+	cfg Config
+	// base is the configuration the agent was started with.
+	base Config
+	// reportInterval is how often the agent reports.
+	reportInterval time.Duration
+	// siteSafeMW is the site's safe limit from the settings. Zero means
+	// each GPU's own.
+	siteSafeMW int64
+	// modeRefused is true once the agent has logged that it cannot do the
+	// autonomous mode the settings ask for.
+	modeRefused bool
 
 	// registered and registeredNode are the GPU list and the node of the
 	// last registration that went through.
@@ -91,8 +111,15 @@ type Agent struct {
 	// an outage is logged when it starts and ends, not on every tick.
 	reportFailing bool
 
-	// setter sets limits in ModeAutonomous. Nil in ModeRecommend.
+	// setter sets limits in ModeAutonomous. Nil if the backend cannot set
+	// limits; the agent then stays in ModeRecommend.
 	setter gpu.LimitSetter
+	// validUntil is when the limits last handed to the agent run out. The
+	// zero time means they are not in force.
+	validUntil time.Time
+	// expired is true while the agent holds its GPUs at the safe limit
+	// because the limits ran out.
+	expired bool
 	// noted is the last thing logged about each GPU's wanted limit, by
 	// UUID, so that the same thing is not logged again on every tick.
 	noted map[string]limitNote
@@ -125,20 +152,22 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 		cfg.Logf = log.Printf
 	}
 
-	a := &Agent{client: client, nodes: nodes, backend: backend, cfg: cfg, noted: make(map[string]limitNote)}
+	a := &Agent{client: client, nodes: nodes, backend: backend, noted: make(map[string]limitNote), reportInterval: DefaultReportInterval}
+	if !cfg.NoLimitSetter {
+		a.setter, _ = backend.(gpu.LimitSetter)
+	}
 	switch cfg.LimitMode {
 	case "":
-		a.cfg.LimitMode = ModeRecommend
+		cfg.LimitMode = ModeRecommend
 	case ModeRecommend:
 	case ModeAutonomous:
-		setter, ok := backend.(gpu.LimitSetter)
-		if !ok {
+		if a.setter == nil {
 			return nil, fmt.Errorf("limit mode %q: the GPU backend cannot set limits", cfg.LimitMode)
 		}
-		a.setter = setter
 	default:
 		return nil, fmt.Errorf("limit mode %q: must be %q or %q", cfg.LimitMode, ModeRecommend, ModeAutonomous)
 	}
+	a.cfg, a.base = cfg, cfg
 	return a, nil
 }
 
@@ -146,14 +175,14 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 // does not go through is logged and tried again, so Run returns only when
 // ctx ends, and then returns nil.
 func (a *Agent) Run(ctx context.Context) error {
-	interval, ok := a.registerUntilDone(ctx)
-	if !ok {
+	if !a.registerUntilDone(ctx) {
 		return nil
 	}
 
+	interval, rediscoverEvery := a.reportInterval, a.cfg.RediscoverInterval
 	report := time.NewTicker(interval)
 	defer report.Stop()
-	rediscover := time.NewTicker(a.cfg.RediscoverInterval)
+	rediscover := time.NewTicker(rediscoverEvery)
 	defer rediscover.Stop()
 
 	for {
@@ -166,59 +195,76 @@ func (a *Agent) Run(ctx context.Context) error {
 		case <-report.C:
 			registerAgain = a.report(ctx)
 		}
-		if !registerAgain {
-			continue
-		}
-
-		next, ok := a.registerUntilDone(ctx)
-		if !ok {
+		if registerAgain && !a.registerUntilDone(ctx) {
 			return nil
 		}
-		if next != interval {
-			interval = next
+
+		// A report's or a registration's answer may have changed either
+		// interval.
+		if a.reportInterval != interval {
+			interval = a.reportInterval
 			report.Reset(interval)
+		}
+		if a.cfg.RediscoverInterval != rediscoverEvery {
+			rediscoverEvery = a.cfg.RediscoverInterval
+			rediscover.Reset(rediscoverEvery)
 		}
 	}
 }
 
 // registerUntilDone registers the node, trying again until it goes through.
-// It returns the report interval, or false if ctx ended first.
-func (a *Agent) registerUntilDone(ctx context.Context) (time.Duration, bool) {
+// It returns false if ctx ended first.
+func (a *Agent) registerUntilDone(ctx context.Context) bool {
 	wait := a.cfg.RetryInterval
 	for {
-		interval, err := a.register(ctx)
+		err := a.register(ctx)
 		if err == nil {
-			return interval, true
+			return true
 		}
 		if ctx.Err() != nil {
-			return 0, false
+			return false
 		}
 		a.cfg.Logf("register node: %v; trying again in %s", err, wait)
 
-		timer := time.NewTimer(wait)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return 0, false
-		case <-timer.C:
+		if !a.waitHoldingSafe(ctx, wait) {
+			return false
 		}
 		wait = min(2*wait, max(_retryMax, a.cfg.RetryInterval))
 	}
 }
 
+// waitHoldingSafe waits for d, or returns false if ctx ends first. No
+// report runs meanwhile, so it looks once per report interval whether the
+// limits have run out, as a report would.
+func (a *Agent) waitHoldingSafe(ctx context.Context, d time.Duration) bool {
+	for d > 0 {
+		step := min(d, a.reportInterval)
+		timer := time.NewTimer(step)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+		d -= step
+		a.holdSafeIfExpired(ctx, nil)
+	}
+	return true
+}
+
 // register reads the node, discovers its GPUs and sends both to the
-// inventory manager. It returns how often to report.
-func (a *Agent) register(ctx context.Context) (time.Duration, error) {
-	ctx, cancel := context.WithTimeout(ctx, a.cfg.CallTimeout)
+// inventory manager. The answer says how often to report.
+func (a *Agent) register(parent context.Context) error {
+	ctx, cancel := context.WithTimeout(parent, a.cfg.CallTimeout)
 	defer cancel()
 
 	node, err := a.nodes.Node(ctx, a.cfg.NodeName)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	infos, err := a.backend.Discover(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("discover GPUs: %w", err)
+		return fmt.Errorf("discover GPUs: %w", err)
 	}
 
 	req := &inventoryv1.RegisterNodeRequest{
@@ -248,20 +294,29 @@ func (a *Agent) register(ctx context.Context) (time.Duration, error) {
 		}
 	}
 
+	sentMode := a.cfg.LimitMode
 	resp, err := a.client.RegisterNode(ctx, req)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	a.registered = infos
 	a.registeredNode = node
 
-	interval := resp.GetReportInterval().AsDuration()
-	if interval <= 0 {
-		interval = DefaultReportInterval
+	// An inventory manager that sends no settings still names the interval.
+	a.reportInterval = DefaultReportInterval
+	if d := resp.GetReportInterval().AsDuration(); d > 0 {
+		a.reportInterval = d
 	}
-	a.cfg.Logf("registered node %s/%s with %d GPUs; reporting every %s",
-		a.cfg.Cluster, a.cfg.NodeName, len(infos), interval)
-	return interval, nil
+	modeChanged := a.applySettings(resp.GetSettings())
+	a.cfg.Logf("registered node %s/%s with %d GPUs in %s mode; reporting every %s",
+		a.cfg.Cluster, a.cfg.NodeName, len(infos), sentMode, a.reportInterval)
+	if modeChanged {
+		// The registration just sent names the mode the agent had before
+		// it read the settings. The settings are now applied, so the
+		// second registration is the last.
+		return a.register(parent)
+	}
+	return nil
 }
 
 // changed reads the node and lists its GPUs again, and says whether either
@@ -305,6 +360,8 @@ func (a *Agent) report(parent context.Context) bool {
 			a.reportFailing = true
 			a.cfg.Logf("report samples: %v; trying again every interval", err)
 		}
+		// Limits the agent holds stay in force until they run out.
+		a.holdSafeIfExpired(parent, samples)
 		return false
 	}
 	if a.reportFailing {
@@ -312,14 +369,25 @@ func (a *Agent) report(parent context.Context) bool {
 		a.cfg.Logf("reporting samples again")
 	}
 
+	registerAgain := a.applySettings(resp.GetSettings())
 	if resp.GetRegisterRequired() {
 		a.cfg.Logf("the inventory manager asked for a new registration")
-		return true
+		registerAgain = true
+	}
+
+	a.validUntil = time.Time{}
+	if valid := resp.GetLimitsValidFor().AsDuration(); valid > 0 {
+		a.validUntil = a.cfg.Now().Add(valid)
+	}
+	if a.holdSafeIfExpired(parent, samples) || registerAgain {
+		return registerAgain
 	}
 	a.handleLimits(ctx, resp, samples)
 	return false
 }
 
+// sendSamples samples every GPU and reports the samples. The samples are
+// returned even if the report does not go through.
 func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResponse, []gpu.Sample, error) {
 	samples, err := a.backend.Sample(ctx)
 	if err != nil {

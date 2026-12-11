@@ -42,14 +42,17 @@ const (
 	_noteSet
 	_noteSetFailed
 	_noteOutOfRange
+	_noteSafeRecommended
+	_noteSafeSet
+	_noteSafeSetFailed
 )
 
 // handleLimits acts on the limits in a report's answer. samples are the
 // samples that report sent: they say what each GPU enforces now.
 //
 // A limit is acted on only while the answer says the limits are valid, which
-// is while the site controller keeps renewing them. What the agent does when
-// they run out, the fall to the safe limit, is roadmap step 2.
+// is while the site controller keeps renewing them. holdSafeIfExpired is
+// what the agent does when they run out.
 func (a *Agent) handleLimits(ctx context.Context, resp *inventoryv1.ReportSamplesResponse, samples []gpu.Sample) {
 	if resp.GetLimitsValidFor().AsDuration() <= 0 {
 		return
@@ -105,6 +108,103 @@ func (a *Agent) handleLimits(ctx context.Context, resp *inventoryv1.ReportSample
 			delete(a.noted, uuid)
 		}
 	}
+}
+
+// safeLimit returns the limit a GPU falls to when the limits run out: the
+// site's safe limit from the settings, or with none the GPU's own, in both
+// cases fitted into the range the GPU accepts.
+func (a *Agent) safeLimit(info gpu.Info) int64 {
+	safe := info.SafeLimitMW
+	if a.siteSafeMW > 0 {
+		safe = a.siteSafeMW
+	}
+	safe = max(safe, info.MinLimitMW)
+	if info.MaxLimitMW > 0 {
+		safe = min(safe, info.MaxLimitMW)
+	}
+	return safe
+}
+
+// holdSafeIfExpired looks whether the limits handed to the agent have run
+// out, and if so brings every GPU that enforces more than its safe limit
+// down to it. It returns whether they have run out.
+//
+// Limits run out when the site controller stops renewing them, or when the
+// agent cannot reach the inventory manager for as long as they were valid.
+// Either way nobody can vouch for the supply any more, so the agent stops
+// relying on it. A GPU already at or below its safe limit is left alone:
+// with the supply unseen, the agent never raises a limit.
+//
+// samples are the latest samples, which say what each GPU enforces; nil if
+// there are none. In recommend mode the agent sets nothing and logs the
+// safe limit for a person to apply.
+func (a *Agent) holdSafeIfExpired(parent context.Context, samples []gpu.Sample) bool {
+	if a.cfg.Now().Before(a.validUntil) {
+		if a.expired {
+			a.expired = false
+			a.cfg.Logf("limits are in force again")
+			// What was logged about safe limits is over.
+			clear(a.noted)
+		}
+		return false
+	}
+	if len(a.registered) == 0 {
+		return true
+	}
+	if !a.expired {
+		a.expired = true
+		clear(a.noted)
+		a.cfg.Logf("limits are no longer in force: the site controller has stopped renewing them, or the inventory manager cannot be reached; holding every GPU at its safe limit")
+	}
+
+	// The call that brought the agent here may have used up its own time.
+	ctx, cancel := context.WithTimeout(parent, a.cfg.CallTimeout)
+	defer cancel()
+
+	enforced := make(map[string]int64, len(samples))
+	for _, s := range samples {
+		enforced[s.UUID] = s.EnforcedLimitMW
+	}
+	for _, info := range a.registered {
+		safe := a.safeLimit(info)
+		now, sampled := enforced[info.UUID]
+		if sampled && now <= safe {
+			continue
+		}
+
+		switch {
+		case a.cfg.LimitMode != ModeAutonomous:
+			if a.note(info.UUID, safe, _noteSafeRecommended) {
+				a.cfg.Logf("GPU %d (%s): recommended safe limit %s, enforcing %s; to apply: nvidia-smi -i %s -pl %s",
+					info.Index, info.UUID, watts(safe), enforcedText(now, sampled), info.UUID, wattsArg(safe))
+			}
+		case !sampled && a.noted[info.UUID] == limitNote{limitMW: safe, what: _noteSafeSet}:
+			// Set already, and there is no sample to say it did not hold.
+		default:
+			if err := a.setter.SetLimit(ctx, info.UUID, safe); err != nil {
+				// A call cut short because the agent is stopping is not a failure.
+				if parent.Err() == nil && a.note(info.UUID, safe, _noteSafeSetFailed) {
+					a.cfg.Logf("GPU %d (%s): set the safe limit of %s: %v; trying again every interval",
+						info.Index, info.UUID, watts(safe), err)
+				}
+				continue
+			}
+			if a.note(info.UUID, safe, _noteSafeSet) {
+				a.cfg.Logf("GPU %d (%s): limit set from %s to the safe limit of %s",
+					info.Index, info.UUID, enforcedText(now, sampled), watts(safe))
+			}
+		}
+	}
+	return true
+}
+
+// enforcedText formats the limit a GPU enforces, which is not known without
+// a sample.
+func enforcedText(mw int64, sampled bool) string {
+	if !sampled {
+		return "an unknown limit"
+	}
+	return watts(mw)
 }
 
 // setLimit sets one GPU's limit. The next sample reads back what the GPU

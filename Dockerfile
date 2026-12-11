@@ -12,3 +12,5 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/... \
 
 FROM gcr.io/distroless/base-debian12:nonroot
 COPY --from=build /out/ /usr/local/bin/
+# The scenarios the mock inverter (wattplane-sim) serves.
+COPY testdata/wattplane-sunspec-mock.yaml /etc/wattplane/sunspec-mock.yaml

@@ -6,7 +6,7 @@ Make each GPU's power limit track the off-grid site's available supply (solar ou
 ---
 
 ## Scope & Architecture
-This plan covers the **Site Controller's Supply Reader and Decision Loop**, treating the **Inventory** and **Node Agent** as external components behind clean Go interfaces (backed by an in-memory/YAML mock inventory for local development and testing):
+This plan covers the **Site Controller's Supply Reader and Decision Loop**, treating the **Inventory** and **Node Agent** as external components behind clean Go interfaces. The inventory behind the interface is the inventory manager, called over gRPC (`inventory.Client`):
 
 ```text
 [Inverter 1..n] ──▶ [Supply Reader] ──▶ [Decision Loop] ──▶ []Decision (per-GPU limits + reason)
@@ -34,7 +34,7 @@ Provide **full cluster-level visibility** to the Decision loop before any budget
   - Power bounds (static): `MinLimitMW`, `MaxLimitMW`, `DefaultLimitMW`, `SafeLimitMW`
   - Power state (live): `EnforcedLimitMW`, `LimitOwner`, `PowerDrawMW`
   - Ready for later use cases: `SlowdownTempC`, `GPUTempC`, `MemTempC`, `UtilizationPct`, `EnergyMJ`, `WorkloadType`, `Priority`, `PodUID`, `Namespace`
-- **Mock Inventory**: In-memory / YAML-backed (`testdata/wattplane-cluster-mock.yaml`) implementation supporting multiple heterogeneous nodes (e.g., `node-a` with 4× A100s and `node-b` with 2× L40Ss). When the Decision loop outputs new limits, the mock updates `EnforcedLimitMW` and simulated `PowerDrawMW` so subsequent ticks see the updated cluster state.
+- **Inventory client** (`inventory.Client`): the three calls of a tick to the inventory manager: record the supply reading, read the cluster snapshot, record the decisions. A decided limit becomes the GPU's wanted limit; the node agent sets it and reports what the GPU enforces. The loop compares a new target with the limit it last decided, not with the enforced one, so a limit an agent has not set yet is not decided again.
 
 ### 3. Decision Loop & Per-GPU Budget Calculation (`internal/decision/`, `internal/controller/`)
 On each tick, the Decision loop reads `(Supply, ClusterSnapshot)` and outputs **`[]Decision`** (one decision per GPU whose limit should change, with `OldLimitMW`, `NewLimitMW`, `Reason`, and the supply inputs):
@@ -56,7 +56,7 @@ On each tick, the Decision loop reads `(Supply, ClusterSnapshot)` and outputs **
 
 ### 4. Controller CLI & Verification (`cmd/wattplane-controller/`)
 - **Unit tests**: Multi-inverter aggregation, stale-inverter and stale-node fallback, proportional per-GPU allocation across heterogeneous clusters, and hysteresis.
-- **Closed-loop tests & manual run**: Wire `wattplane-sim` (1 or more instances) → `Supply Reader` → `Decision Loop` → `Mock Inventory`, switch scenarios over HTTP (`midday_surplus` → `cloud_dip` → `at_reserve`), and inspect live per-GPU `Decision` outputs via `/status` and logs.
+- **Closed-loop tests & manual run**: Wire `wattplane-sim` (1 or more instances) → `Supply Reader` → `Decision Loop` → inventory manager, switch scenarios over HTTP (`midday_surplus` → `cloud_dip` → `at_reserve`), and inspect live per-GPU `Decision` outputs via `/status` and logs.
 
 ### 5. Manual Testing (Mock Inverters & Mock Cluster)
 
@@ -86,10 +86,10 @@ bin/wattplane-query -addr localhost:5020,localhost:5021 -site
 bin/wattplane-query -addr localhost:5020,localhost:5021 -site -json -watch 2s
 ```
 
-3. **Terminal 3 — Start the Site Controller** (reading both inverters and the mock 2-node cluster):
+3. **Terminal 3 — Start the Site Controller** (reading both inverters; it needs an inventory manager with nodes in it, see [the demo](demo.md) for the whole system on a local cluster):
 
 ```bash
-bin/wattplane-controller -addrs localhost:5020,localhost:5021 -cluster testdata/wattplane-cluster-mock.yaml
+bin/wattplane-controller -addrs localhost:5020,localhost:5021 -inventory localhost:9090
 ```
 
 4. **Terminal 4 — Inspect live status and switch inverter scenarios**:

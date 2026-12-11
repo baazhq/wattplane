@@ -1,0 +1,193 @@
+package inventory
+
+import (
+	"context"
+	"math"
+	"strconv"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/site"
+)
+
+var _ Store = (*Client)(nil)
+
+// Client is the Store the site controller runs on: the inventory manager's
+// ControlService, called over gRPC.
+type Client struct {
+	control   inventoryv1.ControlServiceClient
+	inverters []string
+}
+
+// NewClient returns a Store that calls control. inverters names the
+// inverters of a supply reading, in the order the controller reads them;
+// one with no name is named by its position.
+func NewClient(control inventoryv1.ControlServiceClient, inverters []string) *Client {
+	return &Client{control: control, inverters: append([]string(nil), inverters...)}
+}
+
+// RecordSupply implements Store.
+func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, readErr error) (int64, error) {
+	reading := &inventoryv1.SupplyReading{ReadAt: timestamppb.New(at)}
+	if readErr != nil {
+		reading.Error = readErr.Error()
+	} else {
+		reading.AvailableNowMw = supply.AvailableNowMW
+		reading.PvMw = supply.PVMW
+		reading.BatteryMw = supply.BatteryMW
+		reading.LoadMw = supply.LoadMW
+		reading.RatedAcMw = supply.RatedACMW
+		reading.MaxDischargeMw = supply.MaxDischargeMW
+		reading.MinSocPct = finite(supply.MinSoCPct)
+		reading.MaxReservePct = finite(supply.MaxReservePct)
+		for i, r := range supply.Inverters {
+			inv := &inventoryv1.InverterReading{
+				Inverter:       c.inverterName(i),
+				BatteryState:   inventoryv1.BatteryState(r.BatteryState),
+				PvMw:           wattsToMW(r.PVW),
+				BatteryMw:      wattsToMW(r.BatteryW),
+				LoadMw:         wattsToMW(r.LoadW),
+				SocPct:         finite(r.SoCPct),
+				ReservePct:     finite(r.ReservePct),
+				RatedAcMw:      wattsToMW(r.RatedACW),
+				CapacityWh:     finite(r.CapacityWh),
+				MaxChargeMw:    wattsToMW(r.MaxChargeW),
+				MaxDischargeMw: wattsToMW(r.MaxDischargeW),
+			}
+			if !r.Time.IsZero() {
+				inv.ReadAt = timestamppb.New(r.Time)
+			}
+			reading.Inverters = append(reading.Inverters, inv)
+		}
+	}
+
+	resp, err := c.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: reading})
+	if err != nil {
+		return 0, err
+	}
+	return resp.GetSupplyReadingId(), nil
+}
+
+func (c *Client) inverterName(i int) string {
+	if i < len(c.inverters) && c.inverters[i] != "" {
+		return c.inverters[i]
+	}
+	return "inverter-" + strconv.Itoa(i)
+}
+
+// Snapshot implements Store.
+func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
+	resp, err := c.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		return ClusterSnapshot{}, err
+	}
+
+	snap := ClusterSnapshot{
+		CapturedAt: resp.GetCapturedAt().AsTime(),
+		Nodes:      make([]Node, len(resp.GetNodes())),
+		Settings:   settingsOf(resp.GetSettings()),
+	}
+	for i, n := range resp.GetNodes() {
+		info := n.GetInfo()
+		node := Node{
+			Cluster:     info.GetCluster(),
+			Name:        info.GetName(),
+			Status:      NodeLive,
+			LastSeen:    n.GetLastSeenAt().AsTime(),
+			BasePowerMW: info.GetBasePowerMw(),
+			GPUs:        make([]GPU, len(n.GetGpus())),
+		}
+		// A status this controller does not know is not "live": a node is
+		// given power to spend only when the inventory says it reports.
+		if n.GetStatus() != inventoryv1.NodeStatus_NODE_STATUS_LIVE {
+			node.Status = NodeStale
+		}
+		for j, g := range n.GetGpus() {
+			gi, sample := g.GetInfo(), g.GetSample()
+			node.GPUs[j] = GPU{
+				UUID:            gi.GetUuid(),
+				Model:           gi.GetModel(),
+				PCIBusID:        gi.GetPciBusId(),
+				MinLimitMW:      gi.GetMinLimitMw(),
+				MaxLimitMW:      gi.GetMaxLimitMw(),
+				DefaultLimitMW:  gi.GetDefaultLimitMw(),
+				SafeLimitMW:     gi.GetSafeLimitMw(),
+				SlowdownTempC:   int(gi.GetSlowdownTempC()),
+				EnforcedLimitMW: sample.GetEnforcedLimitMw(),
+				DesiredLimitMW:  g.GetDesiredLimitMw(),
+				PowerDrawMW:     sample.GetPowerDrawMw(),
+				GPUTempC:        int(sample.GetGpuTempC()),
+				MemTempC:        int(sample.GetMemTempC()),
+				UtilizationPct:  sample.GetUtilizationPct(),
+				EnergyMJ:        sample.GetEnergyMj(),
+			}
+		}
+		snap.Nodes[i] = node
+	}
+	return snap, nil
+}
+
+func settingsOf(s *inventoryv1.ControllerSettings) Settings {
+	out := Settings{SafeLimitMW: s.GetSafeLimitMw()}
+	if d := s.GetPollInterval(); d != nil {
+		out.PollInterval = d.AsDuration()
+	}
+	if d := s.GetSupplyStaleAfter(); d != nil {
+		out.SupplyStaleAfter = d.AsDuration()
+	}
+	if d := s.GetInverterTimeout(); d != nil {
+		out.InverterTimeout = d.AsDuration()
+	}
+	if d := s.GetRaiseCooldown(); d != nil {
+		v := d.AsDuration()
+		out.RaiseCooldown = &v
+	}
+	if s != nil {
+		out.MarginMW = s.MarginMw
+		out.MinRaiseMW = s.MinRaiseMw
+	}
+	return out
+}
+
+// RecordDecisions implements Store.
+func (c *Client) RecordDecisions(ctx context.Context, readingID int64, decisions []Decision) error {
+	if len(decisions) == 0 {
+		return nil
+	}
+	req := &inventoryv1.RecordDecisionsRequest{Decisions: make([]*inventoryv1.Decision, len(decisions))}
+	for i, d := range decisions {
+		req.Decisions[i] = &inventoryv1.Decision{
+			DecidedAt:       timestamppb.New(d.Time),
+			Cluster:         d.Cluster,
+			NodeName:        d.Node,
+			GpuUuid:         d.GPUUUID,
+			OldLimitMw:      d.OldLimitMW,
+			NewLimitMw:      d.NewLimitMW,
+			Reason:          d.Reason,
+			AvailableSiteMw: d.AvailableSiteMW,
+			Stale:           d.Stale,
+			SupplyReadingId: readingID,
+		}
+	}
+	_, err := c.control.RecordDecisions(ctx, req)
+	return err
+}
+
+func wattsToMW(w float64) int64 {
+	if math.IsNaN(w) || math.IsInf(w, 0) {
+		return 0
+	}
+	return int64(math.Round(w * 1000))
+}
+
+// finite returns v, or zero for a value an inverter reported as not a
+// number: the inventory manager turns such a reading down, and a reading
+// that is turned down renews no limits.
+func finite(v float64) float64 {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0
+	}
+	return v
+}

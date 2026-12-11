@@ -8,7 +8,7 @@
 - [buf](https://buf.build/docs/cli/installation/) with `protoc-gen-go` and `protoc-gen-go-grpc`, for `make proto` and `make proto-lint`, only when changing files under `proto/`
 - Postgres 16, for the inventory manager and its tests
 
-No inverter and no GPU are needed. Everything else runs against mocks.
+No inverter and no GPU are needed: the inverter is `wattplane-sim`, and the GPUs are the fake GPU operator's on a kind cluster.
 
 ## Commands
 
@@ -22,8 +22,8 @@ No inverter and no GPU are needed. Everything else runs against mocks.
 | `make proto` | Regenerates `gen/` from the `.proto` files. Commit the result |
 | `make inventory-manager` | Builds and starts the inventory manager. Needs `WATTPLANE_DATABASE_URL` |
 | `make sim` | Builds and starts the mock inverter |
-| `make controller` | Builds and starts the controller against the mock cluster |
-| `make kind-up` | Runs wattplane on a local kind cluster with the fake GPU operator and checks that every GPU reaches Postgres. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster |
+| `make controller` | Builds and starts the controller. Needs an inventory manager on `localhost:9090` and an inverter, such as `make sim` |
+| `make kind-up` | Runs wattplane on a local kind cluster with the fake GPU operator and a mock inverter, and checks one use case end to end. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster. See [the demo](demo.md) |
 
 Run `make test lint` before every commit. Both must pass.
 
@@ -33,14 +33,14 @@ Run `make test lint` before every commit. Both must pass.
 - **`internal/driver/sunspec`** tests the scanner, read splitting and decoding against in-memory registers, and the site reading against all 8 scenarios over Modbus.
 - **`internal/site`** tests multi-inverter aggregation.
 - **`internal/decision`** tests the per-GPU allocation, the stale fallbacks and the raise limits.
-- **`internal/controller`** tests the control loop end to end against a mock inventory.
-- **`internal/inventorymanager`** starts the inventory manager on a real Postgres and calls every method over gRPC. **`internal/inventorymanager/postgres`** tests the migrations.
+- **`internal/controller`** runs the control loop on an inventory manager on a real Postgres: readings and decisions stored, stale supply and stale nodes, settings taken up between ticks, and two mock inverters over Modbus.
+- **`internal/inventorymanager`** starts the inventory manager on a real Postgres and calls every method over gRPC, the settings included. **`internal/inventorymanager/postgres`** tests the migrations.
 - **`internal/kube`** tests the Kubernetes client against a stubbed API server.
 - **`internal/gpu/dcgm`** reads recorded DCGM exporter pages (`testdata/dcgm-*.prom`): the fake GPU operator's, and NVIDIA's under both generations of metric names. It also tests the simulated power and the exporter pod lookup.
-- **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, and registering again. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
-- **`hack/kind-up.sh`** is the test on a real cluster: kind, the fake GPU operator and every wattplane service. The `kind` workflow runs it on pull requests.
+- **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, registering again, setting limits, the fall to the safe limit, and settings changed while it runs. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
+- **`hack/kind-up.sh`** is the test on a real cluster: kind, the fake GPU operator, the mock inverter and every wattplane service. It switches the supply, changes settings and stops the controller, and checks what the GPUs enforce each time. The `kind` workflow runs it on pull requests.
 
-The inventory manager's tests, and the node agent's test against it, need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
+The inventory manager's tests, the controller's tests, and the node agent's test against the inventory manager, need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
 
 ```sh
 docker run -d --name wattplane-test-pg -e POSTGRES_PASSWORD=test -p 5432:5432 postgres:16

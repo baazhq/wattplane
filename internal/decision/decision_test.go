@@ -1,7 +1,6 @@
 package decision
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -9,19 +8,35 @@ import (
 	"github.com/baazhq/wattplane/internal/site"
 )
 
+// defaultCluster is the two-node cluster of docs/gpu_follows_supply.md:
+// node-a with four GPUs of 150 W to 600 W, node-b with two of 300 W to
+// 600 W, every GPU enforcing 600 W and 200 W of base power per node.
+func defaultCluster() inventory.ClusterSnapshot {
+	gpus := func(prefix string, n int, minMW int64) []inventory.GPU {
+		out := make([]inventory.GPU, n)
+		for i := range out {
+			out[i] = inventory.GPU{
+				UUID: prefix + string(rune('0'+i)), MinLimitMW: minMW, MaxLimitMW: 600_000,
+				DefaultLimitMW: 600_000, SafeLimitMW: minMW, EnforcedLimitMW: 600_000, PowerDrawMW: 600_000,
+			}
+		}
+		return out
+	}
+	return inventory.ClusterSnapshot{Nodes: []inventory.Node{
+		{Cluster: "c1", Name: "node-a", Status: inventory.NodeLive, BasePowerMW: 200_000, GPUs: gpus("GPU-A", 4, 150_000)},
+		{Cluster: "c1", Name: "node-b", Status: inventory.NodeLive, BasePowerMW: 200_000, GPUs: gpus("GPU-B", 2, 300_000)},
+	}}
+}
+
 func TestPlanProportionalHeterogeneousCluster(t *testing.T) {
-	// Default mock cluster:
+	// The cluster of defaultCluster:
 	// node-a: Base 200W, 4 GPUs x [150W, 600W] -> [600W, 2400W] (flex 1800W = 75%)
 	// node-b: Base 200W, 2 GPUs x [300W, 600W] -> [600W, 1200W] (flex 600W  = 25%)
 	// Available site = 3400W (3,400,000 mW) -> minus 400W base = 3000W GPU pool.
 	// Headroom = 3000 - 1200 = 1800W (75% of 2400W total flex):
 	//   node-a each GPU: 150 + 0.75 * 450 = 487.5 -> 488W (488000 mW)
 	//   node-b each GPU: 300 + 0.75 * 300 = 525W  (525000 mW)
-	store := inventory.NewDefaultMock()
-	snap, err := store.Snapshot(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	snap := defaultCluster()
 
 	sup := site.Supply{AvailableNowMW: 3_400_000}
 	now := time.Unix(1000, 0)
@@ -49,11 +64,8 @@ func TestPlanProportionalHeterogeneousCluster(t *testing.T) {
 }
 
 func TestPlanStaleNodeAndStaleSupply(t *testing.T) {
-	store := inventory.NewDefaultMock()
-	if err := store.SetNodeStatus("node-b", inventory.NodeStale); err != nil {
-		t.Fatal(err)
-	}
-	snap, _ := store.Snapshot(context.Background())
+	snap := defaultCluster()
+	snap.Nodes[1].Status = inventory.NodeStale
 
 	// node-b is stale with 200W base + 2*600W enforced = 1400W still counted as drawn.
 	// node-a has 200W base.
@@ -132,5 +144,60 @@ func TestPlanHysteresis(t *testing.T) {
 	}
 	if len(decs) != 1 || decs[0].NewLimitMW != 200_000 {
 		t.Fatalf("expected immediate drop to 200000, got %+v", decs)
+	}
+}
+
+func TestPlanComparesWithTheLimitLastDecided(t *testing.T) {
+	// The controller decided 488 W and 525 W on an earlier tick. The GPUs
+	// still enforce 600 W: the agents have not set the limits yet, or run
+	// in recommend mode. The same supply must not bring the same decisions
+	// again.
+	snap := defaultCluster()
+	for i := range snap.Nodes[0].GPUs {
+		snap.Nodes[0].GPUs[i].DesiredLimitMW = 488_000
+	}
+	for i := range snap.Nodes[1].GPUs {
+		snap.Nodes[1].GPUs[i].DesiredLimitMW = 525_000
+	}
+	decs, err := Plan(site.Supply{AvailableNowMW: 3_400_000}, false, snap, DefaultOptions(), time.Unix(1000, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decs) != 0 {
+		t.Fatalf("decided again what was already decided: %+v", decs)
+	}
+
+	// A lower supply changes them, from the decided limit.
+	decs, err = Plan(site.Supply{AvailableNowMW: 1_000_000}, false, snap, DefaultOptions(), time.Unix(1000, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decs) != 6 || decs[0].OldLimitMW != 488_000 || decs[0].NewLimitMW != 150_000 || decs[0].Cluster != "c1" {
+		t.Fatalf("decisions at a lower supply: %+v", decs)
+	}
+}
+
+func TestPlanStaleSupplyUsesTheSiteSafeLimit(t *testing.T) {
+	snap := defaultCluster()
+	opts := DefaultOptions()
+
+	// 200 W fits node-a's GPUs (150 W to 600 W); node-b's accept no less
+	// than 300 W.
+	opts.SafeLimitMW = 200_000
+	decs, err := Plan(site.Supply{}, true, snap, opts, time.Unix(1000, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(decs) != 6 {
+		t.Fatalf("got %d decisions, want 6", len(decs))
+	}
+	for _, d := range decs {
+		want := int64(200_000)
+		if d.Node == "node-b" {
+			want = 300_000
+		}
+		if d.NewLimitMW != want || d.Reason != "supply_stale" {
+			t.Errorf("gpu %s on %s: %d mW for %s, want %d mW for supply_stale", d.GPUUUID, d.Node, d.NewLimitMW, d.Reason, want)
+		}
 	}
 }

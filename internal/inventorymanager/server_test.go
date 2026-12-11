@@ -51,6 +51,7 @@ type harness struct {
 	control inventoryv1.ControlServiceClient
 	query   inventoryv1.QueryServiceClient
 	recs    inventoryv1.RecommendationServiceClient
+	sets    inventoryv1.SettingsServiceClient
 }
 
 func newHarness(t *testing.T) *harness {
@@ -88,6 +89,7 @@ func newHarness(t *testing.T) *harness {
 		control: inventoryv1.NewControlServiceClient(conn),
 		query:   inventoryv1.NewQueryServiceClient(conn),
 		recs:    inventoryv1.NewRecommendationServiceClient(conn),
+		sets:    inventoryv1.NewSettingsServiceClient(conn),
 	}
 }
 

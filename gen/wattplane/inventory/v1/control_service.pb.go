@@ -149,9 +149,12 @@ func (*GetClusterSnapshotRequest) Descriptor() ([]byte, []int) {
 }
 
 type GetClusterSnapshotResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CapturedAt    *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=captured_at,json=capturedAt,proto3" json:"captured_at,omitempty"`
-	Nodes         []*Node                `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	state      protoimpl.MessageState `protogen:"open.v1"`
+	CapturedAt *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=captured_at,json=capturedAt,proto3" json:"captured_at,omitempty"`
+	Nodes      []*Node                `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
+	// The settings in force. A change made in the settings reaches the
+	// controller here, on its next tick, with no restart.
+	Settings      *ControllerSettings `protobuf:"bytes,3,opt,name=settings,proto3" json:"settings,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -196,6 +199,13 @@ func (x *GetClusterSnapshotResponse) GetCapturedAt() *timestamppb.Timestamp {
 func (x *GetClusterSnapshotResponse) GetNodes() []*Node {
 	if x != nil {
 		return x.Nodes
+	}
+	return nil
+}
+
+func (x *GetClusterSnapshotResponse) GetSettings() *ControllerSettings {
+	if x != nil {
+		return x.Settings
 	}
 	return nil
 }
@@ -290,11 +300,12 @@ const file_wattplane_inventory_v1_control_service_proto_rawDesc = "" +
 	"\areading\x18\x01 \x01(\v2%.wattplane.inventory.v1.SupplyReadingR\areading\"I\n" +
 	"\x1bRecordSupplyReadingResponse\x12*\n" +
 	"\x11supply_reading_id\x18\x01 \x01(\x03R\x0fsupplyReadingId\"\x1b\n" +
-	"\x19GetClusterSnapshotRequest\"\x8d\x01\n" +
+	"\x19GetClusterSnapshotRequest\"\xd5\x01\n" +
 	"\x1aGetClusterSnapshotResponse\x12;\n" +
 	"\vcaptured_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"capturedAt\x122\n" +
-	"\x05nodes\x18\x02 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\"X\n" +
+	"\x05nodes\x18\x02 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\x12F\n" +
+	"\bsettings\x18\x03 \x01(\v2*.wattplane.inventory.v1.ControllerSettingsR\bsettings\"X\n" +
 	"\x16RecordDecisionsRequest\x12>\n" +
 	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\"\x19\n" +
 	"\x17RecordDecisionsResponse2\x81\x03\n" +
@@ -326,24 +337,26 @@ var file_wattplane_inventory_v1_control_service_proto_goTypes = []any{
 	(*SupplyReading)(nil),               // 6: wattplane.inventory.v1.SupplyReading
 	(*timestamppb.Timestamp)(nil),       // 7: google.protobuf.Timestamp
 	(*Node)(nil),                        // 8: wattplane.inventory.v1.Node
-	(*Decision)(nil),                    // 9: wattplane.inventory.v1.Decision
+	(*ControllerSettings)(nil),          // 9: wattplane.inventory.v1.ControllerSettings
+	(*Decision)(nil),                    // 10: wattplane.inventory.v1.Decision
 }
 var file_wattplane_inventory_v1_control_service_proto_depIdxs = []int32{
-	6, // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
-	7, // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
-	8, // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
-	9, // 3: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
-	0, // 4: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
-	2, // 5: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
-	4, // 6: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
-	1, // 7: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
-	3, // 8: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
-	5, // 9: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
-	7, // [7:10] is the sub-list for method output_type
-	4, // [4:7] is the sub-list for method input_type
-	4, // [4:4] is the sub-list for extension type_name
-	4, // [4:4] is the sub-list for extension extendee
-	0, // [0:4] is the sub-list for field type_name
+	6,  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
+	7,  // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
+	8,  // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
+	9,  // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
+	10, // 4: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
+	0,  // 5: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
+	2,  // 6: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
+	4,  // 7: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
+	1,  // 8: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
+	3,  // 9: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
+	5,  // 10: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
+	8,  // [8:11] is the sub-list for method output_type
+	5,  // [5:8] is the sub-list for method input_type
+	5,  // [5:5] is the sub-list for extension type_name
+	5,  // [5:5] is the sub-list for extension extendee
+	0,  // [0:5] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_control_service_proto_init() }

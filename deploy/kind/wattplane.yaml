@@ -1,7 +1,12 @@
-# wattplane on a local kind cluster: Postgres, the inventory manager and the
-# node agent. The node agent needs NVIDIA's nvml-mock on its node first; see
-# hack/kind-up.sh. Development only: the database password is in this file and
-# the database keeps nothing across a restart.
+# wattplane on a local kind cluster: Postgres, the inventory manager, the
+# mock inverter, the site controller and the node agent. The node agent needs
+# NVIDIA's nvml-mock on its node first; see hack/kind-up.sh. Development
+# only: the database password is in this file and the database keeps nothing
+# across a restart.
+#
+# Only the power supply is simulated here, by the mock inverter. The GPUs,
+# their labels and their metrics come from the GPU operator, and limits are
+# set through NVML, as on a real site.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -82,6 +87,86 @@ spec:
   selector: {app: wattplane-inventory-manager}
   ports:
     - port: 9090
+---
+# The simulated power supply: a mock hybrid inverter that serves SunSpec
+# registers over Modbus TCP. Switch its scenario with
+#   kubectl -n wattplane exec deploy/wattplane-sim -- wattplane-ctl scenario at_reserve
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-sim
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-sim}
+  template:
+    metadata:
+      labels: {app: wattplane-sim}
+    spec:
+      containers:
+        - name: sim
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-sim]
+          args:
+            - -data=/etc/wattplane/sunspec-mock.yaml
+            # Strong sun: more power than the eight GPUs can use.
+            - -scenario=midday_surplus
+            - -addr=:5020
+            - -http=:8020
+          ports:
+            - containerPort: 5020
+            - containerPort: 8020
+          readinessProbe:
+            httpGet:
+              path: /scenario
+              port: 8020
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-sim
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-sim}
+  ports:
+    - {name: modbus, port: 5020}
+    - {name: http, port: 8020}
+---
+# The site controller: reads the inverter, and every tick records the supply
+# in the inventory manager, reads the cluster from it and records its
+# decisions in it.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-controller
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-controller}
+  template:
+    metadata:
+      labels: {app: wattplane-controller}
+    spec:
+      containers:
+        - name: controller
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-controller]
+          args:
+            - -addrs=wattplane-sim.wattplane:5020
+            - -inventory=wattplane-inventory-manager.wattplane:9090
+            - -listen=:8080
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
 ---
 apiVersion: v1
 kind: ServiceAccount

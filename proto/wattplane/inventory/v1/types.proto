@@ -7,6 +7,7 @@ syntax = "proto3";
 // matching NVML. Battery power is positive when discharging.
 package wattplane.inventory.v1;
 
+import "google/protobuf/duration.proto";
 import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
@@ -228,4 +229,80 @@ message Recommendation {
   RecommendationStatus status = 10;
   // When it stopped being pending. Unset while it is pending.
   google.protobuf.Timestamp resolved_at = 11;
+}
+
+// SettingKind says how the value of a setting is written.
+enum SettingKind {
+  SETTING_KIND_UNSPECIFIED = 0;
+  // A length of time such as "2s", "500ms" or "1m30s".
+  SETTING_KIND_DURATION = 1;
+  // A power in watts, as a decimal number such as "150" or "0.5".
+  SETTING_KIND_WATTS = 2;
+  // One of the words in Setting.choices.
+  SETTING_KIND_CHOICE = 3;
+}
+
+// Setting is one setting of the site as the inventory manager holds it: the
+// value a person stored, if any, and what applies when none is stored.
+message Setting {
+  // A stable name such as "agent.report_interval". The part before the dot
+  // is the program that uses the setting.
+  string key = 1;
+  SettingKind kind = 2;
+  // What the setting does, for a person.
+  string description = 3;
+  // The stored value. Empty if none is stored.
+  string value = 4;
+  // The value used when none is stored. For a setting marked
+  // default_from_flag it is the default of that program's flag; a program
+  // started with another flag value uses that value instead.
+  string default_value = 5;
+  // True if, with no stored value, each program uses its own start-up flag.
+  // False if the inventory manager applies default_value itself.
+  bool default_from_flag = 6;
+  // The lowest and highest value accepted. Empty if there is no bound.
+  string min_value = 7;
+  string max_value = 8;
+  // The values accepted for a SETTING_KIND_CHOICE setting.
+  repeated string choices = 9;
+  // When the stored value was last changed. Unset if none is stored.
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+// AgentSettings is the settings a node agent follows, sent with every
+// answer to it. An unset field means the agent uses its own start-up flag.
+message AgentSettings {
+  // How often the agent calls ReportSamples. Always set.
+  google.protobuf.Duration report_interval = 1;
+  // How often the agent looks for a change in its node and GPUs.
+  google.protobuf.Duration rediscover_interval = 2;
+  // How long the agent waits for one call to the inventory manager or to
+  // its GPU backend.
+  google.protobuf.Duration call_timeout = 3;
+  // What the agent does with limits. An agent that cannot set limits stays
+  // in recommend mode whatever this says.
+  LimitMode limit_mode = 4;
+  // The site's safe limit, fitted by the agent into the range each GPU
+  // accepts. Zero means each GPU's own safe limit, GpuInfo.safe_limit_mw.
+  int64 safe_limit_mw = 5;
+}
+
+// ControllerSettings is the settings the site controller follows, sent with
+// every cluster snapshot. An unset field means the controller uses its own
+// start-up flag.
+message ControllerSettings {
+  // How often the control loop runs.
+  google.protobuf.Duration poll_interval = 1;
+  // How long after the last good supply reading the supply counts as stale.
+  google.protobuf.Duration supply_stale_after = 2;
+  // How long the controller waits for one inverter request.
+  google.protobuf.Duration inverter_timeout = 3;
+  // The least time between two raises of one GPU's limit.
+  google.protobuf.Duration raise_cooldown = 4;
+  // Power held back from what the site can supply.
+  optional int64 margin_mw = 5;
+  // The smallest raise of a GPU's limit worth making.
+  optional int64 min_raise_mw = 6;
+  // The site's safe limit, as in AgentSettings. Zero means each GPU's own.
+  int64 safe_limit_mw = 7;
 }

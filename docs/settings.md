@@ -1,0 +1,61 @@
+# Settings
+
+Every setting of a site is stored in Postgres, in the `settings` table, behind the inventory manager's `SettingsService`. A console can list them, with their descriptions, ranges and defaults, and change them. Until the console exists, `wattplane-ctl` does the same from a terminal.
+
+A change needs no restart. The inventory manager applies its own settings at once. It sends the node agents their settings with every answer to a report, and the site controller its settings with every cluster snapshot, so both follow within one of their intervals, about 2 seconds.
+
+## The settings
+
+| Key | Default | What it does |
+|---|---|---|
+| `agent.report_interval` | the inventory manager's `-report-interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time |
+| `agent.rediscover_interval` | the agent's `-rediscover-interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
+| `agent.call_timeout` | the agent's own (5s) | How long an agent waits for one call to the inventory manager or to its GPU backend |
+| `agent.limit_mode` | the agent's `-limit-mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. An agent with no way to set limits stays in recommend mode |
+| `gpu.safe_limit` | 0 | The limit, in watts, every GPU falls to when the supply cannot be seen or the site controller stops. It is fitted into the range each GPU accepts. 0 means each GPU model's own safe limit, from the table in `internal/gpu/dcgm/profiles.yaml` |
+| `inventory.node_stale_after` | the inventory manager's `-stale-after` (5s) | How long after its last report a node counts as stale |
+| `inventory.limits_valid_for` | the inventory manager's `-limits-valid-for` (15s) | How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit |
+| `controller.poll_interval` | the controller's `-poll-interval` (2s) | How often the site controller reads the inverters and decides limits |
+| `controller.supply_stale_after` | the controller's `-stale-after` (15s) | How long after the last good inverter reading the supply counts as stale. The controller then moves every GPU to its safe limit |
+| `controller.inverter_timeout` | the controller's `-timeout` (3s) | How long the controller waits for one inverter request |
+| `controller.raise_cooldown` | the controller's `-raise-cooldown` (2s) | The least time between two raises of one GPU's limit. Limits are lowered at once |
+| `controller.margin` | the controller's `-margin-w` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
+| `controller.min_raise` | the controller's `-min-raise-w` (5) | The smallest raise of a GPU's limit worth making, in watts |
+
+Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`.
+
+## Flags and stored values
+
+A flag is what a program starts with. A stored value takes its place for as long as it is stored, on every agent and on the controller. Removing the stored value brings the flag's value back.
+
+`ListSettings` says for each setting whether the default is applied by the inventory manager itself or is each program's own flag (`default_from_flag`). For the second kind the listed default is the flag's default; a program started with another flag value uses that value until a value is stored.
+
+## Values that must fit together
+
+`UpdateSettings` stores all the changes of one call or none. It turns down a value outside its range, and a set of values that do not fit together:
+
+- `inventory.node_stale_after` must be longer than `agent.report_interval`, or every node would count as stale between two reports.
+- `inventory.limits_valid_for` must be longer than `agent.report_interval` and than `controller.poll_interval`, or limits would run out between two renewals and GPUs would drop to their safe limit again and again.
+
+To change two such settings, send both in one call.
+
+## From a terminal
+
+```sh
+wattplane-ctl settings                        # list every setting
+wattplane-ctl set gpu.safe_limit=150          # store a value
+wattplane-ctl set agent.report_interval=1s inventory.node_stale_after=3s
+wattplane-ctl set gpu.safe_limit=             # remove the stored value
+```
+
+`-inventory` or `$WATTPLANE_INVENTORY` names the inventory manager; the default is `localhost:9090`. On the kind cluster:
+
+```sh
+kubectl -n wattplane exec deploy/wattplane-inventory-manager -- wattplane-ctl settings
+```
+
+## Not settings yet
+
+- The agent's registration retry times are flags only.
+- The power limits each GPU model accepts, and each model's own safe limit, are the table in the repository. `gpu.safe_limit` is one value for the whole site.
+- Things that say where a program runs or what it connects to stay flags: addresses, the cluster and node name, the NVML library, a node's base power.

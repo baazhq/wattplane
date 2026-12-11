@@ -21,9 +21,9 @@ Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake 
 
 **Already built before step 0:** the mock inverter, the SunSpec reader, multi-inverter aggregation and the decision maths for 1.1, run against an in-memory inventory.
 
-### Step 0 in detail
+**Where we are:** steps 0, 1 and 2 are built, and `make kind-up` checks them on a local cluster ([demo](demo.md)). Step 3 is next; its parts mostly exist, since every decision is already stored with its supply reading and can be listed by GPU and time.
 
-This is the current step.
+### Step 0 in detail
 
 1. Housekeeping: docs, lint, code conventions.
 2. Design: the gRPC messages and the Postgres tables. Reviewed before any service is built on them.

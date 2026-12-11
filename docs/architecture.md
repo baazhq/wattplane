@@ -39,9 +39,9 @@ flowchart TB
 | Service | Runs as | Does | State |
 |---|---|---|---|
 | `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
-| `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters, aggregates the supply, decides a limit per GPU | Built, against a mock inventory |
+| `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters and aggregates the supply. Every tick it stores the reading in the inventory manager, reads every node and GPU from it, and stores a limit decision per GPU | Built |
 | `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; sets limits through NVML, or only recommends them. See [Node agent](node-agent.md) |
-| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent calls it, the controller not yet |
+| `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent and the controller call it. It also stores the [settings](settings.md) |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
 
 `wattplane-query` is a command-line client for people, not a service: it reads a SunSpec device and prints its points or a site summary.
@@ -89,7 +89,10 @@ sequenceDiagram
 |---|---|---|
 | Controller can't read an inverter for 15 s | Every GPU is set to its safe limit | Built |
 | A node stops reporting | The node is marked stale. Its last limits are counted as still drawn, and the remaining budget is split among live nodes | Built in the decision maths |
-| Agent can't get fresh limits | The agent drops its GPUs to the safe limit by itself. Limits will carry an expiry time so a stopped controller is noticed | Planned |
+| Controller stops, or can't reach the inventory manager | Nothing renews the limits. They run out after 15 s, and every agent brings its GPUs down to the safe limit by itself | Built |
+| Agent can't reach the inventory manager | The limits it holds run out after 15 s, and it brings its GPUs down to the safe limit by itself | Built |
+
+The safe limit, the 15 seconds and every other timing are [settings](settings.md). In `recommend` mode the agent sets nothing: it logs the safe limit for a person to apply.
 
 ## Units and signs
 
@@ -105,9 +108,10 @@ cmd/wattplane-query/          SunSpec query client
 cmd/wattplane-controller/     site controller
 cmd/wattplane-inventory-manager/  inventory manager (gRPC on Postgres)
 cmd/wattplane-node-agent/     node agent
+cmd/wattplane-ctl/            lists and changes settings; switches the mock inverter's scenario
 internal/site/                Reading, Supply, the Reader interface, multi-inverter aggregation
 internal/driver/sunspec/      SunSpec scanner, decoder, register layouts, Modbus client
-internal/inventory/           cluster inventory contract and in-memory mock
+internal/inventory/           the controller's view of the inventory, and its gRPC client of the inventory manager
 internal/decision/            per-GPU limit maths
 internal/controller/          the control loop and its HTTP status
 internal/inventorymanager/    the inventory manager's gRPC service and its SQL
@@ -115,8 +119,8 @@ internal/gpu/                 the GPU backend contract; internal/gpu/dcgm reads 
 internal/kube/                the small Kubernetes API client the agent uses
 internal/nodeagent/           the node agent's loop: discover, register, report, limit
 internal/mock/                mock inverter data loader and Modbus server
-testdata/                     mock inverter scenarios, mock cluster, DCGM exporter pages
+testdata/                     mock inverter scenarios, DCGM exporter pages
 deploy/kind/, hack/           the local kind cluster and its setup script
 ```
 
-The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. Today the store is an in-memory mock. The Postgres-backed store will be a gRPC client of the inventory manager behind the same interface, so the decision code does not change.
+The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. The store is `inventory.Client`, a gRPC client of the inventory manager. There is no other implementation: tests run the loop on a real inventory manager and Postgres.

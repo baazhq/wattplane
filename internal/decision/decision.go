@@ -15,6 +15,9 @@ type Options struct {
 	MarginMW      int64
 	MinRaiseMW    int64
 	RaiseCooldown time.Duration
+	// SafeLimitMW is the site's safe limit, fitted into the range each GPU
+	// accepts. Zero means each GPU's own safe limit.
+	SafeLimitMW int64
 }
 
 // DefaultOptions returns default options for Use Case 1.1 (5 W min raise, 2s cooldown).
@@ -26,12 +29,25 @@ func DefaultOptions() Options {
 }
 
 type gpuRef struct {
-	node string
-	gpu  inventory.GPU
+	cluster string
+	node    string
+	gpu     inventory.GPU
+}
+
+// SafeLimitMW returns the limit g falls to when the supply cannot be seen:
+// the site's safe limit if siteSafeMW is set, otherwise the GPU's own, in
+// both cases fitted into the range the GPU accepts.
+func SafeLimitMW(g inventory.GPU, siteSafeMW int64) int64 {
+	safe := g.EffectiveSafeLimitMW()
+	if siteSafeMW > 0 {
+		safe = siteSafeMW
+	}
+	return clampMW(safe, g.MinLimitMW, g.MaxLimitMW)
 }
 
 // Plan computes target per-GPU power limits (in milliwatts) from the site Supply
-// and full ClusterSnapshot, returning only the GPUs whose enforced limit should change.
+// and full ClusterSnapshot, returning only the GPUs whose limit should change.
+// A GPU's limit is the one last decided for it (inventory.GPU.CurrentLimitMW).
 func Plan(
 	supply site.Supply,
 	staleSupply bool,
@@ -41,7 +57,8 @@ func Plan(
 	lastRaised map[string]time.Time,
 ) ([]inventory.Decision, error) {
 	if opts.MinRaiseMW == 0 && opts.RaiseCooldown == 0 {
-		opts = DefaultOptions()
+		def := DefaultOptions()
+		opts.MinRaiseMW, opts.RaiseCooldown = def.MinRaiseMW, def.RaiseCooldown
 	}
 
 	availMW := supply.AvailableNowMW - max64(0, opts.MarginMW)
@@ -68,7 +85,7 @@ func Plan(
 			if g.MinLimitMW < 0 || g.MaxLimitMW < g.MinLimitMW {
 				return nil, fmt.Errorf("decision: gpu %s invalid limits [%d, %d]", g.UUID, g.MinLimitMW, g.MaxLimitMW)
 			}
-			liveGPUs = append(liveGPUs, gpuRef{node: n.Name, gpu: g})
+			liveGPUs = append(liveGPUs, gpuRef{cluster: n.Cluster, node: n.Name, gpu: g})
 		}
 	}
 
@@ -79,13 +96,14 @@ func Plan(
 	if staleSupply {
 		var out []inventory.Decision
 		for _, ref := range liveGPUs {
-			safe := clampMW(ref.gpu.EffectiveSafeLimitMW(), ref.gpu.MinLimitMW, ref.gpu.MaxLimitMW)
-			if ref.gpu.EnforcedLimitMW != safe {
+			safe := SafeLimitMW(ref.gpu, opts.SafeLimitMW)
+			if ref.gpu.CurrentLimitMW() != safe {
 				out = append(out, inventory.Decision{
 					Time:            now,
+					Cluster:         ref.cluster,
 					Node:            ref.node,
 					GPUUUID:         ref.gpu.UUID,
-					OldLimitMW:      ref.gpu.EnforcedLimitMW,
+					OldLimitMW:      ref.gpu.CurrentLimitMW(),
 					NewLimitMW:      safe,
 					Reason:          "supply_stale",
 					AvailableSiteMW: availMW,
@@ -105,7 +123,8 @@ func Plan(
 	for i, ref := range liveGPUs {
 		g := ref.gpu
 		target := clampMW(targets[i], g.MinLimitMW, g.MaxLimitMW)
-		diff := target - g.EnforcedLimitMW
+		current := g.CurrentLimitMW()
+		diff := target - current
 
 		apply := false
 		switch {
@@ -123,9 +142,10 @@ func Plan(
 		if apply {
 			out = append(out, inventory.Decision{
 				Time:            now,
+				Cluster:         ref.cluster,
 				Node:            ref.node,
 				GPUUUID:         g.UUID,
-				OldLimitMW:      g.EnforcedLimitMW,
+				OldLimitMW:      current,
 				NewLimitMW:      target,
 				Reason:          reason,
 				AvailableSiteMW: availMW,

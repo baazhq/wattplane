@@ -1,17 +1,17 @@
 # Inventory manager: API and database design
 
-**Status: built.** `wattplane-inventory-manager` implements this design. The node agent calls it; the site controller does not yet.
+**Status: built.** `wattplane-inventory-manager` implements this design. The node agent and the site controller call it.
 
 - `proto/wattplane/inventory/v1/*.proto`: the gRPC API
 - `gen/wattplane/inventory/v1/`: the Go code generated from it (`make proto`)
-- `internal/inventorymanager/postgres/migrations/`: the Postgres schema (`0001_init.sql`, then `0002_recommendations.sql`)
+- `internal/inventorymanager/postgres/migrations/`: the Postgres schema (`0001_init.sql`, then `0002_recommendations.sql` and `0003_settings.sql`)
 - `internal/inventorymanager/`: the service; `internal/inventorymanager/postgres/`: its SQL
 
 The inventory manager is the only service that connects to Postgres. Every other service calls its gRPC API.
 
 ## Who calls what
 
-The API is four services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later.
+The API is five services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later.
 
 | Service | Caller | Method | What it does |
 |---|---|---|---|
@@ -25,6 +25,8 @@ The API is four services, split by caller. A caller gets only the methods it nee
 | | | `ListDecisions` | Decisions by time range, node or GPU, newest first, paged |
 | `RecommendationService` | console backend | `ListRecommendations` | Recommendations by status, time range, node or GPU, newest first, paged |
 | | | `DismissRecommendation` | Marks a pending recommendation as dismissed |
+| `SettingsService` | console backend, `wattplane-ctl` | `ListSettings` | Every setting with its stored value, default, range and description |
+| | | `UpdateSettings` | Stores or removes values, all or nothing |
 
 ## Tables
 
@@ -106,6 +108,11 @@ erDiagram
         boolean id PK
         timestamptz controller_seen_at
     }
+    settings {
+        text key PK
+        text value
+        timestamptz updated_at
+    }
 ```
 
 The diagram shows the main columns. The SQL file has all of them, with comments.
@@ -119,6 +126,7 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 | `decisions` | limit change of one GPU | `RecordDecisions` | Yes, on change only |
 | `recommendations` | limit recommended for one GPU | `ReportSamples` (made and resolved), `DismissRecommendation` | Yes, on change only |
 | `control_state` | (single row) | `RecordSupplyReading` | No |
+| `settings` | setting a person has stored | `UpdateSettings` | No |
 
 ## How the three goals map to it
 
@@ -154,6 +162,14 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 
 **Limits expire.** The response says how long the limits stay valid (`limits_valid_for`), counted from when the agent receives it. Each `RecordSupplyReading` renews them, a failed read included, through `control_state.controller_seen_at`. If the controller stops, the validity runs down to zero and agents fall to the safe limit. If the agent cannot reach the inventory manager, its last validity runs out the same way. A duration is used, not a timestamp, so node clocks need not agree.
 
+**The controller compares with the limit it last decided.** A decided limit takes up to a report interval to be set on the GPU, and in recommend mode it is never set by the agent. If the controller compared its target with the enforced limit, it would store the same decision on every tick. It compares with `desired_limit_mw`, and with the enforced limit only for a GPU that has no decision yet.
+
+**Settings are rows, with the rules in the inventory manager.** A setting a person stored is one row of `settings`, as text. Which settings exist, their kinds, ranges, defaults and descriptions are code in the inventory manager, so `ListSettings` can describe them to a console and `UpdateSettings` can turn down a value before it is stored. A setting with no row has its default. See [Settings](settings.md).
+
+**Settings ride on calls that already exist.** `RegisterNodeResponse` and `ReportSamplesResponse` carry the agents' settings (`AgentSettings`), and `GetClusterSnapshotResponse` the controller's (`ControllerSettings`). No program polls for settings or needs a restart: a change reaches an agent within one report interval and the controller on its next tick. A field that is unset means "use your own start-up flag".
+
+**The safe limit is a site setting over a per-model default.** `gpu.safe_limit` is one value in watts for the site. The agent and the controller fit it into the range each GPU accepts. With none stored, each GPU has the safe limit its agent registered, from the per-model table.
+
 **A node says what its agent does with limits.** `RegisterNode` carries `limit_mode`: `recommend` (a person applies the limits) or `autonomous` (the agent applies them). An agent that does not say is neither: nothing is recommended for its node.
 
 **Recommendations are made by the inventory manager, not by the agent.** It already holds both sides: the limit wanted for a GPU and the limit the GPU reports as enforced. On each `ReportSamples` from a node in recommend mode, a GPU whose wanted limit differs from its enforced limit by more than one watt gets a `pending` recommendation, with the reason of the decision that set the limit. The agent needs no extra call.
@@ -187,6 +203,7 @@ Statuses change when the node next reports, so a stale node's pending recommenda
 | `QueryService` | Step 0, for the setup's checks |
 | `ReportSamples` response (`limits`, `limits_valid_for`), `control_state` | When the agent applies limits |
 | `NodeInfo.limit_mode`, `RecommendationService`, `recommendations` | When the agent has a recommend mode; shown by the console |
+| `SettingsService`, `settings`, `AgentSettings`, `ControllerSettings` | Settings changed while everything runs; edited in the console |
 
 ## Left out on purpose
 
@@ -199,11 +216,13 @@ Adding a field later is safe: protobuf and the migrations both allow it without 
 
 ## Defaults
 
+The first three are [settings](settings.md): the flag is the default, and a stored value takes its place.
+
 | Setting | Default | Where |
 |---|---|---|
-| Agent report interval | 2 s | Inventory manager flag; sent to agents in `RegisterNodeResponse` |
-| Node stale window | 5 s | Inventory manager flag |
-| Limit validity | 15 s | Inventory manager flag |
+| Agent report interval | 2 s | `agent.report_interval`; inventory manager flag `-report-interval` |
+| Node stale window | 5 s | `inventory.node_stale_after`; inventory manager flag `-stale-after` |
+| Limit validity | 15 s | `inventory.limits_valid_for`; inventory manager flag `-limits-valid-for` |
 | List page size | 100, at most 1000 | `QueryService`, `RecommendationService` |
 | Recommendation tolerance | 1 W | Inventory manager |
 
@@ -219,7 +238,7 @@ export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane
 bin/wattplane-inventory-manager -listen :9090
 ```
 
-At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the four services.
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the five services.
 
 ## How this was checked
 

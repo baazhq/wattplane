@@ -1,0 +1,443 @@
+package inventorymanager
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres"
+)
+
+// The keys of the settings. The part before the dot is the program that
+// uses the setting.
+const (
+	KeyAgentReportInterval     = "agent.report_interval"
+	KeyAgentRediscoverInterval = "agent.rediscover_interval"
+	KeyAgentCallTimeout        = "agent.call_timeout"
+	KeyAgentLimitMode          = "agent.limit_mode"
+	KeySafeLimit               = "gpu.safe_limit"
+	KeyNodeStaleAfter          = "inventory.node_stale_after"
+	KeyLimitsValidFor          = "inventory.limits_valid_for"
+	KeyControllerPollInterval  = "controller.poll_interval"
+	KeyControllerSupplyStale   = "controller.supply_stale_after"
+	KeyControllerInverterTime  = "controller.inverter_timeout"
+	KeyControllerRaiseCooldown = "controller.raise_cooldown"
+	KeyControllerMargin        = "controller.margin"
+	KeyControllerMinRaise      = "controller.min_raise"
+)
+
+// The words of the agent.limit_mode setting.
+const (
+	_modeRecommend  = "recommend"
+	_modeAutonomous = "autonomous"
+)
+
+// _settingsMaxAge is how long the settings read from the database are used
+// before they are read again. A change made through this inventory manager
+// is seen at once; the age only matters when another one made the change.
+const _settingsMaxAge = time.Second
+
+// settingDef describes one setting: what it is and which values it takes.
+type settingDef struct {
+	key  string
+	kind inventoryv1.SettingKind
+	desc string
+	// def is the value used when none is stored.
+	def string
+	// fromFlag is true if, with no stored value, each program uses its own
+	// start-up flag, of which def is the default.
+	fromFlag bool
+	// min and max bound the value. Empty means no bound.
+	min, max string
+	choices  []string
+}
+
+// settingDefs returns every setting, ordered by key. The defaults of the
+// settings the inventory manager applies itself come from cfg.
+func settingDefs(cfg Config) []settingDef {
+	duration := inventoryv1.SettingKind_SETTING_KIND_DURATION
+	watts := inventoryv1.SettingKind_SETTING_KIND_WATTS
+	defs := []settingDef{
+		{
+			key: KeyAgentReportInterval, kind: duration, def: cfg.ReportInterval.String(), min: "100ms", max: "1m0s",
+			desc: "How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time.",
+		},
+		{
+			key: KeyAgentRediscoverInterval, kind: duration, def: "30s", fromFlag: true, min: "1s", max: "1h0m0s",
+			desc: "How often each node agent looks for a change in its node labels and GPUs.",
+		},
+		{
+			key: KeyAgentCallTimeout, kind: duration, def: "5s", fromFlag: true, min: "100ms", max: "1m0s",
+			desc: "How long a node agent waits for one call to the inventory manager or to its GPU backend.",
+		},
+		{
+			key: KeyAgentLimitMode, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _modeRecommend, fromFlag: true,
+			choices: []string{_modeAutonomous, _modeRecommend},
+			desc: "What node agents do with limits: \"autonomous\" sets them on the GPUs, \"recommend\" only records them for a person to apply. " +
+				"An agent that has no way to set limits stays in recommend mode.",
+		},
+		{
+			key: KeySafeLimit, kind: watts, def: "0", min: "0",
+			desc: "The limit every GPU falls to when the supply cannot be seen or the site controller stops, fitted into the range each GPU accepts. " +
+				"0 means each GPU model's own safe limit.",
+		},
+		{
+			key: KeyNodeStaleAfter, kind: duration, def: cfg.StaleAfter.String(), min: "100ms", max: "10m0s",
+			desc: "How long after its last report a node counts as stale. Must be longer than " + KeyAgentReportInterval + ".",
+		},
+		{
+			key: KeyLimitsValidFor, kind: duration, def: cfg.LimitsValidFor.String(), min: "1s", max: "10m0s",
+			desc: "How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit. " +
+				"Must be longer than " + KeyAgentReportInterval + " and " + KeyControllerPollInterval + ".",
+		},
+		{
+			key: KeyControllerPollInterval, kind: duration, def: "2s", fromFlag: true, min: "100ms", max: "1m0s",
+			desc: "How often the site controller reads the inverters and decides limits.",
+		},
+		{
+			key: KeyControllerSupplyStale, kind: duration, def: "15s", fromFlag: true, min: "1s", max: "10m0s",
+			desc: "How long after the last good inverter reading the supply counts as stale. The controller then moves every GPU to its safe limit.",
+		},
+		{
+			key: KeyControllerInverterTime, kind: duration, def: "3s", fromFlag: true, min: "100ms", max: "1m0s",
+			desc: "How long the site controller waits for one inverter request.",
+		},
+		{
+			key: KeyControllerRaiseCooldown, kind: duration, def: "2s", fromFlag: true, min: "0s", max: "10m0s",
+			desc: "The least time between two raises of one GPU's limit. Limits are lowered at once.",
+		},
+		{
+			key: KeyControllerMargin, kind: watts, def: "0", fromFlag: true, min: "0",
+			desc: "Power held back from what the site can supply before it is shared among the GPUs.",
+		},
+		{
+			key: KeyControllerMinRaise, kind: watts, def: "5", fromFlag: true, min: "1",
+			desc: "The smallest raise of a GPU's limit worth making.",
+		},
+	}
+	slices.SortFunc(defs, func(a, b settingDef) int { return compare(a.key, b.key) })
+	return defs
+}
+
+func compare(a, b string) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
+	}
+}
+
+// parse checks a value written for the setting and returns it in the form
+// it is stored in.
+func (d *settingDef) parse(value string) (string, error) {
+	switch d.kind {
+	case inventoryv1.SettingKind_SETTING_KIND_DURATION:
+		v, err := time.ParseDuration(value)
+		if err != nil {
+			return "", fmt.Errorf("%q is not a duration such as \"2s\" or \"500ms\"", value)
+		}
+		if lo := mustDuration(d.min); d.min != "" && v < lo {
+			return "", fmt.Errorf("%s is below the lowest value, %s", v, lo)
+		}
+		if hi := mustDuration(d.max); d.max != "" && v > hi {
+			return "", fmt.Errorf("%s is above the highest value, %s", v, hi)
+		}
+		return v.String(), nil
+	case inventoryv1.SettingKind_SETTING_KIND_WATTS:
+		mw, err := parseWatts(value)
+		if err != nil {
+			return "", err
+		}
+		if lo := mustWatts(d.min); d.min != "" && mw < lo {
+			return "", fmt.Errorf("%s W is below the lowest value, %s W", formatWatts(mw), d.min)
+		}
+		if hi := mustWatts(d.max); d.max != "" && mw > hi {
+			return "", fmt.Errorf("%s W is above the highest value, %s W", formatWatts(mw), d.max)
+		}
+		return formatWatts(mw), nil
+	case inventoryv1.SettingKind_SETTING_KIND_CHOICE:
+		if !slices.Contains(d.choices, value) {
+			return "", fmt.Errorf("%q is not one of %q", value, d.choices)
+		}
+		return value, nil
+	default:
+		return "", fmt.Errorf("setting of unknown kind %s", d.kind)
+	}
+}
+
+// _maxWatts keeps a power well inside what fits in milliwatts.
+const _maxWatts = 1e12
+
+// parseWatts reads a power in watts and returns it in milliwatts.
+func parseWatts(value string) (int64, error) {
+	w, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(w) || math.IsInf(w, 0) || math.Abs(w) > _maxWatts {
+		return 0, fmt.Errorf("%q is not a power in watts such as \"150\"", value)
+	}
+	return int64(math.Round(w * 1000)), nil
+}
+
+func formatWatts(mw int64) string {
+	return strconv.FormatFloat(float64(mw)/1000, 'f', -1, 64)
+}
+
+func mustDuration(s string) time.Duration {
+	if s == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		panic(fmt.Sprintf("inventorymanager: bad duration %q in a setting's definition", s))
+	}
+	return d
+}
+
+func mustWatts(s string) int64 {
+	if s == "" {
+		return 0
+	}
+	mw, err := parseWatts(s)
+	if err != nil {
+		panic(fmt.Sprintf("inventorymanager: bad power %q in a setting's definition", s))
+	}
+	return mw
+}
+
+// effective is the settings in force: each stored value, or the default
+// where none is stored.
+type effective struct {
+	reportInterval time.Duration
+	staleAfter     time.Duration
+	limitsValidFor time.Duration
+
+	agent      *inventoryv1.AgentSettings
+	controller *inventoryv1.ControllerSettings
+}
+
+// resolve works out the settings in force from the stored ones, and checks
+// that they fit together: it returns them with an error if they do not. A
+// stored value that no longer parses, for example one stored by a later
+// version, is treated as not stored.
+func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effective, error) {
+	value := func(key string) (v string, isStored bool) {
+		for i := range defs {
+			if defs[i].key != key {
+				continue
+			}
+			if st, ok := stored[key]; ok {
+				if parsed, err := defs[i].parse(st.Value); err == nil {
+					return parsed, true
+				}
+			}
+			return defs[i].def, false
+		}
+		panic("inventorymanager: no setting " + key)
+	}
+	dur := func(key string) (time.Duration, bool) {
+		v, isStored := value(key)
+		return mustDuration(v), isStored
+	}
+	// own is a duration the inventory manager sends only if it is stored:
+	// with none stored, the program that uses it keeps its start-up flag.
+	own := func(key string) *durationpb.Duration {
+		if d, isStored := dur(key); isStored {
+			return durationpb.New(d)
+		}
+		return nil
+	}
+	ownWatts := func(key string) *int64 {
+		if v, isStored := value(key); isStored {
+			mw := mustWatts(v)
+			return &mw
+		}
+		return nil
+	}
+
+	e := &effective{}
+	e.reportInterval, _ = dur(KeyAgentReportInterval)
+	e.staleAfter, _ = dur(KeyNodeStaleAfter)
+	e.limitsValidFor, _ = dur(KeyLimitsValidFor)
+	safe, _ := value(KeySafeLimit)
+	safeMW := mustWatts(safe)
+
+	e.agent = &inventoryv1.AgentSettings{
+		ReportInterval:     durationpb.New(e.reportInterval),
+		RediscoverInterval: own(KeyAgentRediscoverInterval),
+		CallTimeout:        own(KeyAgentCallTimeout),
+		SafeLimitMw:        safeMW,
+	}
+	if mode, isStored := value(KeyAgentLimitMode); isStored {
+		e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
+		if mode == _modeAutonomous {
+			e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS
+		}
+	}
+	e.controller = &inventoryv1.ControllerSettings{
+		PollInterval:     own(KeyControllerPollInterval),
+		SupplyStaleAfter: own(KeyControllerSupplyStale),
+		InverterTimeout:  own(KeyControllerInverterTime),
+		RaiseCooldown:    own(KeyControllerRaiseCooldown),
+		MarginMw:         ownWatts(KeyControllerMargin),
+		MinRaiseMw:       ownWatts(KeyControllerMinRaise),
+		SafeLimitMw:      safeMW,
+	}
+
+	// Limits that run out between two reports, or between two ticks of the
+	// controller, would drop every GPU to its safe limit again and again.
+	poll, _ := dur(KeyControllerPollInterval)
+	switch {
+	case e.staleAfter <= e.reportInterval:
+		return e, fmt.Errorf("%s (%s) must be longer than %s (%s)",
+			KeyNodeStaleAfter, e.staleAfter, KeyAgentReportInterval, e.reportInterval)
+	case e.limitsValidFor <= e.reportInterval:
+		return e, fmt.Errorf("%s (%s) must be longer than %s (%s)",
+			KeyLimitsValidFor, e.limitsValidFor, KeyAgentReportInterval, e.reportInterval)
+	case e.limitsValidFor <= poll:
+		return e, fmt.Errorf("%s (%s) must be longer than %s (%s)",
+			KeyLimitsValidFor, e.limitsValidFor, KeyControllerPollInterval, poll)
+	}
+	return e, nil
+}
+
+// Check reports whether the durations of cfg fit together as the defaults of
+// their settings: nodes must not go stale, nor limits run out, between two
+// reports.
+func (c Config) Check() error {
+	_, err := resolve(settingDefs(c.withDefaults()), nil)
+	return err
+}
+
+// settingsCache holds the settings in force, read from the database at
+// most once every _settingsMaxAge.
+type settingsCache struct {
+	mu       sync.Mutex
+	current  *effective
+	loadedAt time.Time
+}
+
+// settings returns the settings in force.
+func (s *Server) settings(ctx context.Context) (*effective, error) {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+
+	if s.cache.current != nil && time.Since(s.cache.loadedAt) < _settingsMaxAge {
+		return s.cache.current, nil
+	}
+	stored, err := s.store.Settings(ctx)
+	if err != nil {
+		if s.cache.current != nil {
+			// Old settings are better than none: agents keep their limits.
+			return s.cache.current, nil
+		}
+		return nil, toStatus(ctx, err)
+	}
+	s.setCurrent(stored)
+	return s.cache.current, nil
+}
+
+// setCurrent puts the settings in force in the cache. The caller holds the
+// cache's lock.
+func (s *Server) setCurrent(stored map[string]postgres.StoredSetting) {
+	e, err := resolve(s.defs, stored)
+	if err != nil {
+		// Stored values that do not fit together cannot come from
+		// UpdateSettings, only from a change of the flags they are checked
+		// against. The flags alone were checked at start (Config.Check).
+		e, _ = resolve(s.defs, nil)
+	}
+	s.cache.current = e
+	s.cache.loadedAt = time.Now()
+}
+
+// ListSettings implements SettingsService.
+func (s *Server) ListSettings(ctx context.Context, _ *inventoryv1.ListSettingsRequest) (*inventoryv1.ListSettingsResponse, error) {
+	stored, err := s.store.Settings(ctx)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.ListSettingsResponse{Settings: s.describe(stored)}, nil
+}
+
+// UpdateSettings implements SettingsService.
+func (s *Server) UpdateSettings(ctx context.Context, req *inventoryv1.UpdateSettingsRequest) (*inventoryv1.UpdateSettingsResponse, error) {
+	if len(req.GetChanges()) == 0 {
+		return nil, invalid("changes: at least one is required")
+	}
+
+	set := make(map[string]string)
+	var remove []string
+	seen := make(map[string]struct{}, len(req.GetChanges()))
+	for _, c := range req.GetChanges() {
+		key := c.GetKey()
+		if _, dup := seen[key]; dup {
+			return nil, invalid("setting %s: changed twice", key)
+		}
+		seen[key] = struct{}{}
+
+		i := slices.IndexFunc(s.defs, func(d settingDef) bool { return d.key == key })
+		if i < 0 {
+			return nil, invalid("setting %q: no such setting", key)
+		}
+		if c.GetValue() == "" {
+			remove = append(remove, key)
+			continue
+		}
+		value, err := s.defs[i].parse(c.GetValue())
+		if err != nil {
+			return nil, invalid("setting %s: %v", key, err)
+		}
+		set[key] = value
+	}
+
+	// The lock is held across the write so that no call caches the old
+	// settings after the new ones are stored.
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+
+	var misfit error
+	stored, err := s.store.UpdateSettings(ctx, s.cfg.Now(), set, remove, func(after map[string]postgres.StoredSetting) error {
+		_, misfit = resolve(s.defs, after)
+		return misfit
+	})
+	if misfit != nil {
+		return nil, invalid("%v", misfit)
+	}
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	s.setCurrent(stored)
+	return &inventoryv1.UpdateSettingsResponse{Settings: s.describe(stored)}, nil
+}
+
+// describe returns every setting with its stored value, for a person.
+func (s *Server) describe(stored map[string]postgres.StoredSetting) []*inventoryv1.Setting {
+	out := make([]*inventoryv1.Setting, len(s.defs))
+	for i, d := range s.defs {
+		out[i] = &inventoryv1.Setting{
+			Key:             d.key,
+			Kind:            d.kind,
+			Description:     d.desc,
+			DefaultValue:    d.def,
+			DefaultFromFlag: d.fromFlag,
+			MinValue:        d.min,
+			MaxValue:        d.max,
+			Choices:         d.choices,
+		}
+		if st, ok := stored[d.key]; ok {
+			out[i].Value = st.Value
+			out[i].UpdatedAt = timestamppb.New(st.UpdatedAt)
+		}
+	}
+	return out
+}

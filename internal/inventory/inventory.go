@@ -1,5 +1,6 @@
-// Package inventory defines the cluster-level inventory contract between the
-// Site Controller's Decision loop and the external Inventory/Node Agent layer.
+// Package inventory is the site controller's view of the cluster inventory:
+// the nodes and GPUs the inventory manager holds, and the three calls the
+// control loop makes to it on every tick. Client makes them over gRPC.
 //
 // All power values are in milliwatts (mW) and energy values in millijoules (mJ),
 // matching NVML. Convert to watts only for human-readable display.
@@ -8,6 +9,8 @@ package inventory
 import (
 	"context"
 	"time"
+
+	"github.com/baazhq/wattplane/internal/site"
 )
 
 // NodeStatus represents whether a node is actively reporting samples.
@@ -24,49 +27,72 @@ const (
 
 // ClusterSnapshot is the full cluster view read by the Decision loop on each tick.
 type ClusterSnapshot struct {
-	CapturedAt time.Time `json:"captured_at" yaml:"-"`
-	Nodes      []Node    `json:"nodes" yaml:"nodes"`
+	CapturedAt time.Time `json:"captured_at"`
+	Nodes      []Node    `json:"nodes"`
+	// Settings is the controller settings stored in the inventory, read
+	// with every snapshot.
+	Settings Settings `json:"-"`
+}
+
+// Settings is the controller's settings as stored in the inventory. A zero
+// duration or a nil pointer means none is stored: the controller keeps the
+// value it was started with.
+type Settings struct {
+	PollInterval     time.Duration
+	SupplyStaleAfter time.Duration
+	InverterTimeout  time.Duration
+	RaiseCooldown    *time.Duration
+	MarginMW         *int64
+	MinRaiseMW       *int64
+	// SafeLimitMW is the site's safe limit, fitted into the range each GPU
+	// accepts. Zero means each GPU's own safe limit.
+	SafeLimitMW int64
 }
 
 // Node represents one GPU server in the cluster.
 type Node struct {
-	Name        string     `json:"name" yaml:"name"`
-	Status      NodeStatus `json:"status" yaml:"status"`
-	LastSeen    time.Time  `json:"last_seen,omitempty" yaml:"last_seen,omitempty"`
-	BasePowerMW int64      `json:"base_power_mw" yaml:"base_power_mw"`
-	GPUs        []GPU      `json:"gpus" yaml:"gpus"`
+	// Cluster and Name together identify the node.
+	Cluster     string     `json:"cluster"`
+	Name        string     `json:"name"`
+	Status      NodeStatus `json:"status"`
+	LastSeen    time.Time  `json:"last_seen,omitempty"`
+	BasePowerMW int64      `json:"base_power_mw"`
+	GPUs        []GPU      `json:"gpus"`
 }
 
 // GPU represents one physical GPU and its static bounds + live state.
 type GPU struct {
 	// Identity
-	UUID     string `json:"uuid" yaml:"uuid"`
-	Model    string `json:"model" yaml:"model"`
-	PCIBusID string `json:"pci_bus_id,omitempty" yaml:"pci_bus_id,omitempty"`
+	UUID     string `json:"uuid"`
+	Model    string `json:"model"`
+	PCIBusID string `json:"pci_bus_id,omitempty"`
 
 	// Power bounds (static, from Register)
-	MinLimitMW     int64 `json:"min_limit_mw" yaml:"min_limit_mw"`
-	MaxLimitMW     int64 `json:"max_limit_mw" yaml:"max_limit_mw"`
-	DefaultLimitMW int64 `json:"default_limit_mw" yaml:"default_limit_mw"`
-	SafeLimitMW    int64 `json:"safe_limit_mw" yaml:"safe_limit_mw"`
+	MinLimitMW     int64 `json:"min_limit_mw"`
+	MaxLimitMW     int64 `json:"max_limit_mw"`
+	DefaultLimitMW int64 `json:"default_limit_mw"`
+	SafeLimitMW    int64 `json:"safe_limit_mw"`
 
 	// Power state (live, from Sample/Change)
-	EnforcedLimitMW int64  `json:"enforced_limit_mw" yaml:"enforced_limit_mw"`
-	LimitOwner      string `json:"limit_owner,omitempty" yaml:"limit_owner,omitempty"`
-	PowerDrawMW     int64  `json:"power_draw_mw" yaml:"power_draw_mw"`
+	EnforcedLimitMW int64 `json:"enforced_limit_mw"`
+	// DesiredLimitMW is the limit the controller last decided for the GPU.
+	// Zero if it has decided none yet.
+	DesiredLimitMW int64  `json:"desired_limit_mw"`
+	LimitOwner     string `json:"limit_owner,omitempty"`
+	PowerDrawMW    int64  `json:"power_draw_mw"`
 
 	// Thermal & telemetry (for Phase 1 / later use cases)
-	SlowdownTempC  int     `json:"slowdown_temp_c,omitempty" yaml:"slowdown_temp_c,omitempty"`
-	GPUTempC       int     `json:"gpu_temp_c,omitempty" yaml:"gpu_temp_c,omitempty"`
-	MemTempC       int     `json:"mem_temp_c,omitempty" yaml:"mem_temp_c,omitempty"`
-	UtilizationPct float64 `json:"utilization_pct,omitempty" yaml:"utilization_pct,omitempty"`
-	EnergyMJ       uint64  `json:"energy_mj,omitempty" yaml:"energy_mj,omitempty"`
+	SlowdownTempC  int     `json:"slowdown_temp_c,omitempty"`
+	GPUTempC       int     `json:"gpu_temp_c,omitempty"`
+	MemTempC       int     `json:"mem_temp_c,omitempty"`
+	UtilizationPct float64 `json:"utilization_pct,omitempty"`
+	EnergyMJ       uint64  `json:"energy_mj,omitempty"`
 
 	// Workload metadata (from kubelet PodResources + labels)
-	WorkloadType string `json:"workload_type,omitempty" yaml:"workload_type,omitempty"`
-	Priority     string `json:"priority,omitempty" yaml:"priority,omitempty"`
-	PodUID       string `json:"pod_uid,omitempty" yaml:"pod_uid,omitempty"`
-	Namespace    string `json:"namespace,omitempty" yaml:"namespace,omitempty"`
+	WorkloadType string `json:"workload_type,omitempty"`
+	Priority     string `json:"priority,omitempty"`
+	PodUID       string `json:"pod_uid,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
 }
 
 // EffectiveSafeLimitMW returns SafeLimitMW if set, otherwise MinLimitMW.
@@ -77,9 +103,22 @@ func (g GPU) EffectiveSafeLimitMW() int64 {
 	return g.MinLimitMW
 }
 
+// CurrentLimitMW is the limit the GPU has as far as the controller is
+// concerned: the one it last decided, or, if it has decided none, the one
+// the GPU enforces. The agent takes up to a report interval to set a
+// decided limit, and in recommend mode never sets it, so the enforced limit
+// alone would make the controller decide the same change on every tick.
+func (g GPU) CurrentLimitMW() int64 {
+	if g.DesiredLimitMW > 0 {
+		return g.DesiredLimitMW
+	}
+	return g.EnforcedLimitMW
+}
+
 // Decision records one per-GPU power limit change chosen by the Decision loop.
 type Decision struct {
 	Time            time.Time `json:"time"`
+	Cluster         string    `json:"cluster"`
 	Node            string    `json:"node"`
 	GPUUUID         string    `json:"gpu_uuid"`
 	OldLimitMW      int64     `json:"old_limit_mw"`
@@ -89,8 +128,17 @@ type Decision struct {
 	Stale           bool      `json:"stale"`
 }
 
-// Store is the boundary between the Decision loop and the cluster Inventory.
+// Store is what the control loop needs from the cluster inventory, once per
+// tick and in this order.
 type Store interface {
+	// RecordSupply stores the tick's supply reading, or readErr if the
+	// read failed, and tells the inventory that the controller is alive,
+	// which keeps the limits handed to agents in force. It returns the id
+	// given to the reading.
+	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, readErr error) (int64, error)
+	// Snapshot returns every node and GPU, with the controller's settings.
 	Snapshot(ctx context.Context) (ClusterSnapshot, error)
-	ApplyDecisions(ctx context.Context, decisions []Decision) error
+	// RecordDecisions stores limit changes and makes each one the limit
+	// wanted for its GPU. readingID is the supply reading that caused them.
+	RecordDecisions(ctx context.Context, readingID int64, decisions []Decision) error
 }

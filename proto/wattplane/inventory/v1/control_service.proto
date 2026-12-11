@@ -37,6 +37,9 @@ message GetClusterSnapshotRequest {}
 message GetClusterSnapshotResponse {
   google.protobuf.Timestamp captured_at = 1;
   repeated Node nodes = 2;
+  // The settings in force. A change made in the settings reaches the
+  // controller here, on its next tick, with no restart.
+  ControllerSettings settings = 3;
 }
 
 message RecordDecisionsRequest {

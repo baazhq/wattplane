@@ -9,15 +9,25 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/decision"
 	"github.com/baazhq/wattplane/internal/driver/sunspec"
 	"github.com/baazhq/wattplane/internal/inventory"
+	"github.com/baazhq/wattplane/internal/inventorymanager"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres/postgrestest"
 	"github.com/baazhq/wattplane/internal/mock"
 	"github.com/baazhq/wattplane/internal/site"
 )
+
+var _t0 = time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
 
 type fakeSupply struct {
 	sup site.Supply
@@ -26,6 +36,190 @@ type fakeSupply struct {
 
 func (f *fakeSupply) ReadAll(context.Context) (site.Supply, error) {
 	return f.sup, f.err
+}
+
+// clock is a clock a test moves by hand. The controller and the inventory
+// manager of a test share one.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+// site is a real inventory manager on its own Postgres database, with the
+// two-node cluster of docs/gpu_follows_supply.md registered in it the way
+// node agents register: node-a with four GPUs of 150 W to 600 W, node-b
+// with two of 300 W to 600 W, 200 W of base power per node. Tests that use
+// it are skipped without a test database.
+type testSite struct {
+	clock    *clock
+	store    inventory.Store
+	agent    inventoryv1.AgentServiceClient
+	query    inventoryv1.QueryServiceClient
+	settings inventoryv1.SettingsServiceClient
+}
+
+func newTestSite(t *testing.T) *testSite {
+	t.Helper()
+
+	db := postgrestest.Open(t)
+	clk := &clock{now: _t0}
+	srv := grpc.NewServer()
+	inventorymanager.New(db, inventorymanager.Config{Now: clk.Now}).Register(srv)
+	lis := bufconn.Listen(1 << 20)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(lis)
+	}()
+	t.Cleanup(func() {
+		srv.Stop()
+		<-done
+	})
+	conn, err := grpc.NewClient("passthrough:///inventory",
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			return lis.DialContext(ctx)
+		}),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+
+	s := &testSite{
+		clock:    clk,
+		store:    inventory.NewClient(inventoryv1.NewControlServiceClient(conn), []string{"inverter-a:502", "inverter-b:502"}),
+		agent:    inventoryv1.NewAgentServiceClient(conn),
+		query:    inventoryv1.NewQueryServiceClient(conn),
+		settings: inventoryv1.NewSettingsServiceClient(conn),
+	}
+	s.registerNode(t, "node-a", "GPU-A", 4, 150_000)
+	s.registerNode(t, "node-b", "GPU-B", 2, 300_000)
+	return s
+}
+
+func (s *testSite) registerNode(t *testing.T, name, prefix string, gpus int, minMW int64) {
+	t.Helper()
+	req := &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{
+			Cluster: "c1", Name: name, BasePowerMw: 200_000,
+			LimitMode: inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS,
+		},
+	}
+	for i := range gpus {
+		req.Gpus = append(req.Gpus, &inventoryv1.GpuInfo{
+			Uuid: prefix + string(rune('0'+i)), Index: int32(i), Model: "Test GPU 600W",
+			MinLimitMw: minMW, MaxLimitMw: 600_000, DefaultLimitMw: 600_000, SafeLimitMw: minMW,
+		})
+	}
+	if _, err := s.agent.RegisterNode(context.Background(), req); err != nil {
+		t.Fatalf("register %s: %v", name, err)
+	}
+	s.report(t, name, 600_000)
+}
+
+// report plays one report of a node's agent: every GPU of the node enforces
+// enforcedMW. It returns the answer, which carries the limits wanted.
+func (s *testSite) report(t *testing.T, name string, enforcedMW int64) *inventoryv1.ReportSamplesResponse {
+	t.Helper()
+	prefix, gpus := "GPU-A", 4
+	if name == "node-b" {
+		prefix, gpus = "GPU-B", 2
+	}
+	req := &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: name}
+	for i := range gpus {
+		req.Samples = append(req.Samples, &inventoryv1.GpuSample{
+			Uuid: prefix + string(rune('0'+i)), PowerDrawMw: enforcedMW, EnforcedLimitMw: enforcedMW,
+		})
+	}
+	resp, err := s.agent.ReportSamples(context.Background(), req)
+	if err != nil {
+		t.Fatalf("report of %s: %v", name, err)
+	}
+	return resp
+}
+
+// wanted returns the limit wanted for every GPU, by UUID, as the agents of
+// both nodes are told it.
+func (s *testSite) wanted(t *testing.T) map[string]int64 {
+	t.Helper()
+	out := make(map[string]int64)
+	for _, name := range []string{"node-a", "node-b"} {
+		for _, l := range s.report(t, name, 600_000).GetLimits() {
+			out[l.GetUuid()] = l.GetLimitMw()
+		}
+	}
+	return out
+}
+
+func (s *testSite) wantLimits(t *testing.T, when string, nodeA, nodeB int64) {
+	t.Helper()
+	got := s.wanted(t)
+	if len(got) != 6 {
+		t.Fatalf("%s: %d GPUs have a wanted limit, want 6: %v", when, len(got), got)
+	}
+	for uuid, mw := range got {
+		want := nodeA
+		if uuid[:5] == "GPU-B" {
+			want = nodeB
+		}
+		if mw != want {
+			t.Errorf("%s: %s wanted at %d mW, want %d", when, uuid, mw, want)
+		}
+	}
+}
+
+func (s *testSite) decisions(t *testing.T) []*inventoryv1.Decision {
+	t.Helper()
+	resp, err := s.query.ListDecisions(context.Background(), &inventoryv1.ListDecisionsRequest{PageSize: 1000})
+	if err != nil {
+		t.Fatalf("list decisions: %v", err)
+	}
+	return resp.GetDecisions()
+}
+
+func (s *testSite) readings(t *testing.T) []*inventoryv1.SupplyReading {
+	t.Helper()
+	resp, err := s.query.ListSupplyReadings(context.Background(), &inventoryv1.ListSupplyReadingsRequest{PageSize: 1000})
+	if err != nil {
+		t.Fatalf("list supply readings: %v", err)
+	}
+	return resp.GetReadings()
+}
+
+func (s *testSite) set(t *testing.T, pairs ...string) {
+	t.Helper()
+	req := &inventoryv1.UpdateSettingsRequest{}
+	for i := 0; i < len(pairs); i += 2 {
+		req.Changes = append(req.Changes, &inventoryv1.SettingChange{Key: pairs[i], Value: pairs[i+1]})
+	}
+	if _, err := s.settings.UpdateSettings(context.Background(), req); err != nil {
+		t.Fatalf("update settings %v: %v", pairs, err)
+	}
+}
+
+func (s *testSite) controller(sup SupplyReader, cfg Config) *Server {
+	cfg.Logger = log.New(io.Discard, "", 0)
+	cfg.Now = s.clock.Now
+	return New(sup, s.store, cfg)
+}
+
+func step(t *testing.T, srv *Server) {
+	t.Helper()
+	if err := srv.Step(context.Background()); err != nil {
+		t.Fatalf("Step: %v", err)
+	}
 }
 
 func freeAddr(t *testing.T) string {
@@ -38,58 +232,96 @@ func freeAddr(t *testing.T) string {
 	return l.Addr().String()
 }
 
-func TestControllerStaleSupplyFallbackAndRecovery(t *testing.T) {
-	now := time.Unix(1000, 0)
-	sup := &fakeSupply{err: errors.New("inverter offline")}
-	inv := inventory.NewDefaultMock()
+func TestControllerStoresReadingsAndDecisionsInTheInventory(t *testing.T) {
+	s := newTestSite(t)
+	// 3400 W for the site: 488 W per GPU on node-a, 525 W on node-b. See
+	// the decision package's tests for the sum.
+	sup := &fakeSupply{sup: site.Supply{
+		AvailableNowMW: 3_400_000, PVMW: 3_400_000, RatedACMW: 10_000_000, MinSoCPct: 60, MaxReservePct: 10,
+		Inverters: []site.Reading{{PVW: 3400, RatedACW: 10_000, SoCPct: 60, ReservePct: 10, BatteryState: site.BatteryCharging}},
+	}}
+	srv := s.controller(sup, Config{})
 
-	srv := New(sup, inv, Config{
+	step(t, srv)
+	s.wantLimits(t, "after the first tick", 488_000, 525_000)
+
+	readings := s.readings(t)
+	if len(readings) != 1 || readings[0].GetAvailableNowMw() != 3_400_000 || readings[0].GetError() != "" ||
+		len(readings[0].GetInverters()) != 1 || readings[0].GetInverters()[0].GetInverter() != "inverter-a:502" ||
+		readings[0].GetInverters()[0].GetBatteryState() != inventoryv1.BatteryState_BATTERY_STATE_CHARGING {
+		t.Fatalf("stored supply readings: %v", readings)
+	}
+	decisions := s.decisions(t)
+	if len(decisions) != 6 {
+		t.Fatalf("got %d stored decisions, want 6", len(decisions))
+	}
+	for _, d := range decisions {
+		// Every decision points at the reading that caused it.
+		if d.GetSupplyReadingId() != readings[0].GetId() || d.GetReason() != "supply_follow" ||
+			d.GetOldLimitMw() != 600_000 || d.GetCluster() != "c1" || !d.GetDecidedAt().AsTime().Equal(_t0) {
+			t.Errorf("stored decision: %v", d)
+		}
+	}
+
+	// The tick is the controller's heartbeat: the limits are in force.
+	if got := s.report(t, "node-a", 600_000).GetLimitsValidFor().AsDuration(); got != 15*time.Second {
+		t.Errorf("limits valid for %s after a tick, want 15s", got)
+	}
+
+	// The GPUs still enforce 600 W: no agent has set anything. The same
+	// supply brings a new reading every tick, and no new decision.
+	s.clock.Advance(2 * time.Second)
+	step(t, srv)
+	s.clock.Advance(2 * time.Second)
+	step(t, srv)
+	if got := len(s.readings(t)); got != 3 {
+		t.Errorf("got %d stored readings after three ticks, want 3", got)
+	}
+	if got := len(s.decisions(t)); got != 6 {
+		t.Errorf("got %d stored decisions after three ticks, want the first 6", got)
+	}
+}
+
+func TestControllerStaleSupplyFallbackAndRecovery(t *testing.T) {
+	s := newTestSite(t)
+	sup := &fakeSupply{err: errors.New("inverter offline")}
+	srv := s.controller(sup, Config{
 		StaleAfter:      15 * time.Second,
 		DecisionOptions: decision.Options{MinRaiseMW: 5_000, RaiseCooldown: 2 * time.Second},
-		Logger:          log.New(io.Discard, "", 0),
-		Now:             func() time.Time { return now },
 	})
 
-	// 1. Inverter offline on first tick -> drops all GPUs to SafeLimitMW (150W on node-a, 300W on node-b).
-	if err := srv.Step(context.Background()); err != nil {
-		t.Fatalf("Step 1: %v", err)
+	// 1. Inverter offline on the first tick: every GPU to its safe limit,
+	// 150 W on node-a and 300 W on node-b. The failed read is stored, and
+	// it still renews the limits, so that agents apply the safe limits.
+	step(t, srv)
+	s.wantLimits(t, "inverter offline", 150_000, 300_000)
+	readings := s.readings(t)
+	if len(readings) != 1 || readings[0].GetError() != "inverter offline" {
+		t.Fatalf("stored supply readings: %v", readings)
 	}
-	snap, _ := inv.Snapshot(context.Background())
-	for _, g := range snap.Nodes[0].GPUs {
-		if g.EnforcedLimitMW != 150_000 {
-			t.Fatalf("stale node-a gpu %s = %d, want 150000", g.UUID, g.EnforcedLimitMW)
+	for _, d := range s.decisions(t) {
+		if !d.GetStale() || d.GetReason() != "supply_stale" || d.GetSupplyReadingId() != readings[0].GetId() {
+			t.Errorf("stored decision: %v", d)
 		}
 	}
-	for _, g := range snap.Nodes[1].GPUs {
-		if g.EnforcedLimitMW != 300_000 {
-			t.Fatalf("stale node-b gpu %s = %d, want 300000", g.UUID, g.EnforcedLimitMW)
-		}
+	if got := s.report(t, "node-a", 600_000).GetLimitsValidFor().AsDuration(); got != 15*time.Second {
+		t.Errorf("limits valid for %s after a tick with a failed read, want 15s", got)
 	}
 
-	// 2. Inverter comes back with 10 kW after cooldown -> ramps all GPUs back to 600W max.
+	// 2. Inverter back with 10 kW after the cooldown: every GPU to 600 W.
 	sup.err = nil
 	sup.sup = site.Supply{AvailableNowMW: 10_000_000}
-	now = now.Add(3 * time.Second)
-	if err := srv.Step(context.Background()); err != nil {
-		t.Fatalf("Step 2: %v", err)
-	}
-	snap, _ = inv.Snapshot(context.Background())
-	for _, n := range snap.Nodes {
-		for _, g := range n.GPUs {
-			if g.EnforcedLimitMW != 600_000 {
-				t.Fatalf("recovered %s/%s = %d, want 600000", n.Name, g.UUID, g.EnforcedLimitMW)
-			}
-		}
-	}
+	s.clock.Advance(3 * time.Second)
+	step(t, srv)
+	s.wantLimits(t, "inverter back", 600_000, 600_000)
 
-	// 3. Check /healthz and /status endpoints.
+	// 3. /healthz and /status.
 	h := srv.Handler()
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/healthz = %d, want 200", rec.Code)
 	}
-
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/status", nil))
 	if rec.Code != http.StatusOK {
@@ -102,9 +334,76 @@ func TestControllerStaleSupplyFallbackAndRecovery(t *testing.T) {
 	if status["has_supply"] != true || status["stale"] != false {
 		t.Fatalf("unexpected /status: %+v", status)
 	}
+	if nodes := status["cluster"].(map[string]any)["nodes"].([]any); len(nodes) != 2 {
+		t.Fatalf("/status shows %d nodes, want the 2 of the inventory", len(nodes))
+	}
+}
+
+func TestControllerFollowsTheSettingsWithoutARestart(t *testing.T) {
+	s := newTestSite(t)
+	sup := &fakeSupply{sup: site.Supply{AvailableNowMW: 3_400_000}}
+	// Started with a margin of 400 W: 3000 W for the site.
+	srv := s.controller(sup, Config{DecisionOptions: decision.Options{MarginMW: 400_000}})
+
+	step(t, srv)
+	// Pool 2600 W, 1400 W over the lowest limits, of 2400 W of range:
+	// 150 + 450*7/12 = 412.5 W and 300 + 300*7/12 = 475 W.
+	s.wantLimits(t, "with the margin of the flag", 413_000, 475_000)
+
+	// A stored margin of 0 takes the flag's place on the next tick.
+	s.set(t, "controller.margin", "0", "controller.raise_cooldown", "0s",
+		"controller.poll_interval", "500ms", "controller.supply_stale_after", "4s", "gpu.safe_limit", "200")
+	s.clock.Advance(time.Second)
+	step(t, srv)
+	s.wantLimits(t, "with the stored margin", 488_000, 525_000)
+	if got := srv.config(); got.PollInterval != 500*time.Millisecond || got.StaleAfter != 4*time.Second {
+		t.Errorf("configuration after the settings changed: poll %s, stale after %s", got.PollInterval, got.StaleAfter)
+	}
+
+	// The inverter stops. 5 s on, the supply is stale by the stored 4 s,
+	// and the GPUs go to the site's safe limit of 200 W, or to the lowest
+	// limit they accept if that is more.
+	sup.err = errors.New("inverter offline")
+	s.clock.Advance(5 * time.Second)
+	step(t, srv)
+	s.wantLimits(t, "supply stale", 200_000, 300_000)
+
+	// The stored values are removed: the flags are back.
+	sup.err = nil
+	s.set(t, "controller.margin", "", "controller.poll_interval", "", "controller.supply_stale_after", "")
+	s.clock.Advance(time.Second)
+	step(t, srv)
+	s.wantLimits(t, "with the margin of the flag again", 413_000, 475_000)
+	if got := srv.config(); got.PollInterval != 2*time.Second || got.StaleAfter != 15*time.Second {
+		t.Errorf("configuration after the settings were removed: poll %s, stale after %s", got.PollInterval, got.StaleAfter)
+	}
+}
+
+func TestControllerGivesAStaleNodeNoNewLimit(t *testing.T) {
+	s := newTestSite(t)
+	sup := &fakeSupply{sup: site.Supply{AvailableNowMW: 3_000_000}}
+	srv := s.controller(sup, Config{})
+
+	// node-b last reported 10 s ago, node-a now: node-b is stale. Its
+	// 200 W + 2 x 600 W count as drawn, which leaves 1400 W for node-a's
+	// GPUs: 350 W each.
+	s.clock.Advance(10 * time.Second)
+	s.report(t, "node-a", 600_000)
+	step(t, srv)
+
+	decisions := s.decisions(t)
+	if len(decisions) != 4 {
+		t.Fatalf("got %d decisions, want 4 for node-a only: %v", len(decisions), decisions)
+	}
+	for _, d := range decisions {
+		if d.GetNodeName() != "node-a" || d.GetNewLimitMw() != 350_000 {
+			t.Errorf("stored decision: %v", d)
+		}
+	}
 }
 
 func TestControllerClosedLoopWithTwoMockInverters(t *testing.T) {
+	s := newTestSite(t)
 	data, err := mock.Load("../../testdata/wattplane-sunspec-mock.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -145,35 +444,28 @@ func TestControllerClosedLoopWithTwoMockInverters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	srv := s.controller(mr, Config{})
 
-	invStore := inventory.NewDefaultMock()
-	now := time.Unix(2000, 0)
-	srv := New(mr, invStore, Config{
-		Logger: log.New(io.Discard, "", 0),
-		Now:    func() time.Time { return now },
-	})
-
-	// inv1 = 10kW + inv2 = 0W -> 10kW total -> all GPUs at 600W max.
-	if err := srv.Step(context.Background()); err != nil {
-		t.Fatal(err)
+	// inv1 = 10 kW + inv2 = 0 W: 10 kW in all, which is every GPU at its
+	// 600 W maximum, where they are already. Nothing to decide.
+	step(t, srv)
+	if got := s.decisions(t); len(got) != 0 {
+		t.Fatalf("decisions with every GPU at its maximum: %v", got)
 	}
 
-	// Switch inv1 to at_reserve -> 0W total -> all GPUs drop to MinLimitMW (150W on node-a, 300W on node-b).
+	// inv1 to at_reserve: 0 W in all, every GPU to its lowest limit.
 	if err := inv1.SetScenario("at_reserve"); err != nil {
 		t.Fatal(err)
 	}
-	if err := srv.Step(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	snap, _ := invStore.Snapshot(context.Background())
-	for _, g := range snap.Nodes[0].GPUs {
-		if g.EnforcedLimitMW != 150_000 {
-			t.Fatalf("at_reserve node-a %s = %d, want 150000", g.UUID, g.EnforcedLimitMW)
-		}
-	}
-	for _, g := range snap.Nodes[1].GPUs {
-		if g.EnforcedLimitMW != 300_000 {
-			t.Fatalf("at_reserve node-b %s = %d, want 300000", g.UUID, g.EnforcedLimitMW)
-		}
+	s.clock.Advance(2 * time.Second)
+	step(t, srv)
+	s.wantLimits(t, "at reserve", 150_000, 300_000)
+
+	// Both inverters are in the stored reading, by their addresses.
+	readings := s.readings(t)
+	if len(readings) != 2 || len(readings[0].GetInverters()) != 2 ||
+		readings[0].GetInverters()[1].GetInverter() != "inverter-b:502" || readings[0].GetAvailableNowMw() != 0 ||
+		readings[1].GetAvailableNowMw() != 10_000_000 {
+		t.Fatalf("stored supply readings: %v", readings)
 	}
 }

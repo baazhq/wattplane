@@ -78,10 +78,13 @@ func (x *RegisterNodeRequest) GetGpus() []*GpuInfo {
 
 type RegisterNodeResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// How often the agent should call ReportSamples.
+	// How often the agent should call ReportSamples. The same value is in
+	// settings; this field stays for agents that do not read settings.
 	ReportInterval *durationpb.Duration `protobuf:"bytes,1,opt,name=report_interval,json=reportInterval,proto3" json:"report_interval,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The settings in force.
+	Settings      *AgentSettings `protobuf:"bytes,2,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RegisterNodeResponse) Reset() {
@@ -117,6 +120,13 @@ func (*RegisterNodeResponse) Descriptor() ([]byte, []int) {
 func (x *RegisterNodeResponse) GetReportInterval() *durationpb.Duration {
 	if x != nil {
 		return x.ReportInterval
+	}
+	return nil
+}
+
+func (x *RegisterNodeResponse) GetSettings() *AgentSettings {
+	if x != nil {
+		return x.Settings
 	}
 	return nil
 }
@@ -206,8 +216,11 @@ type ReportSamplesResponse struct {
 	// database was reset, or does not know one of the sampled GPUs on it. The
 	// agent must call RegisterNode again.
 	RegisterRequired bool `protobuf:"varint,3,opt,name=register_required,json=registerRequired,proto3" json:"register_required,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The settings in force. A change made in the settings reaches the agent
+	// here, within one report interval, with no restart.
+	Settings      *AgentSettings `protobuf:"bytes,4,opt,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportSamplesResponse) Reset() {
@@ -261,6 +274,13 @@ func (x *ReportSamplesResponse) GetRegisterRequired() bool {
 	return false
 }
 
+func (x *ReportSamplesResponse) GetSettings() *AgentSettings {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
 var File_wattplane_inventory_v1_agent_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_agent_service_proto_rawDesc = "" +
@@ -268,19 +288,21 @@ const file_wattplane_inventory_v1_agent_service_proto_rawDesc = "" +
 	"*wattplane/inventory/v1/agent_service.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\x80\x01\n" +
 	"\x13RegisterNodeRequest\x124\n" +
 	"\x04node\x18\x01 \x01(\v2 .wattplane.inventory.v1.NodeInfoR\x04node\x123\n" +
-	"\x04gpus\x18\x02 \x03(\v2\x1f.wattplane.inventory.v1.GpuInfoR\x04gpus\"Z\n" +
+	"\x04gpus\x18\x02 \x03(\v2\x1f.wattplane.inventory.v1.GpuInfoR\x04gpus\"\x9d\x01\n" +
 	"\x14RegisterNodeResponse\x12B\n" +
-	"\x0freport_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x0ereportInterval\"\xc5\x01\n" +
+	"\x0freport_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\x0ereportInterval\x12A\n" +
+	"\bsettings\x18\x02 \x01(\v2%.wattplane.inventory.v1.AgentSettingsR\bsettings\"\xc5\x01\n" +
 	"\x14ReportSamplesRequest\x12\x1b\n" +
 	"\tnode_name\x18\x01 \x01(\tR\bnodeName\x129\n" +
 	"\n" +
 	"sampled_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\tsampledAt\x12;\n" +
 	"\asamples\x18\x03 \x03(\v2!.wattplane.inventory.v1.GpuSampleR\asamples\x12\x18\n" +
-	"\acluster\x18\x04 \x01(\tR\acluster\"\xc3\x01\n" +
+	"\acluster\x18\x04 \x01(\tR\acluster\"\x86\x02\n" +
 	"\x15ReportSamplesResponse\x128\n" +
 	"\x06limits\x18\x01 \x03(\v2 .wattplane.inventory.v1.GpuLimitR\x06limits\x12C\n" +
 	"\x10limits_valid_for\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x0elimitsValidFor\x12+\n" +
-	"\x11register_required\x18\x03 \x01(\bR\x10registerRequired2\xe7\x01\n" +
+	"\x11register_required\x18\x03 \x01(\bR\x10registerRequired\x12A\n" +
+	"\bsettings\x18\x04 \x01(\v2%.wattplane.inventory.v1.AgentSettingsR\bsettings2\xe7\x01\n" +
 	"\fAgentService\x12i\n" +
 	"\fRegisterNode\x12+.wattplane.inventory.v1.RegisterNodeRequest\x1a,.wattplane.inventory.v1.RegisterNodeResponse\x12l\n" +
 	"\rReportSamples\x12,.wattplane.inventory.v1.ReportSamplesRequest\x1a-.wattplane.inventory.v1.ReportSamplesResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
@@ -306,27 +328,30 @@ var file_wattplane_inventory_v1_agent_service_proto_goTypes = []any{
 	(*NodeInfo)(nil),              // 4: wattplane.inventory.v1.NodeInfo
 	(*GpuInfo)(nil),               // 5: wattplane.inventory.v1.GpuInfo
 	(*durationpb.Duration)(nil),   // 6: google.protobuf.Duration
-	(*timestamppb.Timestamp)(nil), // 7: google.protobuf.Timestamp
-	(*GpuSample)(nil),             // 8: wattplane.inventory.v1.GpuSample
-	(*GpuLimit)(nil),              // 9: wattplane.inventory.v1.GpuLimit
+	(*AgentSettings)(nil),         // 7: wattplane.inventory.v1.AgentSettings
+	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
+	(*GpuSample)(nil),             // 9: wattplane.inventory.v1.GpuSample
+	(*GpuLimit)(nil),              // 10: wattplane.inventory.v1.GpuLimit
 }
 var file_wattplane_inventory_v1_agent_service_proto_depIdxs = []int32{
-	4, // 0: wattplane.inventory.v1.RegisterNodeRequest.node:type_name -> wattplane.inventory.v1.NodeInfo
-	5, // 1: wattplane.inventory.v1.RegisterNodeRequest.gpus:type_name -> wattplane.inventory.v1.GpuInfo
-	6, // 2: wattplane.inventory.v1.RegisterNodeResponse.report_interval:type_name -> google.protobuf.Duration
-	7, // 3: wattplane.inventory.v1.ReportSamplesRequest.sampled_at:type_name -> google.protobuf.Timestamp
-	8, // 4: wattplane.inventory.v1.ReportSamplesRequest.samples:type_name -> wattplane.inventory.v1.GpuSample
-	9, // 5: wattplane.inventory.v1.ReportSamplesResponse.limits:type_name -> wattplane.inventory.v1.GpuLimit
-	6, // 6: wattplane.inventory.v1.ReportSamplesResponse.limits_valid_for:type_name -> google.protobuf.Duration
-	0, // 7: wattplane.inventory.v1.AgentService.RegisterNode:input_type -> wattplane.inventory.v1.RegisterNodeRequest
-	2, // 8: wattplane.inventory.v1.AgentService.ReportSamples:input_type -> wattplane.inventory.v1.ReportSamplesRequest
-	1, // 9: wattplane.inventory.v1.AgentService.RegisterNode:output_type -> wattplane.inventory.v1.RegisterNodeResponse
-	3, // 10: wattplane.inventory.v1.AgentService.ReportSamples:output_type -> wattplane.inventory.v1.ReportSamplesResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	4,  // 0: wattplane.inventory.v1.RegisterNodeRequest.node:type_name -> wattplane.inventory.v1.NodeInfo
+	5,  // 1: wattplane.inventory.v1.RegisterNodeRequest.gpus:type_name -> wattplane.inventory.v1.GpuInfo
+	6,  // 2: wattplane.inventory.v1.RegisterNodeResponse.report_interval:type_name -> google.protobuf.Duration
+	7,  // 3: wattplane.inventory.v1.RegisterNodeResponse.settings:type_name -> wattplane.inventory.v1.AgentSettings
+	8,  // 4: wattplane.inventory.v1.ReportSamplesRequest.sampled_at:type_name -> google.protobuf.Timestamp
+	9,  // 5: wattplane.inventory.v1.ReportSamplesRequest.samples:type_name -> wattplane.inventory.v1.GpuSample
+	10, // 6: wattplane.inventory.v1.ReportSamplesResponse.limits:type_name -> wattplane.inventory.v1.GpuLimit
+	6,  // 7: wattplane.inventory.v1.ReportSamplesResponse.limits_valid_for:type_name -> google.protobuf.Duration
+	7,  // 8: wattplane.inventory.v1.ReportSamplesResponse.settings:type_name -> wattplane.inventory.v1.AgentSettings
+	0,  // 9: wattplane.inventory.v1.AgentService.RegisterNode:input_type -> wattplane.inventory.v1.RegisterNodeRequest
+	2,  // 10: wattplane.inventory.v1.AgentService.ReportSamples:input_type -> wattplane.inventory.v1.ReportSamplesRequest
+	1,  // 11: wattplane.inventory.v1.AgentService.RegisterNode:output_type -> wattplane.inventory.v1.RegisterNodeResponse
+	3,  // 12: wattplane.inventory.v1.AgentService.ReportSamples:output_type -> wattplane.inventory.v1.ReportSamplesResponse
+	11, // [11:13] is the sub-list for method output_type
+	9,  // [9:11] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_agent_service_proto_init() }

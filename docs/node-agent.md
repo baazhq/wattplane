@@ -6,6 +6,9 @@
 2. **Register.** It sends the node and its GPUs to the inventory manager (`RegisterNode`).
 3. **Report.** It sends a reading of every GPU (`ReportSamples`) at the interval the inventory manager asks for, 2 seconds by default.
 4. **Limit.** Each `ReportSamples` answer carries the power limit the site controller wants on each GPU. The agent either sets it through NVML or logs it as a recommendation. See [Power limits](#power-limits).
+5. **Safe limit.** When the limits stop being renewed, the agent brings every GPU down to its safe limit. See [When limits run out](#when-limits-run-out).
+
+Each answer also carries the [settings](settings.md) in force, so a changed interval, mode or safe limit takes effect with no restart.
 
 ## Where each value comes from
 
@@ -35,7 +38,7 @@ The agent reads no temperature. Temperature is read from the DCGM exporter direc
 
 ## Power limits
 
-The inventory manager answers every report with the limit the site controller wants on each GPU and how long those limits stay valid. `-limit-mode` says what the agent does with them.
+The inventory manager answers every report with the limit the site controller wants on each GPU and how long those limits stay valid. The limit mode says what the agent does with them. It is the `agent.limit_mode` setting if one is stored, otherwise the agent's `-limit-mode` flag. When it changes, the agent registers again to tell the inventory manager. An agent started without `-nvml` has no way to set a limit and stays in `recommend` mode whatever the setting says.
 
 | Mode | What the agent does |
 |---|---|
@@ -52,10 +55,31 @@ The agent tells the inventory manager its mode when it registers. For a node in 
 
 In both modes:
 
-- A limit is acted on only while it is valid, which is while the site controller keeps recording supply readings. The fall to the safe limit when limits run out is roadmap step 2.
+- A limit is acted on only while it is valid, which is while the site controller keeps recording supply readings.
 - A wanted limit outside the range the GPU accepts is never set and never rounded into range. The agent logs it and leaves the GPU alone.
 - A GPU that already enforces the wanted limit is left alone.
 - A set that fails is logged once and tried again at every report.
+
+### When limits run out
+
+A limit is right only for the supply at the time it was decided. So every answer says how long the limits stay valid, 15 seconds by default, and the site controller renews them with every tick. They run out when:
+
+- the site controller stops, or cannot reach the inventory manager; the inventory manager then answers with a validity of zero;
+- the agent cannot reach the inventory manager for as long as its last limits were valid.
+
+Either way nobody can vouch for the supply any more. The agent then brings every GPU that enforces more than its safe limit down to it, and holds it there until valid limits arrive again:
+
+```
+limits are no longer in force: the site controller has stopped renewing them, or the inventory manager cannot be reached; holding every GPU at its safe limit
+GPU 0 (GPU-8a1b...): limit set from 225 W to the safe limit of 150 W
+```
+
+- The safe limit is the `gpu.safe_limit` setting, fitted into the range the GPU accepts. With none stored it is the GPU model's own safe limit from the power table.
+- A GPU already at or below its safe limit is left alone. With the supply unseen, the agent never raises a limit.
+- In `recommend` mode the agent sets nothing. It logs the safe limit once per GPU, with the command that applies it.
+- When limits are valid again, the agent sets the wanted limits as usual.
+
+One gap: an agent that starts while the inventory manager is unreachable does not know its GPUs' registration yet, and touches nothing until it has registered.
 
 ### NVML
 
@@ -92,7 +116,7 @@ In a cluster the agent runs as a DaemonSet with a service account that may `get`
 | `-cluster` | `$WATTPLANE_CLUSTER` | Name of the Kubernetes cluster the node is in. Required |
 | `-node-name` | `$NODE_NAME` | Kubernetes node name. Required |
 | `-base-power-mw` | 0 | Everything on the node that is not a GPU, in milliwatts |
-| `-limit-mode` | `recommend` | `recommend` logs each wanted limit for a person to apply. `autonomous` sets it |
+| `-limit-mode` | `recommend` | `recommend` logs each wanted limit for a person to apply. `autonomous` sets it. The `agent.limit_mode` setting takes its place while one is stored |
 | `-nvml` | off | Read each GPU's limits from NVML and set limits through it |
 | `-nvml-library` | the loader's search path | Path of `libnvidia-ml.so.1` |
 | `-nvml-by-index` | off | Find a GPU by index when NVML does not know its UUID. Development clusters only |
@@ -103,7 +127,7 @@ In a cluster the agent runs as a DaemonSet with a service account that may `get`
 | `-dcgm-port` | 9400 | Metrics port of the DCGM exporter pods |
 | `-dcgm-url` | found through the Kubernetes API | URL of the node's exporter metrics, to skip the pod lookup |
 | `-kube-api` | the cluster the pod runs in | Address of the Kubernetes API, such as that of `kubectl proxy` |
-| `-rediscover-interval` | 30 s | How often to look for a change in the node and its GPUs |
+| `-rediscover-interval` | 30 s | How often to look for a change in the node and its GPUs. The `agent.rediscover_interval` setting takes its place while one is stored |
 
 The agent finds its exporter by listing the pods that match `-dcgm-selector` on its own node, and reads `/metrics` from the first running one. It looks again when that pod stops answering.
 
@@ -114,10 +138,15 @@ hack/kind-up.sh        # needs docker, kind, kubectl and helm
 hack/kind-up.sh down
 ```
 
-The script creates a cluster with two workers, installs the fake GPU operator with 4 GPUs per worker and NVIDIA's nvml-mock, builds and loads the wattplane image, and deploys Postgres, the inventory manager and the node agent. It then checks two things:
+The script creates a cluster with two workers, installs the fake GPU operator with 4 GPUs per worker and NVIDIA's nvml-mock, builds and loads the wattplane image, and deploys Postgres, the inventory manager, the mock inverter, the site controller and the node agent. Only the supply is simulated; no limit or heartbeat is written into the database by hand. It then checks:
 
 1. All 8 GPUs are in Postgres with a fresh reading.
-2. Every GPU takes a limit. The script writes a wanted limit of 200 W for every GPU, and the site controller's heartbeat, straight into Postgres, because the site controller does not run on the cluster yet. The agents, in `autonomous` mode, set it through NVML. The check passes when every GPU reports 200 W enforced and `nvidia-smi` on each node shows the same.
+2. Limits follow the supply. With the mock inverter at `at_reserve` every GPU goes to its lowest limit, and at `midday_surplus` to its highest. The site controller decides, and the agents, in `autonomous` mode, set the limits through NVML.
+3. A setting changed while everything runs takes effect: a margin that leaves each GPU the middle of its range. `nvidia-smi` on each node shows the same limit.
+4. Every decision is in Postgres with the supply reading that caused it.
+5. With the site controller scaled to zero, every GPU falls to the `gpu.safe_limit` the script stored, and returns when the controller does.
+
+[The demo](demo.md) does the same by hand.
 
 The `kind` workflow runs the same script on every pull request.
 
@@ -137,7 +166,8 @@ One limit of the fake GPU operator: it derives a GPU's UUID from the node name a
 | What happens | What the agent does |
 |---|---|
 | The inventory manager, the Kubernetes API or the DCGM exporter is not reachable at start | Tries to register again after 1 s, then 2 s, doubling up to 30 s |
-| A report does not go through, or the exporter or NVML cannot be read | Logs it once and tries again every interval. Logs again when reports resume |
+| A report does not go through, or the exporter or NVML cannot be read | Logs it once and tries again every interval. Logs again when reports resume. Once the limits it holds run out, it brings its GPUs down to the safe limit |
+| The site controller stops renewing limits | Brings its GPUs down to the safe limit, and sets the wanted limits again when the controller is back |
 | NVML cannot be loaded at start (`-nvml`) | Exits with the error, and its pod is restarted |
 | A limit cannot be set | Logs it once and tries again at every report |
 | The inventory manager answers `register_required` (its database was reset, or it does not know a GPU) | Registers again at once |

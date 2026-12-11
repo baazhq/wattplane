@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// SettingsService is what the console backend calls to show and change the
+// settings of the site. The settings are stored in the inventory database.
+// The node agents and the site controller get them with the answers to
+// their own calls, so a change needs no restart.
+service SettingsService {
+  // ListSettings returns every setting, ordered by key.
+  rpc ListSettings(ListSettingsRequest) returns (ListSettingsResponse);
+
+  // UpdateSettings stores new values for some settings. All of the changes
+  // are stored, or none: a value that is not accepted, or a set of values
+  // that do not fit together, fails the whole call.
+  rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
+}
+
+message ListSettingsRequest {}
+
+message ListSettingsResponse {
+  repeated Setting settings = 1;
+}
+
+// SettingChange is a new value for one setting.
+message SettingChange {
+  string key = 1;
+  // The value to store, written as the setting's kind says. Empty removes
+  // the stored value, so the default applies again.
+  string value = 2;
+}
+
+message UpdateSettingsRequest {
+  repeated SettingChange changes = 1;
+}
+
+message UpdateSettingsResponse {
+  // Every setting after the change, ordered by key.
+  repeated Setting settings = 1;
+}
