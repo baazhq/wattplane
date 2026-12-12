@@ -1,5 +1,6 @@
 # Runs wattplane on a kind cluster with the fake GPU operator and checks
-# that every fake GPU reaches Postgres.
+# that every fake GPU reaches Postgres. Then makes the GPUs busy with the
+# demo workloads and checks that each one's draw follows its limit.
 name: kind
 
 on:
@@ -18,3 +19,4 @@ jobs:
       - uses: actions/checkout@v4
       # ubuntu-latest has docker, kind, kubectl and helm installed.
       - run: hack/kind-up.sh
+      - run: hack/demo/check-workloads.sh

@@ -1,0 +1,150 @@
+# Eight pods that keep the kind cluster's eight fake GPUs busy, one GPU
+# each. A GPU with no pod reports 0% utilization and draws its idle power
+# whatever its limit is. With these pods running, every GPU reports 100%
+# and its draw follows its limit.
+#
+# The containers do no work. The annotation is the fake GPU operator's
+# (github.com/run-ai/fake-gpu-operator): its exporter reports that
+# utilization for the GPU of a running pod.
+#
+#   kubectl --context kind-wattplane apply -f deploy/kind/demo-workloads.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-1
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-2
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-3
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-4
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-5
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-6
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-7
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: work-8
+  namespace: demo
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1

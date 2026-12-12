@@ -119,7 +119,18 @@ The controller is back and the GPUs return to 225 W.
 
 The same floor holds when the inverter stops answering (`$K scale deploy/wattplane-sim --replicas=0`): after 15 seconds without a reading the controller itself decides the safe limit for every GPU, with the reason `supply_stale`.
 
-## 8. Clean up
+## 8. Make the GPUs busy
+
+A GPU with no pod reports 0% utilization, so it draws its idle power, 35 W, whatever its limit is. To see the draw follow the limit, give every GPU a pod:
+
+```sh
+kubectl --context kind-wattplane apply -f deploy/kind/demo-workloads.yaml
+sleep 10; $PSQL -c "SELECT n.name AS node, g.gpu_index, g.utilization_pct, g.power_draw_mw, g.enforced_limit_mw FROM gpus g JOIN nodes n ON n.id = g.node_id ORDER BY 1, 2"
+```
+
+That is a namespace `demo` with eight pods that each ask for one GPU and sleep. The fake GPU operator reports 100% utilization for them, from the pod annotation `run.ai/simulated-gpu-utilization`. Every GPU now draws exactly its enforced limit: 350 W on `midday_surplus` and 100 W on `at_reserve`. `hack/demo/check-workloads.sh` applies the pods and checks both.
+
+## 9. Clean up
 
 ```sh
 $CTL set controller.margin= gpu.safe_limit=     # back to the defaults
