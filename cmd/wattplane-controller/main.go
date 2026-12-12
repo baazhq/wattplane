@@ -43,46 +43,26 @@ func main() {
 }
 
 func run() (err error) {
-	var (
-		addrs         = flag.String("addrs", "localhost:5020", "comma-separated Modbus TCP addresses of SunSpec inverters")
-		unit          = flag.Uint("unit", 1, "Modbus unit ID")
-		timeout       = flag.Duration("timeout", 3*time.Second, "Modbus request timeout")
-		inventoryAddr = flag.String("inventory", "localhost:9090", "address of the inventory manager's gRPC API")
-		listen        = flag.String("listen", ":8080", "HTTP listen address for /healthz and /status")
-		pollInterval  = flag.Duration("poll-interval", 2*time.Second, "supply poll and decision loop interval")
-		staleAfter    = flag.Duration("stale-after", 15*time.Second, "mark supply stale after this duration without fresh readings")
-		marginW       = flag.Float64("margin-w", 0, "safety margin in watts subtracted from available site power")
-		minRaiseW     = flag.Float64("min-raise-w", 5, "minimum watt increase before raising a GPU limit")
-		raiseCooldown = flag.Duration("raise-cooldown", 2*time.Second, "minimum time between upward GPU limit changes")
-	)
-	flag.Parse()
-
-	if *unit > 247 {
-		return fmt.Errorf("unit ID %d: must be 0-247", *unit)
+	cfg, err := loadConfig(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
 	}
-
-	for name, d := range map[string]time.Duration{"timeout": *timeout, "poll-interval": *pollInterval, "stale-after": *staleAfter} {
-		if d <= 0 {
-			return fmt.Errorf("-%s %s: must be positive", name, d)
-		}
+	if err != nil {
+		return err
 	}
 
 	// The inverter request timeout in force: the flag, or the stored
 	// setting while there is one.
 	var inverterTimeout atomic.Int64
-	inverterTimeout.Store(int64(*timeout))
+	inverterTimeout.Store(int64(cfg.Inverters.Timeout))
 
 	var readers []site.Reader
 	var closers []*reconnectingReader
 	var inverterAddrs []string
-	for _, raw := range strings.Split(*addrs, ",") {
-		addr := strings.TrimSpace(raw)
-		if addr == "" {
-			continue
-		}
+	for _, addr := range cfg.Inverters.Addresses {
 		rr := &reconnectingReader{
 			addr:    addr,
-			unit:    uint8(*unit),
+			unit:    uint8(cfg.Inverters.Unit),
 			timeout: &inverterTimeout,
 		}
 		readers = append(readers, rr)
@@ -101,26 +81,26 @@ func run() (err error) {
 	}
 
 	// Unencrypted for now; mutual TLS comes before any real site.
-	conn, err := grpc.NewClient(*inventoryAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return fmt.Errorf("inventory manager at %s: %w", *inventoryAddr, err)
+		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	invStore := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), inverterAddrs)
 
 	srv := controller.New(supplyReader, invStore, controller.Config{
-		PollInterval: *pollInterval,
-		StaleAfter:   *staleAfter,
+		PollInterval: cfg.PollInterval,
+		StaleAfter:   cfg.SupplyStaleAfter,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
-				stored = *timeout
+				stored = cfg.Inverters.Timeout
 			}
 			inverterTimeout.Store(int64(stored))
 		},
 		DecisionOptions: decision.Options{
-			MarginMW:      int64(math.Round(*marginW * 1000)),
-			MinRaiseMW:    int64(math.Round(*minRaiseW * 1000)),
-			RaiseCooldown: *raiseCooldown,
+			MarginMW:      int64(math.Round(cfg.MarginWatts * 1000)),
+			MinRaiseMW:    int64(math.Round(cfg.MinRaiseWatts * 1000)),
+			RaiseCooldown: cfg.RaiseCooldown,
 		},
 	})
 
@@ -135,7 +115,7 @@ func run() (err error) {
 	}()
 
 	httpSrv := &http.Server{
-		Addr:              *listen,
+		Addr:              cfg.Listen,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -143,7 +123,7 @@ func run() (err error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		log.Printf("wattplane-controller listening on %s (inverters=%s unit=%d inventory=%s)", *listen, *addrs, *unit, *inventoryAddr)
+		log.Printf("wattplane-controller listening on %s (inverters=%s unit=%d inventory=%s)", cfg.Listen, strings.Join(cfg.Inverters.Addresses, ","), cfg.Inverters.Unit, cfg.Inventory)
 		if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			httpErr <- err
 		}
@@ -154,7 +134,7 @@ func run() (err error) {
 	case <-ctx.Done():
 		log.Println("wattplane-controller shutting down")
 	case err := <-httpErr:
-		runErr = fmt.Errorf("HTTP server on %s: %w", *listen, err)
+		runErr = fmt.Errorf("HTTP server on %s: %w", cfg.Listen, err)
 	}
 	stop()
 

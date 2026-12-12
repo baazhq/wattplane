@@ -23,6 +23,7 @@ const (
 	KeyAgentRediscoverInterval = "agent.rediscover_interval"
 	KeyAgentCallTimeout        = "agent.call_timeout"
 	KeyAgentLimitMode          = "agent.limit_mode"
+	KeyAgentBasePowerPoll      = "agent.base_power_poll_interval"
 	KeySafeLimit               = "gpu.safe_limit"
 	KeyNodeStaleAfter          = "inventory.node_stale_after"
 	KeyLimitsValidFor          = "inventory.limits_valid_for"
@@ -77,6 +78,10 @@ func settingDefs(cfg Config) []settingDef {
 		{
 			key: KeyAgentCallTimeout, kind: duration, def: "5s", fromFlag: true, min: "100ms", max: "1m0s",
 			desc: "How long a node agent waits for one call to the inventory manager or to its GPU backend.",
+		},
+		{
+			key: KeyAgentBasePowerPoll, kind: duration, def: "10s", fromFlag: true, min: "1s", max: "10m0s",
+			desc: "How often each node agent that reads its server's BMC asks it for the server's power, from which the node's base power is worked out.",
 		},
 		{
 			key: KeyAgentLimitMode, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _modeRecommend, fromFlag: true,
@@ -272,10 +277,11 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 	safeMW := mustWatts(safe)
 
 	e.agent = &inventoryv1.AgentSettings{
-		ReportInterval:     durationpb.New(e.reportInterval),
-		RediscoverInterval: own(KeyAgentRediscoverInterval),
-		CallTimeout:        own(KeyAgentCallTimeout),
-		SafeLimitMw:        safeMW,
+		ReportInterval:        durationpb.New(e.reportInterval),
+		RediscoverInterval:    own(KeyAgentRediscoverInterval),
+		CallTimeout:           own(KeyAgentCallTimeout),
+		BasePowerPollInterval: own(KeyAgentBasePowerPoll),
+		SafeLimitMw:           safeMW,
 	}
 	if mode, isStored := value(KeyAgentLimitMode); isStored {
 		e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND

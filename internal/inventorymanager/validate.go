@@ -48,6 +48,14 @@ func validateRegistration(req *inventoryv1.RegisterNodeRequest) error {
 		return invalid("node.name: required")
 	case node.GetBasePowerMw() < 0:
 		return invalid("node.base_power_mw: must not be negative")
+	case node.GetTotalPowerMw() < 0:
+		return invalid("node.total_power_mw: must not be negative")
+	}
+	if _, ok := inventoryv1.BasePowerSource_name[int32(node.GetBasePowerSource())]; !ok {
+		return invalid("node.base_power_source: unknown source %d", node.GetBasePowerSource())
+	}
+	if err := checkTime("node.base_power_read_at", node.GetBasePowerReadAt()); err != nil {
+		return err
 	}
 	if _, ok := inventoryv1.LimitMode_name[int32(node.GetLimitMode())]; !ok {
 		return invalid("node.limit_mode: unknown mode %d", node.GetLimitMode())
@@ -94,6 +102,19 @@ func validateSamples(req *inventoryv1.ReportSamplesRequest) error {
 	}
 	if err := checkTime("sampled_at", req.GetSampledAt()); err != nil {
 		return err
+	}
+	if p := req.GetNodePower(); p != nil {
+		switch {
+		case p.GetBasePowerMw() < 0:
+			return invalid("node_power.base_power_mw: must not be negative")
+		case p.GetTotalPowerMw() < 0:
+			return invalid("node_power.total_power_mw: must not be negative")
+		case p.GetReadAt() == nil:
+			return invalid("node_power.read_at: required")
+		}
+		if err := checkTime("node_power.read_at", p.GetReadAt()); err != nil {
+			return err
+		}
 	}
 
 	seen := make(map[string]struct{}, len(req.GetSamples()))

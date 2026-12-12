@@ -1,0 +1,234 @@
+# Database reference
+
+Every table and every column in wattplane's Postgres database: what it holds, its unit, and where the value comes from. [Inventory design](inventory-design.md) explains why the tables are shaped this way; this page is the field-by-field reference.
+
+Only the inventory manager connects to the database. Everything else reaches it through the inventory manager's gRPC API, so "written by" below always names an API call and the program that makes it.
+
+## Units and names
+
+A column's suffix is its unit:
+
+| Suffix | Unit | Example |
+|---|---|---|
+| `_mw` | **milliwatts**, thousandths of a watt. Not megawatts. | `200000` is 200 W |
+| `_mj` | millijoules, thousandths of a joule | `3600000000` is 1 kWh |
+| `_wh` | watt-hours | |
+| `_pct` | percent, 0 to 100 | |
+| `_c` | degrees Celsius | |
+| `_bytes` | bytes | |
+| `_at` | a moment in time, `timestamptz` | |
+
+Power is stored in milliwatts because that is the unit NVML, NVIDIA's driver library, reports and accepts. Storing the driver's own unit as a whole number means no rounding between what a GPU says and what the database holds. To read a column in watts, divide by 1000:
+
+```sql
+SELECT name, base_power_mw / 1000.0 AS base_power_w FROM nodes;
+```
+
+Settings and the agent's config file are written by people, so they are in watts.
+
+Battery power is positive when the battery is discharging and negative when it is charging.
+
+## Where values come from
+
+| Source | What it is | On the kind cluster |
+|---|---|---|
+| Kubernetes | The Node object of each GPU node, read by the node agent | The same |
+| GPU operator | The `nvidia.com/*` labels it puts on each node | The fake GPU operator |
+| DCGM exporter | NVIDIA's metrics exporter on each node, read by the node agent | The fake GPU operator's exporter |
+| NVML | The NVIDIA driver's library, which the node agent reads limits from and sets limits through | NVIDIA's nvml-mock |
+| Power table | `internal/gpu/dcgm/profiles.yaml`, the limits of each GPU model, for what NVML does not give | The same |
+| BMC | The server's management controller, read by the node agent over Redfish | DMTF's Redfish mockup server |
+| Inverter | Each solar and battery inverter, read by the site controller over SunSpec Modbus | The mock inverter, `wattplane-sim` |
+| Site controller | Its own decisions | The same |
+| Agent config | The node agent's [config file](configuration.md#node-agent) | The same |
+| A person | Through `wattplane-ctl` today, a console later | The same |
+
+Only power is simulated on the kind cluster: the supply, each GPU's draw, and each server's draw.
+
+## `nodes`
+
+One row per GPU node. A node is identified by its cluster and its name together. The row is written when the node's agent registers (`RegisterNode`), which it does at start and again whenever the node's labels or GPUs change.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number. Other tables point at it | Postgres |
+| `cluster` | text | The name of the Kubernetes cluster the node is in. A site can run more than one cluster | Agent config: `cluster` |
+| `name` | text | The Kubernetes node name | Agent config: `node_name`, which defaults to the pod's `$NODE_NAME` |
+| `labels` | jsonb | Every label on the node, including the GPU operator's `nvidia.com/gpu.*` labels. Kept for display and debugging; no power maths uses it | Kubernetes |
+| `kernel_version` | text | The node's kernel version | Kubernetes: `status.nodeInfo.kernelVersion` |
+| `driver_version` | text | The NVIDIA driver version | GPU operator: the label `nvidia.com/cuda.driver-version.full`, or the older `.major`, `.minor`, `.rev` labels |
+| `agent_version` | text | The version of the node agent that registered | The agent itself |
+| `base_power_mw` | bigint, mW | The power of everything on the node that is not a GPU: CPUs, memory, fans, disks, network cards, power supply losses. The site controller takes it off the supply before it shares the rest among the GPUs. See [below](#how-base-power-is-worked-out) | BMC, or agent config. `base_power_source` says which |
+| `base_power_source` | smallint | Where `base_power_mw` is from. `0` the agent did not say (an agent from before this column). `1` static: the fixed `base_power.static_watts` of the agent config. `2` bmc: worked out from a BMC reading | The agent |
+| `total_power_mw` | bigint, mW | The power of the whole server as its BMC last reported it. NULL if the agent reads no BMC, or has no reading yet | BMC |
+| `base_power_read_at` | timestamptz | When the agent took that BMC reading, by the node's clock. NULL when there is none. If it stops moving, the BMC has stopped answering and `base_power_mw` is the last good value | The agent |
+| `limit_mode` | smallint | What the agent does with limits. `0` not said, `1` recommend: it sets nothing and each wanted limit becomes a row in `recommendations`. `2` autonomous: it sets the limits itself | The `agent.limit_mode` setting, or else agent config: `limit_mode` |
+| `registered_at` | timestamptz | When the agent last registered | The inventory manager's clock |
+| `last_seen_at` | timestamptz | When the agent last reported. A node whose last report is older than the `inventory.node_stale_after` setting counts as stale. Stale is worked out when the table is read; it is not stored | The inventory manager's clock, at every `ReportSamples` |
+
+`base_power_mw`, `base_power_source`, `total_power_mw` and `base_power_read_at` are written by `RegisterNode` and, when the agent reads a BMC, again by every `ReportSamples`.
+
+### How base power is worked out
+
+A BMC measures the whole server at its power supplies, GPUs included. So:
+
+```
+base_power_mw = total_power_mw − the sum of power_draw_mw of the node's GPUs
+```
+
+never below zero. The two are read a moment apart, so the value moves a little when the GPUs' draw changes quickly.
+
+The one exception is simulated GPU power (`simulate_power`, as on the kind cluster): a BMC cannot measure it, so nothing is taken off and `base_power_mw = total_power_mw`.
+
+Until the BMC gives its first reading the agent reports `base_power.static_watts` with source `1`. If the BMC later stops answering, the last value stays.
+
+## `gpus`
+
+One row per physical GPU, keyed by the UUID its driver gives it. The columns fall in three groups with three writers.
+
+**Discovered.** Written by `RegisterNode`, from the node agent.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `uuid` | text | The GPU's UUID, such as `GPU-8a1b6f0e-...`. It stays with the card if the card moves to another node | DCGM exporter: label `UUID` |
+| `node_id` | bigint | The node the GPU is in: `nodes.id` | The registration |
+| `gpu_index` | integer | The GPU's number on its node, from 0. What `nvidia-smi -i` takes | DCGM exporter: label `gpu` |
+| `model` | text | The product name, such as `NVIDIA-L40S` | DCGM exporter: label `modelName` |
+| `pci_bus_id` | text | The GPU's PCI address, such as `00000000:17:00.0`. For identifying a card; nothing uses it. Empty if the exporter does not report it | DCGM exporter: label `pci_bus_id` |
+| `memory_bytes` | bigint, bytes | The GPU's memory | DCGM exporter: total framebuffer, or used plus free |
+| `min_limit_mw` | bigint, mW | The lowest power limit the GPU accepts | NVML. Without NVML, the power table |
+| `max_limit_mw` | bigint, mW | The highest power limit the GPU accepts | NVML. Without NVML, the power table |
+| `default_limit_mw` | bigint, mW | The limit the GPU has when nobody has set one | NVML. Without NVML, the power table |
+| `safe_limit_mw` | bigint, mW | The GPU model's own safe limit: what the GPU falls to when the supply cannot be seen or the site controller stops, unless the `gpu.safe_limit` setting names one value for the whole site. `0` means "use `min_limit_mw`" | The power table, moved into the range NVML reports |
+| `slowdown_temp_c` | integer, °C | The temperature at which the GPU slows itself down. Always `0` today: the agent reads no temperature | Nothing yet |
+| `first_seen_at` | timestamptz | When the GPU was first registered | The inventory manager's clock |
+| `removed_at` | timestamptz | Set when the node registers without this GPU, and cleared if the GPU comes back. NULL for a GPU that is present. Rows are kept so that old decisions still point at something | The inventory manager, at `RegisterNode` |
+
+**Latest sample.** Overwritten by every `ReportSamples`, about every 2 seconds. Only the latest sample is kept; history belongs in a metrics system. All NULL until the first report.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `sampled_at` | timestamptz | When the agent took the sample, by the node's clock | The agent |
+| `power_draw_mw` | bigint, mW | What the GPU draws now | DCGM exporter. **Simulated** by the agent when `simulate_power` is on, as on the kind cluster |
+| `enforced_limit_mw` | bigint, mW | The power limit the GPU is enforcing now. After the agent sets a limit, this is where it shows | NVML. Without NVML, the DCGM exporter, or simulated |
+| `gpu_temp_c` | integer, °C | The GPU's temperature. Always `0` today: the agent reads no temperature, it is read from the DCGM exporter directly by whatever needs it | Nothing yet |
+| `mem_temp_c` | integer, °C | The GPU memory's temperature. Always `0` today, as above | Nothing yet |
+| `utilization_pct` | double precision, % | How busy the GPU is | DCGM exporter |
+| `energy_mj` | numeric(20,0), mJ | The GPU's energy counter: all the energy it has used since its driver loaded. It only grows, and starts again from zero when the driver or the agent restarts | DCGM exporter. **Simulated** when `simulate_power` is on |
+
+**Desired.** Written by `RecordDecisions`, from the site controller.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `desired_limit_mw` | bigint, mW | The limit the site controller last decided for the GPU. The inventory manager hands it to the agent in the answer to the next report. NULL until the controller decides one | Site controller |
+| `desired_limit_set_at` | timestamptz | When the controller decided it | Site controller's clock |
+
+A GPU follows the supply when `enforced_limit_mw` reaches `desired_limit_mw`.
+
+## `supply_readings`
+
+One row per tick of the site controller's loop, every 2 seconds by default: what the site could supply at that moment, summed over its inverters. Rows are only inserted. Written by `RecordSupplyReading`, from the site controller.
+
+A tick whose read failed has `error` set and every number NULL.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number. `decisions` and `inverter_readings` point at it | Postgres |
+| `read_at` | timestamptz | When the controller read the inverters | Site controller's clock |
+| `recorded_at` | timestamptz | When the row was stored | Postgres clock |
+| `error` | text | Why the read failed. NULL for a good reading | Site controller |
+| `available_now_mw` | bigint, mW | The most power the site can supply right now: per inverter, solar power plus what the battery may discharge (nothing once it is down to its reserve), capped at the inverter's AC rating; then summed. This is the number limits are decided from | Worked out by the site controller from the inverter readings |
+| `pv_mw` | bigint, mW | Solar power being produced, all inverters | Inverter |
+| `battery_mw` | bigint, mW | Battery power, all inverters. Positive when discharging | Inverter |
+| `load_mw` | bigint, mW | Power the site is drawing through the inverters | Inverter |
+| `rated_ac_mw` | bigint, mW | The inverters' AC ratings, summed | Inverter |
+| `max_discharge_mw` | bigint, mW | The most the batteries may discharge, summed | Inverter |
+| `min_soc_pct` | double precision, % | The state of charge of the emptiest battery | Inverter |
+| `max_reserve_pct` | double precision, % | The highest reserve any battery is set to keep | Inverter |
+
+## `inverter_readings`
+
+Each inverter's share of one supply reading: one row per inverter per good tick. Deleted with its supply reading. Written by `RecordSupplyReading`.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `supply_reading_id` | bigint | The supply reading it belongs to: `supply_readings.id` | The inventory manager |
+| `position` | integer | The inverter's place in the controller's `inverters.addresses` list, from 0 | Site controller's config file |
+| `inverter` | text | The address the controller reads it at, such as `10.0.0.9:502` | Site controller's config file |
+| `read_at` | timestamptz | When this inverter was read | Site controller's clock |
+| `battery_state` | smallint | What the battery is doing: `0` unknown, `1` off, `2` empty, `3` discharging, `4` charging, `5` full, `6` holding, `7` testing | Inverter: SunSpec storage model |
+| `pv_mw` | bigint, mW | Solar power being produced | Inverter |
+| `battery_mw` | bigint, mW | Battery power. Positive when discharging | Inverter |
+| `load_mw` | bigint, mW | Power drawn through the inverter | Inverter |
+| `soc_pct` | double precision, % | The battery's state of charge | Inverter |
+| `reserve_pct` | double precision, % | The charge the battery is set to keep back | Inverter |
+| `rated_ac_mw` | bigint, mW | The inverter's AC rating | Inverter: nameplate |
+| `capacity_wh` | double precision, Wh | The battery's capacity | Inverter: nameplate |
+| `max_charge_mw` | bigint, mW | The most the battery may charge at | Inverter |
+| `max_discharge_mw` | bigint, mW | The most the battery may discharge at | Inverter |
+
+## `decisions`
+
+The audit record: one row for every change of one GPU's wanted limit, with why. Rows are only inserted, never changed. Written by `RecordDecisions`, from the site controller, in the same transaction that sets `gpus.desired_limit_mw`.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number | Postgres |
+| `decided_at` | timestamptz | When the controller decided | Site controller's clock |
+| `recorded_at` | timestamptz | When the row was stored | Postgres clock |
+| `gpu_uuid` | text | The GPU: `gpus.uuid` | Site controller |
+| `cluster` | text | The cluster of the node the GPU was in. Copied, so the record still reads correctly if the GPU moves | Site controller |
+| `node_name` | text | The node the GPU was in. Copied, as above | Site controller |
+| `old_limit_mw` | bigint, mW | The limit wanted before. `0` for a GPU's first decision | Site controller |
+| `new_limit_mw` | bigint, mW | The limit wanted now | Site controller |
+| `reason` | text | A short stable word. `supply_follow`: the supply was shared among the GPUs. `supply_max`: there was more than the GPUs can use. `supply_floor`: there was less than their lowest limits need. `supply_stale`: supply readings stopped, so the GPU went to its safe limit | Site controller |
+| `available_site_mw` | bigint, mW | The supply the decision was computed from, after the `controller.margin` setting was taken off | Site controller |
+| `stale` | boolean | True when it was a fallback because supply readings stopped | Site controller |
+| `supply_reading_id` | bigint | The supply reading that caused it: `supply_readings.id`. NULL if there was none, or if the reading has since been deleted | Site controller |
+
+## `recommendations`
+
+For nodes in recommend mode: one row for each limit recommended for a GPU, for a person to apply and a console to list. A GPU has at most one pending row; older rows stay as history. Written by the inventory manager during `ReportSamples`, which creates a row when the wanted limit differs from the enforced one and resolves it later. `DismissRecommendation` sets `dismissed`.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number | Postgres |
+| `created_at` | timestamptz | When it was recommended | The inventory manager's clock |
+| `gpu_uuid` | text | The GPU: `gpus.uuid` | The inventory manager |
+| `cluster` | text | The cluster of the GPU's node. Copied | `nodes` |
+| `node_name` | text | The GPU's node. Copied | `nodes` |
+| `current_limit_mw` | bigint, mW | The limit the GPU was enforcing when the recommendation was made | `gpus.enforced_limit_mw` at that moment |
+| `recommended_limit_mw` | bigint, mW | The limit to apply | `gpus.desired_limit_mw` at that moment |
+| `reason` | text | Why, copied from the decision that set the limit | `decisions.reason` |
+| `decision_id` | bigint | The decision that set the limit: `decisions.id`. NULL if it has been deleted | The inventory manager |
+| `status` | text | `pending`: waiting for a person. `applied`: the GPU reported the recommended limit as enforced. `dismissed`: a person dismissed it. `superseded`: the wanted limit changed, the GPU was removed, or its node left recommend mode. `expired`: the site controller stopped renewing limits | The inventory manager; `dismissed` by a person |
+| `resolved_at` | timestamptz | When it stopped being pending. NULL while pending | The inventory manager's clock |
+
+## `settings`
+
+One row per setting a person has stored, such as `agent.report_interval`. A setting with no row has its default. [Settings](settings.md) lists every key. Written by `UpdateSettings`.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `key` | text | The setting's name. The part before the dot is the program that uses it | A person |
+| `value` | text | The value as written: a duration like `2s`, watts like `150`, or a word like `autonomous`. The inventory manager checks it before storing it | A person |
+| `updated_at` | timestamptz | When it was last changed | The inventory manager's clock |
+
+## `control_state`
+
+Always exactly one row: the site controller's heartbeat.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | boolean | Always `true`. It only exists to keep the table at one row | Postgres |
+| `controller_seen_at` | timestamptz | When the site controller last recorded a supply reading. Limits stay in force only while this keeps moving: once it is older than the `inventory.limits_valid_for` setting, agents bring their GPUs down to the safe limit. NULL until the controller's first tick | The inventory manager's clock, at every `RecordSupplyReading` |
+
+## `schema_migrations`
+
+The inventory manager's own bookkeeping: one row per schema file under `internal/inventorymanager/postgres/migrations/` that has been applied. It applies the missing ones at start.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `version` | integer | The number at the start of the file name | The file name |
+| `name` | text | The file name | The file name |
+| `applied_at` | timestamptz | When it was applied | Postgres clock |

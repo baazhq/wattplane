@@ -39,6 +39,18 @@ func (a *Agent) applySettings(set *inventoryv1.AgentSettings) (modeChanged bool)
 		a.cfg.CallTimeout = timeout
 	}
 
+	if a.power != nil {
+		poll := a.base.NodePowerInterval
+		if d := set.GetBasePowerPollInterval().AsDuration(); d > 0 {
+			poll = d
+		}
+		if poll != a.cfg.NodePowerInterval {
+			a.cfg.Logf("settings: reading the BMC every %s, was %s", poll, a.cfg.NodePowerInterval)
+			a.cfg.NodePowerInterval = poll
+			a.power.setInterval(poll)
+		}
+	}
+
 	if safe := set.GetSafeLimitMw(); safe != a.siteSafeMW {
 		if safe > 0 {
 			a.cfg.Logf("settings: the site's safe limit is %s", watts(safe))

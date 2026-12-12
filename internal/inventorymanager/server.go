@@ -154,7 +154,7 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 		sampledAt = req.GetSampledAt().AsTime()
 	}
 
-	res, err := s.store.ReportSamples(ctx, now, req.GetCluster(), req.GetNodeName(), sampledAt, req.GetSamples(),
+	res, err := s.store.ReportSamples(ctx, now, req.GetCluster(), req.GetNodeName(), sampledAt, req.GetSamples(), req.GetNodePower(),
 		postgres.RecommendationRule{
 			LimitsValidSince: now.Add(-set.limitsValidFor),
 			ToleranceMw:      s.cfg.RecommendationToleranceMw,

@@ -1,0 +1,143 @@
+# Configuration
+
+Every wattplane program is configured the same way, in three layers. This is the shape a Helm chart fills in.
+
+| Layer | Holds | Where it lives | Changed by |
+|---|---|---|---|
+| **Config file** | What the program connects to, where it runs, and what each setting starts with | One YAML file per program, named by `-config`. In a cluster, a ConfigMap of its own | A deploy. The program reads it once, at start |
+| **Secrets** | Passwords: the database URL, the BMC's account | A Kubernetes Secret, mounted as a file or handed over as an environment variable | A deploy |
+| **Settings** | Timings, the limit mode, the safe limit, the margin | Postgres, behind the inventory manager's `SettingsService` | A person, while everything runs. See [Settings](settings.md) |
+
+A stored setting wins over the config file for as long as it is stored. Removing it brings the file's value back.
+
+## Rules every config file follows
+
+- **One file per program**, with every input in it. A deployment passes `-config` and nothing else.
+- **A key the program does not know is an error at start.** A misspelt key is never silently ignored.
+- **Durations** are written like `2s`, `500ms` or `1m30s`. **Power** is in watts, in a key that ends in `_watts`.
+- **Secrets come from a Secret.** A password reaches a program as an environment variable or a mounted file, filled from a Kubernetes Secret, so the ConfigMap holds none. The database URL has `database.url_file` and `$WATTPLANE_DATABASE_URL`; the BMC account has `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD`. The BMC's `username` and `password` keys exist for running by hand.
+- **A key left out has its default.** An empty file is valid.
+- **Flags still work, for running a program by hand.** A flag given on the command line wins over the file. A flag that is not given does not.
+
+With Helm, a chart's `values.yaml` holds the same keys under each program's name, and the chart renders them into that program's ConfigMap. `deploy/kind/wattplane.yaml` is laid out the same way without Helm: a ConfigMap per program, and a Secret for the database URL.
+
+The command line tools, `wattplane-ctl` and `wattplane-query`, are run by a person and take flags only.
+
+## Inventory manager
+
+`wattplane-inventory-manager -config inventory-manager.yaml`
+
+```yaml
+listen: ":9090"
+database:
+  url_file: ""
+  migrate: true
+report_interval: 2s
+node_stale_after: 5s
+limits_valid_for: 15s
+```
+
+| Key | Default | What it does | Flag | Also a setting |
+|---|---|---|---|---|
+| `listen` | `:9090` | gRPC listen address | `-listen` | no |
+| `database.url_file` | none | File that holds the Postgres connection URL, a mounted Secret. Without it, `$WATTPLANE_DATABASE_URL`. One of the two is required. The URL carries the password, so there is no key for the URL itself | `-database-url` takes the URL | no |
+| `database.migrate` | `true` | Apply pending schema changes at start | `-migrate` | no |
+| `report_interval` | `2s` | How often agents are told to report | `-report-interval` | `agent.report_interval` |
+| `node_stale_after` | `5s` | How long after its last report a node counts as stale | `-stale-after` | `inventory.node_stale_after` |
+| `limits_valid_for` | `15s` | How long limits stay in force after the site controller's last tick | `-limits-valid-for` | `inventory.limits_valid_for` |
+
+## Site controller
+
+`wattplane-controller -config controller.yaml`
+
+```yaml
+inventory: localhost:9090
+listen: ":8080"
+inverters:
+  addresses:
+    - localhost:5020
+  unit: 1
+  timeout: 3s
+poll_interval: 2s
+supply_stale_after: 15s
+margin_watts: 0
+min_raise_watts: 5
+raise_cooldown: 2s
+```
+
+| Key | Default | What it does | Flag | Also a setting |
+|---|---|---|---|---|
+| `inventory` | `localhost:9090` | Address of the inventory manager | `-inventory` | no |
+| `listen` | `:8080` | HTTP listen address for `/healthz` and `/status` | `-listen` | no |
+| `inverters.addresses` | `[localhost:5020]` | Modbus TCP addresses of the SunSpec inverters. At least one | `-addrs`, comma-separated | no |
+| `inverters.unit` | `1` | Modbus unit ID, 0 to 247 | `-unit` | no |
+| `inverters.timeout` | `3s` | How long to wait for one inverter request | `-timeout` | `controller.inverter_timeout` |
+| `poll_interval` | `2s` | How often to read the inverters and decide limits | `-poll-interval` | `controller.poll_interval` |
+| `supply_stale_after` | `15s` | How long after the last good reading the supply counts as stale | `-stale-after` | `controller.supply_stale_after` |
+| `margin_watts` | `0` | Watts held back from the supply before it is shared among the GPUs | `-margin-w` | `controller.margin` |
+| `min_raise_watts` | `5` | The smallest raise of a GPU's limit worth making | `-min-raise-w` | `controller.min_raise` |
+| `raise_cooldown` | `2s` | The least time between two raises of one GPU's limit | `-raise-cooldown` | `controller.raise_cooldown` |
+
+## Node agent
+
+`wattplane-node-agent -config node-agent.yaml`
+
+[Node agent: the config file](node-agent.md#the-config-file) has the whole file with a comment on every key.
+
+| Key | Default | What it does | Flag | Also a setting |
+|---|---|---|---|---|
+| `inventory` | `localhost:9090` | Address of the inventory manager | `-inventory` | no |
+| `cluster` | `$WATTPLANE_CLUSTER` | Name of the Kubernetes cluster the node is in. Required | `-cluster` | no |
+| `node_name` | `$NODE_NAME` | Kubernetes node name. Left out in a DaemonSet, which sets `$NODE_NAME` per pod | `-node-name` | no |
+| `kube_api` | the cluster the pod runs in | Address of the Kubernetes API | `-kube-api` | no |
+| `limit_mode` | `recommend` | `recommend` logs each wanted limit, `autonomous` sets it | `-limit-mode` | `agent.limit_mode` |
+| `rediscover_interval` | `30s` | How often to look for a change in the node and its GPUs | `-rediscover-interval` | `agent.rediscover_interval` |
+| `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
+| `simulate_power` | `false` | Simulate each GPU's draw and energy. Fake GPUs only | `-simulate-power` | no |
+| `dcgm.url` | found through Kubernetes | URL of the node's DCGM exporter metrics | `-dcgm-url` | no |
+| `dcgm.namespace` | `gpu-operator` | Namespace of the DCGM exporter pods | `-dcgm-namespace` | no |
+| `dcgm.selector` | `app=nvidia-dcgm-exporter` | Label selector of the DCGM exporter pods | `-dcgm-selector` | no |
+| `dcgm.port` | `9400` | Metrics port of the DCGM exporter pods | `-dcgm-port` | no |
+| `nvml.enabled` | `false` | Read each GPU's limits from NVML and set limits through it | `-nvml` | no |
+| `nvml.library` | the loader's search path | Path of `libnvidia-ml.so.1` | `-nvml-library` | no |
+| `nvml.by_index` | `false` | Find a GPU by index when NVML does not know its UUID. Development clusters only | `-nvml-by-index` | no |
+| `base_power.source` | `static` | `static`: the fixed value below. `redfish`: read from the server's BMC | none | no |
+| `base_power.static_watts` | `0` | The base power when the source is static; what is reported until the BMC's first reading when it is redfish | `-base-power-mw`, in milliwatts | no |
+| `base_power.redfish.address` | none | The BMC's IP address or host name. Required when the source is redfish. `${NODE_NAME}` and other environment variables are filled in | none | no |
+| `base_power.redfish.username` | `$WATTPLANE_REDFISH_USERNAME` | BMC user name | none | no |
+| `base_power.redfish.password` | `$WATTPLANE_REDFISH_PASSWORD` | BMC password. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
+
+How often the BMC is read is the `agent.base_power_poll_interval` setting, 10 seconds unless one is stored. The agent finds the chassis and the power reading by itself.
+
+## Mock inverter
+
+`wattplane-sim -config sim.yaml`. Development only.
+
+```yaml
+data: testdata/wattplane-sunspec-mock.yaml
+scenario: night_discharge
+listen: ":5020"
+unit: 1
+cycle: 0s
+http_listen: ":8020"
+```
+
+| Key | Default | What it does | Flag |
+|---|---|---|---|
+| `data` | `testdata/wattplane-sunspec-mock.yaml` | File with the scenarios to serve | `-data` |
+| `scenario` | `night_discharge` | Scenario served first | `-scenario` |
+| `listen` | `:5020` | Modbus TCP listen address | `-addr` |
+| `unit` | `1` | Modbus unit ID answered | `-unit` |
+| `cycle` | `0s` | Step through the scenarios at this interval. `0s` stays on one | `-cycle` |
+| `http_listen` | `:8020` | HTTP control listen address. Empty turns it off | `-http` |
+
+## Settings with no config key
+
+Three settings exist only in the settings store: `gpu.safe_limit` (default `0`, each GPU model's own safe limit), `agent.call_timeout` (default `5s`) and `agent.base_power_poll_interval` (default `10s`).
+
+## Adding an input
+
+1. Add the key to the program's `config` struct in `cmd/<program>/config.go`, with its default in `defaults()` and its check in `loadConfig`.
+2. If it is a secret, give it an environment variable or a `..._file` key, so that it can come from a Secret.
+3. If a person should be able to change it while everything runs, also add it to the settings in `internal/inventorymanager/settings.go`.
+4. Add it to this page and to the ConfigMap in `deploy/kind/wattplane.yaml`.

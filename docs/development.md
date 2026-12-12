@@ -37,7 +37,8 @@ Run `make test lint` before every commit. Both must pass.
 - **`internal/inventorymanager`** starts the inventory manager on a real Postgres and calls every method over gRPC, the settings included. **`internal/inventorymanager/postgres`** tests the migrations.
 - **`internal/kube`** tests the Kubernetes client against a stubbed API server.
 - **`internal/gpu/dcgm`** reads recorded DCGM exporter pages (`testdata/dcgm-*.prom`): the fake GPU operator's, and NVIDIA's under both generations of metric names. It also tests the simulated power and the exporter pod lookup.
-- **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, registering again, setting limits, the fall to the safe limit, and settings changed while it runs. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
+- **`internal/bmc/redfish`** reads a stubbed BMC: each of the three power resources, the fallback between them, credentials, and readings that must be turned down.
+- **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, registering again, setting limits, the fall to the safe limit, base power from a BMC reading, and settings changed while it runs. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
 - **`hack/kind-up.sh`** is the test on a real cluster: kind, the fake GPU operator, the mock inverter and every wattplane service. It switches the supply, changes settings and stops the controller, and checks what the GPUs enforce each time. The `kind` workflow runs it on pull requests.
 
 The inventory manager's tests, the controller's tests, and the node agent's test against the inventory manager, need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
@@ -49,6 +50,13 @@ make test
 ```
 
 Each test works in a schema of its own and drops it at the end, so the tests can share one database and run in parallel.
+
+The Redfish client has one more test that reads DMTF's [Redfish-Mockup-Server](https://github.com/DMTF/Redfish-Mockup-Server), the BMC of the kind cluster. It is skipped unless `WATTPLANE_TEST_REDFISH_URL` names one:
+
+```sh
+docker run --rm -p 8000:8000 dmtf/redfish-mockup-server:1.3.0
+WATTPLANE_TEST_REDFISH_URL=http://127.0.0.1:8000 go test ./internal/bmc/...
+```
 
 The mock data in `testdata/` is the source of truth for expected values. Don't hard-code a register address or an expected number that the data file already holds.
 

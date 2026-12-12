@@ -33,6 +33,16 @@ enum BatteryState {
   BATTERY_STATE_TESTING = 7;
 }
 
+// BasePowerSource says where a node's base power is from.
+enum BasePowerSource {
+  // The agent did not say.
+  BASE_POWER_SOURCE_UNSPECIFIED = 0;
+  // A fixed value from the agent's configuration.
+  BASE_POWER_SOURCE_STATIC = 1;
+  // Read from the server's BMC over Redfish.
+  BASE_POWER_SOURCE_BMC = 2;
+}
+
 // LimitMode says what a node's agent does with the limits it is handed.
 enum LimitMode {
   // The agent did not say. No recommendations are stored for the node.
@@ -73,14 +83,35 @@ message NodeInfo {
   // The GPU driver version, as NVML reports it.
   string driver_version = 4;
   string agent_version = 5;
-  // Everything on the node that is not a GPU: CPUs, fans, power supply.
-  // Configured on the agent until a meter reading replaces it.
+  // Everything on the node that is not a GPU: CPUs, fans, memory, power
+  // supply losses. In milliwatts. base_power_source says where it is from.
   int64 base_power_mw = 6;
   // The name of the Kubernetes cluster the node is in, configured on the
   // agent. Required. A site may run more than one cluster.
   string cluster = 7;
   // What the agent does with limits, configured on the agent.
   LimitMode limit_mode = 8;
+  // Where base_power_mw is from.
+  BasePowerSource base_power_source = 9;
+  // The power of the whole server as its BMC last reported it, in
+  // milliwatts. Zero if the agent reads no BMC, or has no reading yet.
+  int64 total_power_mw = 10;
+  // When the BMC reading behind base_power_mw and total_power_mw was taken.
+  // Unset when there is none.
+  google.protobuf.Timestamp base_power_read_at = 11;
+}
+
+// NodePower is one reading of a node's power from its BMC, and the base
+// power worked out from it.
+message NodePower {
+  // Everything on the node that is not a GPU, in milliwatts: the BMC's
+  // reading, less what the node's GPUs drew if the BMC's reading counts
+  // them.
+  int64 base_power_mw = 1;
+  // The power of the whole server as the BMC reported it, in milliwatts.
+  int64 total_power_mw = 2;
+  // When the agent read the BMC, by the node's clock.
+  google.protobuf.Timestamp read_at = 3;
 }
 
 // GpuInfo is what a node agent discovers about one GPU. It changes rarely.
@@ -285,6 +316,9 @@ message AgentSettings {
   // The site's safe limit, fitted by the agent into the range each GPU
   // accepts. Zero means each GPU's own safe limit, GpuInfo.safe_limit_mw.
   int64 safe_limit_mw = 5;
+  // How often the agent reads the server's power from its BMC. Only used
+  // by an agent that reads a BMC.
+  google.protobuf.Duration base_power_poll_interval = 6;
 }
 
 // ControllerSettings is the settings the site controller follows, sent with

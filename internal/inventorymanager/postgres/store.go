@@ -96,12 +96,23 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 		labels = map[string]string{}
 	}
 
+	// A registration carries a BMC reading only if the agent has one.
+	var (
+		totalPower *int64
+		readAt     *time.Time
+	)
+	if node.GetBasePowerReadAt() != nil {
+		mw, at := node.GetTotalPowerMw(), node.GetBasePowerReadAt().AsTime()
+		totalPower, readAt = &mw, &at
+	}
+
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		var nodeID int64
 		err := tx.QueryRow(ctx, `
 			INSERT INTO nodes (cluster, name, labels, kernel_version, driver_version, agent_version,
-				base_power_mw, registered_at, last_seen_at, limit_mode)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9)
+				base_power_mw, registered_at, last_seen_at, limit_mode,
+				base_power_source, total_power_mw, base_power_read_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)
 			ON CONFLICT (cluster, name) DO UPDATE SET
 				labels         = EXCLUDED.labels,
 				kernel_version = EXCLUDED.kernel_version,
@@ -110,10 +121,14 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 				base_power_mw  = EXCLUDED.base_power_mw,
 				registered_at  = EXCLUDED.registered_at,
 				last_seen_at   = EXCLUDED.last_seen_at,
-				limit_mode     = EXCLUDED.limit_mode
+				limit_mode     = EXCLUDED.limit_mode,
+				base_power_source  = EXCLUDED.base_power_source,
+				total_power_mw     = EXCLUDED.total_power_mw,
+				base_power_read_at = EXCLUDED.base_power_read_at
 			RETURNING id`,
 			node.GetCluster(), node.GetName(), labels, node.GetKernelVersion(), node.GetDriverVersion(),
 			node.GetAgentVersion(), node.GetBasePowerMw(), now, int16(node.GetLimitMode()),
+			int16(node.GetBasePowerSource()), totalPower, readAt,
 		).Scan(&nodeID)
 		if err != nil {
 			return fmt.Errorf("upsert node %s: %w", node.GetName(), err)
@@ -178,7 +193,10 @@ type ReportResult struct {
 // ReportSamples overwrites the latest sample of each GPU on a node, marks
 // the node as seen, and returns the limits wanted for the node's GPUs. It
 // then brings the node's recommendations up to date, as rule says.
-func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeName string, sampledAt time.Time, samples []*inventoryv1.GpuSample, rule RecommendationRule) (ReportResult, error) {
+//
+// power is the node's power as its BMC last reported it; it replaces the
+// node's base power. Nil leaves the base power as it is.
+func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeName string, sampledAt time.Time, samples []*inventoryv1.GpuSample, power *inventoryv1.NodePower, rule RecommendationRule) (ReportResult, error) {
 	var res ReportResult
 
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
@@ -199,6 +217,17 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 			return fmt.Errorf("mark node %s seen: %w", nodeName, err)
 		}
 		res.NodeKnown = true
+
+		if power != nil {
+			_, err := tx.Exec(ctx, `
+				UPDATE nodes SET base_power_mw = $2, total_power_mw = $3, base_power_read_at = $4, base_power_source = $5
+				WHERE id = $1`,
+				nodeID, power.GetBasePowerMw(), power.GetTotalPowerMw(), power.GetReadAt().AsTime(),
+				int16(inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC))
+			if err != nil {
+				return fmt.Errorf("store power of node %s: %w", nodeName, err)
+			}
+		}
 
 		if len(samples) > 0 {
 			unknown, err := storeSamples(ctx, tx, nodeID, sampledAt, samples)
@@ -421,6 +450,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 	rows, err := s.pool.Query(ctx, `
 		SELECT n.id, n.cluster, n.name, n.labels, n.kernel_version, n.driver_version, n.agent_version,
 			n.base_power_mw, n.registered_at, n.last_seen_at, n.limit_mode,
+			n.base_power_source, n.total_power_mw, n.base_power_read_at,
 			g.uuid, g.gpu_index, g.model, g.pci_bus_id, g.memory_bytes, g.min_limit_mw,
 			g.max_limit_mw, g.default_limit_mw, g.safe_limit_mw, g.slowdown_temp_c, g.removed_at,
 			g.sampled_at, g.power_draw_mw, g.enforced_limit_mw, g.gpu_temp_c, g.mem_temp_c,
@@ -444,10 +474,14 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 			registeredAt time.Time
 			lastSeenAt   time.Time
 			limitMode    int16
+			powerSource  int16
+			totalPower   *int64
+			powerReadAt  *time.Time
 			g            gpuRow
 		)
 		err := rows.Scan(&nodeID, &info.Cluster, &info.Name, &info.Labels, &info.KernelVersion, &info.DriverVersion,
 			&info.AgentVersion, &info.BasePowerMw, &registeredAt, &lastSeenAt, &limitMode,
+			&powerSource, &totalPower, &powerReadAt,
 			&g.uuid, &g.index, &g.model, &g.pciBusID, &g.memoryBytes, &g.minLimit,
 			&g.maxLimit, &g.defaultLimit, &g.safeLimit, &g.slowdownTemp, &g.removedAt,
 			&g.sampledAt, &g.powerDraw, &g.enforcedLimit, &g.gpuTemp, &g.memTemp,
@@ -460,6 +494,11 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 		if cur == nil || curID != nodeID {
 			curID = nodeID
 			info.LimitMode = inventoryv1.LimitMode(limitMode)
+			info.BasePowerSource = inventoryv1.BasePowerSource(powerSource)
+			if totalPower != nil && powerReadAt != nil {
+				info.TotalPowerMw = *totalPower
+				info.BasePowerReadAt = timestamppb.New(*powerReadAt)
+			}
 			if len(info.GetLabels()) == 0 {
 				info.Labels = nil
 			}

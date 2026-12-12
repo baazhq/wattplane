@@ -8,27 +8,30 @@ A change needs no restart. The inventory manager applies its own settings at onc
 
 | Key | Default | What it does |
 |---|---|---|
-| `agent.report_interval` | the inventory manager's `-report-interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time |
-| `agent.rediscover_interval` | the agent's `-rediscover-interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
+| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time |
+| `agent.rediscover_interval` | the agent's `rediscover_interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
 | `agent.call_timeout` | the agent's own (5s) | How long an agent waits for one call to the inventory manager or to its GPU backend |
-| `agent.limit_mode` | the agent's `-limit-mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. An agent with no way to set limits stays in recommend mode |
+| `agent.base_power_poll_interval` | 10s | How often each agent that reads its server's BMC asks it for the server's power, from which the node's base power is worked out |
+| `agent.limit_mode` | the agent's `limit_mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. An agent with no way to set limits stays in recommend mode |
 | `gpu.safe_limit` | 0 | The limit, in watts, every GPU falls to when the supply cannot be seen or the site controller stops. It is fitted into the range each GPU accepts. 0 means each GPU model's own safe limit, from the table in `internal/gpu/dcgm/profiles.yaml` |
-| `inventory.node_stale_after` | the inventory manager's `-stale-after` (5s) | How long after its last report a node counts as stale |
-| `inventory.limits_valid_for` | the inventory manager's `-limits-valid-for` (15s) | How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit |
-| `controller.poll_interval` | the controller's `-poll-interval` (2s) | How often the site controller reads the inverters and decides limits |
-| `controller.supply_stale_after` | the controller's `-stale-after` (15s) | How long after the last good inverter reading the supply counts as stale. The controller then moves every GPU to its safe limit |
-| `controller.inverter_timeout` | the controller's `-timeout` (3s) | How long the controller waits for one inverter request |
-| `controller.raise_cooldown` | the controller's `-raise-cooldown` (2s) | The least time between two raises of one GPU's limit. Limits are lowered at once |
-| `controller.margin` | the controller's `-margin-w` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
-| `controller.min_raise` | the controller's `-min-raise-w` (5) | The smallest raise of a GPU's limit worth making, in watts |
+| `inventory.node_stale_after` | the inventory manager's `node_stale_after` (5s) | How long after its last report a node counts as stale |
+| `inventory.limits_valid_for` | the inventory manager's `limits_valid_for` (15s) | How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit |
+| `controller.poll_interval` | the controller's `poll_interval` (2s) | How often the site controller reads the inverters and decides limits |
+| `controller.supply_stale_after` | the controller's `supply_stale_after` (15s) | How long after the last good inverter reading the supply counts as stale. The controller then moves every GPU to its safe limit |
+| `controller.inverter_timeout` | the controller's `inverters.timeout` (3s) | How long the controller waits for one inverter request |
+| `controller.raise_cooldown` | the controller's `raise_cooldown` (2s) | The least time between two raises of one GPU's limit. Limits are lowered at once |
+| `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
+| `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
 
 Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`.
 
-## Flags and stored values
+The defaults named above are keys of each program's config file; see [Configuration](configuration.md).
 
-A flag is what a program starts with. A stored value takes its place for as long as it is stored, on every agent and on the controller. Removing the stored value brings the flag's value back.
+## The config file and stored values
 
-`ListSettings` says for each setting whether the default is applied by the inventory manager itself or is each program's own flag (`default_from_flag`). For the second kind the listed default is the flag's default; a program started with another flag value uses that value until a value is stored.
+A program's config file is what it starts with. A stored value takes its place for as long as it is stored, on every agent and on the controller. Removing the stored value brings the file's value back.
+
+`ListSettings` says for each setting whether the default is applied by the inventory manager itself or is each program's own config file (`default_from_flag`). For the second kind the listed default is the key's default; a program whose config file has another value uses that value until a value is stored.
 
 ## Values that must fit together
 
@@ -56,6 +59,7 @@ kubectl -n wattplane exec deploy/wattplane-inventory-manager -- wattplane-ctl se
 
 ## Not settings yet
 
-- The agent's registration retry times are flags only.
+- The agent's registration retry times are fixed in the code.
 - The power limits each GPU model accepts, and each model's own safe limit, are the table in the repository. `gpu.safe_limit` is one value for the whole site.
-- Things that say where a program runs or what it connects to stay flags: addresses, the cluster and node name, the NVML library, a node's base power.
+- Things that say where a program runs or what it connects to are not settings: addresses, the cluster and node name, the NVML library, the BMC's address and credentials. They are in each program's [config file](configuration.md), and passwords in Secrets.
+- A node's base power is not a setting: it is read from the server's BMC.

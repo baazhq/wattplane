@@ -29,25 +29,20 @@ func main() {
 }
 
 func run() error {
-	var (
-		dataPath = flag.String("data", "testdata/wattplane-sunspec-mock.yaml", "mock data file")
-		scenario = flag.String("scenario", "night_discharge", "scenario to serve first")
-		addr     = flag.String("addr", ":5020", "Modbus TCP listen address")
-		unit     = flag.Uint("unit", 1, "Modbus unit ID to answer")
-		cycle    = flag.Duration("cycle", 0, "step through the scenarios in order at this interval (0: stay on one)")
-		httpAddr = flag.String("http", ":8020", "HTTP control listen address (empty: off)")
-	)
-	flag.Parse()
+	cfg, err := loadConfig(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
-	if *unit > 247 {
-		return fmt.Errorf("unit ID %d: must be 0-247", *unit)
-	}
-	data, err := mock.Load(*dataPath)
+	data, err := mock.Load(cfg.Data)
 	if err != nil {
 		return fmt.Errorf("load data file: %w", err)
 	}
-	srv, err := mock.NewServer(data, *scenario, uint8(*unit))
+	srv, err := mock.NewServer(data, cfg.Scenario, uint8(cfg.Unit))
 	if err != nil {
 		ids := make([]string, len(data.Scenarios))
 		for i, s := range data.Scenarios {
@@ -55,21 +50,21 @@ func run() error {
 		}
 		return fmt.Errorf("%w (scenarios: %s)", err, strings.Join(ids, ", "))
 	}
-	if err := srv.Start(*addr); err != nil {
-		return fmt.Errorf("start Modbus server on %s: %w", *addr, err)
+	if err := srv.Start(cfg.Listen); err != nil {
+		return fmt.Errorf("start Modbus server on %s: %w", cfg.Listen, err)
 	}
 	sc := srv.Current()
-	log.Info("serving", "modbus", *addr, "unit", *unit, "scenario", sc.ID, "note", sc.Note)
+	log.Info("serving", "modbus", cfg.Listen, "unit", cfg.Unit, "scenario", sc.ID, "note", sc.Note)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	var wg sync.WaitGroup
-	if *cycle > 0 {
+	if cfg.Cycle > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			srv.Cycle(ctx, *cycle, func(sc *mock.Scenario) {
+			srv.Cycle(ctx, cfg.Cycle, func(sc *mock.Scenario) {
 				log.Info("scenario", "id", sc.ID, "note", sc.Note)
 			})
 		}()
@@ -77,9 +72,9 @@ func run() error {
 
 	httpErr := make(chan error, 1)
 	var hs *http.Server
-	if *httpAddr != "" {
+	if cfg.HTTPListen != "" {
 		hs = &http.Server{
-			Addr:              *httpAddr,
+			Addr:              cfg.HTTPListen,
 			Handler:           logSwitches(log, srv),
 			ReadHeaderTimeout: 5 * time.Second,
 		}
@@ -90,14 +85,14 @@ func run() error {
 				httpErr <- err
 			}
 		}()
-		log.Info("control", "http", *httpAddr, "routes", "GET /scenario, GET /scenarios, POST /scenario/{id}")
+		log.Info("control", "http", cfg.HTTPListen, "routes", "GET /scenario, GET /scenarios, POST /scenario/{id}")
 	}
 
 	var runErr error
 	select {
 	case <-ctx.Done():
 	case err := <-httpErr:
-		runErr = fmt.Errorf("HTTP control on %s: %w", *httpAddr, err)
+		runErr = fmt.Errorf("HTTP control on %s: %w", cfg.HTTPListen, err)
 	}
 	stop()
 

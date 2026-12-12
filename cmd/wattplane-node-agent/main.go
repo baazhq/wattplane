@@ -7,9 +7,14 @@
 // the site controller stopped or the inventory manager cannot be reached, it
 // brings every GPU down to its safe limit.
 //
-// -limit-mode and -rediscover-interval are what the agent starts with. A
-// value stored in the inventory manager's settings takes its place, with no
-// restart.
+// The node's base power, everything on it that is not a GPU, is a fixed
+// value or is worked out from the power the server's BMC reports over
+// Redfish.
+//
+// Everything the agent is told comes from the YAML file named by -config. A
+// flag given on the command line wins over the file. The limit mode and the
+// intervals are what the agent starts with: a value stored in the inventory
+// manager's settings takes its place, with no restart.
 package main
 
 import (
@@ -17,6 +22,8 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
+	"math"
 	"os"
 	"os/signal"
 	"syscall"
@@ -25,6 +32,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/bmc/redfish"
 	"github.com/baazhq/wattplane/internal/gpu"
 	"github.com/baazhq/wattplane/internal/gpu/dcgm"
 	"github.com/baazhq/wattplane/internal/gpu/nvml"
@@ -32,12 +40,8 @@ import (
 	"github.com/baazhq/wattplane/internal/nodeagent"
 )
 
-const (
-	_clusterEnv  = "WATTPLANE_CLUSTER"
-	_nodeNameEnv = "NODE_NAME"
-	// _version is reported to the inventory manager as the agent version.
-	_version = "dev"
-)
+// _version is reported to the inventory manager as the agent version.
+const _version = "dev"
 
 func main() {
 	if err := run(); err != nil {
@@ -47,48 +51,17 @@ func main() {
 }
 
 func run() error {
-	var (
-		inventoryAddr = flag.String("inventory", "localhost:9090", "address of the inventory manager's gRPC API")
-		cluster       = flag.String("cluster", "", "name of the Kubernetes cluster this node is in (default: $"+_clusterEnv+")")
-		nodeName      = flag.String("node-name", "", "Kubernetes node name (default: $"+_nodeNameEnv+")")
-		basePowerMW   = flag.Int64("base-power-mw", 0, "power of everything on the node that is not a GPU, in milliwatts")
-		kubeAPI       = flag.String("kube-api", "", "address of the Kubernetes API, such as that of \"kubectl proxy\" (default: the cluster the pod runs in)")
-		dcgmURL       = flag.String("dcgm-url", "", "URL of the node's DCGM exporter metrics (default: found through the Kubernetes API)")
-		dcgmNamespace = flag.String("dcgm-namespace", dcgm.DefaultNamespace, "namespace of the DCGM exporter pods")
-		dcgmSelector  = flag.String("dcgm-selector", dcgm.DefaultPodSelector, "label selector of the DCGM exporter pods")
-		dcgmPort      = flag.Int("dcgm-port", dcgm.DefaultPort, "metrics port of the DCGM exporter pods")
-		powerProfiles = flag.String("power-profiles", "", "YAML file with the power limits of each GPU product (default: built in)")
-		simulatePower = flag.Bool("simulate-power", false, "simulate each GPU's power draw, enforced limit and energy; for fake GPUs, whose DCGM exporter reports no power")
-		limitMode     = flag.String("limit-mode", string(nodeagent.ModeRecommend), "what to do with the limit wanted for a GPU: \"recommend\" logs it for a person to apply, \"autonomous\" sets it")
-		useNVML       = flag.Bool("nvml", false, "read each GPU's limits from NVML and set limits through it; needs libnvidia-ml.so.1, and root to set a limit")
-		nvmlLibrary   = flag.String("nvml-library", "", "path of libnvidia-ml.so.1 (default: the dynamic loader's search path)")
-		nvmlByIndex   = flag.Bool("nvml-by-index", false, "address a GPU by index when NVML does not know its UUID; only for a development cluster whose mock NVML and fake DCGM exporter disagree on UUIDs")
-		rediscover    = flag.Duration("rediscover-interval", nodeagent.DefaultRediscoverInterval, "how often to look for a change in the node and its GPUs")
-	)
-	flag.Parse()
-
-	if *cluster == "" {
-		*cluster = os.Getenv(_clusterEnv)
+	cfg, err := loadConfig(os.Args[1:], os.LookupEnv)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
 	}
-	if *cluster == "" {
-		return errors.New("no cluster name: set -cluster or $" + _clusterEnv)
-	}
-	if *nodeName == "" {
-		*nodeName = os.Getenv(_nodeNameEnv)
-	}
-	if *nodeName == "" {
-		return errors.New("no node name: set -node-name or $" + _nodeNameEnv)
-	}
-	if *rediscover <= 0 {
-		return fmt.Errorf("-rediscover-interval %s: must be positive", *rediscover)
+	if err != nil {
+		return err
 	}
 
-	var (
-		kubeClient *kube.Client
-		err        error
-	)
-	if *kubeAPI != "" {
-		kubeClient, err = kube.New(*kubeAPI, "", nil)
+	var kubeClient *kube.Client
+	if cfg.KubeAPI != "" {
+		kubeClient, err = kube.New(cfg.KubeAPI, "", nil)
 	} else {
 		kubeClient, err = kube.InCluster()
 	}
@@ -97,8 +70,8 @@ func run() error {
 	}
 
 	var profiles dcgm.Profiles
-	if *powerProfiles != "" {
-		profiles, err = dcgm.LoadProfiles(*powerProfiles)
+	if cfg.PowerProfiles != "" {
+		profiles, err = dcgm.LoadProfiles(cfg.PowerProfiles)
 	} else {
 		profiles, err = dcgm.BuiltinProfiles()
 	}
@@ -108,48 +81,63 @@ func run() error {
 
 	var scraper dcgm.Scraper = &dcgm.NodeScraper{
 		Pods:        kubeClient,
-		NodeName:    *nodeName,
-		Namespace:   *dcgmNamespace,
-		PodSelector: *dcgmSelector,
-		Port:        *dcgmPort,
+		NodeName:    cfg.NodeName,
+		Namespace:   cfg.DCGM.Namespace,
+		PodSelector: cfg.DCGM.Selector,
+		Port:        cfg.DCGM.Port,
 	}
-	if *dcgmURL != "" {
-		scraper = &dcgm.URLScraper{URL: *dcgmURL}
+	if cfg.DCGM.URL != "" {
+		scraper = &dcgm.URLScraper{URL: cfg.DCGM.URL}
 	}
-	mode := nodeagent.LimitMode(*limitMode)
-	if mode == nodeagent.ModeAutonomous && !*useNVML && !*simulatePower {
-		return errors.New("-limit-mode=autonomous needs a way to set limits: turn on -nvml")
+	mode := nodeagent.LimitMode(cfg.LimitMode)
+	if mode == nodeagent.ModeAutonomous && !cfg.NVML.Enabled && !cfg.SimulatePower {
+		return errors.New("limit mode autonomous needs a way to set limits: turn on nvml (nvml.enabled in the config file, or -nvml)")
 	}
 
 	var driver gpu.Driver
-	if *useNVML {
-		lib, err := nvml.Open(nvml.Options{LibraryPath: *nvmlLibrary, MatchByIndex: *nvmlByIndex})
+	if cfg.NVML.Enabled {
+		lib, err := nvml.Open(nvml.Options{LibraryPath: cfg.NVML.Library, MatchByIndex: cfg.NVML.ByIndex})
 		if err != nil {
 			return err
 		}
 		defer func() { _ = lib.Close() }()
 		driver = lib
 	}
-	backend, err := dcgm.New(scraper, dcgm.Options{Profiles: profiles, Driver: driver, SimulatePower: *simulatePower})
+	backend, err := dcgm.New(scraper, dcgm.Options{Profiles: profiles, Driver: driver, SimulatePower: cfg.SimulatePower})
 	if err != nil {
 		return err
 	}
 
 	// Unencrypted for now; mutual TLS comes before any real site.
-	conn, err := grpc.NewClient(*inventoryAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
-		return fmt.Errorf("inventory manager at %s: %w", *inventoryAddr, err)
+		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
 	}
 
-	agent, err := nodeagent.New(inventoryv1.NewAgentServiceClient(conn), kubeClient, backend, nodeagent.Config{
-		Cluster:            *cluster,
-		NodeName:           *nodeName,
-		BasePowerMW:        *basePowerMW,
+	agentCfg := nodeagent.Config{
+		Cluster:            cfg.Cluster,
+		NodeName:           cfg.NodeName,
+		BasePowerMW:        int64(math.Round(cfg.BasePower.StaticWatts * 1000)),
 		AgentVersion:       _version,
 		LimitMode:          mode,
-		NoLimitSetter:      !*useNVML && !*simulatePower,
-		RediscoverInterval: *rediscover,
-	})
+		NoLimitSetter:      !cfg.NVML.Enabled && !cfg.SimulatePower,
+		RediscoverInterval: cfg.RediscoverInterval,
+	}
+	if cfg.BasePower.Source == _sourceRedfish {
+		opts := cfg.redfishOptions()
+		bmc, err := redfish.New(opts)
+		if err != nil {
+			_ = conn.Close()
+			return err
+		}
+		agentCfg.NodePower = bmcPower{bmc}
+		// Simulated GPUs draw nothing a BMC could measure, so there is
+		// nothing to take off its reading.
+		agentCfg.GPUPowerExcluded = cfg.SimulatePower
+		log.Printf("base power: read from the BMC at %s", opts.Endpoint)
+	}
+
+	agent, err := nodeagent.New(inventoryv1.NewAgentServiceClient(conn), kubeClient, backend, agentCfg)
 	if err != nil {
 		_ = conn.Close()
 		return err
@@ -160,4 +148,12 @@ func run() error {
 
 	runErr := agent.Run(ctx)
 	return errors.Join(runErr, conn.Close())
+}
+
+// bmcPower makes a Redfish client the agent's reader of the server's power.
+type bmcPower struct{ client *redfish.Client }
+
+func (b bmcPower) ReadPowerMW(ctx context.Context) (int64, error) {
+	r, err := b.client.Read(ctx)
+	return r.PowerMW, err
 }

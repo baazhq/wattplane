@@ -43,7 +43,8 @@ const (
 )
 
 // Config holds what the agent starts with. A zero duration means its
-// default. LimitMode, RediscoverInterval and CallTimeout are also settings
+// default. LimitMode, RediscoverInterval, CallTimeout and NodePowerInterval
+// are also settings
 // of the site: a value stored in the inventory manager takes their place
 // while it is stored.
 type Config struct {
@@ -52,9 +53,22 @@ type Config struct {
 	Cluster string
 	// NodeName is the Kubernetes node name. Required.
 	NodeName string
-	// BasePowerMW is everything on the node that is not a GPU.
-	BasePowerMW  int64
-	AgentVersion string
+	// BasePowerMW is everything on the node that is not a GPU, in
+	// milliwatts. With NodePower it is only what the agent reports until
+	// the BMC gives its first reading.
+	BasePowerMW int64
+	// NodePower reads the power of the whole server from its BMC. The
+	// agent then works out the base power from each reading. Nil means the
+	// base power is BasePowerMW and never changes.
+	NodePower PowerReader
+	// NodePowerInterval is how often NodePower is read.
+	NodePowerInterval time.Duration
+	// GPUPowerExcluded says that NodePower's reading does not count the
+	// node's GPUs, so the reading is the base power as it is. True for
+	// GPUs with a power feed the BMC does not measure, and for fake GPUs.
+	// When false, what the GPUs draw is taken off the reading.
+	GPUPowerExcluded bool
+	AgentVersion     string
 	// LimitMode says what the agent does with the limits it is handed.
 	// Empty means ModeRecommend.
 	LimitMode LimitMode
@@ -111,6 +125,13 @@ type Agent struct {
 	// an outage is logged when it starts and ends, not on every tick.
 	reportFailing bool
 
+	// power reads the server's power from its BMC. Nil if the base power
+	// is a fixed value.
+	power *nodePower
+	// measured is the base power last worked out from a BMC reading. Nil
+	// until there is one.
+	measured *inventoryv1.NodePower
+
 	// setter sets limits in ModeAutonomous. Nil if the backend cannot set
 	// limits; the agent then stays in ModeRecommend.
 	setter gpu.LimitSetter
@@ -142,6 +163,9 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	if cfg.CallTimeout <= 0 {
 		cfg.CallTimeout = DefaultCallTimeout
 	}
+	if cfg.NodePowerInterval <= 0 {
+		cfg.NodePowerInterval = DefaultNodePowerInterval
+	}
 	if cfg.RetryInterval <= 0 {
 		cfg.RetryInterval = _retryMin
 	}
@@ -167,6 +191,9 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	default:
 		return nil, fmt.Errorf("limit mode %q: must be %q or %q", cfg.LimitMode, ModeRecommend, ModeAutonomous)
 	}
+	if cfg.NodePower != nil {
+		a.power = newNodePower(cfg.NodePower, cfg.NodePowerInterval, cfg.Now, cfg.Logf)
+	}
 	a.cfg, a.base = cfg, cfg
 	return a, nil
 }
@@ -175,6 +202,18 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 // does not go through is logged and tried again, so Run returns only when
 // ctx ends, and then returns nil.
 func (a *Agent) Run(ctx context.Context) error {
+	if a.power != nil {
+		ctx, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			a.power.run(ctx)
+		}()
+		defer func() {
+			cancel()
+			<-done
+		}()
+	}
 	if !a.registerUntilDone(ctx) {
 		return nil
 	}
@@ -269,16 +308,25 @@ func (a *Agent) register(parent context.Context) error {
 
 	req := &inventoryv1.RegisterNodeRequest{
 		Node: &inventoryv1.NodeInfo{
-			Cluster:       a.cfg.Cluster,
-			Name:          a.cfg.NodeName,
-			Labels:        node.Labels,
-			KernelVersion: node.KernelVersion,
-			DriverVersion: driverVersion(node.Labels),
-			AgentVersion:  a.cfg.AgentVersion,
-			BasePowerMw:   a.cfg.BasePowerMW,
-			LimitMode:     protoLimitMode(a.cfg.LimitMode),
+			Cluster:         a.cfg.Cluster,
+			Name:            a.cfg.NodeName,
+			Labels:          node.Labels,
+			KernelVersion:   node.KernelVersion,
+			DriverVersion:   driverVersion(node.Labels),
+			AgentVersion:    a.cfg.AgentVersion,
+			BasePowerMw:     a.cfg.BasePowerMW,
+			BasePowerSource: inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC,
+			LimitMode:       protoLimitMode(a.cfg.LimitMode),
 		},
 		Gpus: make([]*inventoryv1.GpuInfo, len(infos)),
+	}
+	// A registration replaces the node's row, so it carries the base power
+	// last worked out from the BMC, not the configured one.
+	if m := a.measured; m != nil {
+		req.Node.BasePowerMw = m.GetBasePowerMw()
+		req.Node.BasePowerSource = inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC
+		req.Node.TotalPowerMw = m.GetTotalPowerMw()
+		req.Node.BasePowerReadAt = m.GetReadAt()
 	}
 	for i, g := range infos {
 		req.Gpus[i] = &inventoryv1.GpuInfo{
@@ -409,6 +457,7 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 			EnergyMj:        s.EnergyMJ,
 		}
 	}
+	req.NodePower = a.measurePower(samples)
 	resp, err := a.client.ReportSamples(ctx, req)
 	return resp, samples, err
 }

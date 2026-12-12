@@ -292,6 +292,8 @@ func TestAgentRegistersWhatItDiscoversThenReports(t *testing.T) {
 		AgentVersion:  "test",
 		BasePowerMw:   200_000,
 		LimitMode:     inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND,
+		// No BMC is read: the base power is the configured one.
+		BasePowerSource: inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC,
 	}
 	if got := rec.registers[0].GetNode(); !proto.Equal(got, wantNode) {
 		t.Errorf("registered node %v, want %v", got, wantNode)

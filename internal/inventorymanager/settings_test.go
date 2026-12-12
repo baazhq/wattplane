@@ -47,19 +47,20 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		t.Fatalf("list settings: %v", err)
 	}
 	want := map[string]string{
-		"agent.call_timeout":            "5s",
-		"agent.limit_mode":              "recommend",
-		"agent.rediscover_interval":     "30s",
-		"agent.report_interval":         "2s",
-		"controller.inverter_timeout":   "3s",
-		"controller.margin":             "0",
-		"controller.min_raise":          "5",
-		"controller.poll_interval":      "2s",
-		"controller.raise_cooldown":     "2s",
-		"controller.supply_stale_after": "15s",
-		"gpu.safe_limit":                "0",
-		"inventory.limits_valid_for":    "15s",
-		"inventory.node_stale_after":    "5s",
+		"agent.base_power_poll_interval": "10s",
+		"agent.call_timeout":             "5s",
+		"agent.limit_mode":               "recommend",
+		"agent.rediscover_interval":      "30s",
+		"agent.report_interval":          "2s",
+		"controller.inverter_timeout":    "3s",
+		"controller.margin":              "0",
+		"controller.min_raise":           "5",
+		"controller.poll_interval":       "2s",
+		"controller.raise_cooldown":      "2s",
+		"controller.supply_stale_after":  "15s",
+		"gpu.safe_limit":                 "0",
+		"inventory.limits_valid_for":     "15s",
+		"inventory.node_stale_after":     "5s",
 	}
 	if len(resp.GetSettings()) != len(want) {
 		t.Fatalf("got %d settings, want %d", len(resp.GetSettings()), len(want))

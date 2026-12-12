@@ -60,8 +60,10 @@ make kind-up
 | [Architecture](docs/architecture.md) | The services, how they talk, and what is built so far |
 | [Inventory design](docs/inventory-design.md) | The inventory manager's gRPC API and Postgres tables |
 | [Demo](docs/demo.md) | One use case end to end on a local cluster, step by step |
+| [Database reference](docs/database.md) | Every table and column: what it holds, its unit and where the value comes from |
+| [Configuration](docs/configuration.md) | The config file of each program, every key and flag, and where secrets and settings go |
 | [Settings](docs/settings.md) | Every setting, how it is stored and how to change it while everything runs |
-| [Node agent](docs/node-agent.md) | Discovery, reports, power limits and the fall to the safe limit |
+| [Node agent](docs/node-agent.md) | Discovery, reports, power limits, the fall to the safe limit, base power from the BMC and the config file |
 | [Roadmap](docs/roadmap.md) | The order of work, one use case at a time |
 | [Development](docs/development.md) | Building, testing, linting, code layout and conventions |
 | [Mock inverter and query client](docs/mock-and-query.md) | Flags, HTTP routes and how SunSpec decoding works |

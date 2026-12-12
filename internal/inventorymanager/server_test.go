@@ -1090,3 +1090,89 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		t.Errorf("%d decisions stored by rejected requests", len(got))
 	}
 }
+
+func TestNodePowerFromTheBMCReplacesTheBasePower(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	// Registered before the BMC gave a reading: the configured value.
+	req := &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{
+			Cluster: "c1", Name: "node-1", BasePowerMw: 200_000,
+			BasePowerSource: inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC,
+		},
+		Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-a", 0)},
+	}
+	if _, err := h.agent.RegisterNode(ctx, req); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	info := h.listNodes(t, false)[0].GetInfo()
+	if info.GetBasePowerMw() != 200_000 || info.GetBasePowerSource() != inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC ||
+		info.GetTotalPowerMw() != 0 || info.GetBasePowerReadAt() != nil {
+		t.Errorf("after registration: %v, want the static 200000 and no reading", info)
+	}
+
+	// A report with no reading leaves it alone.
+	report := &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1"}
+	if _, err := h.agent.ReportSamples(ctx, report); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got := h.listNodes(t, false)[0].GetInfo().GetBasePowerMw(); got != 200_000 {
+		t.Errorf("after a report with no reading: base power %d, want 200000", got)
+	}
+
+	// A report with a reading replaces it.
+	readAt := _t0.Add(-3 * time.Second)
+	report.NodePower = &inventoryv1.NodePower{BasePowerMw: 374_000, TotalPowerMw: 1_250_000, ReadAt: timestamppb.New(readAt)}
+	if _, err := h.agent.ReportSamples(ctx, report); err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	info = h.listNodes(t, false)[0].GetInfo()
+	if info.GetBasePowerMw() != 374_000 || info.GetTotalPowerMw() != 1_250_000 ||
+		info.GetBasePowerSource() != inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC ||
+		!info.GetBasePowerReadAt().AsTime().Equal(readAt) {
+		t.Errorf("after a reading: %v, want 374000 of 1250000 from the BMC at %s", info, readAt)
+	}
+
+	// The site controller sees the same value in its snapshot.
+	snap, err := h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	if got := snap.GetNodes()[0].GetInfo().GetBasePowerMw(); got != 374_000 {
+		t.Errorf("snapshot: base power %d, want 374000", got)
+	}
+
+	// A registration that carries the reading keeps it.
+	req.Node.BasePowerMw, req.Node.TotalPowerMw = 380_000, 1_260_000
+	req.Node.BasePowerSource = inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC
+	req.Node.BasePowerReadAt = timestamppb.New(readAt)
+	if _, err := h.agent.RegisterNode(ctx, req); err != nil {
+		t.Fatalf("register again: %v", err)
+	}
+	info = h.listNodes(t, false)[0].GetInfo()
+	if !proto.Equal(info, req.GetNode()) {
+		t.Errorf("after registering again: %v, want %v", info, req.GetNode())
+	}
+}
+
+func TestNodePowerIsChecked(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.register(t, "c1", "node-1", "GPU-a")
+
+	at := timestamppb.New(_t0)
+	for name, p := range map[string]*inventoryv1.NodePower{
+		"negative base power":  {BasePowerMw: -1, TotalPowerMw: 1, ReadAt: at},
+		"negative total power": {BasePowerMw: 1, TotalPowerMw: -1, ReadAt: at},
+		"no time":              {BasePowerMw: 1, TotalPowerMw: 1},
+	} {
+		_, err := h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1", NodePower: p})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: got %v, want InvalidArgument", name, err)
+		}
+	}
+	if got := h.listNodes(t, false)[0].GetInfo().GetBasePowerMw(); got != 200_000 {
+		t.Errorf("base power %d after refused reports, want 200000", got)
+	}
+}

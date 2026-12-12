@@ -116,6 +116,7 @@ internal/decision/            per-GPU limit maths
 internal/controller/          the control loop and its HTTP status
 internal/inventorymanager/    the inventory manager's gRPC service and its SQL
 internal/gpu/                 the GPU backend contract; internal/gpu/dcgm reads the DCGM exporter, internal/gpu/nvml sets limits through NVML
+internal/bmc/redfish/         reads a server's power from its BMC over Redfish, for the node's base power
 internal/kube/                the small Kubernetes API client the agent uses
 internal/nodeagent/           the node agent's loop: discover, register, report, limit
 internal/mock/                mock inverter data loader and Modbus server

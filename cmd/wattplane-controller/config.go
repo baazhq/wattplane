@@ -1,0 +1,142 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/baazhq/wattplane/internal/configfile"
+)
+
+// config is everything the site controller is told at start-up: the file
+// named by -config, with any flag given on the command line put over it.
+// The YAML names are the file's keys; docs/configuration.md describes each.
+type config struct {
+	// Inventory is the address of the inventory manager's gRPC API.
+	Inventory string `yaml:"inventory"`
+	// Listen is the HTTP listen address for /healthz and /status.
+	Listen    string         `yaml:"listen"`
+	Inverters inverterConfig `yaml:"inverters"`
+	// The five below are what the controller.* settings of the same
+	// meaning start with.
+	PollInterval     time.Duration `yaml:"poll_interval"`
+	SupplyStaleAfter time.Duration `yaml:"supply_stale_after"`
+	MarginWatts      float64       `yaml:"margin_watts"`
+	MinRaiseWatts    float64       `yaml:"min_raise_watts"`
+	RaiseCooldown    time.Duration `yaml:"raise_cooldown"`
+}
+
+type inverterConfig struct {
+	// Addresses are the Modbus TCP addresses of the SunSpec inverters.
+	Addresses []string `yaml:"addresses"`
+	// Unit is the Modbus unit ID.
+	Unit uint `yaml:"unit"`
+	// Timeout bounds one request. Also the controller.inverter_timeout
+	// setting.
+	Timeout time.Duration `yaml:"timeout"`
+}
+
+func defaults() config {
+	return config{
+		Inventory:        "localhost:9090",
+		Listen:           ":8080",
+		Inverters:        inverterConfig{Addresses: []string{"localhost:5020"}, Unit: 1, Timeout: 3 * time.Second},
+		PollInterval:     2 * time.Second,
+		SupplyStaleAfter: 15 * time.Second,
+		MinRaiseWatts:    5,
+		RaiseCooldown:    2 * time.Second,
+	}
+}
+
+// loadConfig works out the configuration from the command line: the
+// defaults, then the file named by -config, then every flag that was given.
+func loadConfig(args []string) (config, error) {
+	cfg, def := defaults(), defaults()
+
+	fs := flag.NewFlagSet("wattplane-controller", flag.ContinueOnError)
+	var (
+		path  = fs.String("config", "", "YAML file with the site controller's configuration; a flag given on the command line wins over the file")
+		addrs = fs.String("addrs", strings.Join(def.Inverters.Addresses, ","), "comma-separated Modbus TCP addresses of SunSpec inverters")
+		f     config
+	)
+	fs.UintVar(&f.Inverters.Unit, "unit", def.Inverters.Unit, "Modbus unit ID")
+	fs.DurationVar(&f.Inverters.Timeout, "timeout", def.Inverters.Timeout, "Modbus request timeout")
+	fs.StringVar(&f.Inventory, "inventory", def.Inventory, "address of the inventory manager's gRPC API")
+	fs.StringVar(&f.Listen, "listen", def.Listen, "HTTP listen address for /healthz and /status")
+	fs.DurationVar(&f.PollInterval, "poll-interval", def.PollInterval, "supply poll and decision loop interval")
+	fs.DurationVar(&f.SupplyStaleAfter, "stale-after", def.SupplyStaleAfter, "mark supply stale after this duration without fresh readings")
+	fs.Float64Var(&f.MarginWatts, "margin-w", def.MarginWatts, "safety margin in watts subtracted from available site power")
+	fs.Float64Var(&f.MinRaiseWatts, "min-raise-w", def.MinRaiseWatts, "minimum watt increase before raising a GPU limit")
+	fs.DurationVar(&f.RaiseCooldown, "raise-cooldown", def.RaiseCooldown, "minimum time between upward GPU limit changes")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	if fs.NArg() > 0 {
+		return config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+
+	// A list in the file takes the place of the default list; it is not
+	// added to it.
+	cfg.Inverters.Addresses = nil
+	if err := configfile.Read(*path, &cfg); err != nil {
+		return config{}, err
+	}
+	if cfg.Inverters.Addresses == nil {
+		cfg.Inverters.Addresses = def.Inverters.Addresses
+	}
+
+	fs.Visit(func(fl *flag.Flag) {
+		switch fl.Name {
+		case "addrs":
+			cfg.Inverters.Addresses = strings.Split(*addrs, ",")
+		case "unit":
+			cfg.Inverters.Unit = f.Inverters.Unit
+		case "timeout":
+			cfg.Inverters.Timeout = f.Inverters.Timeout
+		case "inventory":
+			cfg.Inventory = f.Inventory
+		case "listen":
+			cfg.Listen = f.Listen
+		case "poll-interval":
+			cfg.PollInterval = f.PollInterval
+		case "stale-after":
+			cfg.SupplyStaleAfter = f.SupplyStaleAfter
+		case "margin-w":
+			cfg.MarginWatts = f.MarginWatts
+		case "min-raise-w":
+			cfg.MinRaiseWatts = f.MinRaiseWatts
+		case "raise-cooldown":
+			cfg.RaiseCooldown = f.RaiseCooldown
+		}
+	})
+
+	var addresses []string
+	for _, a := range cfg.Inverters.Addresses {
+		if a = strings.TrimSpace(a); a != "" {
+			addresses = append(addresses, a)
+		}
+	}
+	cfg.Inverters.Addresses = addresses
+
+	switch {
+	case len(cfg.Inverters.Addresses) == 0:
+		return config{}, errors.New("inverters.addresses: at least one inverter is required")
+	case cfg.Inverters.Unit > 247:
+		return config{}, fmt.Errorf("inverters.unit %d: must be 0-247", cfg.Inverters.Unit)
+	case cfg.Inverters.Timeout <= 0:
+		return config{}, fmt.Errorf("inverters.timeout %s: must be positive", cfg.Inverters.Timeout)
+	case cfg.PollInterval <= 0:
+		return config{}, fmt.Errorf("poll_interval %s: must be positive", cfg.PollInterval)
+	case cfg.SupplyStaleAfter <= 0:
+		return config{}, fmt.Errorf("supply_stale_after %s: must be positive", cfg.SupplyStaleAfter)
+	case cfg.RaiseCooldown < 0:
+		return config{}, fmt.Errorf("raise_cooldown %s: must not be negative", cfg.RaiseCooldown)
+	case cfg.MarginWatts < 0:
+		return config{}, fmt.Errorf("margin_watts %v: must not be negative", cfg.MarginWatts)
+	case cfg.MinRaiseWatts < 0:
+		return config{}, fmt.Errorf("min_raise_watts %v: must not be negative", cfg.MinRaiseWatts)
+	}
+	return cfg, nil
+}

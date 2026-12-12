@@ -44,6 +44,9 @@ message ReportSamplesRequest {
   repeated GpuSample samples = 3;
   // The node's cluster, as in NodeInfo.
   string cluster = 4;
+  // The node's power as its BMC last reported it. Unset if the agent reads
+  // no BMC or has no reading: the node's base power then stays as it is.
+  NodePower node_power = 5;
 }
 
 message ReportSamplesResponse {

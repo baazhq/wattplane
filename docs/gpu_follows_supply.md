@@ -137,4 +137,4 @@ Mapping of the Inventory & Discovery fields to the Decision loop across all Watt
 
 - **Node**: `Name`, `Labels`, `Kernel`, `ContainerRuntime`, `CPU model/cores`, `Total memory` — mapping and debugging only.
 - **GPU**: `PCIBusID`, `MemorySize` — identification only.
-- **Non-GPU draw (`BasePowerMW`)**: Open question in the Inventory design (BMC, rack PDU, or total site load minus GPU draw); currently configured per node in `inventory.Node`.
+- **Non-GPU draw (`BasePowerMW`)**: Read by each node agent from its server's BMC over Redfish, less what the node's GPUs draw; a fixed per-node value where no BMC is read. See [Node agent: base power](node-agent.md#base-power).

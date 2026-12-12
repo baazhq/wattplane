@@ -1,12 +1,13 @@
 # wattplane on a local kind cluster: Postgres, the inventory manager, the
-# mock inverter, the site controller and the node agent. The node agent needs
-# NVIDIA's nvml-mock on its node first; see hack/kind-up.sh. Development
-# only: the database password is in this file and the database keeps nothing
-# across a restart.
+# mock inverter, the site controller and the node agent with a mock BMC. The
+# node agent needs NVIDIA's nvml-mock on its node first; see
+# hack/kind-up.sh. Development only: the database password is in this file
+# and the database keeps nothing across a restart.
 #
-# Only the power supply is simulated here, by the mock inverter. The GPUs,
-# their labels and their metrics come from the GPU operator, and limits are
-# set through NVML, as on a real site.
+# Only power is simulated here: the supply, by the mock inverter, and each
+# server's own draw, by DMTF's Redfish mockup server. The GPUs, their labels
+# and their metrics come from the GPU operator, and limits are set through
+# NVML, as on a real site.
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -49,6 +50,33 @@ spec:
   ports:
     - port: 5432
 ---
+# Each program reads one YAML file, named by -config, from a ConfigMap of its
+# own. docs/configuration.md describes every key. Nothing secret is in
+# them: the database URL, with its password, is in a Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-database
+  namespace: wattplane
+stringData:
+  url: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-inventory-manager
+  namespace: wattplane
+data:
+  inventory-manager.yaml: |
+    listen: ":9090"
+    database:
+      url_file: /etc/wattplane/secrets/database/url
+      migrate: true
+    # What the settings of the same meaning start with.
+    report_interval: 2s
+    node_stale_after: 5s
+    limits_valid_for: 15s
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -67,16 +95,27 @@ spec:
           image: wattplane:dev
           imagePullPolicy: Never
           command: [/usr/local/bin/wattplane-inventory-manager]
-          args: [-listen, ":9090"]
-          env:
-            - name: WATTPLANE_DATABASE_URL
-              value: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
+          args: [-config=/etc/wattplane/config/inventory-manager.yaml]
           ports:
             - containerPort: 9090
           readinessProbe:
             grpc:
               port: 9090
             periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+            - name: database
+              mountPath: /etc/wattplane/secrets/database
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-inventory-manager
+        - name: database
+          secret:
+            secretName: wattplane-database
 ---
 apiVersion: v1
 kind: Service
@@ -91,6 +130,21 @@ spec:
 # The simulated power supply: a mock hybrid inverter that serves SunSpec
 # registers over Modbus TCP. Switch its scenario with
 #   kubectl -n wattplane exec deploy/wattplane-sim -- wattplane-ctl scenario at_reserve
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-sim
+  namespace: wattplane
+data:
+  sim.yaml: |
+    # The scenarios, a file in the image.
+    data: /etc/wattplane/sunspec-mock.yaml
+    # Strong sun: more power than the eight GPUs can use.
+    scenario: midday_surplus
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -109,12 +163,7 @@ spec:
           image: wattplane:dev
           imagePullPolicy: Never
           command: [/usr/local/bin/wattplane-sim]
-          args:
-            - -data=/etc/wattplane/sunspec-mock.yaml
-            # Strong sun: more power than the eight GPUs can use.
-            - -scenario=midday_surplus
-            - -addr=:5020
-            - -http=:8020
+          args: [-config=/etc/wattplane/config/sim.yaml]
           ports:
             - containerPort: 5020
             - containerPort: 8020
@@ -123,6 +172,14 @@ spec:
               path: /scenario
               port: 8020
             periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-sim
 ---
 apiVersion: v1
 kind: Service
@@ -138,6 +195,27 @@ spec:
 # The site controller: reads the inverter, and every tick records the supply
 # in the inventory manager, reads the cluster from it and records its
 # decisions in it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-controller
+  namespace: wattplane
+data:
+  controller.yaml: |
+    inventory: wattplane-inventory-manager.wattplane:9090
+    listen: ":8080"
+    inverters:
+      addresses:
+        - wattplane-sim.wattplane:5020
+      unit: 1
+      timeout: 3s
+    # What the controller.* settings of the same meaning start with.
+    poll_interval: 2s
+    supply_stale_after: 15s
+    margin_watts: 0
+    min_raise_watts: 5
+    raise_cooldown: 2s
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -156,10 +234,7 @@ spec:
           image: wattplane:dev
           imagePullPolicy: Never
           command: [/usr/local/bin/wattplane-controller]
-          args:
-            - -addrs=wattplane-sim.wattplane:5020
-            - -inventory=wattplane-inventory-manager.wattplane:9090
-            - -listen=:8080
+          args: [-config=/etc/wattplane/config/controller.yaml]
           ports:
             - containerPort: 8080
           readinessProbe:
@@ -167,6 +242,14 @@ spec:
               path: /healthz
               port: 8080
             periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-controller
 ---
 apiVersion: v1
 kind: ServiceAccount
@@ -222,6 +305,54 @@ subjects:
     name: wattplane-node-agent
     namespace: wattplane
 ---
+# Everything the node agent is told, in one file. docs/configuration.md
+# describes each key.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-node-agent
+  namespace: wattplane
+data:
+  node-agent.yaml: |
+    inventory: wattplane-inventory-manager.wattplane:9090
+    cluster: kind
+    # node_name is not set: it is $NODE_NAME, which the DaemonSet fills in
+    # with the name of the node each pod runs on.
+
+    # Set each wanted limit on its GPU, through NVML.
+    limit_mode: autonomous
+    rediscover_interval: 30s
+
+    # The fake GPU operator's exporter reports no power.
+    simulate_power: true
+
+    dcgm:
+      namespace: gpu-operator
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+
+    # On this cluster NVML is NVIDIA's nvml-mock, on the node's disk.
+    nvml:
+      enabled: true
+      library: /var/lib/nvml-mock/driver/usr/lib64/libnvidia-ml.so.1
+      # nvml-mock and the fake GPU operator give the same GPU different
+      # UUIDs. Real nodes never need this.
+      by_index: true
+
+    # The power of everything on the node that is not a GPU, read from the
+    # server's BMC over Redfish. Here the BMC is DMTF's Redfish mockup
+    # server, one beside each agent.
+    base_power:
+      source: redfish
+      # Reported until the BMC gives its first reading. Watts.
+      static_watts: 200
+      # The BMC: its address, and its account if it has one. The mockup
+      # server asks for none. For a real BMC, leave username and password
+      # out of this file and give the pod $WATTPLANE_REDFISH_USERNAME and
+      # $WATTPLANE_REDFISH_PASSWORD from a Secret.
+      redfish:
+        address: http://127.0.0.1:8000
+---
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
@@ -245,19 +376,7 @@ spec:
           imagePullPolicy: Never
           command: [/usr/local/bin/wattplane-node-agent]
           args:
-            - -inventory=wattplane-inventory-manager.wattplane:9090
-            - -cluster=kind
-            - -base-power-mw=200000
-            # The fake GPU operator's exporter reports no power.
-            - -simulate-power
-            # Set each wanted limit on its GPU, through NVML. On this
-            # cluster NVML is NVIDIA's nvml-mock, on the node's disk.
-            - -limit-mode=autonomous
-            - -nvml
-            - -nvml-library=/var/lib/nvml-mock/driver/usr/lib64/libnvidia-ml.so.1
-            # nvml-mock and the fake GPU operator give the same GPU
-            # different UUIDs. Real nodes never need this flag.
-            - -nvml-by-index
+            - -config=/etc/wattplane/config/node-agent.yaml
           env:
             - name: NODE_NAME
               valueFrom:
@@ -274,9 +393,31 @@ spec:
             runAsUser: 0
             runAsNonRoot: false
           volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
             - name: nvml-mock
               mountPath: /var/lib/nvml-mock
+        # The node's BMC: DMTF's Redfish mockup server with the mockup it
+        # ships, public-rackmount1, whose one chassis reports 374 W. A
+        # PATCH changes a reading until the pod restarts:
+        #   curl -X PATCH -H 'Content-Type: application/json' \
+        #     -d '{"PowerWatts": {"Reading": 250}}' \
+        #     http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
+        - name: redfish-mock
+          image: dmtf/redfish-mockup-server:1.3.0
+          ports:
+            - name: redfish
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /redfish/v1
+              port: redfish
+            periodSeconds: 2
       volumes:
+        - name: config
+          configMap:
+            name: wattplane-node-agent
         - name: nvml-mock
           hostPath:
             path: /var/lib/nvml-mock

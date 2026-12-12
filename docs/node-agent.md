@@ -7,6 +7,7 @@
 3. **Report.** It sends a reading of every GPU (`ReportSamples`) at the interval the inventory manager asks for, 2 seconds by default.
 4. **Limit.** Each `ReportSamples` answer carries the power limit the site controller wants on each GPU. The agent either sets it through NVML or logs it as a recommendation. See [Power limits](#power-limits).
 5. **Safe limit.** When the limits stop being renewed, the agent brings every GPU down to its safe limit. See [When limits run out](#when-limits-run-out).
+6. **Base power.** It reads the server's power from its BMC over Redfish and works out the node's base power, everything on the node that is not a GPU. See [Base power](#base-power).
 
 Each answer also carries the [settings](settings.md) in force, so a changed interval, mode or safe limit takes effect with no restart.
 
@@ -16,7 +17,8 @@ The agent reads the same two sources on a real GPU node and on a development clu
 
 | Value | Source |
 |---|---|
-| Node name, cluster name, base power | Agent configuration |
+| Node name, cluster name | Agent configuration |
+| Base power | The server's BMC, over Redfish. A fixed value from the agent configuration when no BMC is read. See [Base power](#base-power) |
 | Node labels, including the GPU operator's `nvidia.com/gpu.*` labels | Kubernetes Node object |
 | Kernel version | Kubernetes Node object |
 | Driver version | Node label `nvidia.com/cuda.driver-version.full`, or the `nvidia.com/cuda.driver.major`, `.minor` and `.rev` labels |
@@ -35,6 +37,53 @@ The agent reads no temperature. Temperature is read from the DCGM exporter direc
 - **The enforced limit, by default.** NVIDIA's exporter exports it only when its metric list turns it on (`DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS`, or `DCGM_FI_DEV_ENFORCED_POWER_LIMIT` on older versions). With `-nvml` the agent reads it back from the driver instead. With neither, the agent reports the product's default limit.
 - **Power on fake GPUs.** The fake GPU operator's exporter reports utilization and memory only. See below.
 - **A way to set a limit.** The DCGM exporter is read-only. Limits are set through NVML.
+
+## Base power
+
+A node's base power is what everything on it that is not a GPU draws: CPUs, memory, fans, disks, network cards and the power supplies' own losses. The site controller takes every node's base power off the supply before it shares the rest among the GPUs, so a wrong value means GPUs get too much or too little.
+
+It is stored in milliwatts (`nodes.base_power_mw`; mW, thousandths of a watt, the unit NVML uses). The config file takes watts.
+
+### From the BMC
+
+With `base_power.source: redfish` the agent asks the server's BMC for the server's power every 10 seconds, or as often as the `agent.base_power_poll_interval` setting says. The config needs three things: the BMC's address, a user name and a password. Redfish is the HTTP API every current BMC speaks: iDRAC, iLO, XClarity, OpenBMC, Supermicro. The agent only reads; it changes nothing on the BMC.
+
+A BMC reports its chassis's power in one of three places, depending on its age. The agent tries them in this order and remembers the one that answered, so there is nothing to configure:
+
+1. `PowerWatts.Reading` of the chassis's `EnvironmentMetrics`. Redfish 2020.4 and later.
+2. `PowerControl[0].PowerConsumedWatts` of the chassis's `Power`. The older resource, which most BMCs in service still have.
+3. The sum of `InputPowerWatts.Reading` of each power supply under `PowerSubsystem`. For a BMC that has neither.
+
+It reads the first chassis that gives a reading.
+
+A BMC measures the whole server, GPUs included. So with every report the agent takes off what the GPUs drew in that report's samples:
+
+```
+base power = BMC reading − sum of the GPUs' power draw      (never below zero)
+```
+
+The BMC and the GPUs are not read at the same instant, so the result moves a little when the GPUs' draw changes quickly.
+
+The one exception is `simulate_power`: simulated GPUs draw nothing a BMC could measure, so nothing is taken off and the reading is the base power as it is.
+
+Both numbers go to the inventory manager with every report: `nodes.total_power_mw` is the BMC's reading, `nodes.base_power_mw` what is left for the base, and `nodes.base_power_source` is `2`.
+
+When the BMC does not answer:
+
+- Before its first reading, the agent reports `static_watts`.
+- After that, the last value stays, and `nodes.base_power_read_at` stops moving. The agent logs once when readings stop and once when they resume.
+
+The BMC is read on its own schedule, apart from the reports, so a slow BMC never delays a report or a limit.
+
+The BMC is read over HTTPS. Its certificate is not checked: a BMC's certificate is almost always self-signed and does not name its IP address. Keep BMCs on a private management network, as is usual. A BMC account with the read-only role is enough.
+
+In a cluster, keep the user name and password out of the ConfigMap: leave both keys out and give the pod `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD` from a Secret.
+
+Every node has its own BMC, and one config file serves every node: `${NODE_NAME}`, and any other environment variable, is filled in inside `address`. `${NODE_NAME}-bmc.mgmt.example` works where BMCs have DNS names; otherwise give each pod its BMC's IP in an environment variable and write `${BMC_IP}`.
+
+### A fixed value
+
+With `base_power.source: static`, the default, the base power is `static_watts` and never changes. `nodes.base_power_source` is `1`.
 
 ## Power limits
 
@@ -110,12 +159,81 @@ Without `-simulate-power`, an exporter that reports no power draw is an error, n
 
 In a cluster the agent runs as a DaemonSet with a service account that may `get` nodes and `list` pods in the GPU operator's namespace. See `deploy/kind/wattplane.yaml`.
 
+### The config file
+
+Everything the agent is told comes from one YAML file, named by `-config`, as for every wattplane program; [Configuration](configuration.md) has the rules they share. In a cluster it is a ConfigMap mounted into the pod. This is every key, with its default:
+
+```yaml
+# Address of the inventory manager.
+inventory: localhost:9090
+# Name of the Kubernetes cluster the node is in. Required here, or in
+# $WATTPLANE_CLUSTER.
+cluster: ""
+# Kubernetes node name. Leave it out in a DaemonSet: it is then $NODE_NAME,
+# which the pod spec fills in from spec.nodeName.
+node_name: ""
+# Address of the Kubernetes API. Empty: the cluster the pod runs in.
+kube_api: ""
+
+# recommend: log each wanted limit for a person to apply.
+# autonomous: set it. Needs nvml.enabled.
+# The agent.limit_mode setting takes its place while one is stored.
+limit_mode: recommend
+# How often to look for a change in the node and its GPUs. The
+# agent.rediscover_interval setting takes its place while one is stored.
+rediscover_interval: 30s
+
+# YAML file with the power limits of each GPU product. Empty: built in.
+power_profiles: ""
+# Simulate each GPU's draw and energy. For fake GPUs only.
+simulate_power: false
+
+dcgm:
+  # URL of the node's exporter metrics. Empty: found through Kubernetes,
+  # with the three keys below.
+  url: ""
+  namespace: gpu-operator
+  selector: app=nvidia-dcgm-exporter
+  port: 9400
+
+nvml:
+  # Read each GPU's limits from NVML and set limits through it.
+  enabled: false
+  # Path of libnvidia-ml.so.1. Empty: the loader's search path.
+  library: ""
+  # Find a GPU by index when NVML does not know its UUID. Development
+  # clusters only.
+  by_index: false
+
+base_power:
+  # static: the fixed value below. redfish: read from the server's BMC.
+  source: static
+  # Watts. The base power when the source is static; what is reported until
+  # the BMC's first reading when it is redfish.
+  static_watts: 0
+  redfish:
+    # The BMC's IP address or host name. Required when the source is
+    # redfish. ${NODE_NAME} and other environment variables are filled in.
+    address: ""
+    # The BMC account. Left out: $WATTPLANE_REDFISH_USERNAME and
+    # $WATTPLANE_REDFISH_PASSWORD, from a Secret.
+    username: ""
+    password: ""
+```
+
+A key the agent does not know is an error at start, so a misspelt key is not silently ignored.
+
+### Flags
+
+Every flag from before the config file still works, and a flag given on the command line wins over the file. They are for trying something by hand; a deployment should use the file. The BMC has no flags.
+
 | Flag | Default | Meaning |
 |---|---|---|
+| `-config` | none | The YAML config file above |
 | `-inventory` | `localhost:9090` | Address of the inventory manager |
 | `-cluster` | `$WATTPLANE_CLUSTER` | Name of the Kubernetes cluster the node is in. Required |
 | `-node-name` | `$NODE_NAME` | Kubernetes node name. Required |
-| `-base-power-mw` | 0 | Everything on the node that is not a GPU, in milliwatts |
+| `-base-power-mw` | 0 | The file's `base_power.static_watts`, but in milliwatts: `200000` is 200 W |
 | `-limit-mode` | `recommend` | `recommend` logs each wanted limit for a person to apply. `autonomous` sets it. The `agent.limit_mode` setting takes its place while one is stored |
 | `-nvml` | off | Read each GPU's limits from NVML and set limits through it |
 | `-nvml-library` | the loader's search path | Path of `libnvidia-ml.so.1` |
@@ -138,9 +256,9 @@ hack/kind-up.sh        # needs docker, kind, kubectl and helm
 hack/kind-up.sh down
 ```
 
-The script creates a cluster with two workers, installs the fake GPU operator with 4 GPUs per worker and NVIDIA's nvml-mock, builds and loads the wattplane image, and deploys Postgres, the inventory manager, the mock inverter, the site controller and the node agent. Only the supply is simulated; no limit or heartbeat is written into the database by hand. It then checks:
+The script creates a cluster with two workers, installs the fake GPU operator with 4 GPUs per worker and NVIDIA's nvml-mock, builds and loads the wattplane image, and deploys Postgres, the inventory manager, the mock inverter, the site controller and the node agent, with a mock BMC beside each agent. Only power is simulated; no limit, heartbeat or base power is written into the database by hand. It then checks:
 
-1. All 8 GPUs are in Postgres with a fresh reading.
+1. All 8 GPUs are in Postgres with a fresh reading. Each node's base power is the 374 W its BMC reports, and follows when the BMC is told to report 250 W.
 2. Limits follow the supply. With the mock inverter at `at_reserve` every GPU goes to its lowest limit, and at `midday_surplus` to its highest. The site controller decides, and the agents, in `autonomous` mode, set the limits through NVML.
 3. A setting changed while everything runs takes effect: a margin that leaves each GPU the middle of its range. `nvidia-smi` on each node shows the same limit.
 4. Every decision is in Postgres with the supply reading that caused it.
@@ -161,6 +279,23 @@ Two things to know:
 
 One limit of the fake GPU operator: it derives a GPU's UUID from the node name and index only. Two clusters with the same node names get the same UUIDs, and the inventory treats a UUID as one GPU. Use one fake cluster per inventory.
 
+### The BMC on the kind cluster
+
+A kind node is a container, with no BMC. Each agent pod has a second container running DMTF's [Redfish-Mockup-Server](https://github.com/DMTF/Redfish-Mockup-Server) with the mockup it ships, `public-rackmount1`: a one-chassis rack server whose `EnvironmentMetrics` reports 374 W. The agent reads it at `http://127.0.0.1:8000`, exactly as it reads a real BMC.
+
+The GPUs' power is simulated on this cluster, so nothing is taken off the reading and each node's base power is 374 W.
+
+The mockup server accepts a `PATCH`, which changes a reading until the pod restarts. To make one node's BMC report 250 W:
+
+```sh
+kubectl -n wattplane exec <agent pod> -c redfish-mock -- \
+  curl -X PATCH -H 'Content-Type: application/json' \
+  -d '{"PowerWatts": {"Reading": 250}}' \
+  http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
+```
+
+`nodes.base_power_mw` follows within a few seconds, and the site controller shares out the difference on its next tick.
+
 ## When things go wrong
 
 | What happens | What the agent does |
@@ -168,6 +303,7 @@ One limit of the fake GPU operator: it derives a GPU's UUID from the node name a
 | The inventory manager, the Kubernetes API or the DCGM exporter is not reachable at start | Tries to register again after 1 s, then 2 s, doubling up to 30 s |
 | A report does not go through, or the exporter or NVML cannot be read | Logs it once and tries again every interval. Logs again when reports resume. Once the limits it holds run out, it brings its GPUs down to the safe limit |
 | The site controller stops renewing limits | Brings its GPUs down to the safe limit, and sets the wanted limits again when the controller is back |
+| The BMC does not answer, or gives no power reading | Logs it once and tries again every poll interval. The base power stays at its last value, or at `static_watts` if there never was a reading |
 | NVML cannot be loaded at start (`-nvml`) | Exits with the error, and its pod is restarted |
 | A limit cannot be set | Logs it once and tries again at every report |
 | The inventory manager answers `register_required` (its database was reset, or it does not know a GPU) | Registers again at once |

@@ -45,6 +45,9 @@ erDiagram
         text name UK
         jsonb labels
         bigint base_power_mw
+        smallint base_power_source
+        bigint total_power_mw
+        timestamptz base_power_read_at
         timestamptz registered_at
         timestamptz last_seen_at
         smallint limit_mode
@@ -216,13 +219,13 @@ Adding a field later is safe: protobuf and the migrations both allow it without 
 
 ## Defaults
 
-The first three are [settings](settings.md): the flag is the default, and a stored value takes its place.
+The first three are [settings](settings.md): the key of the inventory manager's [config file](configuration.md#inventory-manager) is the default, and a stored value takes its place.
 
 | Setting | Default | Where |
 |---|---|---|
-| Agent report interval | 2 s | `agent.report_interval`; inventory manager flag `-report-interval` |
-| Node stale window | 5 s | `inventory.node_stale_after`; inventory manager flag `-stale-after` |
-| Limit validity | 15 s | `inventory.limits_valid_for`; inventory manager flag `-limits-valid-for` |
+| Agent report interval | 2 s | `agent.report_interval`; inventory manager's `report_interval` |
+| Node stale window | 5 s | `inventory.node_stale_after`; inventory manager's `node_stale_after` |
+| Limit validity | 15 s | `inventory.limits_valid_for`; inventory manager's `limits_valid_for` |
 | List page size | 100, at most 1000 | `QueryService`, `RecommendationService` |
 | Recommendation tolerance | 1 W | Inventory manager |
 
@@ -238,7 +241,7 @@ export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane
 bin/wattplane-inventory-manager -listen :9090
 ```
 
-At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are flags. The standard gRPC health service is registered alongside the five services.
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are keys of its [config file](configuration.md#inventory-manager). The standard gRPC health service is registered alongside the five services.
 
 ## How this was checked
 

@@ -24,7 +24,6 @@ import (
 )
 
 const (
-	_databaseURLEnv  = "WATTPLANE_DATABASE_URL"
 	_startTimeout    = 30 * time.Second
 	_shutdownTimeout = 5 * time.Second
 )
@@ -37,37 +36,18 @@ func main() {
 }
 
 func run() error {
-	var (
-		listen         = flag.String("listen", ":9090", "gRPC listen address")
-		databaseURL    = flag.String("database-url", "", "Postgres connection URL (default: $"+_databaseURLEnv+")")
-		migrate        = flag.Bool("migrate", true, "apply pending schema migrations at start")
-		reportInterval = flag.Duration("report-interval", inventorymanager.DefaultReportInterval, "how often agents are told to report samples; the default of the agent.report_interval setting")
-		staleAfter     = flag.Duration("stale-after", inventorymanager.DefaultStaleAfter, "mark a node stale after this long without a report; the default of the inventory.node_stale_after setting")
-		limitsValidFor = flag.Duration("limits-valid-for", inventorymanager.DefaultLimitsValidFor, "how long limits stay valid after the controller's last supply reading; the default of the inventory.limits_valid_for setting")
-	)
-	flag.Parse()
-
-	url := *databaseURL
-	if url == "" {
-		url = os.Getenv(_databaseURLEnv)
+	c, err := loadConfig(os.Args[1:], os.LookupEnv)
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
 	}
-	if url == "" {
-		return errors.New("no database: set -database-url or $" + _databaseURLEnv)
-	}
-	for name, d := range map[string]time.Duration{
-		"report-interval":  *reportInterval,
-		"stale-after":      *staleAfter,
-		"limits-valid-for": *limitsValidFor,
-	} {
-		if d <= 0 {
-			return fmt.Errorf("-%s %s: must be positive", name, d)
-		}
+	if err != nil {
+		return err
 	}
 
 	cfg := inventorymanager.Config{
-		ReportInterval: *reportInterval,
-		StaleAfter:     *staleAfter,
-		LimitsValidFor: *limitsValidFor,
+		ReportInterval: c.ReportInterval,
+		StaleAfter:     c.NodeStaleAfter,
+		LimitsValidFor: c.LimitsValidFor,
 	}
 	if err := cfg.Check(); err != nil {
 		return err
@@ -79,21 +59,21 @@ func run() error {
 	startCtx, cancelStart := context.WithTimeout(ctx, _startTimeout)
 	defer cancelStart()
 
-	store, err := postgres.Open(startCtx, url)
+	store, err := postgres.Open(startCtx, c.Database.url)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
 
-	if *migrate {
+	if c.Database.Migrate {
 		if err := store.Migrate(startCtx); err != nil {
 			return fmt.Errorf("migrate database: %w", err)
 		}
 	}
 
-	lis, err := net.Listen("tcp", *listen)
+	lis, err := net.Listen("tcp", c.Listen)
 	if err != nil {
-		return fmt.Errorf("listen on %s: %w", *listen, err)
+		return fmt.Errorf("listen on %s: %w", c.Listen, err)
 	}
 
 	srv := grpc.NewServer()
