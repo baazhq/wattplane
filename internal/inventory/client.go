@@ -29,7 +29,7 @@ func NewClient(control inventoryv1.ControlServiceClient, inverters []string) *Cl
 }
 
 // RecordSupply implements Store.
-func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, readErr error) (int64, error) {
+func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, readErr error) (int64, error) {
 	reading := &inventoryv1.SupplyReading{ReadAt: timestamppb.New(at)}
 	if readErr != nil {
 		reading.Error = readErr.Error()
@@ -44,6 +44,12 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 		reading.MaxReservePct = finite(supply.MaxReservePct)
 		if !supply.SiteTime.IsZero() {
 			reading.SiteTime = timestamppb.New(supply.SiteTime)
+		}
+		if budget != nil {
+			reading.UsableWh = &budget.UsableWh
+			reading.BatteryShareMw = &budget.BatteryShareMW
+			reading.BudgetMw = &budget.BudgetMW
+			reading.BudgetRule = budget.Rule
 		}
 		for i, r := range supply.Inverters {
 			inv := &inventoryv1.InverterReading{
@@ -167,6 +173,7 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 	if s != nil {
 		out.MarginMW = s.MarginMw
 		out.MinRaiseMW = s.MinRaiseMw
+		out.BatteryUntil = s.GetBatteryUntil()
 	}
 	return out
 }

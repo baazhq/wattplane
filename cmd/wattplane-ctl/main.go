@@ -147,6 +147,9 @@ func printSettings(out io.Writer, settings []*inventoryv1.Setting) error {
 			stored = "-"
 		}
 		def := s.GetDefaultValue()
+		if def == "" {
+			def = "-"
+		}
 		if s.GetDefaultFromFlag() {
 			def = "each program's flag (" + def + ")"
 		}

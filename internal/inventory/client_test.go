@@ -39,7 +39,7 @@ func TestRecordSupplySendsTheSiteTimeTheInvertersGave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := c.RecordSupply(context.Background(), readAt, supply, nil)
+	id, err := c.RecordSupply(context.Background(), readAt, supply, nil, nil)
 	if err != nil || id != 7 {
 		t.Fatalf("RecordSupply = %d, %v", id, err)
 	}
@@ -75,7 +75,7 @@ func TestRecordSupplySendsNoSiteTimeWhenNoInverterGaveOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.RecordSupply(context.Background(), readAt, supply, nil); err != nil {
+	if _, err := c.RecordSupply(context.Background(), readAt, supply, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if rec.got.GetSiteTime() != nil || rec.got.GetInverters()[0].GetSiteTime() != nil {
@@ -83,7 +83,7 @@ func TestRecordSupplySendsNoSiteTimeWhenNoInverterGaveOne(t *testing.T) {
 	}
 
 	// A failed read has no site time either.
-	if _, err := c.RecordSupply(context.Background(), readAt, site.Supply{SiteTime: readAt}, errors.New("modbus: timeout")); err != nil {
+	if _, err := c.RecordSupply(context.Background(), readAt, site.Supply{SiteTime: readAt}, nil, errors.New("modbus: timeout")); err != nil {
 		t.Fatal(err)
 	}
 	if rec.got.GetSiteTime() != nil || rec.got.GetError() == "" {

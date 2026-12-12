@@ -130,8 +130,10 @@ echo "== Check: site_time in Postgres advances ${SPEED} seconds for each real se
 ZONE=$("${KCTL[@]}" -n wattplane get configmap wattplane-controller -o jsonpath='{.data.controller\.yaml}' \
   | sed -n 's/^ *time_zone: *//p')
 [[ "${ZONE}" == "Australia/Brisbane" ]] || fail "site.time_zone in the controller's config is '${ZONE}', want Australia/Brisbane"
-"${KCTL[@]}" -n wattplane logs deployment/wattplane-controller | grep -q "site time zone=${ZONE}" \
-  || fail "the site controller did not start with the site time zone ${ZONE}"
+# The whole log is read before it is searched: a grep that stops at the
+# first match would end kubectl's write and fail the pipe.
+started=$("${KCTL[@]}" -n wattplane logs deployment/wattplane-controller | grep -c "site time zone=${ZONE}" || true)
+[[ "${started}" -ge 1 ]] || fail "the site controller did not start with the site time zone ${ZONE}"
 "${PSQL[@]}" -c "SELECT r.id, r.read_at, r.site_time AT TIME ZONE '${ZONE}' AS site_time_at_the_site,
     i.site_time AT TIME ZONE '${ZONE}' AS inverter_site_time, r.min_soc_pct
   FROM supply_readings r LEFT JOIN inverter_readings i ON i.supply_reading_id = r.id

@@ -47,7 +47,33 @@ type Settings struct {
 	// SafeLimitMW is the site's safe limit, fitted into the range each GPU
 	// accepts. Zero means each GPU's own safe limit.
 	SafeLimitMW int64
+	// BatteryUntil is the time of day on the site's clock, written HH:MM,
+	// from which the sun alone carries the fleet's floor draw. Empty means
+	// none is stored: the battery is not paced.
+	BatteryUntil string
 }
+
+// Budget is what the controller worked out it can hand out on one tick
+// when it paces the battery, stored with the tick's supply reading.
+type Budget struct {
+	// UsableWh is the batteries' energy above their reserve.
+	UsableWh float64 `json:"usable_wh"`
+	// BatteryShareMW is the battery power counted on this tick.
+	BatteryShareMW int64 `json:"battery_share_mw"`
+	// BudgetMW is what the plan hands out, before the margin comes off.
+	BudgetMW int64 `json:"budget_mw"`
+	// Rule names what set the budget: RuleSupply or RuleBatteryPaced.
+	Rule string `json:"budget_rule"`
+}
+
+// The rules that set a budget.
+const (
+	// RuleSupply means the battery's whole discharge power was counted.
+	RuleSupply = "supply"
+	// RuleBatteryPaced means the battery's share was held below its
+	// discharge power to make its energy last.
+	RuleBatteryPaced = "battery_paced"
+)
 
 // Class says how the work on a GPU takes a lower power limit.
 type Class string
@@ -147,8 +173,9 @@ type Store interface {
 	// RecordSupply stores the tick's supply reading, or readErr if the
 	// read failed, and tells the inventory that the controller is alive,
 	// which keeps the limits handed to agents in force. It returns the id
-	// given to the reading.
-	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, readErr error) (int64, error)
+	// given to the reading. budget is what the controller worked out from
+	// the reading, or nil if it does not pace the battery.
+	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, readErr error) (int64, error)
 	// Snapshot returns every node and GPU, with the controller's settings.
 	Snapshot(ctx context.Context) (ClusterSnapshot, error)
 	// RecordDecisions stores limit changes and makes each one the limit

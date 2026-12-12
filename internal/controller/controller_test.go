@@ -469,3 +469,142 @@ func TestControllerClosedLoopWithTwoMockInverters(t *testing.T) {
 		t.Fatalf("stored supply readings: %v", readings)
 	}
 }
+
+// pacedSupply is one inverter with 2,400 W of sun and a 20 kWh battery at
+// 60% with a reserve of 10%: 10,000 Wh above the reserve. It can discharge
+// at 1,500 W, so with no pacing 3,900 W are available.
+func pacedSupply(t *testing.T, siteTime time.Time) site.Supply {
+	t.Helper()
+	sup, err := site.AggregateReadings([]site.Reading{{
+		SiteTime: siteTime,
+		PVW:      2400, SoCPct: 60, ReservePct: 10, RatedACW: 10000, CapacityWh: 20000, MaxDischargeW: 1500,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sup
+}
+
+func TestControllerPacesTheBatteryUntilTheStoredTime(t *testing.T) {
+	s := newTestSite(t)
+	s.set(t, "controller.raise_cooldown", "0s")
+	// 21:30 at the site.
+	night := time.Date(2000, 3, 20, 21, 30, 0, 0, _siteZone)
+	sup := &fakeSupply{sup: pacedSupply(t, night)}
+	srv := s.controller(sup, Config{SiteZone: _siteZone})
+	tick := func() *inventoryv1.SupplyReading {
+		t.Helper()
+		s.clock.Advance(3 * time.Second)
+		step(t, srv)
+		readings := s.readings(t)
+		return readings[0]
+	}
+	noBudget := func(when string, r *inventoryv1.SupplyReading) {
+		t.Helper()
+		if r.UsableWh != nil || r.BatteryShareMw != nil || r.BudgetMw != nil || r.GetBudgetRule() != "" {
+			t.Errorf("%s: the reading has a budget: %v", when, r)
+		}
+	}
+	wantBudget := func(when string, r *inventoryv1.SupplyReading, usableWh float64, shareMW, budgetMW int64, rule string) {
+		t.Helper()
+		if r.UsableWh == nil || r.BatteryShareMw == nil || r.BudgetMw == nil {
+			t.Fatalf("%s: the reading has no budget: %v", when, r)
+		}
+		if r.GetUsableWh() != usableWh || r.GetBatteryShareMw() != shareMW || r.GetBudgetMw() != budgetMW || r.GetBudgetRule() != rule {
+			t.Errorf("%s: usable %v Wh, share %d mW, budget %d mW, rule %q; want %v, %d, %d, %q", when,
+				r.GetUsableWh(), r.GetBatteryShareMw(), r.GetBudgetMw(), r.GetBudgetRule(), usableWh, shareMW, budgetMW, rule)
+		}
+	}
+	reasons := func(from int) map[string]int {
+		t.Helper()
+		out := make(map[string]int)
+		all := s.decisions(t)
+		for _, d := range all[:len(all)-from] {
+			out[d.GetReason()]++
+		}
+		return out
+	}
+
+	// No value stored: today's behavior. 3,900 W, less 400 W of base
+	// power, is 3,500 W for the GPUs, 2,300 W over their lowest limits, of
+	// 2,400 W of range: 150 + 450*23/24 = 581 W and 300 + 300*23/24 = 588 W.
+	noBudget("nothing stored", tick())
+	s.wantLimits(t, "nothing stored", 581_000, 588_000)
+	unpaced := len(s.decisions(t))
+	if got := reasons(0); got["supply_follow"] != unpaced || unpaced != 6 {
+		t.Errorf("nothing stored: decisions %v, want 6 of supply_follow", got)
+	}
+
+	// The time is stored. The controller reads it on its next tick, after
+	// that tick's reading is stored, and paces from the tick after.
+	s.set(t, "controller.battery_until", "07:30")
+	noBudget("the tick that reads the setting", tick())
+	s.wantLimits(t, "the tick that reads the setting", 581_000, 588_000)
+
+	// 10,000 Wh over the 10 hours to 07:30 is 1,000 W of the battery's
+	// 1,500 W. With the sun: 3,400 W, which is 488 W and 525 W.
+	r := tick()
+	wantBudget("paced", r, 10000, 1_000_000, 3_400_000, "battery_paced")
+	s.wantLimits(t, "paced", 488_000, 525_000)
+	if got := reasons(unpaced); got["battery_paced"] != 6 || len(got) != 1 {
+		t.Errorf("paced: decisions %v, want 6 of battery_paced", got)
+	}
+	for _, d := range s.decisions(t)[:6] {
+		if d.GetAvailableSiteMw() != 3_400_000 || d.GetSupplyReadingId() != r.GetId() {
+			t.Errorf("paced: decision %v, want available 3400000 mW from reading %d", d, r.GetId())
+		}
+	}
+
+	// The margin still comes off the budget: 3,000 W, which is 413 W and
+	// 475 W.
+	s.set(t, "controller.margin", "400")
+	tick()
+	s.wantLimits(t, "paced, the tick that reads the margin", 413_000, 475_000)
+	wantBudget("paced, with a margin", tick(), 10000, 1_000_000, 3_400_000, "battery_paced")
+	s.wantLimits(t, "paced, with a margin", 413_000, 475_000)
+	s.set(t, "controller.margin", "")
+	tick()
+	s.wantLimits(t, "paced, the margin removed", 488_000, 525_000)
+
+	// 07:00 at the site: 10,000 Wh over half an hour is more than the
+	// battery can discharge. The share is its whole 1,500 W, the rule is
+	// "supply" and the decisions carry the plan's own reason.
+	before := len(s.decisions(t))
+	sup.sup = pacedSupply(t, time.Date(2000, 3, 21, 7, 0, 0, 0, _siteZone))
+	wantBudget("more than the battery can discharge", tick(), 10000, 1_500_000, 3_900_000, "supply")
+	s.wantLimits(t, "more than the battery can discharge", 581_000, 588_000)
+	if got := reasons(before); got["supply_follow"] != 6 || len(got) != 1 {
+		t.Errorf("rule supply: decisions %v, want 6 of supply_follow", got)
+	}
+
+	// An inverter that gives no time: the hours are counted from real
+	// time on the site's clock. The test's clock is near 12:00 UTC, 22:00
+	// at the site: 10,000 Wh over about 9.5 hours is 1,050 W, and 3,450 W
+	// is 497 W and 531 W.
+	sup.sup = pacedSupply(t, time.Time{})
+	r = tick()
+	wantBudget("no site time", r, 10000, 1_050_000, 3_450_000, "battery_paced")
+	s.wantLimits(t, "no site time", 497_000, 531_000)
+	if r.GetSiteTime() != nil {
+		t.Errorf("no site time: the reading has site_time %v", r.GetSiteTime().AsTime())
+	}
+
+	// A failed read stores no budget, and the plan goes on with the last
+	// good reading's.
+	sup.err = errors.New("inverter offline")
+	r = tick()
+	noBudget("failed read", r)
+	if r.GetError() == "" {
+		t.Errorf("failed read: the reading has no error: %v", r)
+	}
+	s.wantLimits(t, "failed read", 497_000, 531_000)
+	sup.err = nil
+
+	// The stored time is removed: from the tick after the one that reads
+	// that, today's behavior again.
+	s.set(t, "controller.battery_until", "")
+	tick()
+	s.wantLimits(t, "the tick that reads the removal", 497_000, 531_000)
+	noBudget("removed", tick())
+	s.wantLimits(t, "removed", 581_000, 588_000)
+}

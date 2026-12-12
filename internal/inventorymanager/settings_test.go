@@ -52,6 +52,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"agent.limit_mode":               "recommend",
 		"agent.rediscover_interval":      "30s",
 		"agent.report_interval":          "2s",
+		"controller.battery_until":       "",
 		"controller.inverter_timeout":    "3s",
 		"controller.margin":              "0",
 		"controller.min_raise":           "5",
@@ -80,9 +81,11 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		if s.GetDescription() == "" || s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_UNSPECIFIED {
 			t.Errorf("%s: no description or kind", s.GetKey())
 		}
-		// The inventory manager applies its own three and the safe limit;
-		// agents and the controller keep their flags for the rest.
-		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit"
+		// The inventory manager applies its own three and the safe limit,
+		// and battery_until has no flag; agents and the controller keep
+		// their flags for the rest.
+		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit" ||
+			s.GetKey() == "controller.battery_until"
 		if s.GetDefaultFromFlag() == own {
 			t.Errorf("%s: default_from_flag = %v", s.GetKey(), s.GetDefaultFromFlag())
 		}
@@ -284,4 +287,42 @@ func TestSettingsThatAreNotAcceptedChangeNothing(t *testing.T) {
 
 	// Values that fit together only as a pair go through in one call.
 	h.update(t, "agent.report_interval", "20s", "inventory.node_stale_after", "1m", "inventory.limits_valid_for", "2m")
+}
+
+func TestBatteryUntilIsATimeOfDayTheControllerIsSent(t *testing.T) {
+	h := newHarness(t)
+
+	// Nothing stored: the controller is sent none.
+	if got := h.snapshot(t).GetSettings().GetBatteryUntil(); got != "" {
+		t.Errorf("battery_until with nothing stored: %q", got)
+	}
+
+	// A stored value is kept as HH:MM and sent with every snapshot.
+	after := byKey(h.update(t, "controller.battery_until", "7:30"))
+	if s := after["controller.battery_until"]; s.GetValue() != "07:30" ||
+		s.GetKind() != inventoryv1.SettingKind_SETTING_KIND_TIME_OF_DAY || s.GetDefaultValue() != "" {
+		t.Errorf("stored: %v", s)
+	}
+	if got := h.snapshot(t).GetSettings().GetBatteryUntil(); got != "07:30" {
+		t.Errorf("battery_until sent to the controller: %q, want 07:30", got)
+	}
+
+	// What is not a time of day is turned down, and the stored value stays.
+	for _, bad := range []string{"24:00", "07:60", "0730", "7.5", "07:30:00", "morning"} {
+		_, err := h.sets.UpdateSettings(context.Background(), &inventoryv1.UpdateSettingsRequest{
+			Changes: []*inventoryv1.SettingChange{{Key: "controller.battery_until", Value: bad}},
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("battery_until=%q: %v, want InvalidArgument", bad, err)
+		}
+	}
+	if got := h.snapshot(t).GetSettings().GetBatteryUntil(); got != "07:30" {
+		t.Errorf("battery_until after bad values: %q, want 07:30", got)
+	}
+
+	// Removed: none is sent again.
+	h.update(t, "controller.battery_until", "")
+	if got := h.snapshot(t).GetSettings().GetBatteryUntil(); got != "" {
+		t.Errorf("battery_until after it was removed: %q", got)
+	}
 }

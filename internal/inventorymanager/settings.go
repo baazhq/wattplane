@@ -33,6 +33,7 @@ const (
 	KeyControllerRaiseCooldown = "controller.raise_cooldown"
 	KeyControllerMargin        = "controller.margin"
 	KeyControllerMinRaise      = "controller.min_raise"
+	KeyControllerBatteryUntil  = "controller.battery_until"
 )
 
 // The words of the agent.limit_mode setting.
@@ -126,6 +127,12 @@ func settingDefs(cfg Config) []settingDef {
 		{
 			key: KeyControllerMinRaise, kind: watts, def: "5", fromFlag: true, min: "1",
 			desc: "The smallest raise of a GPU's limit worth making.",
+		},
+		{
+			key: KeyControllerBatteryUntil, kind: inventoryv1.SettingKind_SETTING_KIND_TIME_OF_DAY,
+			desc: "The time of day, on the site's clock and in its time zone, from which the sun alone carries the fleet's floor draw. " +
+				"With a value stored, the site controller spreads the battery's energy above the reserve over the hours until then. " +
+				"With none, the battery's whole discharge power counts as available until the reserve.",
 		},
 	}
 	slices.SortFunc(defs, func(a, b settingDef) int { return compare(a.key, b.key) })
@@ -307,6 +314,9 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		MarginMw:         ownWatts(KeyControllerMargin),
 		MinRaiseMw:       ownWatts(KeyControllerMinRaise),
 		SafeLimitMw:      safeMW,
+	}
+	if until, isStored := value(KeyControllerBatteryUntil); isStored {
+		e.controller.BatteryUntil = until
 	}
 
 	// Limits that run out between two reports, or between two ticks of the

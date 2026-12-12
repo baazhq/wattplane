@@ -153,6 +153,21 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
 
 `at_the_site` moves 144 seconds for each second of `read_at`. With the scenarios the inverter reports no time and `site_time` is NULL.
 
+### The battery paced through the night
+
+Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 03:40 and the site is dark until the sun is back. Tell the controller when the sun carries the fleet again, and it spreads the battery over the hours until then:
+
+```sh
+$CTL set controller.battery_until=07:30
+$K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
+  "SELECT to_char(site_time AT TIME ZONE 'Australia/Brisbane', 'HH24:MI') AS at_the_site, pv_mw / 1000 AS pv_w,
+          round(min_soc_pct::numeric, 1) AS charge_pct, round(usable_wh::numeric) AS usable_wh,
+          battery_share_mw / 1000 AS share_w, budget_mw / 1000 AS budget_w, budget_rule
+   FROM supply_readings ORDER BY id DESC LIMIT 5"
+```
+
+With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers and about 190 W for each GPU, all night. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic, and `hack/demo/check-pacing.sh` replays the night and checks it. Remove the time with `$CTL set controller.battery_until=`.
+
 Put the scenarios back with:
 
 ```sh

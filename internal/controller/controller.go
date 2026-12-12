@@ -33,8 +33,15 @@ type Config struct {
 	// stored in the settings whenever it changes. Zero means none is
 	// stored.
 	OnInverterTimeout func(time.Duration)
-	Logger            *log.Logger
-	Now               func() time.Time
+	// SiteZone is the time zone the site keeps its clock in: a time of day
+	// in a setting is a time on that clock. Nil means UTC.
+	SiteZone *time.Location
+	Logger   *log.Logger
+	Now      func() time.Time
+
+	// batteryUntil is the controller.battery_until setting, nil when none
+	// is stored. It has no start-up value.
+	batteryUntil *TimeOfDay
 }
 
 func (c *Config) withDefaults() Config {
@@ -48,6 +55,9 @@ func (c *Config) withDefaults() Config {
 	if out.DecisionOptions.MinRaiseMW == 0 && out.DecisionOptions.RaiseCooldown == 0 {
 		def := decision.DefaultOptions()
 		out.DecisionOptions.MinRaiseMW, out.DecisionOptions.RaiseCooldown = def.MinRaiseMW, def.RaiseCooldown
+	}
+	if out.SiteZone == nil {
+		out.SiteZone = time.UTC
 	}
 	if out.Logger == nil {
 		out.Logger = log.Default()
@@ -77,11 +87,14 @@ type Server struct {
 
 	mu sync.RWMutex
 	// cfg is base with the stored settings applied.
-	cfg             Config
-	hasSupply       bool
-	lastSupply      site.Supply
-	lastReadAt      time.Time
-	lastReadErr     error
+	cfg         Config
+	hasSupply   bool
+	lastSupply  site.Supply
+	lastReadAt  time.Time
+	lastReadErr error
+	// lastBudget is the budget worked out from lastSupply, nil when the
+	// battery is not paced.
+	lastBudget      *inventory.Budget
 	lastCluster     inventory.ClusterSnapshot
 	recentDecisions []inventory.Decision
 }
@@ -126,11 +139,25 @@ func (s *Server) applySettings(set inventory.Settings) {
 		cfg.DecisionOptions.MinRaiseMW = *set.MinRaiseMW
 	}
 	cfg.DecisionOptions.SafeLimitMW = set.SafeLimitMW
+	if set.BatteryUntil != "" {
+		// A value this controller cannot read, such as one stored by a
+		// later version, is treated as not stored.
+		if until, err := ParseTimeOfDay(set.BatteryUntil); err == nil {
+			cfg.batteryUntil = &until
+		}
+	}
 
 	s.mu.Lock()
 	old := s.cfg
 	s.cfg = cfg
 	s.mu.Unlock()
+
+	switch {
+	case cfg.batteryUntil != nil && (old.batteryUntil == nil || *old.batteryUntil != *cfg.batteryUntil):
+		cfg.Logger.Printf("settings: the battery is paced to last until %s at the site (%s)", cfg.batteryUntil, cfg.SiteZone)
+	case cfg.batteryUntil == nil && old.batteryUntil != nil:
+		cfg.Logger.Printf("settings: the battery is no longer paced")
+	}
 
 	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions {
 		o := cfg.DecisionOptions
@@ -156,17 +183,34 @@ func (s *Server) Step(ctx context.Context) error {
 
 	sup, readErr := s.supply.ReadAll(ctx)
 
+	// The budget of a good reading is stored with it, so it is worked out
+	// before the settings are read again: a change of battery_until takes
+	// effect one tick later.
+	var budget *inventory.Budget
+	if readErr == nil && cfg.batteryUntil != nil {
+		at := sup.SiteTime
+		if at.IsZero() {
+			at = now
+		}
+		b := PaceBattery(sup, *cfg.batteryUntil, at.In(cfg.SiteZone))
+		budget = &b
+	}
+
 	s.mu.Lock()
 	if readErr != nil {
 		s.lastReadErr = readErr
 	} else {
 		s.hasSupply = true
 		s.lastSupply = sup
+		s.lastBudget = budget
 		s.lastReadAt = now
 		s.lastReadErr = nil
 	}
 	staleSupply := !s.hasSupply || now.Sub(s.lastReadAt) > cfg.StaleAfter
 	activeSupply := s.lastSupply
+	// After a failed read the plan goes on with the last good reading and
+	// the budget worked out from it.
+	activeBudget := s.lastBudget
 	s.mu.Unlock()
 
 	if readErr != nil && ctx.Err() == nil {
@@ -176,7 +220,7 @@ func (s *Server) Step(ctx context.Context) error {
 	callCtx, cancel := context.WithTimeout(ctx, max(2*cfg.PollInterval, _minCallTimeout))
 	defer cancel()
 
-	readingID, err := s.inv.RecordSupply(callCtx, now, sup, readErr)
+	readingID, err := s.inv.RecordSupply(callCtx, now, sup, budget, readErr)
 	if err != nil {
 		return fmt.Errorf("record supply reading: %w", err)
 	}
@@ -188,9 +232,22 @@ func (s *Server) Step(ctx context.Context) error {
 	s.applySettings(cluster.Settings)
 	cfg = s.config()
 
-	decisions, err := decision.Plan(activeSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised)
+	// With a budget, the plan hands out the budget where it would hand out
+	// what the inverters can supply now. The margin still comes off it.
+	planSupply := activeSupply
+	if activeBudget != nil {
+		planSupply.AvailableNowMW = activeBudget.BudgetMW
+	}
+	decisions, err := decision.Plan(planSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised)
 	if err != nil {
 		return err
+	}
+	if activeBudget != nil && activeBudget.Rule == inventory.RuleBatteryPaced {
+		for i := range decisions {
+			if !decisions[i].Stale {
+				decisions[i].Reason = inventory.RuleBatteryPaced
+			}
+		}
 	}
 
 	if len(decisions) > 0 {
@@ -275,6 +332,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	s.mu.RLock()
 	hasSupply := s.hasSupply
 	sup := s.lastSupply
+	budget := s.lastBudget
 	lastReadAt := s.lastReadAt
 	stale := !hasSupply || now.Sub(lastReadAt) > cfg.StaleAfter
 	var lastErr string
@@ -287,20 +345,30 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(map[string]any{
+	settings := map[string]any{
+		"poll_interval":      cfg.PollInterval.String(),
+		"supply_stale_after": cfg.StaleAfter.String(),
+		"margin_mw":          cfg.DecisionOptions.MarginMW,
+		"min_raise_mw":       cfg.DecisionOptions.MinRaiseMW,
+		"raise_cooldown":     cfg.DecisionOptions.RaiseCooldown.String(),
+		"safe_limit_mw":      cfg.DecisionOptions.SafeLimitMW,
+	}
+	if cfg.batteryUntil != nil {
+		settings["battery_until"] = cfg.batteryUntil.String()
+	}
+	out := map[string]any{
 		"has_supply":       hasSupply,
 		"stale":            stale,
 		"last_read_error":  lastErr,
 		"supply":           sup,
 		"cluster":          cluster,
 		"recent_decisions": recent,
-		"settings": map[string]any{
-			"poll_interval":      cfg.PollInterval.String(),
-			"supply_stale_after": cfg.StaleAfter.String(),
-			"margin_mw":          cfg.DecisionOptions.MarginMW,
-			"min_raise_mw":       cfg.DecisionOptions.MinRaiseMW,
-			"raise_cooldown":     cfg.DecisionOptions.RaiseCooldown.String(),
-			"safe_limit_mw":      cfg.DecisionOptions.SafeLimitMW,
-		},
-	})
+		"settings":         settings,
+	}
+	// Only while the battery is paced: the budget worked out from the
+	// supply above.
+	if budget != nil {
+		out["budget"] = budget
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }

@@ -22,10 +22,26 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.raise_cooldown` | the controller's `raise_cooldown` (2s) | The least time between two raises of one GPU's limit. Limits are lowered at once |
 | `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
 | `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
+| `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's floor draw. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
 
-Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`.
+Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`.
 
 The defaults named above are keys of each program's config file; see [Configuration](configuration.md).
+
+## Pacing the battery
+
+With no `controller.battery_until` stored, the plan counts the battery's whole discharge power as available until the reserve, then nothing. Over a night the GPUs would run flat out, empty the battery and lose power hours before the sun is back.
+
+With a time stored, on every tick the controller works out a budget and hands the plan that in place of what the inverters can supply now:
+
+1. Usable energy: for each inverter, capacity × (charge − reserve) ÷ 100, not below zero; summed.
+2. Hours left: from the reading's `site_time` to the next time the site's clock shows `controller.battery_until`, and never less than 0.5. A reading with no `site_time` counts from real time.
+3. Battery share: the usable energy ÷ the hours left, at most the inverters' total discharge power, rounded down to a multiple of 10 W.
+4. Budget: the PV plus the battery share, at most the inverters' total AC rating.
+
+The `controller.margin` setting still comes off the budget. The four numbers are stored with the supply reading: `usable_wh`, `battery_share_mw`, `budget_mw` and `budget_rule`, which is `battery_paced` when the share is below the discharge power and `supply` when it is all of it. Decisions made under `battery_paced` carry that word as their reason. The controller's `/status` shows the budget of its last reading.
+
+The budget of a reading is worked out before that tick reads the settings, so a change of `controller.battery_until` paces, or stops pacing, from the tick after the one that reads it.
 
 ## The config file and stored values
 

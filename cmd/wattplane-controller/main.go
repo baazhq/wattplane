@@ -92,6 +92,7 @@ func run() (err error) {
 	srv := controller.New(supplyReader, invStore, controller.Config{
 		PollInterval: cfg.PollInterval,
 		StaleAfter:   cfg.SupplyStaleAfter,
+		SiteZone:     cfg.Site.location,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
 				stored = cfg.Inverters.Timeout

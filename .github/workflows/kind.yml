@@ -2,7 +2,8 @@
 # that every fake GPU reaches Postgres. Then makes the GPUs busy with the
 # demo workloads and checks that each one's draw follows its limit, and
 # switches the mock inverter to replaying a day and checks its clock, its
-# battery and the controller's readings of it.
+# battery and the controller's readings of it, and replays a night with the
+# battery paced until the morning.
 name: kind
 
 on:
@@ -16,10 +17,11 @@ permissions:
 jobs:
   kind:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       # ubuntu-latest has docker, kind, kubectl and helm installed.
       - run: hack/kind-up.sh
       - run: hack/demo/check-workloads.sh
       - run: hack/demo/check-replay.sh
+      - run: hack/demo/check-pacing.sh
