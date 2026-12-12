@@ -641,6 +641,7 @@ func TestRecordSupplyReadingRoundTrip(t *testing.T) {
 	// Newest first.
 	wantFailed := &inventoryv1.SupplyReading{
 		Id: failedID, ReadAt: timestamppb.New(h.clock.Now()), Error: "modbus: timeout",
+		RecordedAt: timestamppb.New(h.clock.Now()),
 	}
 	if got := resp.GetReadings()[0]; !proto.Equal(got, wantFailed) {
 		t.Errorf("failed reading = %v, want %v", got, wantFailed)
@@ -648,6 +649,8 @@ func TestRecordSupplyReadingRoundTrip(t *testing.T) {
 
 	wantGood := proto.Clone(good).(*inventoryv1.SupplyReading)
 	wantGood.Id = goodID
+	// Stored on the inventory manager's clock, which here is the read time.
+	wantGood.RecordedAt = good.GetReadAt()
 	// An inverter with no read time of its own gets the reading's.
 	wantGood.Inverters[1].ReadAt = timestamppb.New(_t0)
 	if got := resp.GetReadings()[1]; !proto.Equal(got, wantGood) {
@@ -1249,18 +1252,23 @@ func TestSupplyReadingKeepsSiteTimeAndBudget(t *testing.T) {
 
 	wantFailed := &inventoryv1.SupplyReading{
 		Id: failedID, ReadAt: timestamppb.New(h.clock.Now()), Error: "modbus: timeout", SiteTime: timestamppb.New(siteTime),
+		RecordedAt: timestamppb.New(h.clock.Now()),
 	}
 	if got := resp.GetReadings()[0]; !proto.Equal(got, wantFailed) {
 		t.Errorf("failed reading = %v, want %v", got, wantFailed)
 	}
 	wantEmpty := proto.Clone(empty).(*inventoryv1.SupplyReading)
 	wantEmpty.Id = emptyID
+	// Stored on the inventory manager's clock, which here is the read time.
+	wantEmpty.RecordedAt = empty.GetReadAt()
 	wantEmpty.Inverters[1].ReadAt = empty.GetReadAt()
 	if got := resp.GetReadings()[1]; !proto.Equal(got, wantEmpty) {
 		t.Errorf("reading of an empty battery = %v, want %v", got, wantEmpty)
 	}
 	wantPaced := proto.Clone(paced).(*inventoryv1.SupplyReading)
 	wantPaced.Id = pacedID
+	// Stored on the inventory manager's clock, which here is the read time.
+	wantPaced.RecordedAt = paced.GetReadAt()
 	wantPaced.Inverters[1].ReadAt = timestamppb.New(_t0)
 	if got := resp.GetReadings()[2]; !proto.Equal(got, wantPaced) {
 		t.Errorf("paced reading = %v, want %v", got, wantPaced)
@@ -1330,28 +1338,84 @@ func TestWorkloadClassIsStoredAndCopiedToDecisions(t *testing.T) {
 	}
 }
 
-// The history lists answer over the API. Nothing appends to them yet, so a
-// site's history is empty.
-func TestHistoryListsStartEmpty(t *testing.T) {
+// Every report appends to the history: one row for each GPU it has a sample
+// of, and one of the node's power when it carries a BMC reading.
+func TestReportSamplesAppendsToTheHistory(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
-	h.register(t, "c1", "node-1", "GPU-a")
-	h.report(t, &inventoryv1.ReportSamplesRequest{
-		Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a", PowerDrawMw: 100_000}},
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	h.recordDecisions(t, &inventoryv1.Decision{
+		Cluster: "c1", NodeName: "node-1", GpuUuid: "GPU-a", OldLimitMw: 350_000, NewLimitMw: 225_000, Reason: "supply_follow",
 	})
 
-	samples, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{Cluster: "c1", GpuUuid: "GPU-a", PageSize: 5})
+	// Three reports, a second apart. The first and the last carry a BMC
+	// reading; the second has none, and names a GPU the node does not have.
+	start := h.clock.Now()
+	for i := range 3 {
+		req := &inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1", SampledAt: timestamppb.New(h.clock.Now().Add(-50 * time.Millisecond)),
+			Samples: []*inventoryv1.GpuSample{
+				{
+					Uuid: "GPU-a", PowerDrawMw: 200_000 + int64(i), EnforcedLimitMw: 225_000, GpuTempC: 61, UtilizationPct: 100,
+					EnergyMj: math.MaxUint64, WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM,
+				},
+				{Uuid: "GPU-b", PowerDrawMw: 35_000, EnforcedLimitMw: 350_000},
+			},
+		}
+		if i != 1 {
+			req.NodePower = &inventoryv1.NodePower{
+				BasePowerMw: 250_000 + int64(i), TotalPowerMw: 900_000, ReadAt: timestamppb.New(h.clock.Now().Add(-time.Second)),
+			}
+		} else {
+			req.Samples = append(req.Samples, &inventoryv1.GpuSample{Uuid: "GPU-gone", PowerDrawMw: 1})
+		}
+		h.report(t, req)
+		h.clock.Advance(time.Second)
+	}
+
+	samples, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{PageSize: 100})
 	if err != nil {
 		t.Fatalf("list samples: %v", err)
 	}
-	if len(samples.GetSamples()) != 0 || samples.GetNextPageToken() != "" {
-		t.Errorf("samples = %v, want none and no next page", samples)
+	if len(samples.GetSamples()) != 6 {
+		t.Fatalf("got %d samples, want 6: three reports of two GPUs", len(samples.GetSamples()))
 	}
+	// Newest first: the last report's two samples, stamped with the
+	// inventory manager's clock at that report.
+	for _, sm := range samples.GetSamples()[:2] {
+		if !sm.GetRecordedAt().AsTime().Equal(start.Add(2*time.Second)) ||
+			!sm.GetSampledAt().AsTime().Equal(start.Add(2*time.Second-50*time.Millisecond)) {
+			t.Errorf("sample %v: recorded at %s, sampled at %s", sm.GetGpuUuid(), sm.GetRecordedAt().AsTime(), sm.GetSampledAt().AsTime())
+		}
+	}
+	a, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{GpuUuid: "GPU-a", PageSize: 100})
+	if err != nil {
+		t.Fatalf("list samples of GPU-a: %v", err)
+	}
+	if len(a.GetSamples()) != 3 {
+		t.Fatalf("got %d samples of GPU-a, want 3", len(a.GetSamples()))
+	}
+	want := &inventoryv1.GpuSampleRecord{
+		Id: a.GetSamples()[0].GetId(), Cluster: "c1", NodeName: "node-1", GpuUuid: "GPU-a",
+		SampledAt:   timestamppb.New(start.Add(2*time.Second - 50*time.Millisecond)),
+		RecordedAt:  timestamppb.New(start.Add(2 * time.Second)),
+		PowerDrawMw: 200_002, EnforcedLimitMw: 225_000, DesiredLimitMw: 225_000, GpuTempC: 61, UtilizationPct: 100,
+		EnergyMj: math.MaxUint64, WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM,
+	}
+	if !proto.Equal(a.GetSamples()[0], want) {
+		t.Errorf("newest sample of GPU-a:\n got %v\nwant %v", a.GetSamples()[0], want)
+	}
+
 	power, err := h.query.ListNodePower(ctx, &inventoryv1.ListNodePowerRequest{NodeName: "node-1"})
 	if err != nil {
 		t.Fatalf("list node power: %v", err)
 	}
-	if len(power.GetReadings()) != 0 || power.GetNextPageToken() != "" {
-		t.Errorf("node power = %v, want none and no next page", power)
+	if len(power.GetReadings()) != 2 {
+		t.Fatalf("got %d node power readings, want 2: the reports that carried one", len(power.GetReadings()))
+	}
+	newest := power.GetReadings()[0]
+	if newest.GetBasePowerMw() != 250_002 || newest.GetTotalPowerMw() != 900_000 ||
+		!newest.GetRecordedAt().AsTime().Equal(start.Add(2*time.Second)) || !newest.GetReadAt().AsTime().Equal(start.Add(time.Second)) {
+		t.Errorf("newest node power: %v", newest)
 	}
 }

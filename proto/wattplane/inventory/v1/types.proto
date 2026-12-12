@@ -291,6 +291,10 @@ message SupplyReading {
   // How the budget was set, as a short stable word: "supply",
   // "battery_paced" or "held". Empty if it was not said.
   string budget_rule = 17;
+  // When the inventory manager stored the reading, by its own clock: the
+  // clock the history of GPU samples and node power is stamped with too.
+  // Set by the inventory manager; ignored in RecordSupplyReading.
+  google.protobuf.Timestamp recorded_at = 18;
 }
 
 // Decision is one change of one GPU's power limit.

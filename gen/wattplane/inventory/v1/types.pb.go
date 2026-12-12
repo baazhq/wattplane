@@ -1540,7 +1540,11 @@ type SupplyReading struct {
 	BudgetMw *int64 `protobuf:"varint,16,opt,name=budget_mw,json=budgetMw,proto3,oneof" json:"budget_mw,omitempty"`
 	// How the budget was set, as a short stable word: "supply",
 	// "battery_paced" or "held". Empty if it was not said.
-	BudgetRule    string `protobuf:"bytes,17,opt,name=budget_rule,json=budgetRule,proto3" json:"budget_rule,omitempty"`
+	BudgetRule string `protobuf:"bytes,17,opt,name=budget_rule,json=budgetRule,proto3" json:"budget_rule,omitempty"`
+	// When the inventory manager stored the reading, by its own clock: the
+	// clock the history of GPU samples and node power is stamped with too.
+	// Set by the inventory manager; ignored in RecordSupplyReading.
+	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1692,6 +1696,13 @@ func (x *SupplyReading) GetBudgetRule() string {
 		return x.BudgetRule
 	}
 	return ""
+}
+
+func (x *SupplyReading) GetRecordedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RecordedAt
+	}
+	return nil
 }
 
 // Decision is one change of one GPU's power limit.
@@ -2437,7 +2448,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"capacityWh\x12\"\n" +
 	"\rmax_charge_mw\x18\v \x01(\x03R\vmaxChargeMw\x12(\n" +
 	"\x10max_discharge_mw\x18\f \x01(\x03R\x0emaxDischargeMw\x127\n" +
-	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xb8\x05\n" +
+	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xf5\x05\n" +
 	"\rSupplyReading\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x123\n" +
 	"\aread_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12\x14\n" +
@@ -2458,7 +2469,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x10battery_share_mw\x18\x0f \x01(\x03H\x01R\x0ebatteryShareMw\x88\x01\x01\x12 \n" +
 	"\tbudget_mw\x18\x10 \x01(\x03H\x02R\bbudgetMw\x88\x01\x01\x12\x1f\n" +
 	"\vbudget_rule\x18\x11 \x01(\tR\n" +
-	"budgetRuleB\f\n" +
+	"budgetRule\x12;\n" +
+	"\vrecorded_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"recordedAtB\f\n" +
 	"\n" +
 	"_usable_whB\x13\n" +
 	"\x11_battery_share_mwB\f\n" +
@@ -2644,27 +2657,28 @@ var file_wattplane_inventory_v1_types_proto_depIdxs = []int32{
 	24, // 25: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
 	16, // 26: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
 	24, // 27: wattplane.inventory.v1.SupplyReading.site_time:type_name -> google.protobuf.Timestamp
-	24, // 28: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
-	3,  // 29: wattplane.inventory.v1.Decision.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
-	24, // 30: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
-	5,  // 31: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
-	24, // 32: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
-	6,  // 33: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
-	24, // 34: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
-	25, // 35: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
-	25, // 36: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
-	25, // 37: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
-	4,  // 38: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
-	25, // 39: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
-	25, // 40: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
-	25, // 41: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
-	25, // 42: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
-	25, // 43: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	24, // 28: wattplane.inventory.v1.SupplyReading.recorded_at:type_name -> google.protobuf.Timestamp
+	24, // 29: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
+	3,  // 30: wattplane.inventory.v1.Decision.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	24, // 31: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
+	5,  // 32: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
+	24, // 33: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
+	6,  // 34: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
+	24, // 35: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
+	25, // 36: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
+	25, // 37: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
+	25, // 38: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
+	4,  // 39: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
+	25, // 40: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
+	25, // 41: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
+	25, // 42: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
+	25, // 43: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
+	25, // 44: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_types_proto_init() }

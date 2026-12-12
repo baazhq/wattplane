@@ -81,7 +81,7 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT id, read_at, error, available_now_mw, pv_mw, battery_mw, load_mw, rated_ac_mw,
 			max_discharge_mw, min_soc_pct, max_reserve_pct,
-			site_time, usable_wh, battery_share_mw, budget_mw, budget_rule
+			site_time, usable_wh, battery_share_mw, budget_mw, budget_rule, recorded_at
 		FROM supply_readings %s
 		ORDER BY read_at DESC, id DESC LIMIT $%d`, cond.where(), len(cond.args)), cond.args...)
 	if err != nil {
@@ -97,12 +97,14 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 			minSoc, maxReserve       *float64
 			siteTime                 *time.Time
 			rule                     *string
+			recordedAt               time.Time
 		)
 		if err := row.Scan(&r.Id, &readAt, &readErr, &avail, &pv, &battery, &load, &rated,
 			&maxDischarge, &minSoc, &maxReserve,
-			&siteTime, &r.UsableWh, &r.BatteryShareMw, &r.BudgetMw, &rule); err != nil {
+			&siteTime, &r.UsableWh, &r.BatteryShareMw, &r.BudgetMw, &rule, &recordedAt); err != nil {
 			return nil, err
 		}
+		r.RecordedAt = timestamppb.New(recordedAt)
 		if siteTime != nil {
 			r.SiteTime = timestamppb.New(*siteTime)
 		}

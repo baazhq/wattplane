@@ -227,10 +227,20 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 			if err != nil {
 				return fmt.Errorf("store power of node %s: %w", nodeName, err)
 			}
+			// The history: one row for every report that carries a BMC
+			// reading, stamped with the clock supply readings are.
+			_, err = tx.Exec(ctx, `
+				INSERT INTO node_power_samples (node_id, read_at, recorded_at, base_power_mw, total_power_mw, source)
+				VALUES ($1, $2, $3, $4, $5, $6)`,
+				nodeID, power.GetReadAt().AsTime(), now, power.GetBasePowerMw(), power.GetTotalPowerMw(),
+				int16(inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC))
+			if err != nil {
+				return fmt.Errorf("store power history of node %s: %w", nodeName, err)
+			}
 		}
 
 		if len(samples) > 0 {
-			unknown, err := storeSamples(ctx, tx, nodeID, sampledAt, samples)
+			unknown, err := storeSamples(ctx, tx, nodeID, sampledAt, now, samples)
 			if err != nil {
 				return fmt.Errorf("store samples of node %s: %w", nodeName, err)
 			}
@@ -270,9 +280,11 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 	return res, err
 }
 
-// storeSamples writes all of a node's samples in one statement and returns
-// the UUIDs that matched no present GPU of the node.
-func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.Time, samples []*inventoryv1.GpuSample) ([]string, error) {
+// storeSamples writes all of a node's samples in one statement: each
+// becomes its GPU's latest sample and a row of the history, gpu_samples,
+// stamped now. It returns the UUIDs that matched no present GPU of the
+// node; those are stored nowhere.
+func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now time.Time, samples []*inventoryv1.GpuSample) ([]string, error) {
 	n := len(samples)
 	var (
 		uuids    = make([]string, n)
@@ -302,6 +314,7 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.T
 	}
 
 	rows, err := tx.Query(ctx, `
+		WITH latest AS (
 		UPDATE gpus g SET
 			sampled_at        = $2,
 			power_draw_mw     = s.power,
@@ -317,8 +330,17 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.T
 				$8::double precision[], $9::text[], $10::smallint[], $11::text[], $12::text[])
 			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy, class, namespace, pod)
 		WHERE g.uuid = s.uuid AND g.node_id = $1 AND g.removed_at IS NULL
-		RETURNING g.uuid`,
-		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod)
+		RETURNING g.uuid, g.power_draw_mw, g.enforced_limit_mw, g.desired_limit_mw, g.gpu_temp_c,
+			g.utilization_pct, g.energy_mj, g.workload_class
+		), history AS (
+		INSERT INTO gpu_samples (gpu_uuid, node_id, sampled_at, recorded_at, power_draw_mw, enforced_limit_mw,
+			desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj, workload_class)
+		SELECT uuid, $1, $2, $13, power_draw_mw, enforced_limit_mw, desired_limit_mw, gpu_temp_c,
+			utilization_pct, energy_mj, workload_class
+		FROM latest
+		)
+		SELECT uuid FROM latest`,
+		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod, now)
 	if err != nil {
 		return nil, err
 	}

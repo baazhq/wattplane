@@ -168,6 +168,19 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
 
 With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers and about 190 W for each GPU, all night. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic, and `hack/demo/check-pacing.sh` replays the night and checks it. Remove the time with `$CTL set controller.battery_until=`.
 
+### Export the run and report on it
+
+Every report of a node agent is kept: the GPU samples in `gpu_samples`, the BMC readings in `node_power_samples`. With the supply readings and the decisions that is the whole run, and `wattplane-ctl` writes it to files and works out its numbers. The files are written where `wattplane-ctl` runs, here in the inventory manager's pod:
+
+```sh
+$CTL export -from 2026-05-01T09:00:00Z -label my-run -sim-url http://wattplane-sim.wattplane:8020 -out /tmp/my-run   # -from: when you started the replay
+$CTL report /tmp/my-run
+$CTL report -html /tmp/report.html /tmp/my-run
+kubectl --context kind-wattplane -n wattplane cp "$($K get pod -l app=wattplane-inventory-manager -o name | cut -d/ -f2):/tmp/report.html" report.html
+```
+
+The report gives the site hours covered, the dark time, the GPU energy delivered, the lowest charge, the number of limit changes and the readings over budget. The HTML file has the same numbers and charts over the site's day, and loads nothing from the network. [report.md](report.md) says how each number is worked out.
+
 Put the scenarios back with:
 
 ```sh

@@ -138,7 +138,7 @@ A tick whose read failed has `error` set and every number NULL.
 |---|---|---|---|
 | `id` | bigint | The row's number. `decisions` and `inverter_readings` point at it | Postgres |
 | `read_at` | timestamptz | When the controller read the inverters | Site controller's clock |
-| `recorded_at` | timestamptz | When the row was stored | Postgres clock |
+| `recorded_at` | timestamptz | When the row was stored. `gpu_samples` and `node_power_samples` are stamped by the same clock, and a report joins them to the readings on it | The inventory manager's clock |
 | `error` | text | Why the read failed. NULL for a good reading | Site controller |
 | `available_now_mw` | bigint, mW | The most power the site can supply right now: per inverter, solar power plus what the battery may discharge (nothing once it is down to its reserve), capped at the inverter's AC rating; then summed. This is the number limits are decided from | Worked out by the site controller from the inverter readings |
 | `pv_mw` | bigint, mW | Solar power being produced, all inverters | Inverter |
@@ -200,7 +200,7 @@ The audit record: one row for every change of one GPU's wanted limit, with why. 
 
 ## `gpu_samples`
 
-The history of GPU samples: one row per GPU per report of its node, where `gpus` keeps only the latest. Rows are only inserted. Read through `ListSamples`, newest first by `recorded_at`. Nothing writes it yet: `ReportSamples` will append to it.
+The history of GPU samples: one row per GPU per report of its node, where `gpus` keeps only the latest. Rows are only inserted. Read through `ListSamples`, newest first by `recorded_at`. Every `ReportSamples` call appends its samples. A sample of a GPU the node does not have is not stored.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
@@ -208,7 +208,7 @@ The history of GPU samples: one row per GPU per report of its node, where `gpus`
 | `gpu_uuid` | text | The GPU: `gpus.uuid` | The agent |
 | `node_id` | bigint | The node the GPU was on: `nodes.id` | The report |
 | `sampled_at` | timestamptz | When the agent took the sample, by the node's clock | The agent |
-| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `gpu_uuid` | Postgres clock |
+| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `gpu_uuid`. The same clock as `supply_readings.recorded_at`, so the two tables join on it: a sample happened at the `site_time` of the supply reading stored nearest to it | The inventory manager's clock |
 | `power_draw_mw` | bigint, mW | What the GPU drew | As `gpus.power_draw_mw` |
 | `enforced_limit_mw` | bigint, mW | The power limit the GPU was enforcing | As `gpus.enforced_limit_mw` |
 | `desired_limit_mw` | bigint, mW | The limit wanted for the GPU at that moment. NULL if none had been decided | `gpus.desired_limit_mw` at that moment |
@@ -219,14 +219,14 @@ The history of GPU samples: one row per GPU per report of its node, where `gpus`
 
 ## `node_power_samples`
 
-The history of node power: one row per BMC reading a report carried, where `nodes` keeps only the latest. Rows are only inserted. Read through `ListNodePower`, newest first by `recorded_at`. Nothing writes it yet: `ReportSamples` will append to it.
+The history of node power: one row per BMC reading a report carried, where `nodes` keeps only the latest. Rows are only inserted. Read through `ListNodePower`, newest first by `recorded_at`. Every `ReportSamples` call that carries a BMC reading appends it, also when the agent has no newer reading than the one it sent before.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `id` | bigint | The row's number | Postgres |
 | `node_id` | bigint | The node: `nodes.id` | The report |
 | `read_at` | timestamptz | When the agent read the BMC, by the node's clock | The agent |
-| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `node_id` | Postgres clock |
+| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `node_id`. The same clock as `supply_readings.recorded_at` | The inventory manager's clock |
 | `base_power_mw` | bigint, mW | The power of everything on the node that is not a GPU | As `nodes.base_power_mw` |
 | `total_power_mw` | bigint, mW | The power of the whole server as its BMC reported it | BMC |
 | `source` | smallint | Where `base_power_mw` is from, as `nodes.base_power_source` | The agent |

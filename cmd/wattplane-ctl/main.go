@@ -1,5 +1,6 @@
 // Command wattplane-ctl shows and changes the settings stored in the
-// inventory manager, and switches the scenario of the mock inverter.
+// inventory manager, switches the scenario of the mock inverter, and
+// exports a run and reports on it.
 //
 //	wattplane-ctl settings                       list every setting
 //	wattplane-ctl set gpu.safe_limit=150         store a value
@@ -7,6 +8,10 @@
 //	wattplane-ctl set gpu.safe_limit=            remove the stored value
 //	wattplane-ctl scenario                       show the mock inverter's scenarios
 //	wattplane-ctl scenario at_reserve            switch the mock inverter to one
+//	wattplane-ctl export -from T -label NAME -out DIR [-to T] [-sim-url URL]
+//	                                             write a run's history as CSV files
+//	wattplane-ctl report DIR                     print the numbers of an exported run
+//	wattplane-ctl report -html FILE DIR...       write one HTML file about some runs
 //
 // A change to a setting reaches the node agents and the site controller
 // with their next call to the inventory manager. Nothing is restarted.
@@ -65,13 +70,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	simURL := fs.String("sim", envOr(_simEnv, "http://localhost:8020"),
 		"URL of the mock inverter's HTTP control (default: $"+_simEnv+", then http://localhost:8020)")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | scenario [ID]")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
+	// An export reads a whole run and takes its own, longer, time.
+	whole := ctx
 	ctx, cancel := context.WithTimeout(ctx, _timeout)
 	defer cancel()
 
@@ -111,11 +118,15 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("scenario takes at most one scenario ID")
 		}
 		return scenario(ctx, out, *simURL, fs.Arg(1))
+	case "export":
+		return export(whole, out, *inventoryAddr, rest[1:])
+	case "report":
+		return reportRuns(out, rest[1:])
 	case "":
 		fs.Usage()
 		return errors.New("no command")
 	default:
-		return fmt.Errorf("unknown command %q: want settings, set or scenario", cmd)
+		return fmt.Errorf("unknown command %q: want settings, set, scenario, export or report", cmd)
 	}
 }
 

@@ -1,0 +1,270 @@
+package report
+
+import (
+	"encoding/json"
+	"math"
+	"sort"
+	"time"
+)
+
+// ClassUnspecified is the class of a sample whose agent reported none.
+const ClassUnspecified = "unspecified"
+
+// Summary is the numbers of one run.
+type Summary struct {
+	Label string
+	// Readings is the number of good supply readings.
+	Readings int
+	// SiteStart and SiteEnd are the site time of the first and the last
+	// good reading.
+	SiteStart, SiteEnd time.Time
+	// SiteHours is the site time the readings cover.
+	SiteHours float64
+	// DarkHours is the site time during which the inverters reported the
+	// battery empty and no output.
+	DarkHours float64
+	// GPUEnergyKWh is what the GPUs drew, over site time, counting
+	// nothing while dark. EnergyByClassKWh splits it by workload class.
+	GPUEnergyKWh     float64
+	EnergyByClassKWh map[string]float64
+	// LowestChargePct is the lowest charge of any reading, and
+	// LowestChargeAt the site time of the first reading that had it.
+	LowestChargePct float64
+	LowestChargeAt  time.Time
+	// LimitChanges is the number of times a GPU's limit was changed.
+	LimitChanges int
+	// BudgetReadings is the number of readings that have a budget, and
+	// OverBudget how many of them had base power plus the sum of the
+	// GPUs' limits above it.
+	BudgetReadings int
+	OverBudget     int
+}
+
+// point is one good supply reading on the run's two clocks.
+type point struct {
+	r    *Reading
+	site time.Time
+	dark bool
+}
+
+// timeline is the run's good readings in the order they were stored. It
+// turns real time into site time: rows of other tables are joined to the
+// reading stored nearest to them, on recorded_at, the clock they share.
+type timeline []point
+
+func newTimeline(run *Run) timeline {
+	tl := make(timeline, 0, len(run.Readings))
+	for i := range run.Readings {
+		r := &run.Readings[i]
+		if r.Error != "" {
+			continue
+		}
+		site := r.SiteTime
+		if site.IsZero() {
+			// An inverter with no clock: the site's time is real time.
+			site = r.ReadAt
+		}
+		tl = append(tl, point{r: r, site: site, dark: isDark(r)})
+	}
+	sort.SliceStable(tl, func(i, j int) bool {
+		if !tl[i].r.RecordedAt.Equal(tl[j].r.RecordedAt) {
+			return tl[i].r.RecordedAt.Before(tl[j].r.RecordedAt)
+		}
+		return tl[i].r.ID < tl[j].r.ID
+	})
+	return tl
+}
+
+// isDark reports whether every inverter said its battery was empty and the
+// site put out nothing.
+func isDark(r *Reading) bool {
+	if len(r.BatteryStates) == 0 || r.LoadMW != 0 {
+		return false
+	}
+	for _, s := range r.BatteryStates {
+		if s != BatteryEmpty {
+			return false
+		}
+	}
+	return true
+}
+
+// Zone returns the time zone the simulator's site keeps its clock in, from
+// the site time in its /state, or UTC if there is none.
+func (m Meta) Zone() *time.Location {
+	var state struct {
+		SiteTime time.Time `json:"site_time"`
+	}
+	if len(m.Sim) == 0 || json.Unmarshal(m.Sim, &state) != nil || state.SiteTime.IsZero() {
+		return time.UTC
+	}
+	return state.SiteTime.Location()
+}
+
+// Summarize works out the numbers of a run.
+func Summarize(run *Run) Summary {
+	s := Summary{Label: run.Meta.Label, EnergyByClassKWh: map[string]float64{}}
+	tl := newTimeline(run)
+	s.Readings = len(tl)
+	for _, d := range run.Decisions {
+		if d.NewLimitMW != d.OldLimitMW {
+			s.LimitChanges++
+		}
+	}
+	if len(tl) == 0 {
+		return s
+	}
+
+	s.SiteStart, s.SiteEnd = tl[0].site, tl[len(tl)-1].site
+	s.SiteHours = s.SiteEnd.Sub(s.SiteStart).Hours()
+	s.LowestChargePct = math.Inf(1)
+	for i, p := range tl {
+		// A reading stands until the next one.
+		if p.dark && i+1 < len(tl) {
+			s.DarkHours += tl[i+1].site.Sub(p.site).Hours()
+		}
+		if p.r.MinSoCPct < s.LowestChargePct {
+			s.LowestChargePct, s.LowestChargeAt = p.r.MinSoCPct, p.site
+		}
+	}
+
+	gpus := samplesByGPU(run)
+	for i := 0; i+1 < len(tl); i++ {
+		if tl[i].dark {
+			continue
+		}
+		// A reading stands until the next one, and so does what each GPU
+		// drew when it was taken.
+		hours := tl[i+1].site.Sub(tl[i].site).Hours()
+		for _, samples := range gpus {
+			sm := sampleAt(samples, tl[i].r.RecordedAt)
+			if sm == nil {
+				continue
+			}
+			kwh := float64(sm.PowerDrawMW) / 1e6 * hours
+			s.GPUEnergyKWh += kwh
+			s.EnergyByClassKWh[classOf(sm.Class)] += kwh
+		}
+	}
+
+	s.BudgetReadings, s.OverBudget = overBudget(run, tl)
+	return s
+}
+
+func classOf(class string) string {
+	if class == "" {
+		return ClassUnspecified
+	}
+	return class
+}
+
+// _sampleMaxAge is how far in real time a GPU's sample may be from a
+// reading and still say what the GPU drew then. A GPU whose agent stopped
+// reporting is not counted on.
+const _sampleMaxAge = 30 * time.Second
+
+// sampleAt returns the sample stored nearest to t, the earlier one of two
+// equally near, or nil if none is within _sampleMaxAge. samples are in the
+// order they were stored.
+func sampleAt(samples []*Sample, t time.Time) *Sample {
+	if len(samples) == 0 {
+		return nil
+	}
+	i := sort.Search(len(samples), func(i int) bool { return !samples[i].RecordedAt.Before(t) })
+	switch {
+	case i == len(samples):
+		i--
+	case i > 0 && samples[i].RecordedAt.Sub(t) >= t.Sub(samples[i-1].RecordedAt):
+		i--
+	}
+	if d := samples[i].RecordedAt.Sub(t); d > _sampleMaxAge || d < -_sampleMaxAge {
+		return nil
+	}
+	return samples[i]
+}
+
+// samplesByGPU returns each GPU's samples in the order they were stored.
+func samplesByGPU(run *Run) map[string][]*Sample {
+	out := make(map[string][]*Sample)
+	for i := range run.Samples {
+		sm := &run.Samples[i]
+		out[sm.GPU] = append(out[sm.GPU], sm)
+	}
+	for _, samples := range out {
+		sort.SliceStable(samples, func(i, j int) bool {
+			if !samples[i].RecordedAt.Equal(samples[j].RecordedAt) {
+				return samples[i].RecordedAt.Before(samples[j].RecordedAt)
+			}
+			return samples[i].ID < samples[j].ID
+		})
+	}
+	return out
+}
+
+// overBudget counts the readings that have a budget, and those of them
+// where the nodes' base power plus the sum of the limits wanted for the
+// GPUs, once the decisions made on the reading are counted, was above the
+// budget.
+func overBudget(run *Run, tl timeline) (withBudget, over int) {
+	// The limit each GPU starts the run with: what its first decision
+	// changed it from, or with no decision what its first sample says.
+	limits := make(map[string]int64)
+	decisions := make([]*Decision, len(run.Decisions))
+	for i := range run.Decisions {
+		decisions[i] = &run.Decisions[i]
+	}
+	sort.SliceStable(decisions, func(i, j int) bool { return decisions[i].ID < decisions[j].ID })
+	for _, d := range decisions {
+		if _, ok := limits[d.GPU]; !ok {
+			limits[d.GPU] = d.OldLimitMW
+		}
+	}
+	for gpu, samples := range samplesByGPU(run) {
+		if _, ok := limits[gpu]; ok || len(samples) == 0 {
+			continue
+		}
+		limits[gpu] = samples[0].DesiredLimitMW
+		if limits[gpu] == 0 {
+			limits[gpu] = samples[0].EnforcedLimitMW
+		}
+	}
+
+	power := make([]*NodePower, len(run.NodePower))
+	for i := range run.NodePower {
+		power[i] = &run.NodePower[i]
+	}
+	sort.SliceStable(power, func(i, j int) bool { return power[i].RecordedAt.Before(power[j].RecordedAt) })
+	// Each node's base power: its first reading until a later one is
+	// stored.
+	base := make(map[string]int64)
+	for _, p := range power {
+		if _, ok := base[p.Cluster+"/"+p.Node]; !ok {
+			base[p.Cluster+"/"+p.Node] = p.BasePowerMW
+		}
+	}
+
+	var nextDecision, nextPower int
+	for _, p := range tl {
+		for ; nextDecision < len(decisions) && decisions[nextDecision].ReadingID <= p.r.ID; nextDecision++ {
+			limits[decisions[nextDecision].GPU] = decisions[nextDecision].NewLimitMW
+		}
+		for ; nextPower < len(power) && !power[nextPower].RecordedAt.After(p.r.RecordedAt); nextPower++ {
+			base[power[nextPower].Cluster+"/"+power[nextPower].Node] = power[nextPower].BasePowerMW
+		}
+		if p.r.BudgetMW == nil {
+			continue
+		}
+		withBudget++
+		var total int64
+		for _, mw := range base {
+			total += mw
+		}
+		for _, mw := range limits {
+			total += mw
+		}
+		if total > *p.r.BudgetMW {
+			over++
+		}
+	}
+	return withBudget, over
+}

@@ -7,7 +7,9 @@
 #   2. all night the GPUs stay above 100 W, their lowest limit;
 #   3. the charge at 07:30 is above the reserve;
 #   4. the budget the controller worked out is stored with every reading of
-#      the night, and the night's decisions carry the reason battery_paced.
+#      the night, and the night's decisions carry the reason battery_paced;
+#   5. wattplane-ctl exports the run with its GPU samples and node power,
+#      its report shows no dark time, and the HTML report is written.
 #
 # The replay starts at 14:00 and 07:30 is 17.5 site hours on: a little over
 # 7 minutes at speed 144. Then it removes the setting and puts the
@@ -154,6 +156,25 @@ read -r paced unpaced wrong < <("${PSQL[@]}" -AtF' ' -c "SELECT count(*) FILTER 
 [[ "${paced}" -ge 100 && "${unpaced}" == 0 && "${wrong}" == 0 ]] \
   || fail "${paced} readings of the night are battery_paced, ${unpaced} are not, ${wrong} have a budget that is not PV plus the share"
 echo "check-pacing: OK: ${paced} readings of the night, each with usable_wh, battery_share_mw, budget_mw and the rule battery_paced"
+
+# 5. The run's history, exported and reported on. The files are written in
+# the inventory manager's pod, where wattplane-ctl is.
+echo "== Check: the run is exported and reported on"
+CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
+from=$("${PSQL[@]}" -Atc "SELECT to_char('${since}'::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')")
+exported=$("${CTL[@]}" export -from "${from}" -label paced-night \
+  -sim-url http://wattplane-sim.wattplane:8020 -out /tmp/wattplane-export/paced-night) || fail "wattplane-ctl export failed"
+echo "${exported}"
+read -r samples power < <(sed -n 's/.* \([0-9]*\) GPU samples, \([0-9]*\) node power readings.*/\1 \2/p' <<<"${exported}")
+[[ "${samples:-0}" -ge 800 && "${power:-0}" -ge 20 ]] \
+  || fail "the export has ${samples:-no} GPU samples and ${power:-no} node power readings; every report should append both"
+numbers=$("${CTL[@]}" report /tmp/wattplane-export/paced-night) || fail "wattplane-ctl report failed"
+echo "${numbers}"
+grep -Eq '^dark time, site hours +0\.00$' <<<"${numbers}" || fail "the report shows dark time"
+grep -Eq '^site hours covered +1[7-9]\.' <<<"${numbers}" || fail "the report does not cover the 17.5 site hours of the run"
+"${CTL[@]}" report -html /tmp/wattplane-export/report.html /tmp/wattplane-export/paced-night \
+  || fail "wattplane-ctl report -html failed"
+echo "check-pacing: OK: ${samples} GPU samples and ${power} node power readings exported; the report shows no dark time"
 
 restore
 echo "check-pacing: OK: paced until ${UNTIL}, the battery carried the GPUs through the night; the setting is removed and the scenarios are back"
