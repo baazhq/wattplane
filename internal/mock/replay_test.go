@@ -281,6 +281,10 @@ func TestReplayRegistersFollowTheState(t *testing.T) {
 			t.Errorf("input %d Tms = %d, want %d: 14:00 on the trace's clock", i+1, v, midnight+14*3600)
 		}
 	}
+	// The site driver reads that as the site's time.
+	if want := time.Date(2000, 3, 20, 4, 0, 0, 0, time.UTC); !got.SiteTime.Equal(want) {
+		t.Errorf("SiteTime = %s, want %s: 14:00 at UTC+10", got.SiteTime, want)
+	}
 	sfBefore := dev.Model(160).Point("DCW_SF").Raw
 
 	// 14:00 to 15:00: 8,553 W of sun, 3,300 W of load. The battery has room
@@ -303,6 +307,9 @@ func TestReplayRegistersFollowTheState(t *testing.T) {
 		if v != midnight+15*3600 {
 			t.Errorf("input %d Tms = %d, want %d: 15:00", i+1, v, midnight+15*3600)
 		}
+	}
+	if want := time.Date(2000, 3, 20, 5, 0, 0, 0, time.UTC); !got.SiteTime.Equal(want) {
+		t.Errorf("SiteTime = %s, want %s: an hour on", got.SiteTime, want)
 	}
 
 	// 15:00 to 16:00: no sun. The battery carries the load.

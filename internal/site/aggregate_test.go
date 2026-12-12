@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 type stubReader struct {
@@ -61,5 +62,26 @@ func TestMultiReaderErrors(t *testing.T) {
 	}
 	if _, err := mr.ReadAll(context.Background()); err == nil {
 		t.Fatal("expected error when inverter read fails")
+	}
+}
+
+func TestSupplySiteTimeIsTheFirstInvertersThatGaveOne(t *testing.T) {
+	at := time.Date(2000, 3, 20, 4, 0, 0, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		readings []Reading
+		want     time.Time
+	}{
+		"none gave a time":  {[]Reading{{}, {}}, time.Time{}},
+		"the first did":     {[]Reading{{SiteTime: at}, {SiteTime: at.Add(time.Hour)}}, at},
+		"only the second":   {[]Reading{{}, {SiteTime: at}}, at},
+		"a single inverter": {[]Reading{{SiteTime: at}}, at},
+	} {
+		sup, err := AggregateReadings(tt.readings)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !sup.SiteTime.Equal(tt.want) {
+			t.Errorf("%s: SiteTime = %s, want %s", name, sup.SiteTime, tt.want)
+		}
 	}
 }

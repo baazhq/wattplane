@@ -141,7 +141,19 @@ state() { kubectl --context kind-wattplane get --raw /api/v1/namespaces/wattplan
 state; sleep 10; state
 ```
 
-The run starts at 14:00 on a made-up day with a full battery. `site_time` moves 24 minutes every 10 seconds. Around 17:00 the sun no longer covers the busy GPUs and `charge_pct` starts to fall. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what is simulated, and `hack/demo/check-replay.sh` checks it. Put the scenarios back with:
+The run starts at 14:00 on a made-up day with a full battery. `site_time` moves 24 minutes every 10 seconds. Around 17:00 the sun no longer covers the busy GPUs and `charge_pct` starts to fall. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what is simulated, and `hack/demo/check-replay.sh` checks it.
+
+A replayed day has two clocks: real time, and the time of day at the site. The site controller reads the second from the inverter (SunSpec model 160 `Tms` of input 1) and stores it as `site_time` beside the real `read_at`, on the supply reading and on each inverter's. Its config names the site's time zone, `site.time_zone: Australia/Brisbane`, the clock of the replayed day:
+
+```sh
+$K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
+  "SELECT id, read_at, site_time AT TIME ZONE 'Australia/Brisbane' AS at_the_site, min_soc_pct
+   FROM supply_readings ORDER BY id DESC LIMIT 5"
+```
+
+`at_the_site` moves 144 seconds for each second of `read_at`. With the scenarios the inverter reports no time and `site_time` is NULL.
+
+Put the scenarios back with:
 
 ```sh
 kubectl --context kind-wattplane apply -f deploy/kind/wattplane.yaml

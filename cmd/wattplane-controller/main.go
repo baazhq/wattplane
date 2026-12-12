@@ -21,6 +21,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	_ "time/tzdata" // the time zone database, for site.time_zone: the image has none
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -123,7 +124,7 @@ func run() (err error) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		log.Printf("wattplane-controller listening on %s (inverters=%s unit=%d inventory=%s)", cfg.Listen, strings.Join(cfg.Inverters.Addresses, ","), cfg.Inverters.Unit, cfg.Inventory)
+		log.Printf("wattplane-controller listening on %s (inverters=%s unit=%d inventory=%s site time zone=%s)", cfg.Listen, strings.Join(cfg.Inverters.Addresses, ","), cfg.Inverters.Unit, cfg.Inventory, cfg.Site.location)
 		if err := httpSrv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 			httpErr <- err
 		}

@@ -42,6 +42,9 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 		reading.MaxDischargeMw = supply.MaxDischargeMW
 		reading.MinSocPct = finite(supply.MinSoCPct)
 		reading.MaxReservePct = finite(supply.MaxReservePct)
+		if !supply.SiteTime.IsZero() {
+			reading.SiteTime = timestamppb.New(supply.SiteTime)
+		}
 		for i, r := range supply.Inverters {
 			inv := &inventoryv1.InverterReading{
 				Inverter:       c.inverterName(i),
@@ -58,6 +61,9 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 			}
 			if !r.Time.IsZero() {
 				inv.ReadAt = timestamppb.New(r.Time)
+			}
+			if !r.SiteTime.IsZero() {
+				inv.SiteTime = timestamppb.New(r.SiteTime)
 			}
 			reading.Inverters = append(reading.Inverters, inv)
 		}

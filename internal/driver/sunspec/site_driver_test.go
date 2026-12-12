@@ -57,6 +57,9 @@ func TestSiteReaderScenarios(t *testing.T) {
 			if got.Time.IsZero() {
 				t.Error("Time is zero, want the time of the read")
 			}
+			if !got.SiteTime.IsZero() {
+				t.Errorf("SiteTime = %s, want none: the scenarios' inverter reports no time", got.SiteTime)
+			}
 			for _, ps := range sc.Points {
 				if ps.Model == 124 && ps.Point == "ChaSt" {
 					if want := site.BatteryState(*ps.Raw); got.BatteryState != want {

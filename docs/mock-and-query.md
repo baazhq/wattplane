@@ -62,7 +62,9 @@ Each scale factor is picked once, when the replay starts, to keep the most decim
 |---|---|
 | `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, and the trace's `#` fields under `trace` |
 
-On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge and the controller's readings, and switches back.
+On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge, the controller's readings and the `site_time` it stores, and switches back.
+
+The scenarios do not implement `Tms`, so with them the site controller stores no `site_time`.
 
 ## wattplane-query
 

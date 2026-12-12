@@ -58,6 +58,8 @@ inverters:
     - localhost:5020
   unit: 1
   timeout: 3s
+site:
+  time_zone: UTC
 poll_interval: 2s
 supply_stale_after: 15s
 margin_watts: 0
@@ -72,6 +74,7 @@ raise_cooldown: 2s
 | `inverters.addresses` | `[localhost:5020]` | Modbus TCP addresses of the SunSpec inverters. At least one | `-addrs`, comma-separated | no |
 | `inverters.unit` | `1` | Modbus unit ID, 0 to 247 | `-unit` | no |
 | `inverters.timeout` | `3s` | How long to wait for one inverter request | `-timeout` | `controller.inverter_timeout` |
+| `site.time_zone` | `UTC` | The time zone the site keeps its clock in, as an IANA name such as `Australia/Brisbane`. An offset such as `+10:00` is not accepted. The program carries its own copy of the time zone database | `-site-time-zone` | no |
 | `poll_interval` | `2s` | How often to read the inverters and decide limits | `-poll-interval` | `controller.poll_interval` |
 | `supply_stale_after` | `15s` | How long after the last good reading the supply counts as stale | `-stale-after` | `controller.supply_stale_after` |
 | `margin_watts` | `0` | Watts held back from the supply before it is shared among the GPUs | `-margin-w` | `controller.margin` |

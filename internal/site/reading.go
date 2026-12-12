@@ -52,7 +52,12 @@ type Reader interface {
 // BatteryW is positive when discharging and negative when charging.
 type Reading struct {
 	// Time is when the reading was taken. Zero if the reader did not stamp it.
-	Time          time.Time    `json:"time"`
+	Time time.Time `json:"time"`
+	// SiteTime is the time on the inverter's own clock when the reading
+	// was taken: the time of day at the site. Zero if the inverter gave no
+	// time. When a day is replayed faster than real time, this clock moves
+	// through the day while Time stays on real time.
+	SiteTime      time.Time    `json:"site_time,omitzero"`
 	BatteryState  BatteryState `json:"battery_state"`
 	PVW           float64      `json:"pv_w"`
 	BatteryW      float64      `json:"battery_w"`

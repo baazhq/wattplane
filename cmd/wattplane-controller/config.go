@@ -19,6 +19,7 @@ type config struct {
 	// Listen is the HTTP listen address for /healthz and /status.
 	Listen    string         `yaml:"listen"`
 	Inverters inverterConfig `yaml:"inverters"`
+	Site      siteConfig     `yaml:"site"`
 	// The five below are what the controller.* settings of the same
 	// meaning start with.
 	PollInterval     time.Duration `yaml:"poll_interval"`
@@ -26,6 +27,15 @@ type config struct {
 	MarginWatts      float64       `yaml:"margin_watts"`
 	MinRaiseWatts    float64       `yaml:"min_raise_watts"`
 	RaiseCooldown    time.Duration `yaml:"raise_cooldown"`
+}
+
+type siteConfig struct {
+	// TimeZone is the IANA name of the time zone the site keeps its clock
+	// in, such as "Australia/Brisbane". A time of day in a setting is a
+	// time on this clock.
+	TimeZone string `yaml:"time_zone"`
+	// location is TimeZone, loaded.
+	location *time.Location
 }
 
 type inverterConfig struct {
@@ -43,6 +53,7 @@ func defaults() config {
 		Inventory:        "localhost:9090",
 		Listen:           ":8080",
 		Inverters:        inverterConfig{Addresses: []string{"localhost:5020"}, Unit: 1, Timeout: 3 * time.Second},
+		Site:             siteConfig{TimeZone: "UTC", location: time.UTC},
 		PollInterval:     2 * time.Second,
 		SupplyStaleAfter: 15 * time.Second,
 		MinRaiseWatts:    5,
@@ -64,6 +75,7 @@ func loadConfig(args []string) (config, error) {
 	fs.UintVar(&f.Inverters.Unit, "unit", def.Inverters.Unit, "Modbus unit ID")
 	fs.DurationVar(&f.Inverters.Timeout, "timeout", def.Inverters.Timeout, "Modbus request timeout")
 	fs.StringVar(&f.Inventory, "inventory", def.Inventory, "address of the inventory manager's gRPC API")
+	fs.StringVar(&f.Site.TimeZone, "site-time-zone", def.Site.TimeZone, "IANA name of the time zone the site keeps its clock in")
 	fs.StringVar(&f.Listen, "listen", def.Listen, "HTTP listen address for /healthz and /status")
 	fs.DurationVar(&f.PollInterval, "poll-interval", def.PollInterval, "supply poll and decision loop interval")
 	fs.DurationVar(&f.SupplyStaleAfter, "stale-after", def.SupplyStaleAfter, "mark supply stale after this duration without fresh readings")
@@ -99,6 +111,8 @@ func loadConfig(args []string) (config, error) {
 			cfg.Inventory = f.Inventory
 		case "listen":
 			cfg.Listen = f.Listen
+		case "site-time-zone":
+			cfg.Site.TimeZone = f.Site.TimeZone
 		case "poll-interval":
 			cfg.PollInterval = f.PollInterval
 		case "stale-after":
@@ -138,5 +152,24 @@ func loadConfig(args []string) (config, error) {
 	case cfg.MinRaiseWatts < 0:
 		return config{}, fmt.Errorf("min_raise_watts %v: must not be negative", cfg.MinRaiseWatts)
 	}
+	loc, err := loadTimeZone(cfg.Site.TimeZone)
+	if err != nil {
+		return config{}, fmt.Errorf("site.time_zone %q: %w", cfg.Site.TimeZone, err)
+	}
+	cfg.Site.location = loc
 	return cfg, nil
+}
+
+// loadTimeZone loads an IANA time zone by its name, from the copy of the
+// time zone database built into the program when the machine has none.
+// "Local" is not a name: it would mean whatever zone the machine is set to.
+func loadTimeZone(name string) (*time.Location, error) {
+	if name == "" || name == "Local" {
+		return nil, errors.New("want an IANA time zone name such as UTC or Australia/Brisbane")
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, errors.New("not an IANA time zone name this program knows")
+	}
+	return loc, nil
 }

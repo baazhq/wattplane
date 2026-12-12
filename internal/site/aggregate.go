@@ -5,20 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"time"
 )
 
 // Supply is the aggregated site-level power state across 1..n inverters,
 // expressed in milliwatts (mW) for decision math alongside SoC/reserve percentages.
 type Supply struct {
-	AvailableNowMW int64     `json:"available_now_mw"`
-	PVMW           int64     `json:"pv_mw"`
-	BatteryMW      int64     `json:"battery_mw"`
-	LoadMW         int64     `json:"load_mw"`
-	RatedACMW      int64     `json:"rated_ac_mw"`
-	MaxDischargeMW int64     `json:"max_discharge_mw"`
-	MinSoCPct      float64   `json:"min_soc_pct"`
-	MaxReservePct  float64   `json:"max_reserve_pct"`
-	Inverters      []Reading `json:"inverters"`
+	AvailableNowMW int64   `json:"available_now_mw"`
+	PVMW           int64   `json:"pv_mw"`
+	BatteryMW      int64   `json:"battery_mw"`
+	LoadMW         int64   `json:"load_mw"`
+	RatedACMW      int64   `json:"rated_ac_mw"`
+	MaxDischargeMW int64   `json:"max_discharge_mw"`
+	MinSoCPct      float64 `json:"min_soc_pct"`
+	MaxReservePct  float64 `json:"max_reserve_pct"`
+	// SiteTime is the time at the site when the supply was read: the
+	// SiteTime of the first inverter that gave one. Zero if none did.
+	SiteTime  time.Time `json:"site_time,omitzero"`
+	Inverters []Reading `json:"inverters"`
 }
 
 // AggregateReadings combines readings from 1..n inverters into a single Supply.
@@ -44,6 +48,9 @@ func AggregateReadings(readings []Reading) (Supply, error) {
 		}
 		if r.ReservePct > s.MaxReservePct {
 			s.MaxReservePct = r.ReservePct
+		}
+		if s.SiteTime.IsZero() {
+			s.SiteTime = r.SiteTime
 		}
 	}
 	return s, nil

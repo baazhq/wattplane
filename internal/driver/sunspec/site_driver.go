@@ -51,7 +51,15 @@ type Layout struct {
 	// BatteryState is optional: a device that does not report it gives the
 	// zero BatteryState.
 	BatteryState PointRef
+
+	// SiteTime is optional: the point that holds the inverter's own clock,
+	// in seconds since 2000-01-01 UTC as SunSpec counts time. A device
+	// that does not report it gives a zero Reading.SiteTime.
+	SiteTime PointRef
 }
+
+// _sunspecEpoch is where SunSpec's time points count seconds from.
+var _sunspecEpoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 
 func plus(model, instance int, point string) Term {
 	return Term{Ref: PointRef{Model: model, Instance: instance, Point: point}, Sign: 1}
@@ -80,11 +88,14 @@ func HybridMPPTLayout() Layout {
 		MaxChargeW:    []Term{plus(120, 0, "MaxChaRte")},
 		MaxDischargeW: []Term{plus(120, 0, "MaxDisChaRte")},
 		BatteryState:  PointRef{Model: 124, Point: "ChaSt"},
+		SiteTime:      PointRef{Model: 160, Instance: 1, Point: "Tms"},
 	}
 }
 
 // Reading builds a site.Reading from a decoded device. Every point a term
-// names must be present and valid. Reading.Time is left zero.
+// names must be present and valid. Reading.Time is left zero. Reading.SiteTime
+// is the layout's SiteTime point when the device holds a valid one, and zero
+// when it does not.
 func (l Layout) Reading(dev *Device) (site.Reading, error) {
 	if dev == nil {
 		return site.Reading{}, errors.New("sunspec: nil device")
@@ -116,6 +127,11 @@ func (l Layout) Reading(dev *Device) (site.Reading, error) {
 	if l.BatteryState.Point != "" {
 		if p, err := lookupPoint(dev, l.BatteryState); err == nil {
 			r.BatteryState = batteryState(p.Raw)
+		}
+	}
+	if l.SiteTime.Point != "" {
+		if p, err := lookupPoint(dev, l.SiteTime); err == nil {
+			r.SiteTime = _sunspecEpoch.Add(time.Duration(p.Raw) * time.Second)
 		}
 	}
 	return r, nil
@@ -187,8 +203,11 @@ func NewSiteReaderWithLayout(r Reader, l Layout) *SiteReader {
 	return &SiteReader{r: r, layout: l, now: time.Now}
 }
 
-// Read scans the SunSpec device and extracts a normalized site.Reading,
-// stamped with the time of the read.
+// Read scans the SunSpec device and extracts a normalized site.Reading. Its
+// Time is this program's clock at the read. Its SiteTime is the inverter's
+// own clock when the inverter reports one (model 160 Tms of input 1 on
+// HybridMPPTLayout), and zero when it does not: whoever needs the time at
+// the site then falls back on Time.
 func (s *SiteReader) Read(ctx context.Context) (site.Reading, error) {
 	if err := ctx.Err(); err != nil {
 		return site.Reading{}, err

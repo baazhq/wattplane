@@ -7,9 +7,16 @@
 #      speed, 144 seconds for each second: 24 hours in 10 minutes;
 #   2. the battery's charge moves;
 #   3. the site controller reads the simulator without errors, and what it
-#      stores is what the simulator says.
+#      stores is what the simulator says;
+#   4. the site_time the controller stores in Postgres, on the supply
+#      reading and on the inverter's, is the simulator's site time, and
+#      advances 144 seconds for each real second.
 #
-# Then it puts the scenarios back. Needs kubectl, and the cluster up
+# Then it puts the scenarios back, and checks:
+#
+#   5. with the scenarios, whose inverter reports no time, site_time is NULL.
+#
+# Needs kubectl, and the cluster up
 # (make kind-up).
 set -euo pipefail
 
@@ -44,7 +51,7 @@ restore() {
 fail() {
   echo "check-replay: FAILED: $1" >&2
   state >&2 || true
-  "${PSQL[@]}" -c "SELECT id, recorded_at, error, pv_mw, battery_mw, load_mw, min_soc_pct, rated_ac_mw
+  "${PSQL[@]}" -c "SELECT id, recorded_at, read_at, site_time, error, pv_mw, battery_mw, load_mw, min_soc_pct, rated_ac_mw
     FROM supply_readings ORDER BY id DESC LIMIT 10" >&2 || true
   "${KCTL[@]}" -n wattplane logs deployment/wattplane-sim --tail 20 >&2 || true
   "${KCTL[@]}" -n wattplane logs deployment/wattplane-controller --tail 20 >&2 || true
@@ -117,5 +124,58 @@ read -r good bad wrong < <("${PSQL[@]}" -AtF' ' -c "SELECT count(*) FILTER (WHER
   || fail "the charge the controller stored is not the simulator's"
 echo "check-replay: OK: ${good} readings of the replayed site, none failed"
 
+# 4. site_time in Postgres is the site's clock. The controller's config names
+# the site's time zone, and the readings are shown on that clock.
+echo "== Check: site_time in Postgres advances ${SPEED} seconds for each real second"
+ZONE=$("${KCTL[@]}" -n wattplane get configmap wattplane-controller -o jsonpath='{.data.controller\.yaml}' \
+  | sed -n 's/^ *time_zone: *//p')
+[[ "${ZONE}" == "Australia/Brisbane" ]] || fail "site.time_zone in the controller's config is '${ZONE}', want Australia/Brisbane"
+"${KCTL[@]}" -n wattplane logs deployment/wattplane-controller | grep -q "site time zone=${ZONE}" \
+  || fail "the site controller did not start with the site time zone ${ZONE}"
+"${PSQL[@]}" -c "SELECT r.id, r.read_at, r.site_time AT TIME ZONE '${ZONE}' AS site_time_at_the_site,
+    i.site_time AT TIME ZONE '${ZONE}' AS inverter_site_time, r.min_soc_pct
+  FROM supply_readings r LEFT JOIN inverter_readings i ON i.supply_reading_id = r.id
+  WHERE r.recorded_at >= '${since}' AND r.error IS NULL ORDER BY r.id DESC LIMIT 5"
+read -r timed untimed differ site_pace < <("${PSQL[@]}" -AtF' ' -c "SELECT count(r.site_time),
+    count(*) FILTER (WHERE r.site_time IS NULL),
+    count(*) FILTER (WHERE i.site_time IS DISTINCT FROM r.site_time),
+    coalesce(round(extract(epoch FROM max(r.site_time) - min(r.site_time))
+      / nullif(extract(epoch FROM max(r.read_at) - min(r.read_at)), 0), 1), 0)
+  FROM supply_readings r LEFT JOIN inverter_readings i ON i.supply_reading_id = r.id
+  WHERE r.recorded_at >= '${since}' AND r.error IS NULL")
+[[ "${timed}" -ge 10 && "${untimed}" == 0 ]] \
+  || fail "${timed} readings of the replayed site have a site_time and ${untimed} have none"
+[[ "${differ}" == 0 ]] || fail "${differ} inverter readings do not have their supply reading's site_time"
+"${PSQL[@]}" -Atc "SELECT ${site_pace} BETWEEN ${SPEED} * 0.95 AND ${SPEED} * 1.05" | grep -qx t \
+  || fail "site_time advanced ${site_pace} seconds for each second of read_at, want about ${SPEED}"
+# The newest site_time is the simulator's site time, to within what the site
+# moves in a few ticks of the controller.
+"${PSQL[@]}" -Atc "SELECT abs(extract(epoch FROM site_time - '$(field site_time <<<"$(state)")'::timestamptz)) < ${SPEED} * 10
+  FROM supply_readings WHERE error IS NULL ORDER BY id DESC LIMIT 1" | grep -qx t \
+  || fail "the newest site_time is not the simulator's site time"
+echo "check-replay: OK: site_time advanced ${site_pace} seconds for each real second over ${timed} readings"
+
 restore
+
+# 5. The scenarios' inverter reports no time. The controller may still be
+# connected to the pod that served the replay, so its readings are counted
+# from its first good one of the scenarios' site.
+echo "== Check: with the scenarios, site_time is NULL"
+mark=""
+for _ in $(seq 1 30); do
+  mark=$("${PSQL[@]}" -Atc "SELECT id FROM supply_readings
+    WHERE id = (SELECT max(id) FROM supply_readings) AND error IS NULL AND rated_ac_mw <> ${RATED_AC_W} * 1000")
+  [[ -n "${mark}" ]] && break
+  sleep 2
+done
+[[ -n "${mark}" ]] || fail "the site controller has no good reading of the scenarios' site a minute after the switch back"
+sleep 10
+read -r plain stamped < <("${PSQL[@]}" -AtF' ' -c "SELECT count(*) FILTER (WHERE r.site_time IS NULL AND i.site_time IS NULL),
+    count(*) FILTER (WHERE r.site_time IS NOT NULL OR i.site_time IS NOT NULL)
+  FROM supply_readings r LEFT JOIN inverter_readings i ON i.supply_reading_id = r.id
+  WHERE r.id >= ${mark} AND r.error IS NULL")
+[[ "${plain}" -ge 3 && "${stamped}" == 0 ]] \
+  || fail "with the scenarios, ${plain} readings have no site_time and ${stamped} have one"
+echo "check-replay: OK: with the scenarios, site_time is NULL in ${plain} readings"
+
 echo "check-replay: OK: the simulator replays the sample day; the scenarios are back"

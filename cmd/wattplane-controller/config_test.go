@@ -25,6 +25,8 @@ inverters:
   addresses: [10.0.0.9:502, 10.0.0.10:502]
   unit: 3
   timeout: 4s
+site:
+  time_zone: Australia/Brisbane
 poll_interval: 1s
 supply_stale_after: 20s
 margin_watts: 250.5
@@ -38,7 +40,12 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
+	brisbane, err := time.LoadLocation("Australia/Brisbane")
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := config{
+		Site:             siteConfig{TimeZone: "Australia/Brisbane", location: brisbane},
 		Inventory:        "inventory.wattplane:9090",
 		Listen:           ":8181",
 		Inverters:        inverterConfig{Addresses: []string{"10.0.0.9:502", "10.0.0.10:502"}, Unit: 3, Timeout: 4 * time.Second},
@@ -60,6 +67,39 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	if !reflect.DeepEqual(cfg.Inverters.Addresses, []string{"a:1", "b:2"}) || cfg.MarginWatts != 0 ||
 		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second {
 		t.Errorf("with flags: %+v", cfg)
+	}
+}
+
+func TestSiteTimeZone(t *testing.T) {
+	// With no key the site's clock is UTC.
+	cfg, err := loadConfig(nil)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Site.TimeZone != "UTC" || cfg.Site.location != time.UTC {
+		t.Errorf("default: %+v, want UTC", cfg.Site)
+	}
+
+	// The file's zone is loaded: Brisbane is ten hours ahead of UTC in
+	// summer and in winter.
+	cfg, err = loadConfig([]string{"-config", writeFile(t, "site: {time_zone: Australia/Brisbane}\n")})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	for _, month := range []time.Month{time.January, time.July} {
+		noon := time.Date(2024, month, 15, 2, 0, 0, 0, time.UTC).In(cfg.Site.location)
+		if got := noon.Format("15:04 -07:00"); got != "12:00 +10:00" {
+			t.Errorf("02:00 UTC in %s is %s at the site, want 12:00 +10:00", month, got)
+		}
+	}
+
+	// The flag wins over the file.
+	cfg, err = loadConfig([]string{"-config", writeFile(t, "site: {time_zone: Australia/Brisbane}\n"), "-site-time-zone=Europe/Berlin"})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.Site.TimeZone != "Europe/Berlin" || cfg.Site.location.String() != "Europe/Berlin" {
+		t.Errorf("with the flag: %+v", cfg.Site)
 	}
 }
 
@@ -89,6 +129,11 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		"zero poll":       {"poll_interval: 0s\n", "poll_interval"},
 		"negative margin": {"margin_watts: -1\n", "margin_watts"},
 		"unknown key":     {"margin_w: 5\n", "margin_w"},
+		"no such zone":    {"site: {time_zone: Brisbane}\n", "site.time_zone \"Brisbane\""},
+		"an offset":       {"site: {time_zone: \"+10:00\"}\n", "site.time_zone"},
+		"empty zone":      {"site: {time_zone: \"\"}\n", "site.time_zone"},
+		"local zone":      {"site: {time_zone: Local}\n", "site.time_zone"},
+		"site key":        {"site: {timezone: UTC}\n", "timezone"},
 	} {
 		_, err := loadConfig([]string{"-config", writeFile(t, tt.file)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {

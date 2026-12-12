@@ -148,7 +148,7 @@ A tick whose read failed has `error` set and every number NULL.
 | `max_discharge_mw` | bigint, mW | The most the batteries may discharge, summed | Inverter |
 | `min_soc_pct` | double precision, % | The state of charge of the emptiest battery | Inverter |
 | `max_reserve_pct` | double precision, % | The highest reserve any battery is set to keep | Inverter |
-| `site_time` | timestamptz | The time at the site when the reading was taken, by the inverters' own clock. When a day is replayed faster than real time, this clock moves through the day while `read_at` and `recorded_at` stay on real time. NULL if no inverter reported a time. NULL today: the controller sends none yet | Inverter |
+| `site_time` | timestamptz | The time at the site when the reading was taken, by the inverters' own clock. When a day is replayed faster than real time, this clock moves through the day while `read_at` and `recorded_at` stay on real time. It is the time of the first inverter, in the order of `inverters.addresses`, that reported one. NULL if no inverter reported a time | Inverter |
 | `usable_wh` | double precision, Wh | Battery energy stored above the reserve, summed over the inverters. NULL when the battery is not paced. NULL today: the controller sends none yet | Site controller, from the inverter readings |
 | `battery_share_mw` | bigint, mW | The battery power the plan was allowed to count on. NULL as above | Site controller |
 | `budget_mw` | bigint, mW | What the plan could hand out, before the `controller.margin` setting was taken off. NULL as above | Site controller |
@@ -176,7 +176,7 @@ Each inverter's share of one supply reading: one row per inverter per good tick.
 | `capacity_wh` | double precision, Wh | The battery's capacity | Inverter: nameplate |
 | `max_charge_mw` | bigint, mW | The most the battery may charge at | Inverter |
 | `max_discharge_mw` | bigint, mW | The most the battery may discharge at | Inverter |
-| `site_time` | timestamptz | The time on this inverter's own clock when it was read. NULL if it reported none. NULL today: the controller sends none yet | Inverter |
+| `site_time` | timestamptz | The time on this inverter's own clock when it was read: SunSpec model 160 `Tms` of input 1. NULL if it reported none | Inverter |
 
 ## `decisions`
 

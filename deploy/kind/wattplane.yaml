@@ -239,6 +239,10 @@ data:
         - wattplane-sim.wattplane:5020
       unit: 1
       timeout: 3s
+    # The site's clock: UTC+10 all year, the clock of the day the mock
+    # inverter replays.
+    site:
+      time_zone: Australia/Brisbane
     # What the controller.* settings of the same meaning start with.
     poll_interval: 2s
     supply_stale_after: 15s
