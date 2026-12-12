@@ -990,6 +990,14 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		}
 	}
 
+	newReading := func(edit func(*inventoryv1.SupplyReading)) func() error {
+		return func() error {
+			r := goodReading(_t0)
+			edit(r)
+			_, err := h.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: r})
+			return err
+		}
+	}
 	tests := []struct {
 		name string
 		call func() error
@@ -1043,6 +1051,30 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		{"decision: cluster without node name", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", Cluster: "c1"})},
 		{"decision: bad time", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", DecidedAt: badTime})},
 
+		{"decision: unknown class", decision(&inventoryv1.Decision{GpuUuid: "GPU-a", Reason: "supply_follow", WorkloadClass: 9})},
+		{"report: unknown class", report(&inventoryv1.ReportSamplesRequest{
+			Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a", WorkloadClass: 9}},
+		})},
+		{"reading: bad site time", newReading(func(r *inventoryv1.SupplyReading) { r.SiteTime = badTime })},
+		{"reading: bad site time on an inverter", newReading(func(r *inventoryv1.SupplyReading) { r.Inverters[0].SiteTime = badTime })},
+		{"reading: negative usable energy", newReading(func(r *inventoryv1.SupplyReading) { r.UsableWh = proto.Float64(-1) })},
+		{"reading: usable energy not a number", newReading(func(r *inventoryv1.SupplyReading) { r.UsableWh = proto.Float64(math.NaN()) })},
+		{"reading: negative battery share", newReading(func(r *inventoryv1.SupplyReading) { r.BatteryShareMw = proto.Int64(-1) })},
+		{"reading: negative budget", newReading(func(r *inventoryv1.SupplyReading) { r.BudgetMw = proto.Int64(-1) })},
+		{"reading: made-up budget rule", newReading(func(r *inventoryv1.SupplyReading) { r.BudgetRule = "whatever" })},
+
+		{"list samples: negative page size", func() error {
+			_, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{PageSize: -1})
+			return err
+		}},
+		{"list samples: made-up page token", func() error {
+			_, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{PageToken: "not a token"})
+			return err
+		}},
+		{"list node power: bad start time", func() error {
+			_, err := h.query.ListNodePower(ctx, &inventoryv1.ListNodePowerRequest{StartTime: badTime})
+			return err
+		}},
 		{"list readings: negative page size", func() error {
 			_, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{PageSize: -1})
 			return err
@@ -1174,5 +1206,152 @@ func TestNodePowerIsChecked(t *testing.T) {
 	}
 	if got := h.listNodes(t, false)[0].GetInfo().GetBasePowerMw(); got != 200_000 {
 		t.Errorf("base power %d after refused reports, want 200000", got)
+	}
+}
+
+// A reading carries the site's own time and the battery pacing behind the
+// tick's budget. A reading without them stores NULLs: see
+// TestRecordSupplyReadingRoundTrip.
+func TestSupplyReadingKeepsSiteTimeAndBudget(t *testing.T) {
+	h := newHarness(t)
+
+	// The site's clock is far from the controller's: a replayed day.
+	siteTime := time.Date(2000, 3, 20, 4, 0, 0, 0, time.UTC)
+	paced := goodReading(_t0)
+	paced.SiteTime = timestamppb.New(siteTime)
+	paced.Inverters[0].SiteTime = timestamppb.New(siteTime)
+	paced.UsableWh = proto.Float64(11_475.5)
+	paced.BatteryShareMw = proto.Int64(1_150_000)
+	paced.BudgetMw = proto.Int64(5_150_000)
+	paced.BudgetRule = "battery_paced"
+	pacedID := h.recordReading(t, paced)
+
+	// Zeros are values, not "unset": an empty battery has nothing usable.
+	h.clock.Advance(2 * time.Second)
+	empty := goodReading(h.clock.Now())
+	empty.UsableWh = proto.Float64(0)
+	empty.BatteryShareMw = proto.Int64(0)
+	empty.BudgetMw = proto.Int64(0)
+	empty.BudgetRule = "held"
+	emptyID := h.recordReading(t, empty)
+
+	// A failed read can still say what time the site's clock showed.
+	h.clock.Advance(2 * time.Second)
+	failedID := h.recordReading(t, &inventoryv1.SupplyReading{Error: "modbus: timeout", SiteTime: timestamppb.New(siteTime)})
+
+	resp, err := h.query.ListSupplyReadings(context.Background(), &inventoryv1.ListSupplyReadingsRequest{})
+	if err != nil {
+		t.Fatalf("list supply readings: %v", err)
+	}
+	if len(resp.GetReadings()) != 3 {
+		t.Fatalf("got %d readings, want 3", len(resp.GetReadings()))
+	}
+
+	wantFailed := &inventoryv1.SupplyReading{
+		Id: failedID, ReadAt: timestamppb.New(h.clock.Now()), Error: "modbus: timeout", SiteTime: timestamppb.New(siteTime),
+	}
+	if got := resp.GetReadings()[0]; !proto.Equal(got, wantFailed) {
+		t.Errorf("failed reading = %v, want %v", got, wantFailed)
+	}
+	wantEmpty := proto.Clone(empty).(*inventoryv1.SupplyReading)
+	wantEmpty.Id = emptyID
+	wantEmpty.Inverters[1].ReadAt = empty.GetReadAt()
+	if got := resp.GetReadings()[1]; !proto.Equal(got, wantEmpty) {
+		t.Errorf("reading of an empty battery = %v, want %v", got, wantEmpty)
+	}
+	wantPaced := proto.Clone(paced).(*inventoryv1.SupplyReading)
+	wantPaced.Id = pacedID
+	wantPaced.Inverters[1].ReadAt = timestamppb.New(_t0)
+	if got := resp.GetReadings()[2]; !proto.Equal(got, wantPaced) {
+		t.Errorf("paced reading = %v, want %v", got, wantPaced)
+	}
+}
+
+// A sample says what the GPU is working for, and a decision keeps the class
+// the GPU had when it was made.
+func TestWorkloadClassIsStoredAndCopiedToDecisions(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b", "GPU-c")
+
+	firm := &inventoryv1.GpuSample{
+		Uuid: "GPU-a", PowerDrawMw: 350_000, EnforcedLimitMw: 350_000, UtilizationPct: 100,
+		WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM, PodNamespace: "demo", PodName: "work-1",
+	}
+	flexible := &inventoryv1.GpuSample{
+		Uuid: "GPU-b", PowerDrawMw: 35_000, EnforcedLimitMw: 350_000,
+		WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE,
+	}
+	h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{firm, flexible},
+	})
+
+	gpus := h.listNodes(t, false)[0].GetGpus()
+	if !proto.Equal(gpus[0].GetSample(), firm) {
+		t.Errorf("GPU-a sample = %v, want %v", gpus[0].GetSample(), firm)
+	}
+	if !proto.Equal(gpus[1].GetSample(), flexible) {
+		t.Errorf("GPU-b sample = %v, want %v", gpus[1].GetSample(), flexible)
+	}
+
+	// GPU-a's decision says nothing and gets the class of the latest
+	// sample. GPU-b's names a class, which wins. GPU-c has no sample.
+	h.recordDecisions(t,
+		&inventoryv1.Decision{GpuUuid: "GPU-a", NewLimitMw: 350_000, Reason: "supply_follow"},
+		&inventoryv1.Decision{
+			GpuUuid: "GPU-b", NewLimitMw: 100_000, Reason: "supply_follow",
+			WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM,
+		},
+		&inventoryv1.Decision{GpuUuid: "GPU-c", NewLimitMw: 100_000, Reason: "supply_follow"},
+	)
+
+	// The pod leaves GPU-a. The decision made before keeps its class.
+	firm.WorkloadClass = inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
+	firm.PodNamespace, firm.PodName = "", ""
+	h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{firm},
+	})
+	if got := h.listNodes(t, false)[0].GetGpus()[0].GetSample(); !proto.Equal(got, firm) {
+		t.Errorf("GPU-a sample after its pod left = %v, want %v", got, firm)
+	}
+
+	want := map[string]inventoryv1.WorkloadClass{
+		"GPU-a": inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM,
+		"GPU-b": inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM,
+		"GPU-c": inventoryv1.WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED,
+	}
+	decisions := h.listDecisions(t, &inventoryv1.ListDecisionsRequest{}).GetDecisions()
+	if len(decisions) != len(want) {
+		t.Fatalf("got %d decisions, want %d", len(decisions), len(want))
+	}
+	for _, d := range decisions {
+		if d.GetWorkloadClass() != want[d.GetGpuUuid()] {
+			t.Errorf("decision for %s has class %s, want %s", d.GetGpuUuid(), d.GetWorkloadClass(), want[d.GetGpuUuid()])
+		}
+	}
+}
+
+// The history lists answer over the API. Nothing appends to them yet, so a
+// site's history is empty.
+func TestHistoryListsStartEmpty(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.register(t, "c1", "node-1", "GPU-a")
+	h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{{Uuid: "GPU-a", PowerDrawMw: 100_000}},
+	})
+
+	samples, err := h.query.ListSamples(ctx, &inventoryv1.ListSamplesRequest{Cluster: "c1", GpuUuid: "GPU-a", PageSize: 5})
+	if err != nil {
+		t.Fatalf("list samples: %v", err)
+	}
+	if len(samples.GetSamples()) != 0 || samples.GetNextPageToken() != "" {
+		t.Errorf("samples = %v, want none and no next page", samples)
+	}
+	power, err := h.query.ListNodePower(ctx, &inventoryv1.ListNodePowerRequest{NodeName: "node-1"})
+	if err != nil {
+		t.Fatalf("list node power: %v", err)
+	}
+	if len(power.GetReadings()) != 0 || power.GetNextPageToken() != "" {
+		t.Errorf("node power = %v, want none and no next page", power)
 	}
 }

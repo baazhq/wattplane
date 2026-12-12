@@ -199,6 +199,59 @@ func (BasePowerSource) EnumDescriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{2}
 }
 
+// WorkloadClass says how the work on a GPU takes a lower power limit.
+type WorkloadClass int32
+
+const (
+	// Not said: no agent has reported a class for the GPU.
+	WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED WorkloadClass = 0
+	// The work keeps its power: its GPU is lowered last and raised first.
+	WorkloadClass_WORKLOAD_CLASS_FIRM WorkloadClass = 1
+	// The work gives way: its GPU is lowered first and raised last.
+	WorkloadClass_WORKLOAD_CLASS_FLEXIBLE WorkloadClass = 2
+)
+
+// Enum value maps for WorkloadClass.
+var (
+	WorkloadClass_name = map[int32]string{
+		0: "WORKLOAD_CLASS_UNSPECIFIED",
+		1: "WORKLOAD_CLASS_FIRM",
+		2: "WORKLOAD_CLASS_FLEXIBLE",
+	}
+	WorkloadClass_value = map[string]int32{
+		"WORKLOAD_CLASS_UNSPECIFIED": 0,
+		"WORKLOAD_CLASS_FIRM":        1,
+		"WORKLOAD_CLASS_FLEXIBLE":    2,
+	}
+)
+
+func (x WorkloadClass) Enum() *WorkloadClass {
+	p := new(WorkloadClass)
+	*p = x
+	return p
+}
+
+func (x WorkloadClass) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (WorkloadClass) Descriptor() protoreflect.EnumDescriptor {
+	return file_wattplane_inventory_v1_types_proto_enumTypes[3].Descriptor()
+}
+
+func (WorkloadClass) Type() protoreflect.EnumType {
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[3]
+}
+
+func (x WorkloadClass) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use WorkloadClass.Descriptor instead.
+func (WorkloadClass) EnumDescriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{3}
+}
+
 // LimitMode says what a node's agent does with the limits it is handed.
 type LimitMode int32
 
@@ -237,11 +290,11 @@ func (x LimitMode) String() string {
 }
 
 func (LimitMode) Descriptor() protoreflect.EnumDescriptor {
-	return file_wattplane_inventory_v1_types_proto_enumTypes[3].Descriptor()
+	return file_wattplane_inventory_v1_types_proto_enumTypes[4].Descriptor()
 }
 
 func (LimitMode) Type() protoreflect.EnumType {
-	return &file_wattplane_inventory_v1_types_proto_enumTypes[3]
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[4]
 }
 
 func (x LimitMode) Number() protoreflect.EnumNumber {
@@ -250,7 +303,7 @@ func (x LimitMode) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use LimitMode.Descriptor instead.
 func (LimitMode) EnumDescriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{3}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
 }
 
 // RecommendationStatus says what became of a recommendation. Only a pending
@@ -304,11 +357,11 @@ func (x RecommendationStatus) String() string {
 }
 
 func (RecommendationStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_wattplane_inventory_v1_types_proto_enumTypes[4].Descriptor()
+	return file_wattplane_inventory_v1_types_proto_enumTypes[5].Descriptor()
 }
 
 func (RecommendationStatus) Type() protoreflect.EnumType {
-	return &file_wattplane_inventory_v1_types_proto_enumTypes[4]
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[5]
 }
 
 func (x RecommendationStatus) Number() protoreflect.EnumNumber {
@@ -317,7 +370,7 @@ func (x RecommendationStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RecommendationStatus.Descriptor instead.
 func (RecommendationStatus) EnumDescriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
 }
 
 // SettingKind says how the value of a setting is written.
@@ -331,6 +384,9 @@ const (
 	SettingKind_SETTING_KIND_WATTS SettingKind = 2
 	// One of the words in Setting.choices.
 	SettingKind_SETTING_KIND_CHOICE SettingKind = 3
+	// A time of day on the site's clock, written as "HH:MM" from "00:00" to
+	// "23:59".
+	SettingKind_SETTING_KIND_TIME_OF_DAY SettingKind = 4
 )
 
 // Enum value maps for SettingKind.
@@ -340,12 +396,14 @@ var (
 		1: "SETTING_KIND_DURATION",
 		2: "SETTING_KIND_WATTS",
 		3: "SETTING_KIND_CHOICE",
+		4: "SETTING_KIND_TIME_OF_DAY",
 	}
 	SettingKind_value = map[string]int32{
 		"SETTING_KIND_UNSPECIFIED": 0,
 		"SETTING_KIND_DURATION":    1,
 		"SETTING_KIND_WATTS":       2,
 		"SETTING_KIND_CHOICE":      3,
+		"SETTING_KIND_TIME_OF_DAY": 4,
 	}
 )
 
@@ -360,11 +418,11 @@ func (x SettingKind) String() string {
 }
 
 func (SettingKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_wattplane_inventory_v1_types_proto_enumTypes[5].Descriptor()
+	return file_wattplane_inventory_v1_types_proto_enumTypes[6].Descriptor()
 }
 
 func (SettingKind) Type() protoreflect.EnumType {
-	return &file_wattplane_inventory_v1_types_proto_enumTypes[5]
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[6]
 }
 
 func (x SettingKind) Number() protoreflect.EnumNumber {
@@ -373,7 +431,7 @@ func (x SettingKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SettingKind.Descriptor instead.
 func (SettingKind) EnumDescriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{6}
 }
 
 // NodeInfo is what a node agent discovers about its node. It changes rarely.
@@ -717,7 +775,12 @@ type GpuSample struct {
 	MemTempC        int32   `protobuf:"varint,5,opt,name=mem_temp_c,json=memTempC,proto3" json:"mem_temp_c,omitempty"`
 	UtilizationPct  float64 `protobuf:"fixed64,6,opt,name=utilization_pct,json=utilizationPct,proto3" json:"utilization_pct,omitempty"`
 	// The GPU's lifetime energy counter. It resets on a driver reload.
-	EnergyMj      uint64 `protobuf:"varint,7,opt,name=energy_mj,json=energyMj,proto3" json:"energy_mj,omitempty"`
+	EnergyMj uint64 `protobuf:"varint,7,opt,name=energy_mj,json=energyMj,proto3" json:"energy_mj,omitempty"`
+	// The class of the work on the GPU.
+	WorkloadClass WorkloadClass `protobuf:"varint,8,opt,name=workload_class,json=workloadClass,proto3,enum=wattplane.inventory.v1.WorkloadClass" json:"workload_class,omitempty"`
+	// The pod using the GPU. Both empty if no pod is.
+	PodNamespace  string `protobuf:"bytes,9,opt,name=pod_namespace,json=podNamespace,proto3" json:"pod_namespace,omitempty"`
+	PodName       string `protobuf:"bytes,10,opt,name=pod_name,json=podName,proto3" json:"pod_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -801,6 +864,282 @@ func (x *GpuSample) GetEnergyMj() uint64 {
 	return 0
 }
 
+func (x *GpuSample) GetWorkloadClass() WorkloadClass {
+	if x != nil {
+		return x.WorkloadClass
+	}
+	return WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED
+}
+
+func (x *GpuSample) GetPodNamespace() string {
+	if x != nil {
+		return x.PodNamespace
+	}
+	return ""
+}
+
+func (x *GpuSample) GetPodName() string {
+	if x != nil {
+		return x.PodName
+	}
+	return ""
+}
+
+// GpuSampleRecord is one stored sample of one GPU: a row of the history
+// that ReportSamples appends to.
+type GpuSampleRecord struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Assigned by the inventory manager.
+	Id int64 `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// The node the GPU was on.
+	Cluster  string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	NodeName string `protobuf:"bytes,3,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	GpuUuid  string `protobuf:"bytes,4,opt,name=gpu_uuid,json=gpuUuid,proto3" json:"gpu_uuid,omitempty"`
+	// When the agent took the sample, by the node's clock.
+	SampledAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=sampled_at,json=sampledAt,proto3" json:"sampled_at,omitempty"`
+	// When the sample was stored.
+	RecordedAt      *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	PowerDrawMw     int64                  `protobuf:"varint,7,opt,name=power_draw_mw,json=powerDrawMw,proto3" json:"power_draw_mw,omitempty"`
+	EnforcedLimitMw int64                  `protobuf:"varint,8,opt,name=enforced_limit_mw,json=enforcedLimitMw,proto3" json:"enforced_limit_mw,omitempty"`
+	// The limit wanted for the GPU at that moment. Zero if none had been
+	// decided.
+	DesiredLimitMw int64   `protobuf:"varint,9,opt,name=desired_limit_mw,json=desiredLimitMw,proto3" json:"desired_limit_mw,omitempty"`
+	GpuTempC       int32   `protobuf:"varint,10,opt,name=gpu_temp_c,json=gpuTempC,proto3" json:"gpu_temp_c,omitempty"`
+	UtilizationPct float64 `protobuf:"fixed64,11,opt,name=utilization_pct,json=utilizationPct,proto3" json:"utilization_pct,omitempty"`
+	// The GPU's lifetime energy counter.
+	EnergyMj      uint64        `protobuf:"varint,12,opt,name=energy_mj,json=energyMj,proto3" json:"energy_mj,omitempty"`
+	WorkloadClass WorkloadClass `protobuf:"varint,13,opt,name=workload_class,json=workloadClass,proto3,enum=wattplane.inventory.v1.WorkloadClass" json:"workload_class,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GpuSampleRecord) Reset() {
+	*x = GpuSampleRecord{}
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GpuSampleRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GpuSampleRecord) ProtoMessage() {}
+
+func (x *GpuSampleRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GpuSampleRecord.ProtoReflect.Descriptor instead.
+func (*GpuSampleRecord) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GpuSampleRecord) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *GpuSampleRecord) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *GpuSampleRecord) GetGpuUuid() string {
+	if x != nil {
+		return x.GpuUuid
+	}
+	return ""
+}
+
+func (x *GpuSampleRecord) GetSampledAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SampledAt
+	}
+	return nil
+}
+
+func (x *GpuSampleRecord) GetRecordedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RecordedAt
+	}
+	return nil
+}
+
+func (x *GpuSampleRecord) GetPowerDrawMw() int64 {
+	if x != nil {
+		return x.PowerDrawMw
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetEnforcedLimitMw() int64 {
+	if x != nil {
+		return x.EnforcedLimitMw
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetDesiredLimitMw() int64 {
+	if x != nil {
+		return x.DesiredLimitMw
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetGpuTempC() int32 {
+	if x != nil {
+		return x.GpuTempC
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetUtilizationPct() float64 {
+	if x != nil {
+		return x.UtilizationPct
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetEnergyMj() uint64 {
+	if x != nil {
+		return x.EnergyMj
+	}
+	return 0
+}
+
+func (x *GpuSampleRecord) GetWorkloadClass() WorkloadClass {
+	if x != nil {
+		return x.WorkloadClass
+	}
+	return WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED
+}
+
+// NodePowerRecord is one stored reading of a node's power from its BMC: a
+// row of the history that ReportSamples appends to.
+type NodePowerRecord struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Assigned by the inventory manager.
+	Id       int64  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	Cluster  string `protobuf:"bytes,2,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	NodeName string `protobuf:"bytes,3,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	// When the agent read the BMC, by the node's clock.
+	ReadAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=read_at,json=readAt,proto3" json:"read_at,omitempty"`
+	// When the reading was stored.
+	RecordedAt   *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	BasePowerMw  int64                  `protobuf:"varint,6,opt,name=base_power_mw,json=basePowerMw,proto3" json:"base_power_mw,omitempty"`
+	TotalPowerMw int64                  `protobuf:"varint,7,opt,name=total_power_mw,json=totalPowerMw,proto3" json:"total_power_mw,omitempty"`
+	// Where base_power_mw is from.
+	Source        BasePowerSource `protobuf:"varint,8,opt,name=source,proto3,enum=wattplane.inventory.v1.BasePowerSource" json:"source,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodePowerRecord) Reset() {
+	*x = NodePowerRecord{}
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodePowerRecord) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodePowerRecord) ProtoMessage() {}
+
+func (x *NodePowerRecord) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodePowerRecord.ProtoReflect.Descriptor instead.
+func (*NodePowerRecord) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *NodePowerRecord) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *NodePowerRecord) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+func (x *NodePowerRecord) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *NodePowerRecord) GetReadAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ReadAt
+	}
+	return nil
+}
+
+func (x *NodePowerRecord) GetRecordedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.RecordedAt
+	}
+	return nil
+}
+
+func (x *NodePowerRecord) GetBasePowerMw() int64 {
+	if x != nil {
+		return x.BasePowerMw
+	}
+	return 0
+}
+
+func (x *NodePowerRecord) GetTotalPowerMw() int64 {
+	if x != nil {
+		return x.TotalPowerMw
+	}
+	return 0
+}
+
+func (x *NodePowerRecord) GetSource() BasePowerSource {
+	if x != nil {
+		return x.Source
+	}
+	return BasePowerSource_BASE_POWER_SOURCE_UNSPECIFIED
+}
+
 // GpuLimit is the limit the site controller wants on one GPU.
 type GpuLimit struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -812,7 +1151,7 @@ type GpuLimit struct {
 
 func (x *GpuLimit) Reset() {
 	*x = GpuLimit{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -824,7 +1163,7 @@ func (x *GpuLimit) String() string {
 func (*GpuLimit) ProtoMessage() {}
 
 func (x *GpuLimit) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -837,7 +1176,7 @@ func (x *GpuLimit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GpuLimit.ProtoReflect.Descriptor instead.
 func (*GpuLimit) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *GpuLimit) GetUuid() string {
@@ -874,7 +1213,7 @@ type Gpu struct {
 
 func (x *Gpu) Reset() {
 	*x = Gpu{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -886,7 +1225,7 @@ func (x *Gpu) String() string {
 func (*Gpu) ProtoMessage() {}
 
 func (x *Gpu) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -899,7 +1238,7 @@ func (x *Gpu) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Gpu.ProtoReflect.Descriptor instead.
 func (*Gpu) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *Gpu) GetInfo() *GpuInfo {
@@ -958,7 +1297,7 @@ type Node struct {
 
 func (x *Node) Reset() {
 	*x = Node{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -970,7 +1309,7 @@ func (x *Node) String() string {
 func (*Node) ProtoMessage() {}
 
 func (x *Node) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -983,7 +1322,7 @@ func (x *Node) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Node.ProtoReflect.Descriptor instead.
 func (*Node) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{6}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Node) GetInfo() *NodeInfo {
@@ -1038,13 +1377,16 @@ type InverterReading struct {
 	CapacityWh     float64 `protobuf:"fixed64,10,opt,name=capacity_wh,json=capacityWh,proto3" json:"capacity_wh,omitempty"`
 	MaxChargeMw    int64   `protobuf:"varint,11,opt,name=max_charge_mw,json=maxChargeMw,proto3" json:"max_charge_mw,omitempty"`
 	MaxDischargeMw int64   `protobuf:"varint,12,opt,name=max_discharge_mw,json=maxDischargeMw,proto3" json:"max_discharge_mw,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// The time on the inverter's own clock when it was read. Unset if the
+	// inverter reported none.
+	SiteTime      *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=site_time,json=siteTime,proto3" json:"site_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *InverterReading) Reset() {
 	*x = InverterReading{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1056,7 +1398,7 @@ func (x *InverterReading) String() string {
 func (*InverterReading) ProtoMessage() {}
 
 func (x *InverterReading) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1069,7 +1411,7 @@ func (x *InverterReading) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InverterReading.ProtoReflect.Descriptor instead.
 func (*InverterReading) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{7}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *InverterReading) GetInverter() string {
@@ -1156,6 +1498,13 @@ func (x *InverterReading) GetMaxDischargeMw() int64 {
 	return 0
 }
 
+func (x *InverterReading) GetSiteTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SiteTime
+	}
+	return nil
+}
+
 // SupplyReading is what the site could supply at one tick of the control
 // loop, summed over its inverters. A tick whose read failed has error set
 // and no numbers.
@@ -1176,13 +1525,29 @@ type SupplyReading struct {
 	MinSocPct     float64            `protobuf:"fixed64,10,opt,name=min_soc_pct,json=minSocPct,proto3" json:"min_soc_pct,omitempty"`
 	MaxReservePct float64            `protobuf:"fixed64,11,opt,name=max_reserve_pct,json=maxReservePct,proto3" json:"max_reserve_pct,omitempty"`
 	Inverters     []*InverterReading `protobuf:"bytes,12,rep,name=inverters,proto3" json:"inverters,omitempty"`
+	// The time at the site when the reading was taken, from the inverters'
+	// own clock. Unset if no inverter reported a time. A day replayed faster
+	// than real time moves this clock, not read_at.
+	SiteTime *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=site_time,json=siteTime,proto3" json:"site_time,omitempty"`
+	// Battery energy stored above the reserve, summed over the inverters, in
+	// watt-hours. Unset if it was not worked out.
+	UsableWh *float64 `protobuf:"fixed64,14,opt,name=usable_wh,json=usableWh,proto3,oneof" json:"usable_wh,omitempty"`
+	// The battery power the plan was allowed to count on. Unset if it was
+	// not worked out.
+	BatteryShareMw *int64 `protobuf:"varint,15,opt,name=battery_share_mw,json=batteryShareMw,proto3,oneof" json:"battery_share_mw,omitempty"`
+	// What the plan could hand out, before the margin was taken off. Unset
+	// if it was not worked out.
+	BudgetMw *int64 `protobuf:"varint,16,opt,name=budget_mw,json=budgetMw,proto3,oneof" json:"budget_mw,omitempty"`
+	// How the budget was set, as a short stable word: "supply",
+	// "battery_paced" or "held". Empty if it was not said.
+	BudgetRule    string `protobuf:"bytes,17,opt,name=budget_rule,json=budgetRule,proto3" json:"budget_rule,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *SupplyReading) Reset() {
 	*x = SupplyReading{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1194,7 +1559,7 @@ func (x *SupplyReading) String() string {
 func (*SupplyReading) ProtoMessage() {}
 
 func (x *SupplyReading) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1207,7 +1572,7 @@ func (x *SupplyReading) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SupplyReading.ProtoReflect.Descriptor instead.
 func (*SupplyReading) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{8}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SupplyReading) GetId() int64 {
@@ -1294,6 +1659,41 @@ func (x *SupplyReading) GetInverters() []*InverterReading {
 	return nil
 }
 
+func (x *SupplyReading) GetSiteTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.SiteTime
+	}
+	return nil
+}
+
+func (x *SupplyReading) GetUsableWh() float64 {
+	if x != nil && x.UsableWh != nil {
+		return *x.UsableWh
+	}
+	return 0
+}
+
+func (x *SupplyReading) GetBatteryShareMw() int64 {
+	if x != nil && x.BatteryShareMw != nil {
+		return *x.BatteryShareMw
+	}
+	return 0
+}
+
+func (x *SupplyReading) GetBudgetMw() int64 {
+	if x != nil && x.BudgetMw != nil {
+		return *x.BudgetMw
+	}
+	return 0
+}
+
+func (x *SupplyReading) GetBudgetRule() string {
+	if x != nil {
+		return x.BudgetRule
+	}
+	return ""
+}
+
 // Decision is one change of one GPU's power limit.
 type Decision struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1314,14 +1714,17 @@ type Decision struct {
 	SupplyReadingId int64 `protobuf:"varint,10,opt,name=supply_reading_id,json=supplyReadingId,proto3" json:"supply_reading_id,omitempty"`
 	// The cluster of the node the GPU was on. In a request, cluster and
 	// node_name may both be left empty to mean the node the GPU is on now.
-	Cluster       string `protobuf:"bytes,11,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Cluster string `protobuf:"bytes,11,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The GPU's workload class when the decision was made. In a request,
+	// unspecified means the class in the GPU's latest sample.
+	WorkloadClass WorkloadClass `protobuf:"varint,12,opt,name=workload_class,json=workloadClass,proto3,enum=wattplane.inventory.v1.WorkloadClass" json:"workload_class,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Decision) Reset() {
 	*x = Decision{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1333,7 +1736,7 @@ func (x *Decision) String() string {
 func (*Decision) ProtoMessage() {}
 
 func (x *Decision) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1346,7 +1749,7 @@ func (x *Decision) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Decision.ProtoReflect.Descriptor instead.
 func (*Decision) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{9}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Decision) GetId() int64 {
@@ -1426,6 +1829,13 @@ func (x *Decision) GetCluster() string {
 	return ""
 }
 
+func (x *Decision) GetWorkloadClass() WorkloadClass {
+	if x != nil {
+		return x.WorkloadClass
+	}
+	return WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED
+}
+
 // Recommendation is a power limit recommended for one GPU on a node whose
 // agent is in recommend mode, for a person to apply.
 type Recommendation struct {
@@ -1454,7 +1864,7 @@ type Recommendation struct {
 
 func (x *Recommendation) Reset() {
 	*x = Recommendation{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1466,7 +1876,7 @@ func (x *Recommendation) String() string {
 func (*Recommendation) ProtoMessage() {}
 
 func (x *Recommendation) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[10]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1479,7 +1889,7 @@ func (x *Recommendation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Recommendation.ProtoReflect.Descriptor instead.
 func (*Recommendation) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{10}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Recommendation) GetId() int64 {
@@ -1591,7 +2001,7 @@ type Setting struct {
 
 func (x *Setting) Reset() {
 	*x = Setting{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1603,7 +2013,7 @@ func (x *Setting) String() string {
 func (*Setting) ProtoMessage() {}
 
 func (x *Setting) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[11]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1616,7 +2026,7 @@ func (x *Setting) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Setting.ProtoReflect.Descriptor instead.
 func (*Setting) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{11}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Setting) GetKey() string {
@@ -1715,7 +2125,7 @@ type AgentSettings struct {
 
 func (x *AgentSettings) Reset() {
 	*x = AgentSettings{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1727,7 +2137,7 @@ func (x *AgentSettings) String() string {
 func (*AgentSettings) ProtoMessage() {}
 
 func (x *AgentSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[12]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1740,7 +2150,7 @@ func (x *AgentSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentSettings.ProtoReflect.Descriptor instead.
 func (*AgentSettings) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{12}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *AgentSettings) GetReportInterval() *durationpb.Duration {
@@ -1803,14 +2213,21 @@ type ControllerSettings struct {
 	// The smallest raise of a GPU's limit worth making.
 	MinRaiseMw *int64 `protobuf:"varint,6,opt,name=min_raise_mw,json=minRaiseMw,proto3,oneof" json:"min_raise_mw,omitempty"`
 	// The site's safe limit, as in AgentSettings. Zero means each GPU's own.
-	SafeLimitMw   int64 `protobuf:"varint,7,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
+	SafeLimitMw int64 `protobuf:"varint,7,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
+	// The time of day, on the site's clock and written as "HH:MM", from
+	// which the sun alone carries the fleet's floor draw. The battery is
+	// paced to last until then. Empty means the battery is not paced.
+	BatteryUntil string `protobuf:"bytes,8,opt,name=battery_until,json=batteryUntil,proto3" json:"battery_until,omitempty"`
+	// One limit held on every GPU, fitted into the range each GPU accepts.
+	// Unset means no limit is held: limits follow the supply.
+	HoldLimitMw   *int64 `protobuf:"varint,9,opt,name=hold_limit_mw,json=holdLimitMw,proto3,oneof" json:"hold_limit_mw,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
 	*x = ControllerSettings{}
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[13]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1822,7 +2239,7 @@ func (x *ControllerSettings) String() string {
 func (*ControllerSettings) ProtoMessage() {}
 
 func (x *ControllerSettings) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[13]
+	mi := &file_wattplane_inventory_v1_types_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1835,7 +2252,7 @@ func (x *ControllerSettings) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ControllerSettings.ProtoReflect.Descriptor instead.
 func (*ControllerSettings) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{13}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ControllerSettings) GetPollInterval() *durationpb.Duration {
@@ -1887,6 +2304,20 @@ func (x *ControllerSettings) GetSafeLimitMw() int64 {
 	return 0
 }
 
+func (x *ControllerSettings) GetBatteryUntil() string {
+	if x != nil {
+		return x.BatteryUntil
+	}
+	return ""
+}
+
+func (x *ControllerSettings) GetHoldLimitMw() int64 {
+	if x != nil && x.HoldLimitMw != nil {
+		return *x.HoldLimitMw
+	}
+	return 0
+}
+
 var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
@@ -1927,7 +2358,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x10default_limit_mw\x18\b \x01(\x03R\x0edefaultLimitMw\x12\"\n" +
 	"\rsafe_limit_mw\x18\t \x01(\x03R\vsafeLimitMw\x12&\n" +
 	"\x0fslowdown_temp_c\x18\n" +
-	" \x01(\x05R\rslowdownTempC\"\xf1\x01\n" +
+	" \x01(\x05R\rslowdownTempC\"\xff\x02\n" +
 	"\tGpuSample\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\"\n" +
 	"\rpower_draw_mw\x18\x02 \x01(\x03R\vpowerDrawMw\x12*\n" +
@@ -1937,7 +2368,39 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"mem_temp_c\x18\x05 \x01(\x05R\bmemTempC\x12'\n" +
 	"\x0futilization_pct\x18\x06 \x01(\x01R\x0eutilizationPct\x12\x1b\n" +
-	"\tenergy_mj\x18\a \x01(\x04R\benergyMj\"9\n" +
+	"\tenergy_mj\x18\a \x01(\x04R\benergyMj\x12L\n" +
+	"\x0eworkload_class\x18\b \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\x12#\n" +
+	"\rpod_namespace\x18\t \x01(\tR\fpodNamespace\x12\x19\n" +
+	"\bpod_name\x18\n" +
+	" \x01(\tR\apodName\"\x97\x04\n" +
+	"\x0fGpuSampleRecord\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x18\n" +
+	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1b\n" +
+	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x12\x19\n" +
+	"\bgpu_uuid\x18\x04 \x01(\tR\agpuUuid\x129\n" +
+	"\n" +
+	"sampled_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tsampledAt\x12;\n" +
+	"\vrecorded_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"recordedAt\x12\"\n" +
+	"\rpower_draw_mw\x18\a \x01(\x03R\vpowerDrawMw\x12*\n" +
+	"\x11enforced_limit_mw\x18\b \x01(\x03R\x0fenforcedLimitMw\x12(\n" +
+	"\x10desired_limit_mw\x18\t \x01(\x03R\x0edesiredLimitMw\x12\x1c\n" +
+	"\n" +
+	"gpu_temp_c\x18\n" +
+	" \x01(\x05R\bgpuTempC\x12'\n" +
+	"\x0futilization_pct\x18\v \x01(\x01R\x0eutilizationPct\x12\x1b\n" +
+	"\tenergy_mj\x18\f \x01(\x04R\benergyMj\x12L\n" +
+	"\x0eworkload_class\x18\r \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\"\xd5\x02\n" +
+	"\x0fNodePowerRecord\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x18\n" +
+	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1b\n" +
+	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x123\n" +
+	"\aread_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12;\n" +
+	"\vrecorded_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"recordedAt\x12\"\n" +
+	"\rbase_power_mw\x18\x06 \x01(\x03R\vbasePowerMw\x12$\n" +
+	"\x0etotal_power_mw\x18\a \x01(\x03R\ftotalPowerMw\x12?\n" +
+	"\x06source\x18\b \x01(\x0e2'.wattplane.inventory.v1.BasePowerSourceR\x06source\"9\n" +
 	"\bGpuLimit\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x19\n" +
 	"\blimit_mw\x18\x02 \x01(\x03R\alimitMw\"\xe2\x02\n" +
@@ -1956,7 +2419,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\rregistered_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\fregisteredAt\x12<\n" +
 	"\flast_seen_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"lastSeenAt\x12/\n" +
-	"\x04gpus\x18\x05 \x03(\v2\x1b.wattplane.inventory.v1.GpuR\x04gpus\"\xc3\x03\n" +
+	"\x04gpus\x18\x05 \x03(\v2\x1b.wattplane.inventory.v1.GpuR\x04gpus\"\xfc\x03\n" +
 	"\x0fInverterReading\x12\x1a\n" +
 	"\binverter\x18\x01 \x01(\tR\binverter\x123\n" +
 	"\aread_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12I\n" +
@@ -1973,7 +2436,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	" \x01(\x01R\n" +
 	"capacityWh\x12\"\n" +
 	"\rmax_charge_mw\x18\v \x01(\x03R\vmaxChargeMw\x12(\n" +
-	"\x10max_discharge_mw\x18\f \x01(\x03R\x0emaxDischargeMw\"\xba\x03\n" +
+	"\x10max_discharge_mw\x18\f \x01(\x03R\x0emaxDischargeMw\x127\n" +
+	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xb8\x05\n" +
 	"\rSupplyReading\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x123\n" +
 	"\aread_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12\x14\n" +
@@ -1988,7 +2452,18 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\vmin_soc_pct\x18\n" +
 	" \x01(\x01R\tminSocPct\x12&\n" +
 	"\x0fmax_reserve_pct\x18\v \x01(\x01R\rmaxReservePct\x12E\n" +
-	"\tinverters\x18\f \x03(\v2'.wattplane.inventory.v1.InverterReadingR\tinverters\"\xf1\x02\n" +
+	"\tinverters\x18\f \x03(\v2'.wattplane.inventory.v1.InverterReadingR\tinverters\x127\n" +
+	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\x12 \n" +
+	"\tusable_wh\x18\x0e \x01(\x01H\x00R\busableWh\x88\x01\x01\x12-\n" +
+	"\x10battery_share_mw\x18\x0f \x01(\x03H\x01R\x0ebatteryShareMw\x88\x01\x01\x12 \n" +
+	"\tbudget_mw\x18\x10 \x01(\x03H\x02R\bbudgetMw\x88\x01\x01\x12\x1f\n" +
+	"\vbudget_rule\x18\x11 \x01(\tR\n" +
+	"budgetRuleB\f\n" +
+	"\n" +
+	"_usable_whB\x13\n" +
+	"\x11_battery_share_mwB\f\n" +
+	"\n" +
+	"_budget_mw\"\xbf\x03\n" +
 	"\bDecision\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x129\n" +
 	"\n" +
@@ -2004,7 +2479,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x05stale\x18\t \x01(\bR\x05stale\x12*\n" +
 	"\x11supply_reading_id\x18\n" +
 	" \x01(\x03R\x0fsupplyReadingId\x12\x18\n" +
-	"\acluster\x18\v \x01(\tR\acluster\"\xc5\x03\n" +
+	"\acluster\x18\v \x01(\tR\acluster\x12L\n" +
+	"\x0eworkload_class\x18\f \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\"\xc5\x03\n" +
 	"\x0eRecommendation\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x129\n" +
 	"\n" +
@@ -2041,7 +2517,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xb1\x03\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\x91\x04\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -2050,10 +2526,13 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\tmargin_mw\x18\x05 \x01(\x03H\x00R\bmarginMw\x88\x01\x01\x12%\n" +
 	"\fmin_raise_mw\x18\x06 \x01(\x03H\x01R\n" +
 	"minRaiseMw\x88\x01\x01\x12\"\n" +
-	"\rsafe_limit_mw\x18\a \x01(\x03R\vsafeLimitMwB\f\n" +
+	"\rsafe_limit_mw\x18\a \x01(\x03R\vsafeLimitMw\x12#\n" +
+	"\rbattery_until\x18\b \x01(\tR\fbatteryUntil\x12'\n" +
+	"\rhold_limit_mw\x18\t \x01(\x03H\x02R\vholdLimitMw\x88\x01\x01B\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
-	"\r_min_raise_mw*V\n" +
+	"\r_min_raise_mwB\x10\n" +
+	"\x0e_hold_limit_mw*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -2071,7 +2550,11 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x0fBasePowerSource\x12!\n" +
 	"\x1dBASE_POWER_SOURCE_UNSPECIFIED\x10\x00\x12\x1c\n" +
 	"\x18BASE_POWER_SOURCE_STATIC\x10\x01\x12\x19\n" +
-	"\x15BASE_POWER_SOURCE_BMC\x10\x02*\\\n" +
+	"\x15BASE_POWER_SOURCE_BMC\x10\x02*e\n" +
+	"\rWorkloadClass\x12\x1e\n" +
+	"\x1aWORKLOAD_CLASS_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13WORKLOAD_CLASS_FIRM\x10\x01\x12\x1b\n" +
+	"\x17WORKLOAD_CLASS_FLEXIBLE\x10\x02*\\\n" +
 	"\tLimitMode\x12\x1a\n" +
 	"\x16LIMIT_MODE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_MODE_RECOMMEND\x10\x01\x12\x19\n" +
@@ -2082,12 +2565,13 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x1dRECOMMENDATION_STATUS_APPLIED\x10\x02\x12#\n" +
 	"\x1fRECOMMENDATION_STATUS_DISMISSED\x10\x03\x12$\n" +
 	" RECOMMENDATION_STATUS_SUPERSEDED\x10\x04\x12!\n" +
-	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*w\n" +
+	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\x95\x01\n" +
 	"\vSettingKind\x12\x1c\n" +
 	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SETTING_KIND_DURATION\x10\x01\x12\x16\n" +
 	"\x12SETTING_KIND_WATTS\x10\x02\x12\x17\n" +
-	"\x13SETTING_KIND_CHOICE\x10\x03BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x13SETTING_KIND_CHOICE\x10\x03\x12\x1c\n" +
+	"\x18SETTING_KIND_TIME_OF_DAY\x10\x04BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_types_proto_rawDescOnce sync.Once
@@ -2101,73 +2585,86 @@ func file_wattplane_inventory_v1_types_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_types_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 6)
-var file_wattplane_inventory_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 15)
+var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_wattplane_inventory_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_wattplane_inventory_v1_types_proto_goTypes = []any{
 	(NodeStatus)(0),               // 0: wattplane.inventory.v1.NodeStatus
 	(BatteryState)(0),             // 1: wattplane.inventory.v1.BatteryState
 	(BasePowerSource)(0),          // 2: wattplane.inventory.v1.BasePowerSource
-	(LimitMode)(0),                // 3: wattplane.inventory.v1.LimitMode
-	(RecommendationStatus)(0),     // 4: wattplane.inventory.v1.RecommendationStatus
-	(SettingKind)(0),              // 5: wattplane.inventory.v1.SettingKind
-	(*NodeInfo)(nil),              // 6: wattplane.inventory.v1.NodeInfo
-	(*NodePower)(nil),             // 7: wattplane.inventory.v1.NodePower
-	(*GpuInfo)(nil),               // 8: wattplane.inventory.v1.GpuInfo
-	(*GpuSample)(nil),             // 9: wattplane.inventory.v1.GpuSample
-	(*GpuLimit)(nil),              // 10: wattplane.inventory.v1.GpuLimit
-	(*Gpu)(nil),                   // 11: wattplane.inventory.v1.Gpu
-	(*Node)(nil),                  // 12: wattplane.inventory.v1.Node
-	(*InverterReading)(nil),       // 13: wattplane.inventory.v1.InverterReading
-	(*SupplyReading)(nil),         // 14: wattplane.inventory.v1.SupplyReading
-	(*Decision)(nil),              // 15: wattplane.inventory.v1.Decision
-	(*Recommendation)(nil),        // 16: wattplane.inventory.v1.Recommendation
-	(*Setting)(nil),               // 17: wattplane.inventory.v1.Setting
-	(*AgentSettings)(nil),         // 18: wattplane.inventory.v1.AgentSettings
-	(*ControllerSettings)(nil),    // 19: wattplane.inventory.v1.ControllerSettings
-	nil,                           // 20: wattplane.inventory.v1.NodeInfo.LabelsEntry
-	(*timestamppb.Timestamp)(nil), // 21: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 22: google.protobuf.Duration
+	(WorkloadClass)(0),            // 3: wattplane.inventory.v1.WorkloadClass
+	(LimitMode)(0),                // 4: wattplane.inventory.v1.LimitMode
+	(RecommendationStatus)(0),     // 5: wattplane.inventory.v1.RecommendationStatus
+	(SettingKind)(0),              // 6: wattplane.inventory.v1.SettingKind
+	(*NodeInfo)(nil),              // 7: wattplane.inventory.v1.NodeInfo
+	(*NodePower)(nil),             // 8: wattplane.inventory.v1.NodePower
+	(*GpuInfo)(nil),               // 9: wattplane.inventory.v1.GpuInfo
+	(*GpuSample)(nil),             // 10: wattplane.inventory.v1.GpuSample
+	(*GpuSampleRecord)(nil),       // 11: wattplane.inventory.v1.GpuSampleRecord
+	(*NodePowerRecord)(nil),       // 12: wattplane.inventory.v1.NodePowerRecord
+	(*GpuLimit)(nil),              // 13: wattplane.inventory.v1.GpuLimit
+	(*Gpu)(nil),                   // 14: wattplane.inventory.v1.Gpu
+	(*Node)(nil),                  // 15: wattplane.inventory.v1.Node
+	(*InverterReading)(nil),       // 16: wattplane.inventory.v1.InverterReading
+	(*SupplyReading)(nil),         // 17: wattplane.inventory.v1.SupplyReading
+	(*Decision)(nil),              // 18: wattplane.inventory.v1.Decision
+	(*Recommendation)(nil),        // 19: wattplane.inventory.v1.Recommendation
+	(*Setting)(nil),               // 20: wattplane.inventory.v1.Setting
+	(*AgentSettings)(nil),         // 21: wattplane.inventory.v1.AgentSettings
+	(*ControllerSettings)(nil),    // 22: wattplane.inventory.v1.ControllerSettings
+	nil,                           // 23: wattplane.inventory.v1.NodeInfo.LabelsEntry
+	(*timestamppb.Timestamp)(nil), // 24: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 25: google.protobuf.Duration
 }
 var file_wattplane_inventory_v1_types_proto_depIdxs = []int32{
-	20, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
-	3,  // 1: wattplane.inventory.v1.NodeInfo.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
+	23, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
+	4,  // 1: wattplane.inventory.v1.NodeInfo.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
 	2,  // 2: wattplane.inventory.v1.NodeInfo.base_power_source:type_name -> wattplane.inventory.v1.BasePowerSource
-	21, // 3: wattplane.inventory.v1.NodeInfo.base_power_read_at:type_name -> google.protobuf.Timestamp
-	21, // 4: wattplane.inventory.v1.NodePower.read_at:type_name -> google.protobuf.Timestamp
-	8,  // 5: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
-	9,  // 6: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
-	21, // 7: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
-	21, // 8: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
-	21, // 9: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
-	6,  // 10: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
-	0,  // 11: wattplane.inventory.v1.Node.status:type_name -> wattplane.inventory.v1.NodeStatus
-	21, // 12: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
-	21, // 13: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
-	11, // 14: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
-	21, // 15: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
-	1,  // 16: wattplane.inventory.v1.InverterReading.battery_state:type_name -> wattplane.inventory.v1.BatteryState
-	21, // 17: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
-	13, // 18: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
-	21, // 19: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
-	21, // 20: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
-	4,  // 21: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
-	21, // 22: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
-	5,  // 23: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
-	21, // 24: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
-	22, // 25: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
-	22, // 26: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
-	22, // 27: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
-	3,  // 28: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
-	22, // 29: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
-	22, // 30: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
-	22, // 31: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
-	22, // 32: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
-	22, // 33: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	24, // 3: wattplane.inventory.v1.NodeInfo.base_power_read_at:type_name -> google.protobuf.Timestamp
+	24, // 4: wattplane.inventory.v1.NodePower.read_at:type_name -> google.protobuf.Timestamp
+	3,  // 5: wattplane.inventory.v1.GpuSample.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	24, // 6: wattplane.inventory.v1.GpuSampleRecord.sampled_at:type_name -> google.protobuf.Timestamp
+	24, // 7: wattplane.inventory.v1.GpuSampleRecord.recorded_at:type_name -> google.protobuf.Timestamp
+	3,  // 8: wattplane.inventory.v1.GpuSampleRecord.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	24, // 9: wattplane.inventory.v1.NodePowerRecord.read_at:type_name -> google.protobuf.Timestamp
+	24, // 10: wattplane.inventory.v1.NodePowerRecord.recorded_at:type_name -> google.protobuf.Timestamp
+	2,  // 11: wattplane.inventory.v1.NodePowerRecord.source:type_name -> wattplane.inventory.v1.BasePowerSource
+	9,  // 12: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
+	10, // 13: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
+	24, // 14: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
+	24, // 15: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
+	24, // 16: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
+	7,  // 17: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
+	0,  // 18: wattplane.inventory.v1.Node.status:type_name -> wattplane.inventory.v1.NodeStatus
+	24, // 19: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
+	24, // 20: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
+	14, // 21: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
+	24, // 22: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
+	1,  // 23: wattplane.inventory.v1.InverterReading.battery_state:type_name -> wattplane.inventory.v1.BatteryState
+	24, // 24: wattplane.inventory.v1.InverterReading.site_time:type_name -> google.protobuf.Timestamp
+	24, // 25: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
+	16, // 26: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
+	24, // 27: wattplane.inventory.v1.SupplyReading.site_time:type_name -> google.protobuf.Timestamp
+	24, // 28: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
+	3,  // 29: wattplane.inventory.v1.Decision.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	24, // 30: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
+	5,  // 31: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
+	24, // 32: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
+	6,  // 33: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
+	24, // 34: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
+	25, // 35: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
+	25, // 36: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
+	25, // 37: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
+	4,  // 38: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
+	25, // 39: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
+	25, // 40: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
+	25, // 41: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
+	25, // 42: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
+	25, // 43: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
+	44, // [44:44] is the sub-list for method output_type
+	44, // [44:44] is the sub-list for method input_type
+	44, // [44:44] is the sub-list for extension type_name
+	44, // [44:44] is the sub-list for extension extendee
+	0,  // [0:44] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_types_proto_init() }
@@ -2175,14 +2672,15 @@ func file_wattplane_inventory_v1_types_proto_init() {
 	if File_wattplane_inventory_v1_types_proto != nil {
 		return
 	}
-	file_wattplane_inventory_v1_types_proto_msgTypes[13].OneofWrappers = []any{}
+	file_wattplane_inventory_v1_types_proto_msgTypes[10].OneofWrappers = []any{}
+	file_wattplane_inventory_v1_types_proto_msgTypes[15].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_types_proto_rawDesc), len(file_wattplane_inventory_v1_types_proto_rawDesc)),
-			NumEnums:      6,
-			NumMessages:   15,
+			NumEnums:      7,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -104,7 +104,7 @@ One row per physical GPU, keyed by the UUID its driver gives it. The columns fal
 | `first_seen_at` | timestamptz | When the GPU was first registered | The inventory manager's clock |
 | `removed_at` | timestamptz | Set when the node registers without this GPU, and cleared if the GPU comes back. NULL for a GPU that is present. Rows are kept so that old decisions still point at something | The inventory manager, at `RegisterNode` |
 
-**Latest sample.** Overwritten by every `ReportSamples`, about every 2 seconds. Only the latest sample is kept; history belongs in a metrics system. All NULL until the first report.
+**Latest sample.** Overwritten by every `ReportSamples`, about every 2 seconds. Only the latest sample is kept here; the history is in `gpu_samples`. All NULL until the first report.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
@@ -115,6 +115,9 @@ One row per physical GPU, keyed by the UUID its driver gives it. The columns fal
 | `mem_temp_c` | integer, °C | The GPU memory's temperature. Always `0` today, as above | Nothing yet |
 | `utilization_pct` | double precision, % | How busy the GPU is | DCGM exporter |
 | `energy_mj` | numeric(20,0), mJ | The GPU's energy counter: all the energy it has used since its driver loaded. It only grows, and starts again from zero when the driver or the agent restarts | DCGM exporter. **Simulated** when `simulate_power` is on |
+| `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm (it keeps its power), `2` flexible (it gives way first). NULL in a row from before this column, until the next report. `0` today: the agent reports no class yet | The agent |
+| `pod_namespace` | text | The namespace of the pod using the GPU. NULL if no pod is. NULL today: the agent reports no pod yet | The agent |
+| `pod_name` | text | The name of the pod using the GPU. NULL as above | The agent |
 
 **Desired.** Written by `RecordDecisions`, from the site controller.
 
@@ -145,6 +148,13 @@ A tick whose read failed has `error` set and every number NULL.
 | `max_discharge_mw` | bigint, mW | The most the batteries may discharge, summed | Inverter |
 | `min_soc_pct` | double precision, % | The state of charge of the emptiest battery | Inverter |
 | `max_reserve_pct` | double precision, % | The highest reserve any battery is set to keep | Inverter |
+| `site_time` | timestamptz | The time at the site when the reading was taken, by the inverters' own clock. When a day is replayed faster than real time, this clock moves through the day while `read_at` and `recorded_at` stay on real time. NULL if no inverter reported a time. NULL today: the controller sends none yet | Inverter |
+| `usable_wh` | double precision, Wh | Battery energy stored above the reserve, summed over the inverters. NULL when the battery is not paced. NULL today: the controller sends none yet | Site controller, from the inverter readings |
+| `battery_share_mw` | bigint, mW | The battery power the plan was allowed to count on. NULL as above | Site controller |
+| `budget_mw` | bigint, mW | What the plan could hand out, before the `controller.margin` setting was taken off. NULL as above | Site controller |
+| `budget_rule` | text | How the budget was set, as a short stable word. `supply`: all the supply could give. `battery_paced`: the battery's share was held down to make it last. `held`: one limit was held on every GPU. NULL as above | Site controller |
+
+`site_time` and the four budget columns can be NULL in a good reading and set in a failed one: they are outside the rule that a failed read has every number NULL.
 
 ## `inverter_readings`
 
@@ -166,6 +176,7 @@ Each inverter's share of one supply reading: one row per inverter per good tick.
 | `capacity_wh` | double precision, Wh | The battery's capacity | Inverter: nameplate |
 | `max_charge_mw` | bigint, mW | The most the battery may charge at | Inverter |
 | `max_discharge_mw` | bigint, mW | The most the battery may discharge at | Inverter |
+| `site_time` | timestamptz | The time on this inverter's own clock when it was read. NULL if it reported none. NULL today: the controller sends none yet | Inverter |
 
 ## `decisions`
 
@@ -185,6 +196,40 @@ The audit record: one row for every change of one GPU's wanted limit, with why. 
 | `available_site_mw` | bigint, mW | The supply the decision was computed from, after the `controller.margin` setting was taken off | Site controller |
 | `stale` | boolean | True when it was a fallback because supply readings stopped | Site controller |
 | `supply_reading_id` | bigint | The supply reading that caused it: `supply_readings.id`. NULL if there was none, or if the reading has since been deleted | Site controller |
+| `workload_class` | smallint | The GPU's workload class when the decision was made: `0` unspecified, `1` firm, `2` flexible. Copied, so the record still reads correctly after the GPU's work changes. NULL in a row from before this column, and for a GPU that had no sample | Site controller. If it names none, `gpus.workload_class` at that moment |
+
+## `gpu_samples`
+
+The history of GPU samples: one row per GPU per report of its node, where `gpus` keeps only the latest. Rows are only inserted. Read through `ListSamples`, newest first by `recorded_at`. Nothing writes it yet: `ReportSamples` will append to it.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number | Postgres |
+| `gpu_uuid` | text | The GPU: `gpus.uuid` | The agent |
+| `node_id` | bigint | The node the GPU was on: `nodes.id` | The report |
+| `sampled_at` | timestamptz | When the agent took the sample, by the node's clock | The agent |
+| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `gpu_uuid` | Postgres clock |
+| `power_draw_mw` | bigint, mW | What the GPU drew | As `gpus.power_draw_mw` |
+| `enforced_limit_mw` | bigint, mW | The power limit the GPU was enforcing | As `gpus.enforced_limit_mw` |
+| `desired_limit_mw` | bigint, mW | The limit wanted for the GPU at that moment. NULL if none had been decided | `gpus.desired_limit_mw` at that moment |
+| `gpu_temp_c` | integer, °C | The GPU's temperature | As `gpus.gpu_temp_c` |
+| `utilization_pct` | double precision, % | How busy the GPU was | As `gpus.utilization_pct` |
+| `energy_mj` | numeric(20,0), mJ | The GPU's energy counter | As `gpus.energy_mj` |
+| `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm, `2` flexible | As `gpus.workload_class` |
+
+## `node_power_samples`
+
+The history of node power: one row per BMC reading a report carried, where `nodes` keeps only the latest. Rows are only inserted. Read through `ListNodePower`, newest first by `recorded_at`. Nothing writes it yet: `ReportSamples` will append to it.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The row's number | Postgres |
+| `node_id` | bigint | The node: `nodes.id` | The report |
+| `read_at` | timestamptz | When the agent read the BMC, by the node's clock | The agent |
+| `recorded_at` | timestamptz | When the row was stored. Indexed, alone and with `node_id` | Postgres clock |
+| `base_power_mw` | bigint, mW | The power of everything on the node that is not a GPU | As `nodes.base_power_mw` |
+| `total_power_mw` | bigint, mW | The power of the whole server as its BMC reported it | BMC |
+| `source` | smallint | Where `base_power_mw` is from, as `nodes.base_power_source` | The agent |
 
 ## `recommendations`
 
@@ -211,7 +256,7 @@ One row per setting a person has stored, such as `agent.report_interval`. A sett
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `key` | text | The setting's name. The part before the dot is the program that uses it | A person |
-| `value` | text | The value as written: a duration like `2s`, watts like `150`, or a word like `autonomous`. The inventory manager checks it before storing it | A person |
+| `value` | text | The value as written: a duration like `2s`, watts like `150`, a word like `autonomous`, or a time of day like `07:30`. The inventory manager checks it before storing it | A person |
 | `updated_at` | timestamptz | When it was last changed | The inventory manager's clock |
 
 ## `control_state`

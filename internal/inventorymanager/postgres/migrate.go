@@ -29,6 +29,12 @@ type migration struct {
 // under migrations/ that the schema_migrations table does not list yet, each
 // in its own transaction. It is safe to call at every start.
 func (s *Store) Migrate(ctx context.Context) error {
+	return s.migrate(ctx, 0)
+}
+
+// migrate applies the migrations up to and including version upTo. Zero
+// means all of them.
+func (s *Store) migrate(ctx context.Context, upTo int) error {
 	migrations, err := loadMigrations()
 	if err != nil {
 		return err
@@ -65,7 +71,7 @@ func (s *Store) Migrate(ctx context.Context) error {
 	}
 
 	for _, m := range migrations {
-		if m.version <= current {
+		if m.version <= current || (upTo > 0 && m.version > upTo) {
 			continue
 		}
 		if err := applyMigration(ctx, conn.Conn(), m); err != nil {

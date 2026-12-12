@@ -283,7 +283,10 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.T
 		util     = make([]float64, n)
 		// The energy counter is an unsigned 64-bit number, which no
 		// Postgres integer holds. It travels as text into numeric(20,0).
-		energy = make([]string, n)
+		energy    = make([]string, n)
+		class     = make([]int16, n)
+		namespace = make([]string, n)
+		pod       = make([]string, n)
 	)
 	for i, sm := range samples {
 		uuids[i] = sm.GetUuid()
@@ -293,6 +296,9 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.T
 		memTemp[i] = sm.GetMemTempC()
 		util[i] = sm.GetUtilizationPct()
 		energy[i] = strconv.FormatUint(sm.GetEnergyMj(), 10)
+		class[i] = int16(sm.GetWorkloadClass())
+		namespace[i] = sm.GetPodNamespace()
+		pod[i] = sm.GetPodName()
 	}
 
 	rows, err := tx.Query(ctx, `
@@ -303,13 +309,16 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt time.T
 			gpu_temp_c        = s.gpu_temp,
 			mem_temp_c        = s.mem_temp,
 			utilization_pct   = s.util,
-			energy_mj         = s.energy::numeric
+			energy_mj         = s.energy::numeric,
+			workload_class    = s.class,
+			pod_namespace     = nullif(s.namespace, ''),
+			pod_name          = nullif(s.pod, '')
 		FROM unnest($3::text[], $4::bigint[], $5::bigint[], $6::integer[], $7::integer[],
-				$8::double precision[], $9::text[])
-			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy)
+				$8::double precision[], $9::text[], $10::smallint[], $11::text[], $12::text[])
+			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy, class, namespace, pod)
 		WHERE g.uuid = s.uuid AND g.node_id = $1 AND g.removed_at IS NULL
 		RETURNING g.uuid`,
-		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy)
+		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod)
 	if err != nil {
 		return nil, err
 	}
@@ -342,19 +351,21 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 
 		if r.GetError() != "" {
 			err := tx.QueryRow(ctx, `
-				INSERT INTO supply_readings (read_at, recorded_at, error)
-				VALUES ($1, $2, $3) RETURNING id`,
-				readAt, now, r.GetError()).Scan(&id)
+				INSERT INTO supply_readings (read_at, recorded_at, error, site_time)
+				VALUES ($1, $2, $3, $4) RETURNING id`,
+				readAt, now, r.GetError(), timeOrNull(r.GetSiteTime())).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert failed supply reading: %w", err)
 			}
 		} else {
 			err := tx.QueryRow(ctx, `
 				INSERT INTO supply_readings (read_at, recorded_at, available_now_mw, pv_mw,
-					battery_mw, load_mw, rated_ac_mw, max_discharge_mw, min_soc_pct, max_reserve_pct)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+					battery_mw, load_mw, rated_ac_mw, max_discharge_mw, min_soc_pct, max_reserve_pct,
+					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, '')) RETURNING id`,
 				readAt, now, r.GetAvailableNowMw(), r.GetPvMw(), r.GetBatteryMw(), r.GetLoadMw(),
 				r.GetRatedAcMw(), r.GetMaxDischargeMw(), r.GetMinSocPct(), r.GetMaxReservePct(),
+				timeOrNull(r.GetSiteTime()), r.UsableWh, r.BatteryShareMw, r.BudgetMw, r.GetBudgetRule(),
 			).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert supply reading: %w", err)
@@ -368,12 +379,12 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 				_, err := tx.Exec(ctx, `
 					INSERT INTO inverter_readings (supply_reading_id, position, inverter, read_at,
 						battery_state, pv_mw, battery_mw, load_mw, soc_pct, reserve_pct,
-						rated_ac_mw, capacity_wh, max_charge_mw, max_discharge_mw)
-					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+						rated_ac_mw, capacity_wh, max_charge_mw, max_discharge_mw, site_time)
+					VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 					id, pos, inv.GetInverter(), invReadAt, int16(inv.GetBatteryState()),
 					inv.GetPvMw(), inv.GetBatteryMw(), inv.GetLoadMw(), inv.GetSocPct(),
 					inv.GetReservePct(), inv.GetRatedAcMw(), inv.GetCapacityWh(),
-					inv.GetMaxChargeMw(), inv.GetMaxDischargeMw())
+					inv.GetMaxChargeMw(), inv.GetMaxDischargeMw(), timeOrNull(inv.GetSiteTime()))
 				if err != nil {
 					return fmt.Errorf("insert reading of inverter %s: %w", inv.GetInverter(), err)
 				}
@@ -401,13 +412,16 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 		for _, d := range decisions {
 			decidedAt := d.GetDecidedAt().AsTime()
 
-			var cluster, nodeName string
+			var (
+				cluster, nodeName string
+				class             *int16
+			)
 			err := tx.QueryRow(ctx, `
 				UPDATE gpus g SET desired_limit_mw = $2, desired_limit_set_at = $3
 				FROM nodes n
 				WHERE g.uuid = $1 AND n.id = g.node_id
-				RETURNING n.cluster, n.name`,
-				d.GetGpuUuid(), d.GetNewLimitMw(), decidedAt).Scan(&cluster, &nodeName)
+				RETURNING n.cluster, n.name, g.workload_class`,
+				d.GetGpuUuid(), d.GetNewLimitMw(), decidedAt).Scan(&cluster, &nodeName, &class)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &NotFoundError{Kind: "gpu", Key: d.GetGpuUuid()}
 			}
@@ -417,6 +431,12 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 			if d.GetCluster() != "" || d.GetNodeName() != "" {
 				cluster, nodeName = d.GetCluster(), d.GetNodeName()
 			}
+			// The class the controller decided on wins. Without one, the
+			// decision gets the class in the GPU's latest sample.
+			if c := d.GetWorkloadClass(); c != inventoryv1.WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED {
+				v := int16(c)
+				class = &v
+			}
 
 			var readingID *int64
 			if id := d.GetSupplyReadingId(); id != 0 {
@@ -424,10 +444,10 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 			}
 			_, err = tx.Exec(ctx, `
 				INSERT INTO decisions (decided_at, gpu_uuid, cluster, node_name, old_limit_mw,
-					new_limit_mw, reason, available_site_mw, stale, supply_reading_id)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+					new_limit_mw, reason, available_site_mw, stale, supply_reading_id, workload_class)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
 				decidedAt, d.GetGpuUuid(), cluster, nodeName, d.GetOldLimitMw(), d.GetNewLimitMw(),
-				d.GetReason(), d.GetAvailableSiteMw(), d.GetStale(), readingID)
+				d.GetReason(), d.GetAvailableSiteMw(), d.GetStale(), readingID, class)
 			if err != nil {
 				var pgErr *pgconn.PgError
 				// The GPU exists, or the update above would have found
@@ -454,7 +474,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 			g.uuid, g.gpu_index, g.model, g.pci_bus_id, g.memory_bytes, g.min_limit_mw,
 			g.max_limit_mw, g.default_limit_mw, g.safe_limit_mw, g.slowdown_temp_c, g.removed_at,
 			g.sampled_at, g.power_draw_mw, g.enforced_limit_mw, g.gpu_temp_c, g.mem_temp_c,
-			g.utilization_pct, g.energy_mj::text,
+			g.utilization_pct, g.energy_mj::text, g.workload_class, g.pod_namespace, g.pod_name,
 			g.desired_limit_mw, g.desired_limit_set_at
 		FROM nodes n
 		LEFT JOIN gpus g ON g.node_id = n.id AND ($1 OR g.removed_at IS NULL)
@@ -485,7 +505,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 			&g.uuid, &g.index, &g.model, &g.pciBusID, &g.memoryBytes, &g.minLimit,
 			&g.maxLimit, &g.defaultLimit, &g.safeLimit, &g.slowdownTemp, &g.removedAt,
 			&g.sampledAt, &g.powerDraw, &g.enforcedLimit, &g.gpuTemp, &g.memTemp,
-			&g.utilization, &g.energy,
+			&g.utilization, &g.energy, &g.class, &g.podNamespace, &g.podName,
 			&g.desiredLimit, &g.desiredLimitSetAt)
 		if err != nil {
 			return nil, fmt.Errorf("list nodes: %w", err)
@@ -545,6 +565,9 @@ type gpuRow struct {
 	memTemp           *int32
 	utilization       *float64
 	energy            *string
+	class             *int16
+	podNamespace      *string
+	podName           *string
 	desiredLimit      *int64
 	desiredLimitSetAt *time.Time
 }
@@ -589,6 +612,9 @@ func (g *gpuRow) toProto() (*inventoryv1.Gpu, error) {
 			MemTempC:        deref(g.memTemp),
 			UtilizationPct:  deref(g.utilization),
 			EnergyMj:        energy,
+			WorkloadClass:   inventoryv1.WorkloadClass(deref(g.class)),
+			PodNamespace:    deref(g.podNamespace),
+			PodName:         deref(g.podName),
 		}
 	}
 	return gpu, nil
@@ -601,4 +627,14 @@ func deref[T any](p *T) T {
 		return zero
 	}
 	return *p
+}
+
+// timeOrNull returns the time of ts, or nil, which is stored as NULL, when
+// ts is unset.
+func timeOrNull(ts *timestamppb.Timestamp) *time.Time {
+	if ts == nil {
+		return nil
+	}
+	t := ts.AsTime()
+	return &t
 }

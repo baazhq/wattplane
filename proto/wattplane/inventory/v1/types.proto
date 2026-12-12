@@ -43,6 +43,16 @@ enum BasePowerSource {
   BASE_POWER_SOURCE_BMC = 2;
 }
 
+// WorkloadClass says how the work on a GPU takes a lower power limit.
+enum WorkloadClass {
+  // Not said: no agent has reported a class for the GPU.
+  WORKLOAD_CLASS_UNSPECIFIED = 0;
+  // The work keeps its power: its GPU is lowered last and raised first.
+  WORKLOAD_CLASS_FIRM = 1;
+  // The work gives way: its GPU is lowered first and raised last.
+  WORKLOAD_CLASS_FLEXIBLE = 2;
+}
+
 // LimitMode says what a node's agent does with the limits it is handed.
 enum LimitMode {
   // The agent did not say. No recommendations are stored for the node.
@@ -146,6 +156,53 @@ message GpuSample {
   double utilization_pct = 6;
   // The GPU's lifetime energy counter. It resets on a driver reload.
   uint64 energy_mj = 7;
+  // The class of the work on the GPU.
+  WorkloadClass workload_class = 8;
+  // The pod using the GPU. Both empty if no pod is.
+  string pod_namespace = 9;
+  string pod_name = 10;
+}
+
+// GpuSampleRecord is one stored sample of one GPU: a row of the history
+// that ReportSamples appends to.
+message GpuSampleRecord {
+  // Assigned by the inventory manager.
+  int64 id = 1;
+  // The node the GPU was on.
+  string cluster = 2;
+  string node_name = 3;
+  string gpu_uuid = 4;
+  // When the agent took the sample, by the node's clock.
+  google.protobuf.Timestamp sampled_at = 5;
+  // When the sample was stored.
+  google.protobuf.Timestamp recorded_at = 6;
+  int64 power_draw_mw = 7;
+  int64 enforced_limit_mw = 8;
+  // The limit wanted for the GPU at that moment. Zero if none had been
+  // decided.
+  int64 desired_limit_mw = 9;
+  int32 gpu_temp_c = 10;
+  double utilization_pct = 11;
+  // The GPU's lifetime energy counter.
+  uint64 energy_mj = 12;
+  WorkloadClass workload_class = 13;
+}
+
+// NodePowerRecord is one stored reading of a node's power from its BMC: a
+// row of the history that ReportSamples appends to.
+message NodePowerRecord {
+  // Assigned by the inventory manager.
+  int64 id = 1;
+  string cluster = 2;
+  string node_name = 3;
+  // When the agent read the BMC, by the node's clock.
+  google.protobuf.Timestamp read_at = 4;
+  // When the reading was stored.
+  google.protobuf.Timestamp recorded_at = 5;
+  int64 base_power_mw = 6;
+  int64 total_power_mw = 7;
+  // Where base_power_mw is from.
+  BasePowerSource source = 8;
 }
 
 // GpuLimit is the limit the site controller wants on one GPU.
@@ -194,6 +251,9 @@ message InverterReading {
   double capacity_wh = 10;
   int64 max_charge_mw = 11;
   int64 max_discharge_mw = 12;
+  // The time on the inverter's own clock when it was read. Unset if the
+  // inverter reported none.
+  google.protobuf.Timestamp site_time = 13;
 }
 
 // SupplyReading is what the site could supply at one tick of the control
@@ -215,6 +275,22 @@ message SupplyReading {
   double min_soc_pct = 10;
   double max_reserve_pct = 11;
   repeated InverterReading inverters = 12;
+  // The time at the site when the reading was taken, from the inverters'
+  // own clock. Unset if no inverter reported a time. A day replayed faster
+  // than real time moves this clock, not read_at.
+  google.protobuf.Timestamp site_time = 13;
+  // Battery energy stored above the reserve, summed over the inverters, in
+  // watt-hours. Unset if it was not worked out.
+  optional double usable_wh = 14;
+  // The battery power the plan was allowed to count on. Unset if it was
+  // not worked out.
+  optional int64 battery_share_mw = 15;
+  // What the plan could hand out, before the margin was taken off. Unset
+  // if it was not worked out.
+  optional int64 budget_mw = 16;
+  // How the budget was set, as a short stable word: "supply",
+  // "battery_paced" or "held". Empty if it was not said.
+  string budget_rule = 17;
 }
 
 // Decision is one change of one GPU's power limit.
@@ -237,6 +313,9 @@ message Decision {
   // The cluster of the node the GPU was on. In a request, cluster and
   // node_name may both be left empty to mean the node the GPU is on now.
   string cluster = 11;
+  // The GPU's workload class when the decision was made. In a request,
+  // unspecified means the class in the GPU's latest sample.
+  WorkloadClass workload_class = 12;
 }
 
 // Recommendation is a power limit recommended for one GPU on a node whose
@@ -271,6 +350,9 @@ enum SettingKind {
   SETTING_KIND_WATTS = 2;
   // One of the words in Setting.choices.
   SETTING_KIND_CHOICE = 3;
+  // A time of day on the site's clock, written as "HH:MM" from "00:00" to
+  // "23:59".
+  SETTING_KIND_TIME_OF_DAY = 4;
 }
 
 // Setting is one setting of the site as the inventory manager holds it: the
@@ -339,4 +421,11 @@ message ControllerSettings {
   optional int64 min_raise_mw = 6;
   // The site's safe limit, as in AgentSettings. Zero means each GPU's own.
   int64 safe_limit_mw = 7;
+  // The time of day, on the site's clock and written as "HH:MM", from
+  // which the sun alone carries the fleet's floor draw. The battery is
+  // paced to last until then. Empty means the battery is not paced.
+  string battery_until = 8;
+  // One limit held on every GPU, fitted into the range each GPU accepts.
+  // Unset means no limit is held: limits follow the supply.
+  optional int64 hold_limit_mw = 9;
 }

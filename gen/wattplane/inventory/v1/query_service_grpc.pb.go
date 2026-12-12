@@ -22,6 +22,8 @@ const (
 	QueryService_ListNodes_FullMethodName          = "/wattplane.inventory.v1.QueryService/ListNodes"
 	QueryService_ListSupplyReadings_FullMethodName = "/wattplane.inventory.v1.QueryService/ListSupplyReadings"
 	QueryService_ListDecisions_FullMethodName      = "/wattplane.inventory.v1.QueryService/ListDecisions"
+	QueryService_ListSamples_FullMethodName        = "/wattplane.inventory.v1.QueryService/ListSamples"
+	QueryService_ListNodePower_FullMethodName      = "/wattplane.inventory.v1.QueryService/ListNodePower"
 )
 
 // QueryServiceClient is the client API for QueryService service.
@@ -37,6 +39,12 @@ type QueryServiceClient interface {
 	ListSupplyReadings(ctx context.Context, in *ListSupplyReadingsRequest, opts ...grpc.CallOption) (*ListSupplyReadingsResponse, error)
 	// ListDecisions returns decisions, newest first.
 	ListDecisions(ctx context.Context, in *ListDecisionsRequest, opts ...grpc.CallOption) (*ListDecisionsResponse, error)
+	// ListSamples returns the stored history of GPU samples, newest first by
+	// the time each was stored.
+	ListSamples(ctx context.Context, in *ListSamplesRequest, opts ...grpc.CallOption) (*ListSamplesResponse, error)
+	// ListNodePower returns the stored history of node power readings,
+	// newest first by the time each was stored.
+	ListNodePower(ctx context.Context, in *ListNodePowerRequest, opts ...grpc.CallOption) (*ListNodePowerResponse, error)
 }
 
 type queryServiceClient struct {
@@ -77,6 +85,26 @@ func (c *queryServiceClient) ListDecisions(ctx context.Context, in *ListDecision
 	return out, nil
 }
 
+func (c *queryServiceClient) ListSamples(ctx context.Context, in *ListSamplesRequest, opts ...grpc.CallOption) (*ListSamplesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSamplesResponse)
+	err := c.cc.Invoke(ctx, QueryService_ListSamples_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *queryServiceClient) ListNodePower(ctx context.Context, in *ListNodePowerRequest, opts ...grpc.CallOption) (*ListNodePowerResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListNodePowerResponse)
+	err := c.cc.Invoke(ctx, QueryService_ListNodePower_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // QueryServiceServer is the server API for QueryService service.
 // All implementations must embed UnimplementedQueryServiceServer
 // for forward compatibility.
@@ -90,6 +118,12 @@ type QueryServiceServer interface {
 	ListSupplyReadings(context.Context, *ListSupplyReadingsRequest) (*ListSupplyReadingsResponse, error)
 	// ListDecisions returns decisions, newest first.
 	ListDecisions(context.Context, *ListDecisionsRequest) (*ListDecisionsResponse, error)
+	// ListSamples returns the stored history of GPU samples, newest first by
+	// the time each was stored.
+	ListSamples(context.Context, *ListSamplesRequest) (*ListSamplesResponse, error)
+	// ListNodePower returns the stored history of node power readings,
+	// newest first by the time each was stored.
+	ListNodePower(context.Context, *ListNodePowerRequest) (*ListNodePowerResponse, error)
 	mustEmbedUnimplementedQueryServiceServer()
 }
 
@@ -108,6 +142,12 @@ func (UnimplementedQueryServiceServer) ListSupplyReadings(context.Context, *List
 }
 func (UnimplementedQueryServiceServer) ListDecisions(context.Context, *ListDecisionsRequest) (*ListDecisionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListDecisions not implemented")
+}
+func (UnimplementedQueryServiceServer) ListSamples(context.Context, *ListSamplesRequest) (*ListSamplesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSamples not implemented")
+}
+func (UnimplementedQueryServiceServer) ListNodePower(context.Context, *ListNodePowerRequest) (*ListNodePowerResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListNodePower not implemented")
 }
 func (UnimplementedQueryServiceServer) mustEmbedUnimplementedQueryServiceServer() {}
 func (UnimplementedQueryServiceServer) testEmbeddedByValue()                      {}
@@ -184,6 +224,42 @@ func _QueryService_ListDecisions_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _QueryService_ListSamples_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSamplesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServiceServer).ListSamples(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QueryService_ListSamples_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServiceServer).ListSamples(ctx, req.(*ListSamplesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _QueryService_ListNodePower_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNodePowerRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServiceServer).ListNodePower(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QueryService_ListNodePower_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServiceServer).ListNodePower(ctx, req.(*ListNodePowerRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // QueryService_ServiceDesc is the grpc.ServiceDesc for QueryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -202,6 +278,14 @@ var QueryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDecisions",
 			Handler:    _QueryService_ListDecisions_Handler,
+		},
+		{
+			MethodName: "ListSamples",
+			Handler:    _QueryService_ListSamples_Handler,
+		},
+		{
+			MethodName: "ListNodePower",
+			Handler:    _QueryService_ListNodePower_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

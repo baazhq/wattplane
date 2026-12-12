@@ -332,6 +332,59 @@ func (s *Server) ListDecisions(ctx context.Context, req *inventoryv1.ListDecisio
 	return resp, nil
 }
 
+// ListSamples implements QueryService.
+func (s *Server) ListSamples(ctx context.Context, req *inventoryv1.ListSamplesRequest) (*inventoryv1.ListSamplesResponse, error) {
+	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+
+	size := page.Limit
+	page.Limit = size + 1
+	samples, err := s.store.ListSamples(ctx, page, postgres.SampleFilter{
+		Cluster:  req.GetCluster(),
+		NodeName: req.GetNodeName(),
+		GPUUUID:  req.GetGpuUuid(),
+	})
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+
+	resp := &inventoryv1.ListSamplesResponse{Samples: samples}
+	if len(samples) > size {
+		resp.Samples = samples[:size]
+		last := resp.GetSamples()[size-1]
+		resp.NextPageToken = encodePageToken(postgres.Cursor{At: last.GetRecordedAt().AsTime(), ID: last.GetId()})
+	}
+	return resp, nil
+}
+
+// ListNodePower implements QueryService.
+func (s *Server) ListNodePower(ctx context.Context, req *inventoryv1.ListNodePowerRequest) (*inventoryv1.ListNodePowerResponse, error) {
+	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
+	if err != nil {
+		return nil, err
+	}
+
+	size := page.Limit
+	page.Limit = size + 1
+	readings, err := s.store.ListNodePower(ctx, page, postgres.SampleFilter{
+		Cluster:  req.GetCluster(),
+		NodeName: req.GetNodeName(),
+	})
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+
+	resp := &inventoryv1.ListNodePowerResponse{Readings: readings}
+	if len(readings) > size {
+		resp.Readings = readings[:size]
+		last := resp.GetReadings()[size-1]
+		resp.NextPageToken = encodePageToken(postgres.Cursor{At: last.GetRecordedAt().AsTime(), ID: last.GetId()})
+	}
+	return resp, nil
+}
+
 // toStatus turns a store error into the gRPC status the caller gets.
 func toStatus(ctx context.Context, err error) error {
 	var notFound *postgres.NotFoundError

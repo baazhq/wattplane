@@ -400,6 +400,305 @@ func (x *ListDecisionsResponse) GetNextPageToken() string {
 	return ""
 }
 
+type ListSamplesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only samples stored at or after this time. Unset means no lower bound.
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// Only samples stored before this time. Unset means no upper bound.
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	// Only samples from nodes of this name. Empty means every node. Set
+	// cluster as well to pick one node when clusters share node names.
+	NodeName string `protobuf:"bytes,3,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	// Only samples of this GPU. Empty means every GPU.
+	GpuUuid string `protobuf:"bytes,4,opt,name=gpu_uuid,json=gpuUuid,proto3" json:"gpu_uuid,omitempty"`
+	// The most samples to return. Zero means the default of 100; the most
+	// allowed is 1000.
+	PageSize int32 `protobuf:"varint,5,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of an earlier response, to get the page after it.
+	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Only samples from this cluster. Empty means every cluster.
+	Cluster       string `protobuf:"bytes,7,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSamplesRequest) Reset() {
+	*x = ListSamplesRequest{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSamplesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSamplesRequest) ProtoMessage() {}
+
+func (x *ListSamplesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSamplesRequest.ProtoReflect.Descriptor instead.
+func (*ListSamplesRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListSamplesRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *ListSamplesRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
+func (x *ListSamplesRequest) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *ListSamplesRequest) GetGpuUuid() string {
+	if x != nil {
+		return x.GpuUuid
+	}
+	return ""
+}
+
+func (x *ListSamplesRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListSamplesRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListSamplesRequest) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+type ListSamplesResponse struct {
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Samples []*GpuSampleRecord     `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"`
+	// Empty when there are no more pages.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSamplesResponse) Reset() {
+	*x = ListSamplesResponse{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSamplesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSamplesResponse) ProtoMessage() {}
+
+func (x *ListSamplesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSamplesResponse.ProtoReflect.Descriptor instead.
+func (*ListSamplesResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListSamplesResponse) GetSamples() []*GpuSampleRecord {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
+func (x *ListSamplesResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
+type ListNodePowerRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only readings stored at or after this time. Unset means no lower bound.
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// Only readings stored before this time. Unset means no upper bound.
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	// Only readings of nodes of this name. Empty means every node. Set
+	// cluster as well to pick one node when clusters share node names.
+	NodeName string `protobuf:"bytes,3,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`
+	// The most readings to return. Zero means the default of 100; the most
+	// allowed is 1000.
+	PageSize int32 `protobuf:"varint,4,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// The next_page_token of an earlier response, to get the page after it.
+	PageToken string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// Only readings from this cluster. Empty means every cluster.
+	Cluster       string `protobuf:"bytes,6,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListNodePowerRequest) Reset() {
+	*x = ListNodePowerRequest{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListNodePowerRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListNodePowerRequest) ProtoMessage() {}
+
+func (x *ListNodePowerRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListNodePowerRequest.ProtoReflect.Descriptor instead.
+func (*ListNodePowerRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{8}
+}
+
+func (x *ListNodePowerRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *ListNodePowerRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
+func (x *ListNodePowerRequest) GetNodeName() string {
+	if x != nil {
+		return x.NodeName
+	}
+	return ""
+}
+
+func (x *ListNodePowerRequest) GetPageSize() int32 {
+	if x != nil {
+		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListNodePowerRequest) GetPageToken() string {
+	if x != nil {
+		return x.PageToken
+	}
+	return ""
+}
+
+func (x *ListNodePowerRequest) GetCluster() string {
+	if x != nil {
+		return x.Cluster
+	}
+	return ""
+}
+
+type ListNodePowerResponse struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Readings []*NodePowerRecord     `protobuf:"bytes,1,rep,name=readings,proto3" json:"readings,omitempty"`
+	// Empty when there are no more pages.
+	NextPageToken string `protobuf:"bytes,2,opt,name=next_page_token,json=nextPageToken,proto3" json:"next_page_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListNodePowerResponse) Reset() {
+	*x = ListNodePowerResponse{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListNodePowerResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListNodePowerResponse) ProtoMessage() {}
+
+func (x *ListNodePowerResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListNodePowerResponse.ProtoReflect.Descriptor instead.
+func (*ListNodePowerResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *ListNodePowerResponse) GetReadings() []*NodePowerRecord {
+	if x != nil {
+		return x.Readings
+	}
+	return nil
+}
+
+func (x *ListNodePowerResponse) GetNextPageToken() string {
+	if x != nil {
+		return x.NextPageToken
+	}
+	return ""
+}
+
 var File_wattplane_inventory_v1_query_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
@@ -432,11 +731,38 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\acluster\x18\a \x01(\tR\acluster\"\x7f\n" +
 	"\x15ListDecisionsResponse\x12>\n" +
 	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xdb\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x94\x02\n" +
+	"\x12ListSamplesRequest\x129\n" +
+	"\n" +
+	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x1b\n" +
+	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x12\x19\n" +
+	"\bgpu_uuid\x18\x04 \x01(\tR\agpuUuid\x12\x1b\n" +
+	"\tpage_size\x18\x05 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x06 \x01(\tR\tpageToken\x12\x18\n" +
+	"\acluster\x18\a \x01(\tR\acluster\"\x80\x01\n" +
+	"\x13ListSamplesResponse\x12A\n" +
+	"\asamples\x18\x01 \x03(\v2'.wattplane.inventory.v1.GpuSampleRecordR\asamples\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xfb\x01\n" +
+	"\x14ListNodePowerRequest\x129\n" +
+	"\n" +
+	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x1b\n" +
+	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x12\x1b\n" +
+	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
+	"\n" +
+	"page_token\x18\x05 \x01(\tR\tpageToken\x12\x18\n" +
+	"\acluster\x18\x06 \x01(\tR\acluster\"\x84\x01\n" +
+	"\x15ListNodePowerResponse\x12C\n" +
+	"\breadings\x18\x01 \x03(\v2'.wattplane.inventory.v1.NodePowerRecordR\breadings\x12&\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xb1\x04\n" +
 	"\fQueryService\x12`\n" +
 	"\tListNodes\x12(.wattplane.inventory.v1.ListNodesRequest\x1a).wattplane.inventory.v1.ListNodesResponse\x12{\n" +
 	"\x12ListSupplyReadings\x121.wattplane.inventory.v1.ListSupplyReadingsRequest\x1a2.wattplane.inventory.v1.ListSupplyReadingsResponse\x12l\n" +
-	"\rListDecisions\x12,.wattplane.inventory.v1.ListDecisionsRequest\x1a-.wattplane.inventory.v1.ListDecisionsResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\rListDecisions\x12,.wattplane.inventory.v1.ListDecisionsRequest\x1a-.wattplane.inventory.v1.ListDecisionsResponse\x12f\n" +
+	"\vListSamples\x12*.wattplane.inventory.v1.ListSamplesRequest\x1a+.wattplane.inventory.v1.ListSamplesResponse\x12l\n" +
+	"\rListNodePower\x12,.wattplane.inventory.v1.ListNodePowerRequest\x1a-.wattplane.inventory.v1.ListNodePowerResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_query_service_proto_rawDescOnce sync.Once
@@ -450,7 +776,7 @@ func file_wattplane_inventory_v1_query_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_query_service_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_query_service_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_wattplane_inventory_v1_query_service_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_wattplane_inventory_v1_query_service_proto_goTypes = []any{
 	(*ListNodesRequest)(nil),           // 0: wattplane.inventory.v1.ListNodesRequest
 	(*ListNodesResponse)(nil),          // 1: wattplane.inventory.v1.ListNodesResponse
@@ -458,30 +784,46 @@ var file_wattplane_inventory_v1_query_service_proto_goTypes = []any{
 	(*ListSupplyReadingsResponse)(nil), // 3: wattplane.inventory.v1.ListSupplyReadingsResponse
 	(*ListDecisionsRequest)(nil),       // 4: wattplane.inventory.v1.ListDecisionsRequest
 	(*ListDecisionsResponse)(nil),      // 5: wattplane.inventory.v1.ListDecisionsResponse
-	(*Node)(nil),                       // 6: wattplane.inventory.v1.Node
-	(*timestamppb.Timestamp)(nil),      // 7: google.protobuf.Timestamp
-	(*SupplyReading)(nil),              // 8: wattplane.inventory.v1.SupplyReading
-	(*Decision)(nil),                   // 9: wattplane.inventory.v1.Decision
+	(*ListSamplesRequest)(nil),         // 6: wattplane.inventory.v1.ListSamplesRequest
+	(*ListSamplesResponse)(nil),        // 7: wattplane.inventory.v1.ListSamplesResponse
+	(*ListNodePowerRequest)(nil),       // 8: wattplane.inventory.v1.ListNodePowerRequest
+	(*ListNodePowerResponse)(nil),      // 9: wattplane.inventory.v1.ListNodePowerResponse
+	(*Node)(nil),                       // 10: wattplane.inventory.v1.Node
+	(*timestamppb.Timestamp)(nil),      // 11: google.protobuf.Timestamp
+	(*SupplyReading)(nil),              // 12: wattplane.inventory.v1.SupplyReading
+	(*Decision)(nil),                   // 13: wattplane.inventory.v1.Decision
+	(*GpuSampleRecord)(nil),            // 14: wattplane.inventory.v1.GpuSampleRecord
+	(*NodePowerRecord)(nil),            // 15: wattplane.inventory.v1.NodePowerRecord
 }
 var file_wattplane_inventory_v1_query_service_proto_depIdxs = []int32{
-	6,  // 0: wattplane.inventory.v1.ListNodesResponse.nodes:type_name -> wattplane.inventory.v1.Node
-	7,  // 1: wattplane.inventory.v1.ListSupplyReadingsRequest.start_time:type_name -> google.protobuf.Timestamp
-	7,  // 2: wattplane.inventory.v1.ListSupplyReadingsRequest.end_time:type_name -> google.protobuf.Timestamp
-	8,  // 3: wattplane.inventory.v1.ListSupplyReadingsResponse.readings:type_name -> wattplane.inventory.v1.SupplyReading
-	7,  // 4: wattplane.inventory.v1.ListDecisionsRequest.start_time:type_name -> google.protobuf.Timestamp
-	7,  // 5: wattplane.inventory.v1.ListDecisionsRequest.end_time:type_name -> google.protobuf.Timestamp
-	9,  // 6: wattplane.inventory.v1.ListDecisionsResponse.decisions:type_name -> wattplane.inventory.v1.Decision
-	0,  // 7: wattplane.inventory.v1.QueryService.ListNodes:input_type -> wattplane.inventory.v1.ListNodesRequest
-	2,  // 8: wattplane.inventory.v1.QueryService.ListSupplyReadings:input_type -> wattplane.inventory.v1.ListSupplyReadingsRequest
-	4,  // 9: wattplane.inventory.v1.QueryService.ListDecisions:input_type -> wattplane.inventory.v1.ListDecisionsRequest
-	1,  // 10: wattplane.inventory.v1.QueryService.ListNodes:output_type -> wattplane.inventory.v1.ListNodesResponse
-	3,  // 11: wattplane.inventory.v1.QueryService.ListSupplyReadings:output_type -> wattplane.inventory.v1.ListSupplyReadingsResponse
-	5,  // 12: wattplane.inventory.v1.QueryService.ListDecisions:output_type -> wattplane.inventory.v1.ListDecisionsResponse
-	10, // [10:13] is the sub-list for method output_type
-	7,  // [7:10] is the sub-list for method input_type
-	7,  // [7:7] is the sub-list for extension type_name
-	7,  // [7:7] is the sub-list for extension extendee
-	0,  // [0:7] is the sub-list for field type_name
+	10, // 0: wattplane.inventory.v1.ListNodesResponse.nodes:type_name -> wattplane.inventory.v1.Node
+	11, // 1: wattplane.inventory.v1.ListSupplyReadingsRequest.start_time:type_name -> google.protobuf.Timestamp
+	11, // 2: wattplane.inventory.v1.ListSupplyReadingsRequest.end_time:type_name -> google.protobuf.Timestamp
+	12, // 3: wattplane.inventory.v1.ListSupplyReadingsResponse.readings:type_name -> wattplane.inventory.v1.SupplyReading
+	11, // 4: wattplane.inventory.v1.ListDecisionsRequest.start_time:type_name -> google.protobuf.Timestamp
+	11, // 5: wattplane.inventory.v1.ListDecisionsRequest.end_time:type_name -> google.protobuf.Timestamp
+	13, // 6: wattplane.inventory.v1.ListDecisionsResponse.decisions:type_name -> wattplane.inventory.v1.Decision
+	11, // 7: wattplane.inventory.v1.ListSamplesRequest.start_time:type_name -> google.protobuf.Timestamp
+	11, // 8: wattplane.inventory.v1.ListSamplesRequest.end_time:type_name -> google.protobuf.Timestamp
+	14, // 9: wattplane.inventory.v1.ListSamplesResponse.samples:type_name -> wattplane.inventory.v1.GpuSampleRecord
+	11, // 10: wattplane.inventory.v1.ListNodePowerRequest.start_time:type_name -> google.protobuf.Timestamp
+	11, // 11: wattplane.inventory.v1.ListNodePowerRequest.end_time:type_name -> google.protobuf.Timestamp
+	15, // 12: wattplane.inventory.v1.ListNodePowerResponse.readings:type_name -> wattplane.inventory.v1.NodePowerRecord
+	0,  // 13: wattplane.inventory.v1.QueryService.ListNodes:input_type -> wattplane.inventory.v1.ListNodesRequest
+	2,  // 14: wattplane.inventory.v1.QueryService.ListSupplyReadings:input_type -> wattplane.inventory.v1.ListSupplyReadingsRequest
+	4,  // 15: wattplane.inventory.v1.QueryService.ListDecisions:input_type -> wattplane.inventory.v1.ListDecisionsRequest
+	6,  // 16: wattplane.inventory.v1.QueryService.ListSamples:input_type -> wattplane.inventory.v1.ListSamplesRequest
+	8,  // 17: wattplane.inventory.v1.QueryService.ListNodePower:input_type -> wattplane.inventory.v1.ListNodePowerRequest
+	1,  // 18: wattplane.inventory.v1.QueryService.ListNodes:output_type -> wattplane.inventory.v1.ListNodesResponse
+	3,  // 19: wattplane.inventory.v1.QueryService.ListSupplyReadings:output_type -> wattplane.inventory.v1.ListSupplyReadingsResponse
+	5,  // 20: wattplane.inventory.v1.QueryService.ListDecisions:output_type -> wattplane.inventory.v1.ListDecisionsResponse
+	7,  // 21: wattplane.inventory.v1.QueryService.ListSamples:output_type -> wattplane.inventory.v1.ListSamplesResponse
+	9,  // 22: wattplane.inventory.v1.QueryService.ListNodePower:output_type -> wattplane.inventory.v1.ListNodePowerResponse
+	18, // [18:23] is the sub-list for method output_type
+	13, // [13:18] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_query_service_proto_init() }
@@ -496,7 +838,7 @@ func file_wattplane_inventory_v1_query_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_query_service_proto_rawDesc), len(file_wattplane_inventory_v1_query_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

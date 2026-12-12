@@ -176,10 +176,20 @@ func (d *settingDef) parse(value string) (string, error) {
 			return "", fmt.Errorf("%q is not one of %q", value, d.choices)
 		}
 		return value, nil
+	case inventoryv1.SettingKind_SETTING_KIND_TIME_OF_DAY:
+		t, err := time.Parse(_timeOfDay, value)
+		if err != nil {
+			return "", fmt.Errorf("%q is not a time of day such as \"07:30\"", value)
+		}
+		return t.Format(_timeOfDay), nil
 	default:
 		return "", fmt.Errorf("setting of unknown kind %s", d.kind)
 	}
 }
+
+// _timeOfDay is how a SETTING_KIND_TIME_OF_DAY value is written: hours and
+// minutes on a 24-hour clock, each of two digits.
+const _timeOfDay = "15:04"
 
 // _maxWatts keeps a power well inside what fits in milliwatts.
 const _maxWatts = 1e12

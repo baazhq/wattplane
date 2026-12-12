@@ -122,11 +122,25 @@ func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
 				MemTempC:        int(sample.GetMemTempC()),
 				UtilizationPct:  sample.GetUtilizationPct(),
 				EnergyMJ:        sample.GetEnergyMj(),
+				Class:           classOf(sample.GetWorkloadClass()),
 			}
 		}
 		snap.Nodes[i] = node
 	}
 	return snap, nil
+}
+
+// classOf turns the API's workload class into the controller's. A class
+// this controller does not know counts as none reported.
+func classOf(c inventoryv1.WorkloadClass) Class {
+	switch c {
+	case inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM:
+		return ClassFirm
+	case inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE:
+		return ClassFlexible
+	default:
+		return ""
+	}
 }
 
 func settingsOf(s *inventoryv1.ControllerSettings) Settings {

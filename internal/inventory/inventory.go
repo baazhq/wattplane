@@ -49,6 +49,19 @@ type Settings struct {
 	SafeLimitMW int64
 }
 
+// Class says how the work on a GPU takes a lower power limit.
+type Class string
+
+// Workload classes. The zero value means no agent has reported one.
+const (
+	// ClassFirm work keeps its power: its GPU is lowered last and raised
+	// first.
+	ClassFirm Class = "firm"
+	// ClassFlexible work gives way: its GPU is lowered first and raised
+	// last.
+	ClassFlexible Class = "flexible"
+)
+
 // Node represents one GPU server in the cluster.
 type Node struct {
 	// Cluster and Name together identify the node.
@@ -88,11 +101,11 @@ type GPU struct {
 	UtilizationPct float64 `json:"utilization_pct,omitempty"`
 	EnergyMJ       uint64  `json:"energy_mj,omitempty"`
 
-	// Workload metadata (from kubelet PodResources + labels)
-	WorkloadType string `json:"workload_type,omitempty"`
-	Priority     string `json:"priority,omitempty"`
-	PodUID       string `json:"pod_uid,omitempty"`
-	Namespace    string `json:"namespace,omitempty"`
+	// Workload metadata
+	// Class is the class of the work on the GPU, from its latest sample.
+	Class     Class  `json:"class,omitempty"`
+	PodUID    string `json:"pod_uid,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
 }
 
 // EffectiveSafeLimitMW returns SafeLimitMW if set, otherwise MinLimitMW.

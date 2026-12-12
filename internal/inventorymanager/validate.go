@@ -3,6 +3,7 @@ package inventorymanager
 import (
 	"encoding/base64"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,17 @@ func checkTime(field string, ts *timestamppb.Timestamp) error {
 func checkPercent(field string, v float64) error {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return invalid("%s: not a number", field)
+	}
+	return nil
+}
+
+// _budgetRules is the words a supply reading's budget_rule takes.
+var _budgetRules = []string{"supply", "battery_paced", "held"}
+
+// checkClass rejects a workload class this version does not know.
+func checkClass(field string, c inventoryv1.WorkloadClass) error {
+	if _, ok := inventoryv1.WorkloadClass_name[int32(c)]; !ok {
+		return invalid("%s: unknown class %d", field, c)
 	}
 	return nil
 }
@@ -130,6 +142,9 @@ func validateSamples(req *inventoryv1.ReportSamplesRequest) error {
 		if err := checkPercent("gpu "+uuid+": utilization_pct", sm.GetUtilizationPct()); err != nil {
 			return err
 		}
+		if err := checkClass("gpu "+uuid+": workload_class", sm.GetWorkloadClass()); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -141,9 +156,23 @@ func validateSupplyReading(r *inventoryv1.SupplyReading) error {
 	if err := checkTime("reading.read_at", r.GetReadAt()); err != nil {
 		return err
 	}
+	if err := checkTime("reading.site_time", r.GetSiteTime()); err != nil {
+		return err
+	}
 	if r.GetError() != "" {
 		// A failed read has no numbers; any that were sent are not stored.
 		return nil
+	}
+
+	switch {
+	case math.IsNaN(r.GetUsableWh()) || math.IsInf(r.GetUsableWh(), 0) || r.GetUsableWh() < 0:
+		return invalid("reading.usable_wh: must be a number, and not negative")
+	case r.GetBatteryShareMw() < 0:
+		return invalid("reading.battery_share_mw: must not be negative")
+	case r.GetBudgetMw() < 0:
+		return invalid("reading.budget_mw: must not be negative")
+	case r.GetBudgetRule() != "" && !slices.Contains(_budgetRules, r.GetBudgetRule()):
+		return invalid("reading.budget_rule: %q is not one of %q", r.GetBudgetRule(), _budgetRules)
 	}
 
 	if err := checkPercent("reading.min_soc_pct", r.GetMinSocPct()); err != nil {
@@ -158,6 +187,9 @@ func validateSupplyReading(r *inventoryv1.SupplyReading) error {
 			return invalid("%s.inverter: required", field)
 		}
 		if err := checkTime(field+".read_at", inv.GetReadAt()); err != nil {
+			return err
+		}
+		if err := checkTime(field+".site_time", inv.GetSiteTime()); err != nil {
 			return err
 		}
 		if _, ok := inventoryv1.BatteryState_name[int32(inv.GetBatteryState())]; !ok {
@@ -192,6 +224,9 @@ func validateDecisions(decisions []*inventoryv1.Decision) error {
 			return invalid("%s: set both cluster and node_name, or neither", field)
 		}
 		if err := checkTime(field+".decided_at", d.GetDecidedAt()); err != nil {
+			return err
+		}
+		if err := checkClass(field+".workload_class", d.GetWorkloadClass()); err != nil {
 			return err
 		}
 	}

@@ -33,7 +33,7 @@ Provide **full cluster-level visibility** to the Decision loop before any budget
   - Identity: `UUID`, `Model`, `PCIBusID`
   - Power bounds (static): `MinLimitMW`, `MaxLimitMW`, `DefaultLimitMW`, `SafeLimitMW`
   - Power state (live): `EnforcedLimitMW`, `LimitOwner`, `PowerDrawMW`
-  - Ready for later use cases: `SlowdownTempC`, `GPUTempC`, `MemTempC`, `UtilizationPct`, `EnergyMJ`, `WorkloadType`, `Priority`, `PodUID`, `Namespace`
+  - Ready for later use cases: `SlowdownTempC`, `GPUTempC`, `MemTempC`, `UtilizationPct`, `EnergyMJ`, `Class`, `PodUID`, `Namespace`
 - **Inventory client** (`inventory.Client`): the three calls of a tick to the inventory manager: record the supply reading, read the cluster snapshot, record the decisions. A decided limit becomes the GPU's wanted limit; the node agent sets it and reports what the GPU enforces. The loop compares a new target with the limit it last decided, not with the enforced one, so a limit an agent has not set yet is not decided again.
 
 ### 3. Decision Loop & Per-GPU Budget Calculation (`internal/decision/`, `internal/controller/`)

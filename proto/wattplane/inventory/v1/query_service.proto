@@ -18,6 +18,14 @@ service QueryService {
 
   // ListDecisions returns decisions, newest first.
   rpc ListDecisions(ListDecisionsRequest) returns (ListDecisionsResponse);
+
+  // ListSamples returns the stored history of GPU samples, newest first by
+  // the time each was stored.
+  rpc ListSamples(ListSamplesRequest) returns (ListSamplesResponse);
+
+  // ListNodePower returns the stored history of node power readings,
+  // newest first by the time each was stored.
+  rpc ListNodePower(ListNodePowerRequest) returns (ListNodePowerResponse);
 }
 
 message ListNodesRequest {
@@ -70,6 +78,54 @@ message ListDecisionsRequest {
 
 message ListDecisionsResponse {
   repeated Decision decisions = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+message ListSamplesRequest {
+  // Only samples stored at or after this time. Unset means no lower bound.
+  google.protobuf.Timestamp start_time = 1;
+  // Only samples stored before this time. Unset means no upper bound.
+  google.protobuf.Timestamp end_time = 2;
+  // Only samples from nodes of this name. Empty means every node. Set
+  // cluster as well to pick one node when clusters share node names.
+  string node_name = 3;
+  // Only samples of this GPU. Empty means every GPU.
+  string gpu_uuid = 4;
+  // The most samples to return. Zero means the default of 100; the most
+  // allowed is 1000.
+  int32 page_size = 5;
+  // The next_page_token of an earlier response, to get the page after it.
+  string page_token = 6;
+  // Only samples from this cluster. Empty means every cluster.
+  string cluster = 7;
+}
+
+message ListSamplesResponse {
+  repeated GpuSampleRecord samples = 1;
+  // Empty when there are no more pages.
+  string next_page_token = 2;
+}
+
+message ListNodePowerRequest {
+  // Only readings stored at or after this time. Unset means no lower bound.
+  google.protobuf.Timestamp start_time = 1;
+  // Only readings stored before this time. Unset means no upper bound.
+  google.protobuf.Timestamp end_time = 2;
+  // Only readings of nodes of this name. Empty means every node. Set
+  // cluster as well to pick one node when clusters share node names.
+  string node_name = 3;
+  // The most readings to return. Zero means the default of 100; the most
+  // allowed is 1000.
+  int32 page_size = 4;
+  // The next_page_token of an earlier response, to get the page after it.
+  string page_token = 5;
+  // Only readings from this cluster. Empty means every cluster.
+  string cluster = 6;
+}
+
+message ListNodePowerResponse {
+  repeated NodePowerRecord readings = 1;
   // Empty when there are no more pages.
   string next_page_token = 2;
 }

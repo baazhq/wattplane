@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -79,7 +80,8 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT id, read_at, error, available_now_mw, pv_mw, battery_mw, load_mw, rated_ac_mw,
-			max_discharge_mw, min_soc_pct, max_reserve_pct
+			max_discharge_mw, min_soc_pct, max_reserve_pct,
+			site_time, usable_wh, battery_share_mw, budget_mw, budget_rule
 		FROM supply_readings %s
 		ORDER BY read_at DESC, id DESC LIMIT $%d`, cond.where(), len(cond.args)), cond.args...)
 	if err != nil {
@@ -93,11 +95,18 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 			avail, pv, battery, load *int64
 			rated, maxDischarge      *int64
 			minSoc, maxReserve       *float64
+			siteTime                 *time.Time
+			rule                     *string
 		)
 		if err := row.Scan(&r.Id, &readAt, &readErr, &avail, &pv, &battery, &load, &rated,
-			&maxDischarge, &minSoc, &maxReserve); err != nil {
+			&maxDischarge, &minSoc, &maxReserve,
+			&siteTime, &r.UsableWh, &r.BatteryShareMw, &r.BudgetMw, &rule); err != nil {
 			return nil, err
 		}
+		if siteTime != nil {
+			r.SiteTime = timestamppb.New(*siteTime)
+		}
+		r.BudgetRule = deref(rule)
 		r.ReadAt = timestamppb.New(readAt)
 		r.Error = deref(readErr)
 		r.AvailableNowMw = deref(avail)
@@ -125,7 +134,7 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 	}
 	invRows, err := s.pool.Query(ctx, `
 		SELECT supply_reading_id, inverter, read_at, battery_state, pv_mw, battery_mw, load_mw,
-			soc_pct, reserve_pct, rated_ac_mw, capacity_wh, max_charge_mw, max_discharge_mw
+			soc_pct, reserve_pct, rated_ac_mw, capacity_wh, max_charge_mw, max_discharge_mw, site_time
 		FROM inverter_readings
 		WHERE supply_reading_id = ANY($1)
 		ORDER BY supply_reading_id, position`, ids)
@@ -139,11 +148,15 @@ func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters
 			readingID int64
 			readAt    time.Time
 			state     int16
+			siteTime  *time.Time
 		)
 		if err := invRows.Scan(&readingID, &inv.Inverter, &readAt, &state, &inv.PvMw, &inv.BatteryMw,
 			&inv.LoadMw, &inv.SocPct, &inv.ReservePct, &inv.RatedAcMw, &inv.CapacityWh,
-			&inv.MaxChargeMw, &inv.MaxDischargeMw); err != nil {
+			&inv.MaxChargeMw, &inv.MaxDischargeMw, &siteTime); err != nil {
 			return nil, fmt.Errorf("list inverter readings: %w", err)
+		}
+		if siteTime != nil {
+			inv.SiteTime = timestamppb.New(*siteTime)
 		}
 		inv.ReadAt = timestamppb.New(readAt)
 		inv.BatteryState = inventoryv1.BatteryState(state)
@@ -183,7 +196,7 @@ func (s *Store) ListDecisions(ctx context.Context, page Page, filter DecisionFil
 
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT id, decided_at, cluster, node_name, gpu_uuid, old_limit_mw, new_limit_mw, reason,
-			available_site_mw, stale, supply_reading_id
+			available_site_mw, stale, supply_reading_id, workload_class
 		FROM decisions %s
 		ORDER BY decided_at DESC, id DESC LIMIT $%d`, cond.where(), len(cond.args)), cond.args...)
 	if err != nil {
@@ -194,11 +207,13 @@ func (s *Store) ListDecisions(ctx context.Context, page Page, filter DecisionFil
 			d         = &inventoryv1.Decision{}
 			decidedAt time.Time
 			readingID *int64
+			class     *int16
 		)
 		if err := row.Scan(&d.Id, &decidedAt, &d.Cluster, &d.NodeName, &d.GpuUuid, &d.OldLimitMw,
-			&d.NewLimitMw, &d.Reason, &d.AvailableSiteMw, &d.Stale, &readingID); err != nil {
+			&d.NewLimitMw, &d.Reason, &d.AvailableSiteMw, &d.Stale, &readingID, &class); err != nil {
 			return nil, err
 		}
+		d.WorkloadClass = inventoryv1.WorkloadClass(deref(class))
 		d.DecidedAt = timestamppb.New(decidedAt)
 		d.SupplyReadingId = deref(readingID)
 		return d, nil
@@ -207,4 +222,120 @@ func (s *Store) ListDecisions(ctx context.Context, page Page, filter DecisionFil
 		return nil, fmt.Errorf("list decisions: %w", err)
 	}
 	return decisions, nil
+}
+
+// SampleFilter narrows ListSamples and ListNodePower. An empty field matches
+// everything. ListNodePower takes no notice of GPUUUID.
+type SampleFilter struct {
+	Cluster  string
+	NodeName string
+	GPUUUID  string
+}
+
+// ListSamples returns one page of the history of GPU samples, newest first
+// by the time each was stored.
+func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter) ([]*inventoryv1.GpuSampleRecord, error) {
+	var cond conditions
+	if filter.Cluster != "" {
+		cond.add("cluster = ?", filter.Cluster)
+	}
+	if filter.NodeName != "" {
+		cond.add("node_name = ?", filter.NodeName)
+	}
+	if filter.GPUUUID != "" {
+		cond.add("gpu_uuid = ?", filter.GPUUUID)
+	}
+	cond.addPage("recorded_at", page)
+	cond.args = append(cond.args, page.Limit)
+
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT id, cluster, node_name, gpu_uuid, sampled_at, recorded_at, power_draw_mw,
+			enforced_limit_mw, desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj::text,
+			workload_class
+		FROM (
+			SELECT gs.*, n.cluster, n.name AS node_name
+			FROM gpu_samples gs JOIN nodes n ON n.id = gs.node_id
+		) AS samples %s
+		ORDER BY recorded_at DESC, id DESC LIMIT $%d`, cond.where(), len(cond.args)), cond.args...)
+	if err != nil {
+		return nil, fmt.Errorf("list samples: %w", err)
+	}
+	samples, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*inventoryv1.GpuSampleRecord, error) {
+		var (
+			r           = &inventoryv1.GpuSampleRecord{}
+			sampledAt   time.Time
+			recordedAt  time.Time
+			desired     *int64
+			temp        *int32
+			utilization *float64
+			energy      *string
+			class       *int16
+		)
+		if err := row.Scan(&r.Id, &r.Cluster, &r.NodeName, &r.GpuUuid, &sampledAt, &recordedAt,
+			&r.PowerDrawMw, &r.EnforcedLimitMw, &desired, &temp, &utilization, &energy, &class); err != nil {
+			return nil, err
+		}
+		r.SampledAt = timestamppb.New(sampledAt)
+		r.RecordedAt = timestamppb.New(recordedAt)
+		r.DesiredLimitMw = deref(desired)
+		r.GpuTempC = deref(temp)
+		r.UtilizationPct = deref(utilization)
+		r.WorkloadClass = inventoryv1.WorkloadClass(deref(class))
+		if energy != nil {
+			var err error
+			if r.EnergyMj, err = strconv.ParseUint(*energy, 10, 64); err != nil {
+				return nil, fmt.Errorf("energy counter of sample %d: %w", r.GetId(), err)
+			}
+		}
+		return r, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list samples: %w", err)
+	}
+	return samples, nil
+}
+
+// ListNodePower returns one page of the history of node power readings,
+// newest first by the time each was stored.
+func (s *Store) ListNodePower(ctx context.Context, page Page, filter SampleFilter) ([]*inventoryv1.NodePowerRecord, error) {
+	var cond conditions
+	if filter.Cluster != "" {
+		cond.add("cluster = ?", filter.Cluster)
+	}
+	if filter.NodeName != "" {
+		cond.add("node_name = ?", filter.NodeName)
+	}
+	cond.addPage("recorded_at", page)
+	cond.args = append(cond.args, page.Limit)
+
+	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
+		SELECT id, cluster, node_name, read_at, recorded_at, base_power_mw, total_power_mw, source
+		FROM (
+			SELECT ps.*, n.cluster, n.name AS node_name
+			FROM node_power_samples ps JOIN nodes n ON n.id = ps.node_id
+		) AS readings %s
+		ORDER BY recorded_at DESC, id DESC LIMIT $%d`, cond.where(), len(cond.args)), cond.args...)
+	if err != nil {
+		return nil, fmt.Errorf("list node power: %w", err)
+	}
+	readings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*inventoryv1.NodePowerRecord, error) {
+		var (
+			r          = &inventoryv1.NodePowerRecord{}
+			readAt     time.Time
+			recordedAt time.Time
+			source     int16
+		)
+		if err := row.Scan(&r.Id, &r.Cluster, &r.NodeName, &readAt, &recordedAt,
+			&r.BasePowerMw, &r.TotalPowerMw, &source); err != nil {
+			return nil, err
+		}
+		r.ReadAt = timestamppb.New(readAt)
+		r.RecordedAt = timestamppb.New(recordedAt)
+		r.Source = inventoryv1.BasePowerSource(source)
+		return r, nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list node power: %w", err)
+	}
+	return readings, nil
 }

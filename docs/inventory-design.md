@@ -23,6 +23,8 @@ The API is five services, split by caller. A caller gets only the methods it nee
 | `QueryService` | console backend, tools | `ListNodes` | Nodes with their GPUs |
 | | | `ListSupplyReadings` | Supply readings by time range, newest first, paged |
 | | | `ListDecisions` | Decisions by time range, node or GPU, newest first, paged |
+| | | `ListSamples` | The history of GPU samples by time stored, node or GPU, newest first, paged |
+| | | `ListNodePower` | The history of node power readings by time stored or node, newest first, paged |
 | `RecommendationService` | console backend | `ListRecommendations` | Recommendations by status, time range, node or GPU, newest first, paged |
 | | | `DismissRecommendation` | Marks a pending recommendation as dismissed |
 | `SettingsService` | console backend, `wattplane-ctl` | `ListSettings` | Every setting with its stored value, default, range and description |
@@ -210,7 +212,7 @@ Statuses change when the node next reports, so a stale node's pending recommenda
 
 ## Left out on purpose
 
-- **Workload fields** (`workload_type`, `priority`, `pod_uid`, `namespace`): they come from the kubelet and are first needed for energy per job and for priority step-down.
+- **Workload fields** beyond the class: a sample carries a `workload_class` (firm or flexible) and the namespace and name of the pod using the GPU. A `priority` and the pod's UID are still left out: they are first needed for energy per job and for priority step-down.
 - **`limit_owner`:** only wattplane sets limits, so there is nothing to record yet.
 - **Health signals** (XID errors, ECC counts, PCIe link state): milestone 4.
 - **Node context** beyond name, labels, kernel, driver and agent version.
