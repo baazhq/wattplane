@@ -1,5 +1,7 @@
 // Command wattplane-sim is a mock hybrid inverter. It serves the SunSpec
-// registers of one scenario from the data file over Modbus TCP.
+// registers of one scenario from the data file over Modbus TCP. With a
+// replay block in its config file it plays one day of a solar trace forward
+// in place of the scenarios: see replay.go.
 package main
 
 import (
@@ -37,6 +39,9 @@ func run() error {
 		return err
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if cfg.Replay != nil {
+		return runReplay(cfg, log)
+	}
 
 	data, err := mock.Load(cfg.Data)
 	if err != nil {

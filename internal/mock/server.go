@@ -38,20 +38,29 @@ func NewServer(data *Data, scenario string, unit uint8) (*Server, error) {
 
 // Start listens for Modbus TCP on addr (host:port, e.g. ":5020").
 func (s *Server) Start(addr string) error {
+	mb, err := listen(addr, s)
+	if err != nil {
+		return err
+	}
+	s.mb = mb
+	return nil
+}
+
+// listen starts a Modbus TCP server on addr that hands its requests to h.
+func listen(addr string, h modbus.RequestHandler) (*modbus.ModbusServer, error) {
 	mb, err := modbus.NewServer(&modbus.ServerConfiguration{
 		URL:        "tcp://" + addr,
 		Timeout:    5 * time.Minute,
 		MaxClients: 16,
 		Logger:     log.New(io.Discard, "", 0),
-	}, s)
+	}, h)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := mb.Start(); err != nil {
-		return err
+		return nil, err
 	}
-	s.mb = mb
-	return nil
+	return mb, nil
 }
 
 // Stop stops the Modbus server.
@@ -107,20 +116,26 @@ func (s *Server) Cycle(ctx context.Context, every time.Duration, onChange func(*
 // scenario. Writes are refused: the mock, like the agent, never changes the
 // inverter.
 func (s *Server) HandleHoldingRegisters(req *modbus.HoldingRegistersRequest) ([]uint16, error) {
-	if req.UnitId != s.unit {
+	r := s.Current().Registers
+	return readRegisters(req, s.unit, r.Start, r.Words)
+}
+
+// readRegisters answers a read of holding registers from the block words,
+// which starts at wire address start. Anything else is refused, the way
+// the mock's documentation says.
+func readRegisters(req *modbus.HoldingRegistersRequest, unit uint8, start uint16, words []uint16) ([]uint16, error) {
+	if req.UnitId != unit {
 		return nil, modbus.ErrGWTargetFailedToRespond
 	}
 	if req.IsWrite {
 		return nil, modbus.ErrIllegalFunction
 	}
-	sc := s.Current()
-	r := sc.Registers
-	start, end := int(req.Addr), int(req.Addr)+int(req.Quantity)
-	if req.Quantity == 0 || start < int(r.Start) || end > int(r.Start)+len(r.Words) {
+	first, end := int(req.Addr), int(req.Addr)+int(req.Quantity)
+	if req.Quantity == 0 || first < int(start) || end > int(start)+len(words) {
 		return nil, modbus.ErrIllegalDataAddress
 	}
 	out := make([]uint16, req.Quantity)
-	copy(out, r.Words[start-int(r.Start):end-int(r.Start)])
+	copy(out, words[first-int(start):end-int(start)])
 	return out, nil
 }
 

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"time"
 
 	"github.com/baazhq/wattplane/internal/configfile"
+	"github.com/baazhq/wattplane/internal/mock"
 )
 
 // config is everything the mock inverter is told at start-up: the file
@@ -25,6 +27,55 @@ type config struct {
 	Cycle time.Duration `yaml:"cycle"`
 	// HTTPListen is the HTTP control listen address. Empty turns it off.
 	HTTPListen string `yaml:"http_listen"`
+	// Replay, when the file has the block, plays one day of a solar trace
+	// forward in place of the scenarios. Data, Scenario and Cycle are then
+	// unused.
+	Replay *replayConfig `yaml:"replay"`
+}
+
+// replayConfig is the file's replay block.
+type replayConfig struct {
+	// Trace is the trace file to play.
+	Trace string `yaml:"trace"`
+	// Speed is how many seconds of site time pass in one second.
+	Speed float64 `yaml:"speed"`
+	// Start is the time of day on the trace's clock to start at, as HH:MM.
+	Start string `yaml:"start"`
+	// Loop starts the trace again at midnight.
+	Loop bool `yaml:"loop"`
+	// Inventory is the address of the inventory manager the load is read
+	// from. Empty means no load.
+	Inventory string `yaml:"inventory"`
+	// Site is the site's fixed numbers.
+	Site mock.Site `yaml:"site"`
+
+	// start is Start as a time since midnight.
+	start time.Duration
+}
+
+// check fills in the block's defaults and checks it.
+func (r *replayConfig) check() error {
+	if r.Trace == "" {
+		return errors.New("replay.trace: required")
+	}
+	if r.Speed == 0 {
+		r.Speed = 1
+	}
+	if r.Speed < 0 {
+		return fmt.Errorf("replay.speed %v: must be above zero", r.Speed)
+	}
+	if r.Start == "" {
+		r.Start = "00:00"
+	}
+	at, err := time.Parse("15:04", r.Start)
+	if err != nil {
+		return fmt.Errorf("replay.start %q: want a time of day such as \"14:00\"", r.Start)
+	}
+	r.start = time.Duration(at.Hour())*time.Hour + time.Duration(at.Minute())*time.Minute
+	if err := r.Site.Check(); err != nil {
+		return fmt.Errorf("replay.%w", err)
+	}
+	return nil
 }
 
 func defaults() config {
@@ -85,6 +136,11 @@ func loadConfig(args []string) (config, error) {
 		return config{}, fmt.Errorf("unit %d: must be 0-247", cfg.Unit)
 	case cfg.Cycle < 0:
 		return config{}, fmt.Errorf("cycle %s: must not be negative", cfg.Cycle)
+	}
+	if cfg.Replay != nil {
+		if err := cfg.Replay.check(); err != nil {
+			return config{}, err
+		}
 	}
 	return cfg, nil
 }

@@ -1,0 +1,342 @@
+package mock
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/simonvetter/modbus"
+
+	"github.com/baazhq/wattplane/internal/driver/sunspec"
+)
+
+var _ modbus.RequestHandler = (*Replay)(nil)
+
+const (
+	// _replayTick is how much real time one step of a replay covers.
+	_replayTick = 250 * time.Millisecond
+	// _registersStart is the wire address of the "SunS" marker.
+	_registersStart = 40000
+	// _pctSF is the scale factor of the charge and the reserve: hundredths
+	// of a percent.
+	_pctSF = -2
+)
+
+// _tmsEpoch is the moment SunSpec counts timestamps from.
+var _tmsEpoch = time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// The SunSpec ChaSt values the replay reports.
+const (
+	_chaStEmpty       = 2
+	_chaStDischarging = 3
+	_chaStCharging    = 4
+	_chaStFull        = 5
+	_chaStHolding     = 6
+)
+
+// ReplayConfig says what a Replay plays.
+type ReplayConfig struct {
+	Trace *Trace
+	// Speed is how many seconds of site time pass in one second of real
+	// time.
+	Speed float64
+	// Start is the time of day, on the trace's clock, the replay starts at.
+	Start time.Duration
+	// Loop starts the trace again at midnight; the site time keeps
+	// counting up. Without it the replay stops at midnight.
+	Loop bool
+	Site Site
+	// Unit is the Modbus unit ID answered.
+	Unit uint8
+}
+
+// Replay plays one day of a solar trace forward as a mock hybrid inverter:
+// a battery that fills and drains, and a load that the caller keeps up to
+// date with SetLoad. Its SunSpec registers are built from the state of the
+// moment on every read.
+type Replay struct {
+	cfg ReplayConfig
+	// The scale factors, fixed for the run.
+	dcwSF, wSF, ratedSF, capacitySF, chargeSF, dischargeSF int
+
+	mu    sync.RWMutex
+	state DayState
+	loadW float64
+
+	mb *modbus.ModbusServer
+}
+
+// NewReplay checks cfg and returns a replay at its start.
+func NewReplay(cfg ReplayConfig) (*Replay, error) {
+	switch {
+	case cfg.Trace == nil:
+		return nil, errors.New("replay: no trace")
+	case math.IsNaN(cfg.Speed) || math.IsInf(cfg.Speed, 0) || cfg.Speed <= 0:
+		return nil, errors.New("replay: speed: must be above zero")
+	case cfg.Start < 0 || cfg.Start >= 24*time.Hour:
+		return nil, errors.New("replay: start: must be a time of day")
+	}
+	if err := cfg.Site.Check(); err != nil {
+		return nil, fmt.Errorf("replay: %w", err)
+	}
+	if cfg.Trace.Midnight().Before(_tmsEpoch) {
+		return nil, fmt.Errorf("replay: the trace's day %s is before 2000-01-01 UTC, where SunSpec timestamps start", cfg.Trace.Date)
+	}
+
+	r := &Replay{cfg: cfg, state: cfg.Site.start(cfg.Start.Seconds())}
+	b := cfg.Site.Battery
+	var err error
+	fit := func(dst *int, pointType string, largest float64) {
+		if err == nil {
+			*dst, err = sunspec.FitSF(pointType, largest)
+		}
+	}
+	// The PV is split over two inputs; the battery has one for each way.
+	fit(&r.dcwSF, "uint16", math.Max(cfg.Site.PVPeakW/2, math.Max(b.MaxChargeW, b.MaxDischargeW)))
+	// The most the site can serve is all of the sun and the battery.
+	fit(&r.wSF, "int16", math.Max(cfg.Site.RatedACW, cfg.Site.PVPeakW+b.MaxDischargeW))
+	fit(&r.ratedSF, "uint16", cfg.Site.RatedACW)
+	fit(&r.capacitySF, "uint16", b.CapacityWh)
+	fit(&r.chargeSF, "uint16", b.MaxChargeW)
+	fit(&r.dischargeSF, "uint16", b.MaxDischargeW)
+	if err != nil {
+		return nil, fmt.Errorf("replay: site: %w", err)
+	}
+	if _, err := r.registers(r.state); err != nil {
+		return nil, fmt.Errorf("replay: %w", err)
+	}
+	return r, nil
+}
+
+// Start listens for Modbus TCP on addr (host:port, e.g. ":5020").
+func (r *Replay) Start(addr string) error {
+	mb, err := listen(addr, r)
+	if err != nil {
+		return err
+	}
+	r.mb = mb
+	return nil
+}
+
+// Stop stops the Modbus server.
+func (r *Replay) Stop() error {
+	if r.mb == nil {
+		return nil
+	}
+	return r.mb.Stop()
+}
+
+// SetLoad sets what the fleet draws, in watts, from the next step on.
+func (r *Replay) SetLoad(watts float64) {
+	if math.IsNaN(watts) || watts < 0 {
+		watts = 0
+	}
+	r.mu.Lock()
+	r.loadW = watts
+	r.mu.Unlock()
+}
+
+// State returns the site as it is now.
+func (r *Replay) State() DayState {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.state
+}
+
+// Run steps the replay every 250 ms of real time until ctx is done. Each
+// step covers 250 ms x Speed of site time. Steps a busy machine was late
+// for are made up, so the site time keeps its pace.
+func (r *Replay) Run(ctx context.Context) {
+	t := time.NewTicker(_replayTick)
+	defer t.Stop()
+	start := time.Now()
+	done := 0
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			for due := int(time.Since(start) / _replayTick); done < due; done++ {
+				r.Step()
+			}
+		}
+	}
+}
+
+// Step moves the replay forward by one step.
+func (r *Replay) Step() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	seconds := _replayTick.Seconds() * r.cfg.Speed
+	from := r.state.SiteSeconds
+	if !r.cfg.Loop {
+		// The replay ends with the trace's day.
+		seconds = math.Min(seconds, _secondsPerDay-from)
+		if seconds <= 0 {
+			return
+		}
+	}
+	sunW := r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Site.PVPeakW
+	r.state = r.cfg.Site.step(r.state, seconds, sunW, r.loadW)
+}
+
+// SiteTime is the time at the site, on the trace's clock.
+func (r *Replay) SiteTime(st DayState) time.Time {
+	return r.cfg.Trace.Midnight().Add(time.Duration(st.SiteSeconds * float64(time.Second)))
+}
+
+// HandleHoldingRegisters serves reads (function code 3) from registers
+// built from the state of the moment. Writes are refused.
+func (r *Replay) HandleHoldingRegisters(req *modbus.HoldingRegistersRequest) ([]uint16, error) {
+	words, err := r.registers(r.State())
+	if err != nil {
+		return nil, modbus.ErrServerDeviceFailure
+	}
+	return readRegisters(req, r.cfg.Unit, _registersStart, words)
+}
+
+// HandleCoils refuses: the mock serves holding registers only.
+func (r *Replay) HandleCoils(*modbus.CoilsRequest) ([]bool, error) {
+	return nil, modbus.ErrIllegalFunction
+}
+
+// HandleDiscreteInputs refuses: the mock serves holding registers only.
+func (r *Replay) HandleDiscreteInputs(*modbus.DiscreteInputsRequest) ([]bool, error) {
+	return nil, modbus.ErrIllegalFunction
+}
+
+// HandleInputRegisters refuses: the mock serves holding registers only.
+func (r *Replay) HandleInputRegisters(*modbus.InputRegistersRequest) ([]uint16, error) {
+	return nil, modbus.ErrIllegalFunction
+}
+
+// registers builds the whole register map for one state: the "SunS"
+// marker, models 1, 103, 120, 124 and 160, and the end block. It is laid
+// out as the hybrid inverters the site driver reads lay theirs out: model
+// 160 inputs 1 and 2 are the PV, 3 is the battery charging and 4 the
+// battery discharging.
+func (r *Replay) registers(st DayState) ([]uint16, error) {
+	site, b := r.cfg.Site, r.cfg.Site.Battery
+	charge, discharge := math.Max(-st.BatteryW, 0), math.Max(st.BatteryW, 0)
+	tms := math.Floor(r.SiteTime(st).Sub(_tmsEpoch).Seconds())
+	input := func(id int, name string, watts float64) sunspec.Values {
+		return sunspec.Values{Points: map[string]any{"ID": id, "IDStr": name, "DCW": watts, "Tms": tms}}
+	}
+
+	models := []struct {
+		id     int
+		values sunspec.Values
+	}{
+		{1, sunspec.Values{Points: map[string]any{
+			"Mn": "wattplane", "Md": "sim-replay", "Vr": "0.1.0", "SN": "SIM0001", "DA": int(r.cfg.Unit),
+		}}},
+		{103, sunspec.Values{Points: map[string]any{
+			"W": st.OutputW, "W_SF": r.wSF,
+		}}},
+		{120, sunspec.Values{Points: map[string]any{
+			"WRtg": site.RatedACW, "WRtg_SF": r.ratedSF,
+			"WHRtg": b.CapacityWh, "WHRtg_SF": r.capacitySF,
+			"MaxChaRte": b.MaxChargeW, "MaxChaRte_SF": r.chargeSF,
+			"MaxDisChaRte": b.MaxDischargeW, "MaxDisChaRte_SF": r.dischargeSF,
+		}}},
+		{124, sunspec.Values{Points: map[string]any{
+			"MinRsvPct": b.ReservePct, "MinRsvPct_SF": _pctSF,
+			"ChaState": site.SoCPct(st), "ChaState_SF": _pctSF,
+			"ChaSt": r.chaSt(st),
+		}}},
+		{160, sunspec.Values{
+			Points: map[string]any{"DCW_SF": r.dcwSF, "N": 4},
+			Groups: map[string][]sunspec.Values{"module": {
+				input(1, "PV 1", st.PVReportedW/2),
+				input(2, "PV 2", st.PVReportedW/2),
+				input(3, "Bat charge", charge),
+				input(4, "Bat discharge", discharge),
+			}},
+		}},
+	}
+
+	words := []uint16{0x5375, 0x6E53} // "SunS"
+	for _, m := range models {
+		def, ok := sunspec.Def(m.id)
+		if !ok {
+			return nil, fmt.Errorf("no definition of SunSpec model %d", m.id)
+		}
+		w, err := sunspec.Encode(def, m.values)
+		if err != nil {
+			return nil, err
+		}
+		words = append(words, w...)
+	}
+	return append(words, 0xFFFF, 0), nil
+}
+
+// chaSt says what the battery is doing, as SunSpec's ChaSt. A dark site
+// reports its battery empty, whatever the sun is putting back into it.
+func (r *Replay) chaSt(st DayState) int {
+	switch {
+	case st.Dark:
+		return _chaStEmpty
+	case st.BatteryW > 0:
+		return _chaStDischarging
+	case st.BatteryW < 0:
+		return _chaStCharging
+	case st.EnergyWh >= r.cfg.Site.Battery.CapacityWh:
+		return _chaStFull
+	default:
+		return _chaStHolding
+	}
+}
+
+// replayState is what GET /state returns.
+type replayState struct {
+	// SiteTime is the time at the site, on the trace's clock.
+	SiteTime time.Time `json:"site_time"`
+	// PVAvailableW is what the sun could give; PVReportedW is what the
+	// array produced.
+	PVAvailableW float64 `json:"pv_available_w"`
+	PVReportedW  float64 `json:"pv_reported_w"`
+	// ChargePct is the battery's charge.
+	ChargePct float64 `json:"charge_pct"`
+	// BatteryW is positive when discharging and negative when charging.
+	BatteryW float64 `json:"battery_w"`
+	LoadW    float64 `json:"load_w"`
+	Dark     bool    `json:"dark"`
+	Speed    float64 `json:"speed"`
+	Trace    struct {
+		Source      string  `json:"source"`
+		Date        string  `json:"date"`
+		Clock       string  `json:"clock"`
+		StepSeconds int     `json:"step_seconds"`
+		PeakMW      float64 `json:"peak_mw"`
+	} `json:"trace"`
+}
+
+// HTTPHandler is the replay's HTTP endpoint:
+//
+//	GET /state  the site as it is now
+func (r *Replay) HTTPHandler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
+		st := r.State()
+		out := replayState{
+			SiteTime:     r.SiteTime(st).Truncate(time.Second),
+			PVAvailableW: st.PVAvailableW,
+			PVReportedW:  st.PVReportedW,
+			ChargePct:    r.cfg.Site.SoCPct(st),
+			BatteryW:     st.BatteryW,
+			LoadW:        st.LoadW,
+			Dark:         st.Dark,
+			Speed:        r.cfg.Speed,
+		}
+		t := r.cfg.Trace
+		out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Source, t.Date, t.Clock
+		out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW
+		writeJSON(w, http.StatusOK, out)
+	})
+	return mux
+}

@@ -144,6 +144,36 @@ data:
     listen: ":5020"
     unit: 1
     http_listen: ":8020"
+  # The same inverter replaying one day of sun at a solar and battery site,
+  # in place of the scenarios. The deployment starts on sim.yaml;
+  # hack/demo/check-replay.sh shows how to switch it to this file.
+  replay.yaml: |
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    replay:
+      # A made-up day, a file in the image.
+      trace: /etc/wattplane/traces/sample-day.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Invented numbers, sized for this cluster's eight GPUs.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -167,10 +197,10 @@ spec:
           ports:
             - containerPort: 5020
             - containerPort: 8020
+          # Ready when it answers Modbus, with scenarios or a replay.
           readinessProbe:
-            httpGet:
-              path: /scenario
-              port: 8020
+            tcpSocket:
+              port: 5020
             periodSeconds: 2
           volumeMounts:
             - name: config

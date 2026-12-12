@@ -2,7 +2,7 @@
 
 ## wattplane-sim
 
-Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP.
+Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP. With a `replay:` block in its config file it replays a day in place of the scenarios: see [Replaying a day](#replaying-a-day).
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -27,6 +27,42 @@ HTTP control:
 | `GET /scenario` | the scenario being served: id, note, site values, expected numbers |
 | `GET /scenarios` | every scenario, with the current one marked |
 | `POST /scenario/{id}` | switch scenario; 404 for an unknown id |
+
+### Replaying a day
+
+With a `replay:` block in its [config file](configuration.md#replaying-a-day), `wattplane-sim` plays one day of a solar trace forward. The scenarios are frozen moments with registers worked out ahead of time; a replay has a battery that fills and drains and a load that is what the fleet really draws, and builds its registers from the state of the moment on every read.
+
+**The trace file.** Lines starting with `#` come first and carry `source`, `date`, `clock` (the offset from UTC, such as `+10:00`), `step_seconds` and `peak_mw`. Then a header line `t_seconds,pv_fraction` and one row per step, from midnight to the end of the day. `t_seconds` counts from midnight of `date` on the trace's clock. `pv_fraction` is the array's output as a fraction of its rating, from 0 to 1. `testdata/traces/sample-day.csv` is a made-up day at a 4-second step: a half sine wave from 06:10 to 18:20 that peaks at 0.95, with two dips to half the curve, from 13:10 to 13:25 and from 14:40 to 14:50.
+
+**The model.** It steps every 250 ms of real time. Each step covers 250 ms × `speed` of site time.
+
+1. Sun: the mean `pv_fraction` over the step, times `pv_peak_w`.
+2. Load: the base power plus the GPU draw of every live node, read from the inventory manager's `ListNodes` once a second.
+3. If the sun gives more than the load, the rest charges the battery, up to `max_charge_w` and up to full. Sun the battery cannot take is not produced: the PV reported is the load plus the charge, the way an inverter holds its panels back.
+4. If the sun gives less than the load, the battery makes up the difference, up to `max_discharge_w` and down to the reserve.
+5. If the load still cannot be met, the site goes **dark**: the output is zero, the load is not served, and the sun charges the battery. It stays dark until the charge is above the reserve plus `restart_margin_pct`. The cluster itself keeps running; dark is a state the simulator reports.
+
+**The registers.** The same map as the scenarios: models 1, 103, 120, 124 and 160 from wire address 40000. A point not listed here is not implemented.
+
+| Point | What it is |
+|---|---|
+| Model 160 `DCW`, inputs 1 and 2 | The PV reported, split in two |
+| Model 160 `DCW`, input 3 and input 4 | Battery charging, and battery discharging |
+| Model 160 `Tms`, every input | The site time, in seconds since 2000-01-01 00:00:00 UTC, from the trace's `date`, `clock` and the replay's position |
+| Model 103 `W` | The AC output: the load, or zero when dark |
+| Model 124 `ChaState` | The charge, in percent |
+| Model 124 `ChaSt` | What the battery is doing: charging, discharging, full or holding; empty when dark |
+| Model 120 `WRtg`, `WHRtg`, `MaxChaRte`, `MaxDisChaRte`; model 124 `MinRsvPct`; model 1 | Fixed, from `replay.site` |
+
+Each scale factor is picked once, when the replay starts, to keep the most decimals with which the largest value still fits, and stays fixed for the run.
+
+**HTTP.** A replay serves one route, and none of the scenario routes.
+
+| Route | Does |
+|---|---|
+| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, and the trace's `#` fields under `trace` |
+
+On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge and the controller's readings, and switches back.
 
 ## wattplane-query
 

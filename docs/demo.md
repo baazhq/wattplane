@@ -130,7 +130,24 @@ sleep 10; $PSQL -c "SELECT n.name AS node, g.gpu_index, g.utilization_pct, g.pow
 
 That is a namespace `demo` with eight pods that each ask for one GPU and sleep. The fake GPU operator reports 100% utilization for them, from the pod annotation `run.ai/simulated-gpu-utilization`. Every GPU now draws exactly its enforced limit: 350 W on `midday_surplus` and 100 W on `at_reserve`. `hack/demo/check-workloads.sh` applies the pods and checks both.
 
-## 9. Clean up
+## 9. Replay a day
+
+The scenarios are frozen moments. The mock inverter can also play one day forward, with a battery that fills and drains and a load that is what the nodes and GPUs draw: 24 hours of site time in 10 minutes.
+
+```sh
+$K patch deploy wattplane-sim --type=json -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/args", "value": ["-config=/etc/wattplane/config/replay.yaml"]}]'
+$K rollout status deploy/wattplane-sim
+state() { kubectl --context kind-wattplane get --raw /api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy/state; }
+state; sleep 10; state
+```
+
+The run starts at 14:00 on a made-up day with a full battery. `site_time` moves 24 minutes every 10 seconds. Around 17:00 the sun no longer covers the busy GPUs and `charge_pct` starts to fall. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what is simulated, and `hack/demo/check-replay.sh` checks it. Put the scenarios back with:
+
+```sh
+kubectl --context kind-wattplane apply -f deploy/kind/wattplane.yaml
+```
+
+## 10. Clean up
 
 ```sh
 $CTL set controller.margin= gpu.safe_limit=     # back to the defaults

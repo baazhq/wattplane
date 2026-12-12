@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/mock"
 )
 
 func writeFile(t *testing.T, content string) string {
@@ -59,5 +62,92 @@ func TestDefaultsAndBadConfig(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v, want an error that says %q", name, err, tt.want)
 		}
+	}
+}
+
+func TestReplayBlock(t *testing.T) {
+	const block = `
+listen: ":5020"
+replay:
+  trace: /etc/wattplane/traces/sample-day.csv
+  speed: 144
+  start: "14:00"
+  loop: true
+  inventory: wattplane-inventory-manager.wattplane:9090
+  site:
+    rated_ac_w: 5000
+    pv_peak_w: 10000
+    battery:
+      capacity_wh: 32000
+      reserve_pct: 10
+      max_charge_w: 6000
+      max_discharge_w: 5000
+      start_soc_pct: 100
+      restart_margin_pct: 5
+`
+	cfg, err := loadConfig([]string{"-config", writeFile(t, block)})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	r := cfg.Replay
+	if r == nil {
+		t.Fatal("no replay block read")
+	}
+	if r.Trace != "/etc/wattplane/traces/sample-day.csv" || r.Speed != 144 || r.start != 14*time.Hour || !r.Loop ||
+		r.Inventory != "wattplane-inventory-manager.wattplane:9090" {
+		t.Errorf("replay = %+v", r)
+	}
+	want := mock.Site{RatedACW: 5000, PVPeakW: 10000, Battery: mock.Battery{
+		CapacityWh: 32000, ReservePct: 10, MaxChargeW: 6000, MaxDischargeW: 5000, StartSoCPct: 100, RestartMarginPct: 5,
+	}}
+	if r.Site != want {
+		t.Errorf("site = %+v, want %+v", r.Site, want)
+	}
+
+	// With no such block the scenarios are served, as before.
+	cfg, err = loadConfig([]string{"-config", writeFile(t, "scenario: at_reserve\n")})
+	if err != nil || cfg.Replay != nil {
+		t.Errorf("without the block: replay = %+v, err = %v", cfg.Replay, err)
+	}
+
+	for name, tt := range map[string]struct{ old, new, want string }{
+		"no trace":       {"  trace: /etc/wattplane/traces/sample-day.csv\n", "", "replay.trace"},
+		"negative speed": {"speed: 144", "speed: -1", "replay.speed"},
+		"bad start":      {`start: "14:00"`, `start: "2pm"`, "replay.start"},
+		"no capacity":    {"capacity_wh: 32000", "capacity_wh: 0", "replay.site.battery.capacity_wh"},
+		"unknown key":    {"loop: true", "repeat: true", "repeat"},
+	} {
+		_, err := loadConfig([]string{"-config", writeFile(t, strings.Replace(block, tt.old, tt.new, 1))})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want an error that says %q", name, err, tt.want)
+		}
+	}
+
+	// A block that leaves speed and start out plays in real time from
+	// midnight.
+	short := strings.NewReplacer("  speed: 144\n", "", "  start: \"14:00\"\n", "").Replace(block)
+	cfg, err = loadConfig([]string{"-config", writeFile(t, short)})
+	if err != nil || cfg.Replay.Speed != 1 || cfg.Replay.start != 0 {
+		t.Errorf("defaults: replay = %+v, err = %v", cfg.Replay, err)
+	}
+}
+
+func TestFleetWattsCountsLiveNodesOnly(t *testing.T) {
+	node := func(status inventoryv1.NodeStatus, baseMW int64, drawsMW ...int64) *inventoryv1.Node {
+		n := &inventoryv1.Node{Status: status, Info: &inventoryv1.NodeInfo{BasePowerMw: baseMW}}
+		for _, d := range drawsMW {
+			n.Gpus = append(n.Gpus, &inventoryv1.Gpu{Sample: &inventoryv1.GpuSample{PowerDrawMw: d}})
+		}
+		return n
+	}
+	got := fleetWatts([]*inventoryv1.Node{
+		node(inventoryv1.NodeStatus_NODE_STATUS_LIVE, 250_000, 350_000, 350_000, 100_500),
+		node(inventoryv1.NodeStatus_NODE_STATUS_LIVE, 250_000),
+		node(inventoryv1.NodeStatus_NODE_STATUS_STALE, 250_000, 350_000),
+		// A GPU with no sample yet draws nothing that is known.
+		{Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE, Info: &inventoryv1.NodeInfo{}, Gpus: []*inventoryv1.Gpu{{}}},
+	})
+	if got != 1300.5 {
+		t.Errorf("fleet draws %v W, want 1300.5", got)
 	}
 }

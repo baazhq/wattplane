@@ -131,6 +131,47 @@ http_listen: ":8020"
 | `cycle` | `0s` | Step through the scenarios at this interval. `0s` stays on one | `-cycle` |
 | `http_listen` | `:8020` | HTTP control listen address. Empty turns it off | `-http` |
 
+### Replaying a day
+
+With a `replay:` block the mock inverter plays one day of a solar trace forward in place of the scenarios: a battery that fills and drains, and a load that is what the nodes and GPUs really draw. `data`, `scenario` and `cycle` are then unused. With no such block the scenarios are served as before. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what it simulates.
+
+```yaml
+replay:
+  trace: /etc/wattplane/traces/sample-day.csv
+  speed: 144          # 24 hours of site time in 10 minutes
+  start: "14:00"      # time of day on the trace's clock
+  loop: true          # at midnight the trace starts again; site time keeps counting up
+  inventory: wattplane-inventory-manager.wattplane:9090   # where the load is read from
+  site:               # invented numbers, sized for the kind fleet
+    rated_ac_w: 5000
+    pv_peak_w: 10000
+    battery:
+      capacity_wh: 32000
+      reserve_pct: 10
+      max_charge_w: 6000
+      max_discharge_w: 5000
+      start_soc_pct: 100
+      restart_margin_pct: 5
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `replay.trace` | none, required | The trace file to play |
+| `replay.speed` | `1` | Seconds of site time for each second of real time |
+| `replay.start` | `00:00` | Time of day on the trace's clock the replay starts at, `HH:MM` |
+| `replay.loop` | `false` | At midnight, start the trace again. Without it the replay stops at midnight |
+| `replay.inventory` | none | Address of the inventory manager the load is read from, once a second. Empty means no load |
+| `replay.site.rated_ac_w` | none, required | The inverter's AC rating, in watts |
+| `replay.site.pv_peak_w` | none, required | The array's rating: its output where the trace says 1 |
+| `replay.site.battery.capacity_wh` | none, required | The battery's capacity, in watt-hours |
+| `replay.site.battery.reserve_pct` | `0` | The charge the battery keeps back |
+| `replay.site.battery.max_charge_w` | none, required | The most the battery charges at |
+| `replay.site.battery.max_discharge_w` | none, required | The most the battery discharges at |
+| `replay.site.battery.start_soc_pct` | none, required | The charge a replay starts with, from `reserve_pct` to 100 |
+| `replay.site.battery.restart_margin_pct` | `0` | How far above the reserve the charge must be before a dark site serves its load again |
+
+The replay keys have no flags.
+
 ## Settings with no config key
 
 Three settings exist only in the settings store: `gpu.safe_limit` (default `0`, each GPU model's own safe limit), `agent.call_timeout` (default `5s`) and `agent.base_power_poll_interval` (default `10s`).
