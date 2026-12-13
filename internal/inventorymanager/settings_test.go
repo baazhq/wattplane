@@ -53,6 +53,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"agent.rediscover_interval":      "30s",
 		"agent.report_interval":          "2s",
 		"controller.battery_until":       "",
+		"controller.hold_limit":          "",
 		"controller.inverter_timeout":    "3s",
 		"controller.margin":              "0",
 		"controller.min_raise":           "5",
@@ -82,10 +83,10 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 			t.Errorf("%s: no description or kind", s.GetKey())
 		}
 		// The inventory manager applies its own three and the safe limit,
-		// and battery_until has no flag; agents and the controller keep
+		// and battery_until and hold_limit have no flag; agents and the controller keep
 		// their flags for the rest.
 		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit" ||
-			s.GetKey() == "controller.battery_until"
+			s.GetKey() == "controller.battery_until" || s.GetKey() == "controller.hold_limit"
 		if s.GetDefaultFromFlag() == own {
 			t.Errorf("%s: default_from_flag = %v", s.GetKey(), s.GetDefaultFromFlag())
 		}
@@ -324,5 +325,29 @@ func TestBatteryUntilIsATimeOfDayTheControllerIsSent(t *testing.T) {
 	h.update(t, "controller.battery_until", "")
 	if got := h.snapshot(t).GetSettings().GetBatteryUntil(); got != "" {
 		t.Errorf("battery_until after it was removed: %q", got)
+	}
+}
+
+func TestHoldLimitIsSentToTheControllerOnlyWhenStored(t *testing.T) {
+	h := newHarness(t)
+	if got := h.snapshot(t).GetSettings(); got.HoldLimitMw != nil {
+		t.Errorf("hold_limit with nothing stored: %d", got.GetHoldLimitMw())
+	}
+	after := byKey(h.update(t, "controller.hold_limit", "350"))
+	if s := after["controller.hold_limit"]; s.GetValue() != "350" || s.GetDefaultValue() != "" || s.GetMinValue() != "1" {
+		t.Errorf("stored: %v", s)
+	}
+	if got := h.snapshot(t).GetSettings(); got.HoldLimitMw == nil || got.GetHoldLimitMw() != 350_000 {
+		t.Errorf("hold_limit sent to the controller: %v, want 350000 mW", got)
+	}
+	_, err := h.sets.UpdateSettings(context.Background(), &inventoryv1.UpdateSettingsRequest{
+		Changes: []*inventoryv1.SettingChange{{Key: "controller.hold_limit", Value: "0"}},
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("hold_limit=0: %v, want InvalidArgument", err)
+	}
+	h.update(t, "controller.hold_limit", "")
+	if got := h.snapshot(t).GetSettings(); got.HoldLimitMw != nil {
+		t.Errorf("hold_limit after it was removed: %d", got.GetHoldLimitMw())
 	}
 }

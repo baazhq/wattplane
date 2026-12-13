@@ -34,6 +34,7 @@ const (
 	KeyControllerMargin        = "controller.margin"
 	KeyControllerMinRaise      = "controller.min_raise"
 	KeyControllerBatteryUntil  = "controller.battery_until"
+	KeyControllerHoldLimit     = "controller.hold_limit"
 )
 
 // The words of the agent.limit_mode setting.
@@ -133,6 +134,11 @@ func settingDefs(cfg Config) []settingDef {
 			desc: "The time of day, on the site's clock and in its time zone, from which the sun alone carries the fleet's floor draw. " +
 				"With a value stored, the site controller spreads the battery's energy above the reserve over the hours until then. " +
 				"With none, the battery's whole discharge power counts as available until the reserve.",
+		},
+		{
+			key: KeyControllerHoldLimit, kind: watts, min: "1",
+			desc: "One limit held on every GPU, fitted into the range each GPU accepts, whatever the supply is. " +
+				"The supply is still read and stored. For comparing a fixed limit with limits that follow the supply. With no value stored, limits follow the supply.",
 		},
 	}
 	slices.SortFunc(defs, func(a, b settingDef) int { return compare(a.key, b.key) })
@@ -318,6 +324,7 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 	if until, isStored := value(KeyControllerBatteryUntil); isStored {
 		e.controller.BatteryUntil = until
 	}
+	e.controller.HoldLimitMw = ownWatts(KeyControllerHoldLimit)
 
 	// Limits that run out between two reports, or between two ticks of the
 	// controller, would drop every GPU to its safe limit again and again.

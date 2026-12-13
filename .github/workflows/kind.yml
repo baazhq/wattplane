@@ -3,7 +3,8 @@
 # demo workloads and checks that each one's draw follows its limit, and
 # switches the mock inverter to replaying a day and checks its clock, its
 # battery and the controller's readings of it, and replays a night with the
-# battery paced until the morning.
+# battery paced until the morning, and once more with every GPU held at one
+# limit until the site goes dark.
 name: kind
 
 on:
@@ -17,7 +18,7 @@ permissions:
 jobs:
   kind:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       # ubuntu-latest has docker, kind, kubectl and helm installed.
@@ -25,3 +26,4 @@ jobs:
       - run: hack/demo/check-workloads.sh
       - run: hack/demo/check-replay.sh
       - run: hack/demo/check-pacing.sh
+      - run: hack/demo/check-hold.sh

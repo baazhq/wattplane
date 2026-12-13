@@ -226,6 +226,8 @@ type stubBackend struct {
 	mu          sync.Mutex
 	gpus        []gpu.Info
 	discoverErr error
+	// pods names the pod using each GPU, by UUID, as namespace and name.
+	pods map[string][2]string
 }
 
 var _ gpu.Backend = (*stubBackend)(nil)
@@ -247,6 +249,7 @@ func (s *stubBackend) Sample(context.Context) ([]gpu.Sample, error) {
 		out[i] = gpu.Sample{
 			UUID: g.UUID, PowerDrawMW: 250_000, EnforcedLimitMW: g.DefaultLimitMW,
 			UtilizationPct: 80, EnergyMJ: 12345,
+			PodNamespace: s.pods[g.UUID][0], PodName: s.pods[g.UUID][1],
 		}
 	}
 	return out, nil
@@ -327,6 +330,8 @@ func TestAgentRegistersWhatItDiscoversThenReports(t *testing.T) {
 		want := &inventoryv1.GpuSample{
 			Uuid: g.UUID, PowerDrawMw: 250_000, EnforcedLimitMw: g.DefaultLimitMW,
 			UtilizationPct: 80, EnergyMj: 12345,
+			// No pod uses the GPU.
+			WorkloadClass: inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE,
 		}
 		if got := report.GetSamples()[i]; !proto.Equal(got, want) {
 			t.Errorf("sample %d: got %v, want %v", i, got, want)

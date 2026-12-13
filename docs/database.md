@@ -115,9 +115,9 @@ One row per physical GPU, keyed by the UUID its driver gives it. The columns fal
 | `mem_temp_c` | integer, °C | The GPU memory's temperature. Always `0` today, as above | Nothing yet |
 | `utilization_pct` | double precision, % | How busy the GPU is | DCGM exporter |
 | `energy_mj` | numeric(20,0), mJ | The GPU's energy counter: all the energy it has used since its driver loaded. It only grows, and starts again from zero when the driver or the agent restarts | DCGM exporter. **Simulated** when `simulate_power` is on |
-| `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm (it keeps its power), `2` flexible (it gives way first). NULL in a row from before this column, until the next report. `0` today: the agent reports no class yet | The agent |
-| `pod_namespace` | text | The namespace of the pod using the GPU. NULL if no pod is. NULL today: the agent reports no pod yet | The agent |
-| `pod_name` | text | The name of the pod using the GPU. NULL as above | The agent |
+| `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm (it keeps its power), `2` flexible (it gives way first). NULL in a row from before this column, until the next report. The agent always reports `1` or `2` | The agent: the pod's label `wattplane.baaz.dev/class`, `2` for a GPU with no pod or a pod without the label |
+| `pod_namespace` | text | The namespace of the pod using the GPU. NULL if no pod is | The agent: the DCGM exporter's `namespace` label |
+| `pod_name` | text | The name of the pod using the GPU. NULL as above | The agent: the DCGM exporter's `pod` label |
 
 **Desired.** Written by `RecordDecisions`, from the site controller.
 
@@ -149,7 +149,7 @@ A tick whose read failed has `error` set and every number NULL.
 | `min_soc_pct` | double precision, % | The state of charge of the emptiest battery | Inverter |
 | `max_reserve_pct` | double precision, % | The highest reserve any battery is set to keep | Inverter |
 | `site_time` | timestamptz | The time at the site when the reading was taken, by the inverters' own clock. When a day is replayed faster than real time, this clock moves through the day while `read_at` and `recorded_at` stay on real time. It is the time of the first inverter, in the order of `inverters.addresses`, that reported one. NULL if no inverter reported a time | Inverter |
-| `usable_wh` | double precision, Wh | Battery energy stored above the reserve, summed over the inverters. NULL when the battery is not paced: when no `controller.battery_until` setting is stored | Site controller, from the inverter readings |
+| `usable_wh` | double precision, Wh | Battery energy stored above the reserve, summed over the inverters. NULL when the battery is not paced: when no `controller.battery_until` setting is stored, or a limit is held (`controller.hold_limit`) | Site controller, from the inverter readings |
 | `battery_share_mw` | bigint, mW | The battery power the plan was allowed to count on: `usable_wh` spread over the hours left until `controller.battery_until`, never over less than half an hour, at most the inverters' discharge power, rounded down to 10 W. NULL as above | Site controller |
 | `budget_mw` | bigint, mW | What the plan could hand out, before the `controller.margin` setting was taken off: `pv_mw` plus `battery_share_mw`, and at most `rated_ac_mw`. NULL as above | Site controller |
 | `budget_rule` | text | How the budget was set, as a short stable word. `supply`: all the supply could give. `battery_paced`: the battery's share was held down to make it last. `held`: one limit was held on every GPU. NULL as above | Site controller |
@@ -196,7 +196,7 @@ The audit record: one row for every change of one GPU's wanted limit, with why. 
 | `available_site_mw` | bigint, mW | The supply the decision was computed from, after the `controller.margin` setting was taken off | Site controller |
 | `stale` | boolean | True when it was a fallback because supply readings stopped | Site controller |
 | `supply_reading_id` | bigint | The supply reading that caused it: `supply_readings.id`. NULL if there was none, or if the reading has since been deleted | Site controller |
-| `workload_class` | smallint | The GPU's workload class when the decision was made: `0` unspecified, `1` firm, `2` flexible. Copied, so the record still reads correctly after the GPU's work changes. NULL in a row from before this column, and for a GPU that had no sample | Site controller. If it names none, `gpus.workload_class` at that moment |
+| `workload_class` | smallint | The GPU's workload class when the decision was made: `0` unspecified, `1` firm, `2` flexible. Copied, so the record still reads correctly after the GPU's work changes. NULL in a row from before this column, and for a GPU that had no sample | Site controller: the class in the snapshot the decision was made from. If it names none, `gpus.workload_class` at that moment |
 
 ## `gpu_samples`
 

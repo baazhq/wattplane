@@ -36,6 +36,9 @@ const (
 	_labelIndex = "gpu"
 	_labelModel = "modelName"
 	_labelPCI   = "pci_bus_id"
+	// The pod using the GPU. Both are empty on a GPU no pod uses.
+	_labelNamespace = "namespace"
+	_labelPod       = "pod"
 )
 
 // quantity is something the backend reads about a GPU.
@@ -128,7 +131,10 @@ type reading struct {
 	index  int
 	model  string
 	pciBus string
-	values map[quantity]float64
+	// podNamespace and podName name the pod using the GPU, or are empty.
+	podNamespace string
+	podName      string
+	values       map[quantity]float64
 }
 
 // New returns a backend that reads through scraper.
@@ -174,6 +180,14 @@ func (b *Backend) scrape(ctx context.Context) ([]reading, error) {
 				values: make(map[quantity]float64),
 			}
 			byUUID[uuid] = r
+		}
+		// A GPU shared by several pods has one line per pod. The pod whose
+		// name sorts first is kept, so that the answer does not change from
+		// one scrape to the next.
+		if ns, pod := s.labels[_labelNamespace], s.labels[_labelPod]; pod != "" {
+			if r.podName == "" || ns < r.podNamespace || (ns == r.podNamespace && pod < r.podName) {
+				r.podNamespace, r.podName = ns, pod
+			}
 		}
 		if math.IsNaN(s.value) || math.IsInf(s.value, 0) {
 			continue
@@ -303,6 +317,8 @@ func (b *Backend) Sample(ctx context.Context) ([]gpu.Sample, error) {
 		s := gpu.Sample{
 			UUID:           r.uuid,
 			UtilizationPct: min(max(r.values[_utilizationPct], 0), 100),
+			PodNamespace:   r.podNamespace,
+			PodName:        r.podName,
 		}
 		limit, fromDriver := enforced[r.uuid]
 		if b.opts.SimulatePower {

@@ -117,7 +117,7 @@ func TestSimulatedPowerFollowsUtilization(t *testing.T) {
 	first := sample()
 	for i, want := range []gpu.Sample{
 		{UUID: _l40a, PowerDrawMW: 50_000, EnforcedLimitMW: 300_000, UtilizationPct: 0},
-		{UUID: _l40b, PowerDrawMW: 290_000, EnforcedLimitMW: 300_000, UtilizationPct: 80},
+		{UUID: _l40b, PowerDrawMW: 290_000, EnforcedLimitMW: 300_000, UtilizationPct: 80, PodNamespace: "default", PodName: "train-0"},
 	} {
 		if first[i] != want {
 			t.Errorf("GPU %d: got %+v, want %+v", i, first[i], want)

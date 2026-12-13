@@ -100,6 +100,21 @@ func (c *Client) Node(ctx context.Context, name string) (Node, error) {
 	return Node{Labels: obj.Metadata.Labels, KernelVersion: obj.Status.NodeInfo.KernelVersion}, nil
 }
 
+// PodLabels returns the labels of the named pod. A pod that is gone gives an
+// error that wraps ErrNotFound.
+func (c *Client) PodLabels(ctx context.Context, namespace, name string) (map[string]string, error) {
+	var obj struct {
+		Metadata struct {
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+	path := "/api/v1/namespaces/" + url.PathEscape(namespace) + "/pods/" + url.PathEscape(name)
+	if err := c.get(ctx, path, &obj); err != nil {
+		return nil, fmt.Errorf("get pod %s/%s: %w", namespace, name, err)
+	}
+	return obj.Metadata.Labels, nil
+}
+
 // PodIPs returns the IP addresses of the running pods on a node that match a
 // label selector such as "app=name".
 func (c *Client) PodIPs(ctx context.Context, namespace, labelSelector, nodeName string) ([]string, error) {

@@ -2,7 +2,8 @@
 # Applies deploy/kind/demo-workloads.yaml to the cluster made by
 # hack/kind-up.sh and checks that the fake GPUs are busy: every GPU reports
 # 100% utilization and draws exactly its enforced limit, at the lowest limit
-# with no supply and at the highest with strong sun.
+# with no supply and at the highest with strong sun. Then that each GPU
+# carries its pod and the class on the pod's label: four firm, four flexible.
 #
 # Needs kubectl, and the cluster up (make kind-up).
 set -euo pipefail
@@ -63,5 +64,18 @@ expect_gpus "no supply: every GPU at 100% and drawing ${LOW_W} W" \
 scenario midday_surplus
 expect_gpus "strong sun: every GPU at 100% and drawing ${HIGH_W} W" \
   "${BUSY} AND enforced_limit_mw = ${HIGH_W} * 1000"
+
+# The agents read each pod's class from its label and report it with the
+# GPU's samples.
+expect_gpus "every GPU has its pod: four firm, four flexible" \
+  "pod_namespace = 'demo' AND pod_name LIKE 'work-%' AND workload_class IN (1, 2)
+   AND (SELECT count(*) FROM gpus f WHERE f.removed_at IS NULL AND f.workload_class = 1) = 4"
+"${PSQL[@]}" -c "SELECT n.name AS node, g.gpu_index, g.pod_namespace, g.pod_name,
+    CASE g.workload_class WHEN 1 THEN 'firm' WHEN 2 THEN 'flexible' END AS class
+  FROM gpus g JOIN nodes n ON n.id = g.node_id WHERE g.removed_at IS NULL ORDER BY 1, 2"
+mismatch=$("${PSQL[@]}" -Atc "SELECT count(*) FROM gpus WHERE removed_at IS NULL
+  AND (workload_class = 1) <> (pod_name IN ('work-1', 'work-2', 'work-3', 'work-4'))")
+[[ "${mismatch}" == 0 ]] || fail "${mismatch} GPUs have a class that is not their pod's label"
+echo "check-workloads: OK: each GPU carries the class of its pod's label"
 
 echo "check-workloads: OK: every GPU is busy and draws its limit, ${LOW_W} W on at_reserve and ${HIGH_W} W on midday_surplus"

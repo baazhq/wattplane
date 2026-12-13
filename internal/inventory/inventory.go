@@ -51,6 +51,10 @@ type Settings struct {
 	// from which the sun alone carries the fleet's floor draw. Empty means
 	// none is stored: the battery is not paced.
 	BatteryUntil string
+	// HoldLimitMW is one limit to hold on every GPU, fitted into the range
+	// each accepts, whatever the supply is. Nil means none is stored:
+	// limits follow the supply.
+	HoldLimitMW *int64
 }
 
 // Budget is what the controller worked out it can hand out on one tick
@@ -62,7 +66,9 @@ type Budget struct {
 	BatteryShareMW int64 `json:"battery_share_mw"`
 	// BudgetMW is what the plan hands out, before the margin comes off.
 	BudgetMW int64 `json:"budget_mw"`
-	// Rule names what set the budget: RuleSupply or RuleBatteryPaced.
+	// Rule names what set the budget: RuleSupply, RuleBatteryPaced or
+	// RuleHeld. Under RuleHeld no budget is worked out, and the numbers
+	// above are not stored.
 	Rule string `json:"budget_rule"`
 }
 
@@ -73,6 +79,9 @@ const (
 	// RuleBatteryPaced means the battery's share was held below its
 	// discharge power to make its energy last.
 	RuleBatteryPaced = "battery_paced"
+	// RuleHeld means one limit was held on every GPU: nothing was handed
+	// out, so there is no budget.
+	RuleHeld = "held"
 )
 
 // Class says how the work on a GPU takes a lower power limit.
@@ -156,15 +165,17 @@ func (g GPU) CurrentLimitMW() int64 {
 
 // Decision records one per-GPU power limit change chosen by the Decision loop.
 type Decision struct {
-	Time            time.Time `json:"time"`
-	Cluster         string    `json:"cluster"`
-	Node            string    `json:"node"`
-	GPUUUID         string    `json:"gpu_uuid"`
-	OldLimitMW      int64     `json:"old_limit_mw"`
-	NewLimitMW      int64     `json:"new_limit_mw"`
-	Reason          string    `json:"reason"`
-	AvailableSiteMW int64     `json:"available_site_mw"`
-	Stale           bool      `json:"stale"`
+	Time    time.Time `json:"time"`
+	Cluster string    `json:"cluster"`
+	Node    string    `json:"node"`
+	GPUUUID string    `json:"gpu_uuid"`
+	// Class is the class of the work on the GPU when the decision was made.
+	Class           Class  `json:"class,omitempty"`
+	OldLimitMW      int64  `json:"old_limit_mw"`
+	NewLimitMW      int64  `json:"new_limit_mw"`
+	Reason          string `json:"reason"`
+	AvailableSiteMW int64  `json:"available_site_mw"`
+	Stale           bool   `json:"stale"`
 }
 
 // Store is what the control loop needs from the cluster inventory, once per

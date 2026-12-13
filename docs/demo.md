@@ -130,6 +130,14 @@ sleep 10; $PSQL -c "SELECT n.name AS node, g.gpu_index, g.utilization_pct, g.pow
 
 That is a namespace `demo` with eight pods that each ask for one GPU and sleep. The fake GPU operator reports 100% utilization for them, from the pod annotation `run.ai/simulated-gpu-utilization`. Every GPU now draws exactly its enforced limit: 350 W on `midday_surplus` and 100 W on `at_reserve`. `hack/demo/check-workloads.sh` applies the pods and checks both.
 
+Four of the pods carry the label `wattplane.baaz.dev/class: firm` and four `flexible`. Each agent reads the label of the pod on each of its GPUs and reports it:
+
+```sh
+$PSQL -c "SELECT n.name AS node, g.gpu_index, g.pod_namespace, g.pod_name, g.workload_class FROM gpus g JOIN nodes n ON n.id = g.node_id ORDER BY 1, 2"
+```
+
+`workload_class` is `1` for firm and `2` for flexible. When the supply does not cover every GPU at 350 W, the flexible ones are lowered first ([settings.md](settings.md#firm-and-flexible)).
+
 ## 9. Replay a day
 
 The scenarios are frozen moments. The mock inverter can also play one day forward, with a battery that fills and drains and a load that is what the nodes and GPUs draw: 24 hours of site time in 10 minutes.
@@ -166,7 +174,17 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
    FROM supply_readings ORDER BY id DESC LIMIT 5"
 ```
 
-With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers and about 190 W for each GPU, all night. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic, and `hack/demo/check-pacing.sh` replays the night and checks it. Remove the time with `$CTL set controller.battery_until=`.
+As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 275 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic, and `hack/demo/check-pacing.sh` replays the night and checks it. Remove the time with `$CTL set controller.battery_until=`.
+
+### The same day at one fixed limit
+
+To see what following the supply is worth, run the same day with every GPU held at one limit:
+
+```sh
+$CTL set controller.battery_until= controller.hold_limit=350
+```
+
+Every GPU goes to 350 W and stays there. The readings are still stored, with `budget_rule` `held`. In the night the battery reaches its reserve, the simulator's `/state` shows `"dark": true`, and the report of the exported run shows the dark time. `hack/demo/check-hold.sh` replays it and checks that. Remove the limit with `$CTL set controller.hold_limit=`.
 
 ### Export the run and report on it
 

@@ -42,6 +42,9 @@ type Config struct {
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
 	batteryUntil *TimeOfDay
+	// holdLimitMW is the controller.hold_limit setting, nil when none is
+	// stored. It has no start-up value.
+	holdLimitMW *int64
 }
 
 func (c *Config) withDefaults() Config {
@@ -94,7 +97,10 @@ type Server struct {
 	lastReadErr error
 	// lastBudget is the budget worked out from lastSupply, nil when the
 	// battery is not paced.
-	lastBudget      *inventory.Budget
+	lastBudget *inventory.Budget
+	// lastHeldMW is the limit held when lastSupply was read, nil when none
+	// was.
+	lastHeldMW      *int64
 	lastCluster     inventory.ClusterSnapshot
 	recentDecisions []inventory.Decision
 }
@@ -147,11 +153,19 @@ func (s *Server) applySettings(set inventory.Settings) {
 		}
 	}
 
+	cfg.holdLimitMW = set.HoldLimitMW
+
 	s.mu.Lock()
 	old := s.cfg
 	s.cfg = cfg
 	s.mu.Unlock()
 
+	switch {
+	case cfg.holdLimitMW != nil && (old.holdLimitMW == nil || *old.holdLimitMW != *cfg.holdLimitMW):
+		cfg.Logger.Printf("settings: every GPU is held at %d W, whatever the supply is", *cfg.holdLimitMW/1000)
+	case cfg.holdLimitMW == nil && old.holdLimitMW != nil:
+		cfg.Logger.Printf("settings: no limit is held any more; limits follow the supply")
+	}
 	switch {
 	case cfg.batteryUntil != nil && (old.batteryUntil == nil || *old.batteryUntil != *cfg.batteryUntil):
 		cfg.Logger.Printf("settings: the battery is paced to last until %s at the site (%s)", cfg.batteryUntil, cfg.SiteZone)
@@ -186,8 +200,18 @@ func (s *Server) Step(ctx context.Context) error {
 	// The budget of a good reading is stored with it, so it is worked out
 	// before the settings are read again: a change of battery_until takes
 	// effect one tick later.
-	var budget *inventory.Budget
-	if readErr == nil && cfg.batteryUntil != nil {
+	var (
+		budget *inventory.Budget
+		heldMW *int64
+	)
+	switch {
+	case readErr != nil:
+	case cfg.holdLimitMW != nil:
+		// A held limit hands nothing out: there is no budget, only the
+		// rule's name on the reading.
+		budget = &inventory.Budget{Rule: inventory.RuleHeld}
+		heldMW = cfg.holdLimitMW
+	case cfg.batteryUntil != nil:
 		at := sup.SiteTime
 		if at.IsZero() {
 			at = now
@@ -203,6 +227,7 @@ func (s *Server) Step(ctx context.Context) error {
 		s.hasSupply = true
 		s.lastSupply = sup
 		s.lastBudget = budget
+		s.lastHeldMW = heldMW
 		s.lastReadAt = now
 		s.lastReadErr = nil
 	}
@@ -211,6 +236,7 @@ func (s *Server) Step(ctx context.Context) error {
 	// After a failed read the plan goes on with the last good reading and
 	// the budget worked out from it.
 	activeBudget := s.lastBudget
+	activeHeldMW := s.lastHeldMW
 	s.mu.Unlock()
 
 	if readErr != nil && ctx.Err() == nil {
@@ -232,15 +258,31 @@ func (s *Server) Step(ctx context.Context) error {
 	s.applySettings(cluster.Settings)
 	cfg = s.config()
 
+	// The limit is held on the ticks whose reading says so: like the
+	// budget, a change of hold_limit takes effect one tick after the tick
+	// that reads it.
+	var held *int64
+	if activeBudget != nil && activeBudget.Rule == inventory.RuleHeld {
+		held = activeHeldMW
+	}
+
 	// With a budget, the plan hands out the budget where it would hand out
 	// what the inverters can supply now. The margin still comes off it.
 	planSupply := activeSupply
-	if activeBudget != nil {
+	if activeBudget != nil && activeBudget.Rule != inventory.RuleHeld {
 		planSupply.AvailableNowMW = activeBudget.BudgetMW
 	}
-	decisions, err := decision.Plan(planSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised)
-	if err != nil {
-		return err
+	var decisions []inventory.Decision
+	if held != nil && !staleSupply {
+		// One limit on every GPU. A supply that cannot be seen still sends
+		// every GPU to its safe limit, through the plan below.
+		available := max(planSupply.AvailableNowMW-max(cfg.DecisionOptions.MarginMW, 0), 0)
+		decisions = decision.Hold(cluster, *held, available, now)
+	} else {
+		decisions, err = decision.Plan(planSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised)
+		if err != nil {
+			return err
+		}
 	}
 	if activeBudget != nil && activeBudget.Rule == inventory.RuleBatteryPaced {
 		for i := range decisions {
@@ -274,6 +316,35 @@ func (s *Server) Step(ctx context.Context) error {
 	s.mu.Unlock()
 
 	return nil
+}
+
+// ClassTotal is the GPUs of one workload class, added up.
+type ClassTotal struct {
+	GPUs int `json:"gpus"`
+	// LimitMW is the limits the controller last decided, and DrawMW what
+	// the GPUs drew at their latest samples.
+	LimitMW int64 `json:"limit_mw"`
+	DrawMW  int64 `json:"draw_mw"`
+}
+
+// classTotals adds up the GPUs of each class. Both classes are always there.
+// A GPU with no class reported counts as flexible, as it does in the plan.
+func classTotals(cluster inventory.ClusterSnapshot) map[inventory.Class]ClassTotal {
+	out := map[inventory.Class]ClassTotal{inventory.ClassFirm: {}, inventory.ClassFlexible: {}}
+	for _, n := range cluster.Nodes {
+		for _, g := range n.GPUs {
+			class := inventory.ClassFlexible
+			if g.Class == inventory.ClassFirm {
+				class = inventory.ClassFirm
+			}
+			t := out[class]
+			t.GPUs++
+			t.LimitMW += g.CurrentLimitMW()
+			t.DrawMW += g.PowerDrawMW
+			out[class] = t
+		}
+	}
+	return out
 }
 
 // step runs Step and logs when ticks start and stop failing.
@@ -356,12 +427,16 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()
 	}
+	if cfg.holdLimitMW != nil {
+		settings["hold_limit_mw"] = *cfg.holdLimitMW
+	}
 	out := map[string]any{
 		"has_supply":       hasSupply,
 		"stale":            stale,
 		"last_read_error":  lastErr,
 		"supply":           sup,
 		"cluster":          cluster,
+		"classes":          classTotals(cluster),
 		"recent_decisions": recent,
 		"settings":         settings,
 	}

@@ -46,10 +46,12 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 			reading.SiteTime = timestamppb.New(supply.SiteTime)
 		}
 		if budget != nil {
-			reading.UsableWh = &budget.UsableWh
-			reading.BatteryShareMw = &budget.BatteryShareMW
-			reading.BudgetMw = &budget.BudgetMW
 			reading.BudgetRule = budget.Rule
+			if budget.Rule != RuleHeld {
+				reading.UsableWh = &budget.UsableWh
+				reading.BatteryShareMw = &budget.BatteryShareMW
+				reading.BudgetMw = &budget.BudgetMW
+			}
 		}
 		for i, r := range supply.Inverters {
 			inv := &inventoryv1.InverterReading{
@@ -142,6 +144,17 @@ func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
 	return snap, nil
 }
 
+// protoClass turns the controller's workload class into the API's.
+func protoClass(c Class) inventoryv1.WorkloadClass {
+	switch c {
+	case ClassFirm:
+		return inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM
+	case ClassFlexible:
+		return inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
+	}
+	return inventoryv1.WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED
+}
+
 // classOf turns the API's workload class into the controller's. A class
 // this controller does not know counts as none reported.
 func classOf(c inventoryv1.WorkloadClass) Class {
@@ -174,6 +187,7 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.MarginMW = s.MarginMw
 		out.MinRaiseMW = s.MinRaiseMw
 		out.BatteryUntil = s.GetBatteryUntil()
+		out.HoldLimitMW = s.HoldLimitMw
 	}
 	return out
 }
@@ -196,6 +210,7 @@ func (c *Client) RecordDecisions(ctx context.Context, readingID int64, decisions
 			AvailableSiteMw: d.AvailableSiteMW,
 			Stale:           d.Stale,
 			SupplyReadingId: readingID,
+			WorkloadClass:   protoClass(d.Class),
 		}
 	}
 	_, err := c.control.RecordDecisions(ctx, req)

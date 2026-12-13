@@ -291,7 +291,9 @@ metadata:
   name: wattplane-node-agent
   namespace: wattplane
 ---
-# The agent reads its own Node: labels and kernel version.
+# The agent reads its own Node: labels and kernel version. It reads the
+# labels of the pods that use its node's GPUs, in any namespace, for the
+# class of their work (wattplane.baaz.dev/class).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -300,6 +302,9 @@ rules:
   - apiGroups: [""]
     resources: [nodes]
     verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

@@ -36,6 +36,13 @@ func apiServer(t *testing.T) *kube.Client {
 			{"status":{"phase":"Running","podIP":"10.0.0.7"}},
 			{"status":{"phase":"Succeeded","podIP":"10.0.0.8"}}]}`))
 	})
+	mux.HandleFunc("GET /api/v1/namespaces/demo/pods/work-1", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"metadata":{"name":"work-1","namespace":"demo","labels":{"wattplane.baaz.dev/class":"firm"}},
+			"status":{"phase":"Running"}}`))
+	})
+	mux.HandleFunc("GET /api/v1/namespaces/demo/pods/bare", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"metadata":{"name":"bare","namespace":"demo"}}`))
+	})
 	mux.HandleFunc("GET /api/v1/nodes/forbidden", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		_, _ = w.Write([]byte(`{"kind":"Status","message":"nodes \"forbidden\" is forbidden"}`))
@@ -93,6 +100,24 @@ func TestPodIPsReturnsRunningPodsOnTheNode(t *testing.T) {
 	}
 	if len(ips) != 0 {
 		t.Errorf("got %v on a node with no such pod", ips)
+	}
+}
+
+func TestPodLabels(t *testing.T) {
+	c := apiServer(t)
+
+	labels, err := c.PodLabels(context.Background(), "demo", "work-1")
+	if err != nil {
+		t.Fatalf("pod labels: %v", err)
+	}
+	if len(labels) != 1 || labels["wattplane.baaz.dev/class"] != "firm" {
+		t.Errorf("got labels %v", labels)
+	}
+	if labels, err := c.PodLabels(context.Background(), "demo", "bare"); err != nil || len(labels) != 0 {
+		t.Errorf("a pod with no labels: got %v, %v", labels, err)
+	}
+	if _, err := c.PodLabels(context.Background(), "demo", "gone"); !errors.Is(err, kube.ErrNotFound) {
+		t.Errorf("missing pod: got %v, want ErrNotFound", err)
 	}
 }
 

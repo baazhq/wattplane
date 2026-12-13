@@ -24,6 +24,8 @@ The agent reads the same two sources on a real GPU node and on a development clu
 | Driver version | Node label `nvidia.com/cuda.driver-version.full`, or the `nvidia.com/cuda.driver.major`, `.minor` and `.rev` labels |
 | GPU UUID, index, model, memory, PCI bus id | DCGM exporter (labels `UUID`, `gpu`, `modelName`, `pci_bus_id`, and the framebuffer metrics) |
 | Utilization | DCGM exporter |
+| The pod using each GPU | DCGM exporter (labels `namespace` and `pod`) |
+| Workload class | The pod's label `wattplane.baaz.dev/class`, from the Kubernetes Pod object. See [Workload class](#workload-class) |
 | Power draw, energy counter | DCGM exporter on a real node. **Simulated** with `-simulate-power` |
 | Enforced limit | NVML with `-nvml`. Without it, the DCGM exporter on a real node, or simulated with `-simulate-power` |
 | Lowest, highest and default power limit | NVML with `-nvml`. Without it, a table by GPU product (`-power-profiles`) |
@@ -37,6 +39,28 @@ The agent reads no temperature. Temperature is read from the DCGM exporter direc
 - **The enforced limit, by default.** NVIDIA's exporter exports it only when its metric list turns it on (`DCGM_FI_DEV_BOARD_POWER_LIMIT_ENFORCED_WATTS`, or `DCGM_FI_DEV_ENFORCED_POWER_LIMIT` on older versions). With `-nvml` the agent reads it back from the driver instead. With neither, the agent reports the product's default limit.
 - **Power on fake GPUs.** The fake GPU operator's exporter reports utilization and memory only. See below.
 - **A way to set a limit.** The DCGM exporter is read-only. Limits are set through NVML.
+
+## Workload class
+
+Every sample of a GPU carries a class, which says how the work on it takes a lower power limit: `firm` work keeps its power and `flexible` work gives way first. The site controller uses it when the supply does not cover every GPU at full power ([settings.md](settings.md#firm-and-flexible)).
+
+The class is the value of one label on the pod that uses the GPU:
+
+```yaml
+metadata:
+  labels:
+    wattplane.baaz.dev/class: firm    # or flexible
+```
+
+That label is all WattPlane knows about a workload. It knows none by name.
+
+- The agent takes the pod from the `namespace` and `pod` labels on the exporter metrics it already reads, and reads that pod's labels from the Kubernetes API. It needs `get` and `list` on pods.
+- A GPU with no pod is `flexible`. So is a pod without the label, with any other value, or one that is gone.
+- A pod's answer is remembered and read again once per rediscover interval (30 seconds), so a changed label is seen without a restart.
+- While the Kubernetes API does not answer, a pod keeps the class it had. A pod the agent has never read is `flexible` until it can be: the class that gives way.
+- For a GPU shared by several pods, the pod whose namespace and name sort first counts.
+
+The agent sends the class, the pod's namespace and its name with each sample. They are stored on the GPU's row, and the class with every sample in `gpu_samples` ([database.md](database.md)).
 
 ## Base power
 

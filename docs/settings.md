@@ -23,6 +23,7 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
 | `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
 | `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's floor draw. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
+| `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
 
 Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`.
 
@@ -42,6 +43,46 @@ With a time stored, on every tick the controller works out a budget and hands th
 The `controller.margin` setting still comes off the budget. The four numbers are stored with the supply reading: `usable_wh`, `battery_share_mw`, `budget_mw` and `budget_rule`, which is `battery_paced` when the share is below the discharge power and `supply` when it is all of it. Decisions made under `battery_paced` carry that word as their reason. The controller's `/status` shows the budget of its last reading.
 
 The budget of a reading is worked out before that tick reads the settings, so a change of `controller.battery_until` paces, or stops pacing, from the tick after the one that reads it.
+
+## Firm and flexible
+
+There is no setting for this: it is how the plan hands out whatever it has, the supply or the paced budget. Each GPU has the class of the work on it, `firm` or `flexible`, from a label on its pod ([node-agent.md](node-agent.md#workload-class)). What is left of the supply after the nodes' base power is handed out in four steps:
+
+1. Every GPU gets its lowest limit.
+2. What is left goes to the firm GPUs, up to their highest limit, each in proportion to the room between its lowest and highest limit.
+3. What is still left goes to the flexible GPUs, by the same rule.
+4. Every limit is rounded down to a whole watt, so the limits together never pass what was handed out.
+
+On the kind cluster, with 500 W of base power and four firm and four flexible GPUs of 100 W to 350 W:
+
+| Handed out | Firm GPUs | Flexible GPUs |
+|---|---|---|
+| 3,300 W or more | 350 W | 350 W |
+| 2,900 W | 350 W | 250 W |
+| 2,300 W | 350 W | 100 W |
+| 2,010 W | 277 W | 100 W |
+| 1,300 W or less | 100 W | 100 W |
+
+So a flexible GPU is above its lowest limit only while every firm GPU is at its highest. That also holds on the way up: a limit is raised no more often than `controller.raise_cooldown` allows, and while a firm GPU is still waiting below its highest limit, no flexible GPU is raised.
+
+Each decision carries the class its GPU had (`decisions.workload_class`). The controller's `/status` adds each class up under `classes`: the number of GPUs, the limits last decided and the draw.
+
+```json
+"classes": {
+  "firm":     {"gpus": 4, "limit_mw": 1400000, "draw_mw": 1400000},
+  "flexible": {"gpus": 4, "limit_mw": 1000000, "draw_mw": 1000000}
+}
+```
+
+A held limit and the safe limit of a supply that cannot be seen are one value for every GPU, whatever its class.
+
+## Holding one limit
+
+While `controller.hold_limit` is stored, the controller decides that limit for every GPU of a live node, fitted into the GPU's range, with the reason `held`. It does not look at the supply to do so, and it wins over `controller.battery_until`. The supply is still read and stored on every tick; the reading's `budget_rule` is `held`, and `usable_wh`, `battery_share_mw` and `budget_mw` are NULL, because nothing was handed out.
+
+This is for the comparison runs of the demo: the same day with every GPU at one fixed limit. A site held at a limit its supply cannot carry runs its battery down to the reserve and goes dark.
+
+Two things stay as they are. A supply that cannot be seen for `controller.supply_stale_after` still sends every GPU to its safe limit, with the reason `supply_stale`. And, as with the budget, a change of `controller.hold_limit` takes effect on the tick after the one that reads it.
 
 ## The config file and stored values
 

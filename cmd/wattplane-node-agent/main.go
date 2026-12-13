@@ -115,6 +115,7 @@ func run() error {
 	}
 
 	agentCfg := nodeagent.Config{
+		Pods:               kubeClient,
 		Cluster:            cfg.Cluster,
 		NodeName:           cfg.NodeName,
 		BasePowerMW:        int64(math.Round(cfg.BasePower.StaticWatts * 1000)),

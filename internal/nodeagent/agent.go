@@ -90,6 +90,10 @@ type Config struct {
 	// wait doubles from RetryInterval up to it.
 	RetryMax time.Duration
 
+	// Pods reads the labels of the pods using the node's GPUs, for their
+	// workload class. Nil means no pod is read and every GPU is flexible.
+	Pods PodReader
+
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 	// Logf logs one line. Nil means log.Printf.
@@ -135,6 +139,9 @@ type Agent struct {
 	// measured is the base power last worked out from a BMC reading. Nil
 	// until there is one.
 	measured *inventoryv1.NodePower
+
+	// classes works out each GPU's workload class from its pod's labels.
+	classes *classes
 
 	// setter sets limits in ModeAutonomous. Nil if the backend cannot set
 	// limits; the agent then stays in ModeRecommend.
@@ -203,6 +210,7 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	if cfg.NodePower != nil {
 		a.power = newNodePower(cfg.NodePower, cfg.NodePowerInterval, cfg.Now, cfg.Logf)
 	}
+	a.classes = newClasses(cfg.Pods, cfg.Logf)
 	a.cfg, a.base = cfg, cfg
 	return a, nil
 }
@@ -457,6 +465,9 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 		SampledAt: timestamppb.New(a.cfg.Now()),
 		Samples:   make([]*inventoryv1.GpuSample, len(samples)),
 	}
+	// A pod's labels are read again as often as the node is looked at.
+	a.classes.every = a.cfg.RediscoverInterval
+	class := a.classes.classOf(ctx, a.cfg.Now(), samples)
 	for i, s := range samples {
 		req.Samples[i] = &inventoryv1.GpuSample{
 			Uuid:            s.UUID,
@@ -464,6 +475,9 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 			EnforcedLimitMw: s.EnforcedLimitMW,
 			UtilizationPct:  s.UtilizationPct,
 			EnergyMj:        s.EnergyMJ,
+			WorkloadClass:   class[i],
+			PodNamespace:    s.PodNamespace,
+			PodName:         s.PodName,
 		}
 	}
 	req.NodePower = a.measurePower(samples)

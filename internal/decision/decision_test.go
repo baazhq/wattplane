@@ -34,7 +34,7 @@ func TestPlanProportionalHeterogeneousCluster(t *testing.T) {
 	// node-b: Base 200W, 2 GPUs x [300W, 600W] -> [600W, 1200W] (flex 600W  = 25%)
 	// Available site = 3400W (3,400,000 mW) -> minus 400W base = 3000W GPU pool.
 	// Headroom = 3000 - 1200 = 1800W (75% of 2400W total flex):
-	//   node-a each GPU: 150 + 0.75 * 450 = 487.5 -> 488W (488000 mW)
+	//   node-a each GPU: 150 + 0.75 * 450 = 487.5 -> 487W (487000 mW), rounded down
 	//   node-b each GPU: 300 + 0.75 * 300 = 525W  (525000 mW)
 	snap := defaultCluster()
 
@@ -55,8 +55,8 @@ func TestPlanProportionalHeterogeneousCluster(t *testing.T) {
 			t.Fatalf("gpu %s reason = %q, want supply_follow", d.GPUUUID, d.Reason)
 		}
 	}
-	if got := byUUID["GPU-A0"].NewLimitMW; got != 488_000 {
-		t.Fatalf("GPU-A0 NewLimitMW = %d, want 488000", got)
+	if got := byUUID["GPU-A0"].NewLimitMW; got != 487_000 {
+		t.Fatalf("GPU-A0 NewLimitMW = %d, want 487000", got)
 	}
 	if got := byUUID["GPU-B0"].NewLimitMW; got != 525_000 {
 		t.Fatalf("GPU-B0 NewLimitMW = %d, want 525000", got)
@@ -148,13 +148,13 @@ func TestPlanHysteresis(t *testing.T) {
 }
 
 func TestPlanComparesWithTheLimitLastDecided(t *testing.T) {
-	// The controller decided 488 W and 525 W on an earlier tick. The GPUs
+	// The controller decided 487 W and 525 W on an earlier tick. The GPUs
 	// still enforce 600 W: the agents have not set the limits yet, or run
 	// in recommend mode. The same supply must not bring the same decisions
 	// again.
 	snap := defaultCluster()
 	for i := range snap.Nodes[0].GPUs {
-		snap.Nodes[0].GPUs[i].DesiredLimitMW = 488_000
+		snap.Nodes[0].GPUs[i].DesiredLimitMW = 487_000
 	}
 	for i := range snap.Nodes[1].GPUs {
 		snap.Nodes[1].GPUs[i].DesiredLimitMW = 525_000
@@ -172,7 +172,7 @@ func TestPlanComparesWithTheLimitLastDecided(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(decs) != 6 || decs[0].OldLimitMW != 488_000 || decs[0].NewLimitMW != 150_000 || decs[0].Cluster != "c1" {
+	if len(decs) != 6 || decs[0].OldLimitMW != 487_000 || decs[0].NewLimitMW != 150_000 || decs[0].Cluster != "c1" {
 		t.Fatalf("decisions at a lower supply: %+v", decs)
 	}
 }
@@ -199,5 +199,42 @@ func TestPlanStaleSupplyUsesTheSiteSafeLimit(t *testing.T) {
 		if d.NewLimitMW != want || d.Reason != "supply_stale" {
 			t.Errorf("gpu %s on %s: %d mW for %s, want %d mW for supply_stale", d.GPUUUID, d.Node, d.NewLimitMW, d.Reason, want)
 		}
+	}
+}
+
+func TestHoldPutsEveryLiveGPUAtOneLimitFittedIntoItsRange(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	snap := defaultCluster()
+	// One GPU is already there, and node-b is stale.
+	snap.Nodes[0].GPUs[1].DesiredLimitMW = 200_000
+	snap.Nodes[1].Status = inventory.NodeStale
+
+	got := Hold(snap, 200_000, 5_000_000, now)
+	if len(got) != 3 {
+		t.Fatalf("%d decisions, want 3: node-a's GPUs that are not at 200 W", len(got))
+	}
+	for _, d := range got {
+		if d.Node != "node-a" || d.GPUUUID == "GPU-A1" || d.OldLimitMW != 600_000 || d.NewLimitMW != 200_000 ||
+			d.Reason != "held" || d.Stale || d.AvailableSiteMW != 5_000_000 || !d.Time.Equal(now) {
+			t.Errorf("decision %+v", d)
+		}
+	}
+
+	// A limit outside a GPU's range is fitted into it: node-b's GPUs go no
+	// lower than 300 W, and no GPU goes above 600 W.
+	snap = defaultCluster()
+	limits := func(decisions []inventory.Decision) map[string]int64 {
+		out := map[string]int64{}
+		for _, d := range decisions {
+			out[d.GPUUUID] = d.NewLimitMW
+		}
+		return out
+	}
+	low := limits(Hold(snap, 100_000, 0, now))
+	if len(low) != 6 || low["GPU-A0"] != 150_000 || low["GPU-B0"] != 300_000 {
+		t.Errorf("held at 100 W: %v, want 150 W on node-a and 300 W on node-b", low)
+	}
+	if high := Hold(snap, 900_000, 0, now); len(high) != 0 {
+		t.Errorf("held at 900 W with every GPU at its highest 600 W: %d decisions, want none", len(high))
 	}
 }

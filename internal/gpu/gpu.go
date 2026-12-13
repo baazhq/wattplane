@@ -42,6 +42,10 @@ type Sample struct {
 	UtilizationPct  float64
 	// EnergyMJ is the GPU's lifetime energy counter.
 	EnergyMJ uint64
+	// PodNamespace and PodName name the pod using the GPU. Both are empty
+	// if no pod is, or if the backend cannot tell.
+	PodNamespace string
+	PodName      string
 }
 
 // Backend reads the GPUs of one node.

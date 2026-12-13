@@ -46,12 +46,14 @@ On each tick, the Decision loop reads `(Supply, ClusterSnapshot)` and outputs **
    - Compute `gpuPoolMW = max(0, availMW - totalBaseMW - staleDrawnMW)`.
    - If `gpuPoolMW <= sum(MinLimitMW)`, floor every live GPU at `MinLimitMW`.
    - If `gpuPoolMW >= sum(MaxLimitMW)`, cap every live GPU at `MaxLimitMW`.
-   - Otherwise, give every live GPU its `MinLimitMW` first, compute leftover `headroom = gpuPoolMW - sum(MinLimitMW)`, and split it proportionally to each GPU's flexible range ($\text{flex}_i = \text{MaxLimitMW}_i - \text{MinLimitMW}_i$, $\text{flexTotal} = \sum \text{flex}_i$):
+   - Otherwise, give every live GPU its `MinLimitMW` first, compute leftover `headroom = gpuPoolMW - sum(MinLimitMW)`, and hand it out by workload class: first to the **firm** GPUs up to their `MaxLimitMW`, then what is still left to the **flexible** GPUs. Within a class the split is proportional to each GPU's flexible range ($\text{flex}_i = \text{MaxLimitMW}_i - \text{MinLimitMW}_i$, $\text{flexTotal} = \sum \text{flex}_i$ over the class):
      $$\text{target}_i = \text{MinLimitMW}_i + \text{headroom} \times \frac{\text{flex}_i}{\text{flexTotal}}$$
-   - **Concrete example**: With a `3000 W` (`3,000,000 mW`) GPU pool across `gpu-a` (`[600 W, 2400 W]`, `flex = 1800 W`, 75%) and `gpu-b` (`[600 W, 1200 W]`, `flex = 600 W`, 25%), leftover `headroom = 1800 W` splits 75%/25%: `gpu-a` gets `1950 W` and `gpu-b` gets `1050 W`. Both reach 75% of their range and hit max at the same time without wasting watts.
+   - Every target is rounded **down** to a whole watt, so the limits together never pass the pool.
+   - **Concrete example**: With a `3000 W` (`3,000,000 mW`) GPU pool across `gpu-a` (`[600 W, 2400 W]`, `flex = 1800 W`, 75%) and `gpu-b` (`[600 W, 1200 W]`, `flex = 600 W`, 25%) of one class, leftover `headroom = 1800 W` splits 75%/25%: `gpu-a` gets `1950 W` and `gpu-b` gets `1050 W`. Both reach 75% of their range and hit max at the same time without wasting watts. [settings.md](settings.md#firm-and-flexible) has an example with both classes.
 4. **Hysteresis & clamping**:
    - Clamp every target to `[MinLimitMW, MaxLimitMW]`.
-   - Apply **decreases immediately** to prevent overdraw; gate **increases** by `MinRaiseMW` and `RaiseCooldown`.
+   - Apply **decreases immediately** to prevent overdraw; gate **increases** by `MinRaiseMW` and `RaiseCooldown`. A raise that brings a GPU to its `MaxLimitMW` is not held back for being small.
+   - Firm GPUs are raised first: while a firm GPU is still below its `MaxLimitMW` after the tick, no flexible GPU is raised.
    - Output `[]Decision` to the inventory/enforcer sink and log each change.
 
 ### 4. Controller CLI & Verification (`cmd/wattplane-controller/`)
