@@ -7,7 +7,7 @@ import (
 )
 
 // _bestHoldStepW is how far apart the limits BestHold tries are.
-const _bestHoldStepW = 10
+const _bestHoldStepW = 1
 
 // _bestHoldHours is the site time BestHold plays each limit through.
 const _bestHoldHours = 24
@@ -26,7 +26,7 @@ type Fleet struct {
 // BestHold returns the highest limit, in watts, that every GPU of the fleet
 // can be held at through a day of the replay without the site going dark.
 //
-// It tries the limits from MaxW down to MinW, 10 W apart. For each it plays
+// It tries the limits from MaxW down to MinW, 1 W apart. For each it plays
 // the replay's model through 24 hours of site time from cfg.Start, in the
 // replay's own steps (250 ms x Speed of site time), with the load held at
 // BaseW plus GPUs times the limit. A limit is good when the site is never

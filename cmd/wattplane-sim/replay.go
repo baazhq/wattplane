@@ -69,6 +69,9 @@ func runReplay(cfg config, log *slog.Logger) error {
 		}()
 	}
 
+	// The first step is made before anything can ask: a replay answers
+	// nothing before it.
+	replay.Step()
 	if err := replay.Start(cfg.Listen); err != nil {
 		return fmt.Errorf("start Modbus server on %s: %w", cfg.Listen, err)
 	}

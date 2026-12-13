@@ -226,7 +226,7 @@ func TestReplayLoopsOrStopsAtMidnight(t *testing.T) {
 // site's.
 func TestReplayRegistersFollowTheState(t *testing.T) {
 	trace := hourlyTrace(t, map[int]float64{14: 0.8553, 15: 0})
-	// The battery starts at 91.37%, to see the charge keep its decimals.
+	// The battery starts at 91.37%, with room for 2,761.6 Wh.
 	s := testSite(91.37)
 	r := hourly(t, trace, s, 14)
 	r.SetLoad(3300)
@@ -265,33 +265,31 @@ func TestReplayRegistersFollowTheState(t *testing.T) {
 	// after 2000-01-01T00:00Z.
 	const midnight = 78*86400 + 14*3600
 
-	// Before the first step: nothing flows yet, and it is 14:00.
-	dev, got := read()
-	if got.PVW != 0 || got.BatteryW != 0 || got.LoadW != 0 || got.BatteryState != site.BatteryHolding {
-		t.Errorf("before the first step: %+v, want no power and a holding battery", got)
+	// Before the first step the replay answers nothing: its start state
+	// has no sun and no output, which a controller would take for a real
+	// reading.
+	if _, err := sunspec.ReadDevice(c); err == nil || !strings.Contains(err.Error(), "busy") {
+		t.Errorf("read before the first step: %v, want the device busy", err)
 	}
-	if got.RatedACW != 5000 || got.CapacityWh != 32000 || got.MaxChargeW != 6000 || got.MaxDischargeW != 5000 || got.ReservePct != 10 {
-		t.Errorf("fixed numbers: %+v, want those of the site", got)
-	}
-	if !near(got.SoCPct, 91.37, 1e-9) {
-		t.Errorf("charge = %v, want 91.37", got.SoCPct)
-	}
-	for i, v := range tms(dev) {
-		if v != midnight+14*3600 {
-			t.Errorf("input %d Tms = %d, want %d: 14:00 on the trace's clock", i+1, v, midnight+14*3600)
-		}
-	}
-	// The site driver reads that as the site's time.
-	if want := time.Date(2000, 3, 20, 4, 0, 0, 0, time.UTC); !got.SiteTime.Equal(want) {
-		t.Errorf("SiteTime = %s, want %s: 14:00 at UTC+10", got.SiteTime, want)
-	}
-	sfBefore := dev.Model(160).Point("DCW_SF").Raw
 
 	// 14:00 to 15:00: 8,553 W of sun, 3,300 W of load. The battery has room
 	// for 2,761.6 Wh, so it charges at 2,761.6 W and the array makes
 	// 6,061.6 W.
 	r.Step()
-	dev, got = read()
+	dev, got := read()
+	if got.RatedACW != 5000 || got.CapacityWh != 32000 || got.MaxChargeW != 6000 || got.MaxDischargeW != 5000 || got.ReservePct != 10 {
+		t.Errorf("fixed numbers: %+v, want those of the site", got)
+	}
+	for i, v := range tms(dev) {
+		if v != midnight+15*3600 {
+			t.Errorf("input %d Tms = %d, want %d: 15:00 on the trace's clock", i+1, v, midnight+15*3600)
+		}
+	}
+	// The site driver reads that as the site's time.
+	if want := time.Date(2000, 3, 20, 5, 0, 0, 0, time.UTC); !got.SiteTime.Equal(want) {
+		t.Errorf("SiteTime = %s, want %s: 15:00 at UTC+10", got.SiteTime, want)
+	}
+	sfFirst := dev.Model(160).Point("DCW_SF").Raw
 	if !near(got.PVW, 6061.6, 0.2) || !near(got.BatteryW, -2761.6, 0.1) || got.LoadW != 3300 ||
 		!near(got.SoCPct, 100, 1e-9) || got.BatteryState != site.BatteryCharging {
 		t.Errorf("after an hour of sun: %+v", got)
@@ -319,8 +317,8 @@ func TestReplayRegistersFollowTheState(t *testing.T) {
 		!near(got.SoCPct, 100-3300.0/320, 0.005) {
 		t.Errorf("after an hour without sun: %+v", got)
 	}
-	if sf := dev.Model(160).Point("DCW_SF").Raw; sf != sfBefore {
-		t.Errorf("DCW_SF moved from %d to %d during the run", sfBefore, sf)
+	if sf := dev.Model(160).Point("DCW_SF").Raw; sf != sfFirst {
+		t.Errorf("DCW_SF moved from %d to %d during the run", sfFirst, sf)
 	}
 
 	// A load the battery cannot carry: dark. No output, and the battery
@@ -342,10 +340,20 @@ func TestReplayStateOverHTTP(t *testing.T) {
 	trace := hourlyTrace(t, map[int]float64{14: 0.5})
 	r := hourly(t, trace, testSite(50), 14)
 	r.SetLoad(2000)
-	r.Step()
 
 	srv := httptest.NewServer(r.HTTPHandler())
 	defer srv.Close()
+	// Before the first step there is no state to give.
+	early, err := http.Get(srv.URL + "/state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = early.Body.Close()
+	if early.StatusCode != http.StatusServiceUnavailable {
+		t.Errorf("GET /state before the first step: %s, want 503", early.Status)
+	}
+	r.Step()
+
 	resp, err := http.Get(srv.URL + "/state")
 	if err != nil {
 		t.Fatal(err)

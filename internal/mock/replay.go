@@ -58,6 +58,11 @@ type ReplayConfig struct {
 // a battery that fills and drains, and a load that the caller keeps up to
 // date with SetLoad. Its SunSpec registers are built from the state of the
 // moment on every read.
+//
+// A replay answers nothing before its first step. Its start state has the
+// battery's charge but no powers yet: it would report no sun and no output,
+// and a controller reading that would cut its limits for a moment that
+// never was.
 type Replay struct {
 	cfg ReplayConfig
 	// The scale factors, fixed for the run.
@@ -66,6 +71,8 @@ type Replay struct {
 	mu    sync.RWMutex
 	state DayState
 	loadW float64
+	// stepped is true from the first step on.
+	stepped bool
 
 	mb *modbus.ModbusServer
 }
@@ -147,6 +154,14 @@ func (r *Replay) State() DayState {
 	return r.state
 }
 
+// answering returns the site as it is now, and whether the replay has made
+// its first step and so has a state to answer with.
+func (r *Replay) answering() (DayState, bool) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.state, r.stepped
+}
+
 // Run steps the replay every 250 ms of real time until ctx is done. Each
 // step covers 250 ms x Speed of site time. Steps a busy machine was late
 // for are made up, so the site time keeps its pace.
@@ -183,6 +198,7 @@ func (r *Replay) Step() {
 	}
 	sunW := r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Site.PVPeakW
 	r.state = r.cfg.Site.step(r.state, seconds, sunW, r.loadW)
+	r.stepped = true
 }
 
 // SiteTime is the time at the site, on the trace's clock.
@@ -191,9 +207,14 @@ func (r *Replay) SiteTime(st DayState) time.Time {
 }
 
 // HandleHoldingRegisters serves reads (function code 3) from registers
-// built from the state of the moment. Writes are refused.
+// built from the state of the moment. Writes are refused. Before the first
+// step the device is busy.
 func (r *Replay) HandleHoldingRegisters(req *modbus.HoldingRegistersRequest) ([]uint16, error) {
-	words, err := r.registers(r.State())
+	st, ok := r.answering()
+	if !ok {
+		return nil, modbus.ErrServerDeviceBusy
+	}
+	words, err := r.registers(st)
 	if err != nil {
 		return nil, modbus.ErrServerDeviceFailure
 	}
@@ -318,11 +339,15 @@ type replayState struct {
 
 // HTTPHandler is the replay's HTTP endpoint:
 //
-//	GET /state  the site as it is now
+//	GET /state  the site as it is now; 503 before the first step
 func (r *Replay) HTTPHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
-		st := r.State()
+		st, ok := r.answering()
+		if !ok {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the replay has not made its first step"})
+			return
+		}
 		out := replayState{
 			SiteTime:     r.SiteTime(st).Truncate(time.Second),
 			PVAvailableW: st.PVAvailableW,

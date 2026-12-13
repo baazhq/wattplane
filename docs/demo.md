@@ -165,7 +165,7 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
 
 ### The battery paced through the night
 
-Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 03:40 and the site is dark until the sun is back. Tell the controller the time from which the sun alone carries the fleet at full power, 3,300 W, and it spreads the battery over the hours until then. On this day the sun passes 3,300 W at 07:32, so the time is the next quarter hour:
+Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 02:25 and the site is dark until the sun is back. Tell the controller the time from which the sun alone carries the fleet at full power, 3,300 W, and it spreads the battery over the hours until then. On this day the sun passes 3,300 W at 07:32, so the time is the next quarter hour:
 
 ```sh
 $CTL set controller.battery_until=07:45
@@ -216,7 +216,7 @@ make demo         # a little over 30 minutes; brings the cluster up first if it 
 make demo-watch   # in a second terminal: one line per tick
 ```
 
-`make demo` makes the eight GPUs busy with four firm and four flexible pods, sets every mock BMC to 250 W, and replays 7 September 2019 at a solar and battery site three times. Each run restarts the simulator, so each starts at 14:00 with a full battery, lasts 24 site hours, which is 10 minutes, and is exported under its name.
+`make demo` makes the eight GPUs busy with four firm and four flexible pods, sets every mock BMC to 250 W, and replays 7 September 2019 at a solar and battery site three times. Each run restarts the simulator, so each starts at 14:00 with a full battery, lasts 24 site hours, which is 10 minutes, and is exported under its name. Every export covers the same span: from the run's first reading to the first reading at or after 24 site hours.
 
 | Run | Settings | What it shows |
 |---|---|---|
@@ -224,7 +224,7 @@ make demo-watch   # in a second terminal: one line per tick
 | `fixed-full` | `controller.hold_limit=350` | The same site with every GPU at full power, whatever the supply |
 | `fixed-safe` | `controller.hold_limit` at the highest fixed limit that keeps the site up | The best the same site can do with one limit for the whole day |
 
-That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 10 W, at which the site is never dark and the charge stays a point above the reserve. For this day it is 190 W.
+That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 1 W, at which the site is never dark and the charge stays a point above the reserve. For this day it is 195 W.
 
 At the end it removes both settings, puts the scenarios back, prints the three reports and writes:
 
@@ -241,9 +241,21 @@ It then checks the three reports against each other, and fails if one does not h
 
 ```
 site_time     pv_w   charge  budget_w   firm_w  flexible_w  dark
-07 17:34       456    90.5%  2366         1400         560
-07 17:48         0    88.7%  1900         1400         464
-07 18:03         0    86.9%  1900         1000         400
+07 17:33       456    91.4%  2316         1400         520
+07 17:38       275    90.9%  2135         1400         416
+07 17:43       126    90.3%  1986         1232         400
+07 17:48         0    89.8%  1860         1084         400
+07 17:52         0    89.3%  1860          960         400
+```
+
+Those lines are the sunset of the `following` run, with `controller.battery_until=07:30`: the flexible GPUs are at their lowest first, then the firm ones come down to what the battery's share carries, 240 W each. The next morning the same run shows the firm GPUs raised first, and no limit falling on the way up:
+
+```
+08 06:31         0    15.8%  1880          980         400
+08 06:40       482    15.0%  2412         1248         400
+08 06:50      1024    14.3%  3094         1400         860
+08 07:00      1738    13.6%  4038         1400        1400
+08 07:24      3546    12.7%  5000         1400        1400
 ```
 
 The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplane-demo`.

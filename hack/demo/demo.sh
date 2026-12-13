@@ -29,11 +29,12 @@ cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
 OUT="${WATTPLANE_DEMO_OUT:-out/demo}"
-# The replay config of the recorded day, a file of the ConfigMap
-# wattplane-sim, and the quarter hour after that day's sun first carries
-# the fleet's full draw of 3,300 W (hack/demo/solartrace printed it).
-DAY=demo-day.yaml
-UNTIL="07:30"
+# The recorded day and its controller.battery_until, from the one place
+# that names them.
+# shellcheck source=hack/demo/day.sh
+source hack/demo/day.sh
+DAY="${DEMO_DAY}"
+UNTIL="${DEMO_BATTERY_UNTIL}"
 # The GPUs' lowest and highest limit, and what every server draws without
 # its GPUs.
 MIN_W=100
@@ -86,7 +87,7 @@ wait_for() {
 # run LABEL SETTING... replays the day once with the settings given, and
 # exports it under LABEL.
 run() {
-  local label="$1" restarted since end done_ exported
+  local label="$1" restarted since end done_ until exported
   shift
   echo
   echo "== Run ${label}: $*"
@@ -140,7 +141,12 @@ run() {
   done
   [[ "${done_}" == t ]] || fail "${label}: the replay did not cover 24 site hours in 12 minutes"
 
-  exported=$("${CTL[@]}" export -from "$(utc "${since}")" -label "${label}" \
+  # Every run is exported over the same span: it ends at the first good
+  # reading at or after the 24 site hours, not at whenever the export ran.
+  until=$("${PSQL[@]}" -Atc "SELECT recorded_at FROM supply_readings
+    WHERE recorded_at >= '${since}' AND error IS NULL AND site_time >= '${end}' ORDER BY id LIMIT 1")
+  [[ -n "${until}" ]] || fail "${label}: no good reading at or after the end of the run"
+  exported=$("${CTL[@]}" export -from "$(utc "${since}")" -to "$(utc "${until}")" -label "${label}" \
     -sim-url http://wattplane-sim.wattplane:8020 -out "${EXPORTS}/${label}") || fail "${label}: wattplane-ctl export failed"
   echo "demo: ${exported}"
 }

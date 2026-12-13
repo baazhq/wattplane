@@ -44,8 +44,9 @@ func TestBestHoldOnAHandWorkedDay(t *testing.T) {
 			// At 160 W the load is 500 + 8 x 160 = 1,780 W. The sun
 			// carries it until 16:00 and from 08:00; the 16 hours between
 			// take 16 x 1,780 = 28,480 Wh, all that can be spent, to the
-			// watt-hour. At 170 W the night takes 16 x 1,860 = 29,760 Wh
-			// and the site is dark before the morning.
+			// watt-hour. At 161 W the night takes 16 x 1,788 = 28,608 Wh:
+			// 128 Wh too many, and the charge ends below a point above
+			// the reserve.
 			name: "the night takes exactly what can be spent",
 			sun:  eightHoursOfSun(), fleet: mock.Fleet{GPUs: 8, BaseW: 500, MinW: 100, MaxW: 350}, want: 160,
 		},
@@ -53,9 +54,10 @@ func TestBestHoldOnAHandWorkedDay(t *testing.T) {
 			// With 520 W of base power 160 W makes 1,800 W: the night
 			// takes 28,800 Wh and ends exactly on the reserve. The site is
 			// never dark, but the charge is not a point above the reserve,
-			// so 160 W is not good. 150 W makes 1,720 W and 27,520 Wh.
+			// so 160 W is not good, nor are 159 W and 158 W (1,784 W, 28,544
+			// Wh). 157 W makes 1,776 W and 28,416 Wh, 64 Wh to spare.
 			name: "not dark is not enough: the charge stays a point above the reserve",
-			sun:  eightHoursOfSun(), fleet: mock.Fleet{GPUs: 8, BaseW: 520, MinW: 100, MaxW: 350}, want: 150,
+			sun:  eightHoursOfSun(), fleet: mock.Fleet{GPUs: 8, BaseW: 520, MinW: 100, MaxW: 350}, want: 157,
 		},
 		{
 			// Sun for the full load, 3,300 W, in every hour.

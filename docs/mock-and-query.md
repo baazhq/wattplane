@@ -61,7 +61,7 @@ Each scale factor is picked once, when the replay starts, to keep the most decim
 
 | Route | Does |
 |---|---|
-| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, and the trace's `#` fields under `trace` |
+| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, and the trace's `#` fields under `trace`. 503 before the replay's first step |
 
 On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge, the controller's readings and the `site_time` it stores, and switches back.
 
@@ -98,9 +98,9 @@ wattplane-sim -config demo-day.yaml -best-hold -gpus 8 -base-w 500 -min-w 100 -m
 
 Prints one number, in watts, and exits: the highest limit that every GPU can be held at for the whole day without the site going dark. It reads the replay block of the config file and the trace, and uses no clock and no network, so the same file gives the same answer.
 
-For each limit from `-max-w` down to `-min-w`, 10 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. The first limit at which the site is never dark and the charge never falls below one point above the reserve is printed. If no limit does, it fails.
+For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. The first limit at which the site is never dark and the charge never falls below one point above the reserve is printed. If no limit does, it fails.
 
-`make demo` holds every GPU at this limit in its `fixed-safe` run. On the kind cluster it is 190 W for the recorded day.
+`make demo` holds every GPU at this limit in its `fixed-safe` run. On the kind cluster it is 195 W for the recorded day.
 
 ## wattplane-query
 

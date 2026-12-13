@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays a night of the real day on the cluster made by hack/kind-up.sh,
-# with the battery paced to last until 07:30 (the setting
+# with the battery paced to last until the day's time, 07:30 (the setting
 # controller.battery_until), and checks:
 #
 #   1. the site never goes dark;
@@ -8,7 +8,7 @@
 #      their lowest limit. The flexible GPUs give way first, so they do sit
 #      at 100 W for the hours when the paced budget cannot bring the firm
 #      ones to full power;
-#   3. the charge at 07:30 is above the reserve;
+#   3. the charge at that time is above the reserve;
 #   4. the budget the controller worked out is stored with every reading of
 #      the night, and the night's decisions carry the reason battery_paced;
 #   5. wattplane-ctl exports the run with its GPU samples and node power,
@@ -18,21 +18,28 @@
 #      GPUs at 350 W and the flexible ones below; at no reading is a firm
 #      GPU below 350 W while a flexible one is above 100 W; and all night
 #      the firm GPUs are above the flexible ones, until the morning sun has
-#      all of them at 350 W again.
+#      all of them at 350 W again;
+#   7. from the day's first sun to that time no firm GPU's limit falls: the
+#      battery's share does not run out while the sun is still weak.
 #
 # The day is testdata/traces/aemo-solar-2019-09-07.csv, a recorded one
-# (docs/third-party.md), and 07:30 is the quarter hour after its sun first
-# carries the fleet's full draw of 3,300 W. The replay starts at 14:00 and
-# 07:30 is 17.5 site hours on: a little over 7 minutes at speed 144. Then it
-# removes the setting and puts the
-# scenarios back. Needs kubectl, the cluster up (make kind-up) and the demo
+# (docs/third-party.md). Its time, 07:30, is in hack/demo/day.sh: the
+# quarter hour after its sun first carries the fleet's full draw of 3,300 W.
+# The replay starts at 14:00 and 07:30 is 17.5 site hours on: a little over
+# 7 minutes at speed 144. Then it removes the setting and puts the scenarios
+# back. Needs kubectl, the cluster up (make kind-up) and the demo
 # pods (hack/demo/check-workloads.sh), so that the GPUs draw their limits.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
-UNTIL="07:30"
+# The recorded day and its controller.battery_until, from the one place
+# that names them.
+# shellcheck source=hack/demo/day.sh
+source hack/demo/day.sh
+DAY="${DEMO_DAY}"
+UNTIL="${DEMO_BATTERY_UNTIL}"
 # The night is the hours before UNTIL, from 19:00, when the sun is gone.
 NIGHT="12 hours"
 # From the ConfigMaps: the replay's inverter and the site's time zone.
@@ -87,7 +94,7 @@ fail() {
 
 echo "== The battery paced until ${UNTIL}: replay of the real day from 14:00"
 settings "controller.battery_until=${UNTIL}"
-sim_config demo-day.yaml
+sim_config "${DAY}"
 # The readings are counted from the controller's first good one of the
 # replayed site.
 for _ in $(seq 1 30); do
@@ -225,6 +232,31 @@ read -r evening passed below < <("${PSQL[@]}" -AtF' ' -c "SELECT
 [[ "${passed}" == 0 ]] || fail "at ${passed} readings a firm GPU was below ${FULL_W} W while a flexible one was above ${FLOOR_W} W"
 [[ "${below}" == 0 ]] || fail "at ${below} readings of the night a firm GPU was not above a flexible one, with the flexible ones below ${FULL_W} W"
 echo "check-pacing: OK: ${evening} readings before the night with firm at ${FULL_W} W and flexible below; never a firm GPU short while a flexible one had more than ${FLOOR_W} W; firm above flexible all night"
+
+# 7. No firm limit falls in the morning. The first sun is the first reading
+# with PV in the six hours before UNTIL. A battery_until that is too early
+# shows here: the battery's share would end while the sun cannot yet carry
+# the firm GPUs, and their limits would drop before they rise.
+echo "== Check: from the first sun to ${UNTIL} no firm GPU's limit falls"
+first_sun=$("${PSQL[@]}" -Atc "SELECT min(r.site_time) FROM supply_readings r
+  WHERE r.recorded_at >= '${since}' AND r.error IS NULL AND r.pv_mw > 0
+    AND r.site_time > '${end}'::timestamptz - interval '6 hours' AND r.site_time <= '${end}'")
+[[ -n "${first_sun}" ]] || fail "no reading with sun in the six hours before ${UNTIL}"
+"${PSQL[@]}" -c "SELECT to_char(r.site_time AT TIME ZONE '${ZONE}', 'DD HH24:MI') AS at_the_site, r.pv_mw / 1000 AS pv_w,
+    r.battery_share_mw / 1000 AS share_w, r.budget_mw / 1000 AS budget_w,
+    count(*) AS firm_changes, min(d.old_limit_mw) / 1000 AS from_w, min(d.new_limit_mw) / 1000 AS to_w
+  FROM decisions d JOIN supply_readings r ON r.id = d.supply_reading_id
+  WHERE d.workload_class = 1 AND r.recorded_at >= '${since}'
+    AND r.site_time >= '${first_sun}' AND r.site_time <= '${end}'
+  GROUP BY r.id ORDER BY r.id"
+read -r rises falls < <("${PSQL[@]}" -AtF' ' -c "SELECT count(*) FILTER (WHERE d.new_limit_mw > d.old_limit_mw),
+    count(*) FILTER (WHERE d.new_limit_mw < d.old_limit_mw)
+  FROM decisions d JOIN supply_readings r ON r.id = d.supply_reading_id
+  WHERE d.workload_class = 1 AND r.recorded_at >= '${since}'
+    AND r.site_time >= '${first_sun}' AND r.site_time <= '${end}'")
+[[ "${falls}" == 0 ]] || fail "${falls} decisions lowered a firm GPU between the first sun and ${UNTIL}"
+[[ "${rises:-0}" -ge 1 ]] || fail "no decision raised a firm GPU between the first sun and ${UNTIL}"
+echo "check-pacing: OK: from the first sun, at $("${PSQL[@]}" -Atc "SELECT to_char('${first_sun}'::timestamptz AT TIME ZONE '${ZONE}', 'HH24:MI')"), to ${UNTIL} the firm GPUs' limits only rose: ${rises} raises, no fall"
 
 restore
 echo "check-pacing: OK: paced until ${UNTIL}, the battery carried the GPUs through the night; the setting is removed and the scenarios are back"
