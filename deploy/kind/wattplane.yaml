@@ -8,15 +8,23 @@
 # server's own draw, by DMTF's Redfish mockup server. The GPUs, their labels
 # and their metrics come from the GPU operator, and limits are set through
 # NVML, as on a real site.
+#
+# Every object carries the label wattplane.baaz.dev/component, so one
+# component can be applied by itself, in this order: postgres (with the
+# namespace), inventory-manager, node-agent, simulator, controller.
+#
+#   kubectl apply -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=postgres
 apiVersion: v1
 kind: Namespace
 metadata:
   name: wattplane
+  labels: {wattplane.baaz.dev/component: postgres}
 ---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: postgres
+  labels: {wattplane.baaz.dev/component: postgres}
   namespace: wattplane
 spec:
   replicas: 1
@@ -44,6 +52,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: postgres
+  labels: {wattplane.baaz.dev/component: postgres}
   namespace: wattplane
 spec:
   selector: {app: postgres}
@@ -57,6 +66,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: wattplane-database
+  labels: {wattplane.baaz.dev/component: postgres}
   namespace: wattplane
 stringData:
   url: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
@@ -65,6 +75,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
   namespace: wattplane
 data:
   inventory-manager.yaml: |
@@ -81,6 +92,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
   namespace: wattplane
 spec:
   replicas: 1
@@ -121,6 +133,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
   namespace: wattplane
 spec:
   selector: {app: wattplane-inventory-manager}
@@ -134,6 +147,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
   namespace: wattplane
 data:
   sim.yaml: |
@@ -209,6 +223,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
   namespace: wattplane
 spec:
   replicas: 1
@@ -245,6 +260,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
   namespace: wattplane
 spec:
   selector: {app: wattplane-sim}
@@ -259,6 +275,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: wattplane-controller
+  labels: {wattplane.baaz.dev/component: controller}
   namespace: wattplane
 data:
   controller.yaml: |
@@ -284,6 +301,7 @@ apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: wattplane-controller
+  labels: {wattplane.baaz.dev/component: controller}
   namespace: wattplane
 spec:
   replicas: 1
@@ -319,6 +337,7 @@ apiVersion: v1
 kind: ServiceAccount
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
   namespace: wattplane
 ---
 # The agent reads its own Node: labels and kernel version. It reads the
@@ -328,6 +347,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
 rules:
   - apiGroups: [""]
     resources: [nodes]
@@ -340,6 +360,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -354,6 +375,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
   namespace: gpu-operator
 rules:
   - apiGroups: [""]
@@ -364,6 +386,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
   namespace: gpu-operator
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -380,6 +403,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
   namespace: wattplane
 data:
   node-agent.yaml: |
@@ -426,6 +450,7 @@ apiVersion: apps/v1
 kind: DaemonSet
 metadata:
   name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
   namespace: wattplane
 spec:
   selector:
