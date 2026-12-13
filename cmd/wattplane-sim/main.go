@@ -1,7 +1,8 @@
 // Command wattplane-sim is a mock hybrid inverter. It serves the SunSpec
 // registers of one scenario from the data file over Modbus TCP. With a
 // replay block in its config file it plays one day of a solar trace forward
-// in place of the scenarios: see replay.go.
+// in place of the scenarios: see replay.go. With -best-hold it prints the
+// highest limit the replayed site can hold every GPU at, and exits.
 package main
 
 import (
@@ -37,6 +38,9 @@ func run() error {
 	}
 	if err != nil {
 		return err
+	}
+	if cfg.BestHold != nil {
+		return bestHold(cfg, os.Stdout)
 	}
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
 	if cfg.Replay != nil {

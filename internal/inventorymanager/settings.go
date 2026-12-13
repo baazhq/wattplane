@@ -131,7 +131,7 @@ func settingDefs(cfg Config) []settingDef {
 		},
 		{
 			key: KeyControllerBatteryUntil, kind: inventoryv1.SettingKind_SETTING_KIND_TIME_OF_DAY,
-			desc: "The time of day, on the site's clock and in its time zone, from which the sun alone carries the fleet's floor draw. " +
+			desc: "The time of day, on the site's clock and in its time zone, from which the sun alone carries the fleet's full draw, with every GPU at its maximum. " +
 				"With a value stored, the site controller spreads the battery's energy above the reserve over the hours until then. " +
 				"With none, the battery's whole discharge power counts as available until the reserve.",
 		},

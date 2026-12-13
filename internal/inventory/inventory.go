@@ -48,7 +48,7 @@ type Settings struct {
 	// accepts. Zero means each GPU's own safe limit.
 	SafeLimitMW int64
 	// BatteryUntil is the time of day on the site's clock, written HH:MM,
-	// from which the sun alone carries the fleet's floor draw. Empty means
+	// from which the sun alone carries the fleet's full draw. Empty means
 	// none is stored: the battery is not paced.
 	BatteryUntil string
 	// HoldLimitMW is one limit to hold on every GPU, fitted into the range

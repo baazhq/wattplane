@@ -175,8 +175,8 @@ data:
           start_soc_pct: 100
           restart_margin_pct: 5
   # The same site replaying a recorded day of sun, 7 September 2019, for the
-  # demo. With it, set controller.battery_until=07:00: the quarter hour after
-  # this day's sun first carries the fleet's floor of 1,300 W.
+  # demo. With it, set controller.battery_until=07:30: the quarter hour after
+  # this day's sun first carries the fleet's full draw of 3,300 W.
   demo-day.yaml: |
     listen: ":5020"
     unit: 1

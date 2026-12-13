@@ -31,6 +31,10 @@ type config struct {
 	// forward in place of the scenarios. Data, Scenario and Cycle are then
 	// unused.
 	Replay *replayConfig `yaml:"replay"`
+
+	// BestHold, set by the flag -best-hold, is the fleet to print the best
+	// held limit for, in place of serving anything.
+	BestHold *mock.Fleet `yaml:"-"`
 }
 
 // replayConfig is the file's replay block.
@@ -104,6 +108,14 @@ func loadConfig(args []string) (config, error) {
 	fs.UintVar(&f.Unit, "unit", def.Unit, "Modbus unit ID to answer")
 	fs.DurationVar(&f.Cycle, "cycle", def.Cycle, "step through the scenarios in order at this interval (0: stay on one)")
 	fs.StringVar(&f.HTTPListen, "http", def.HTTPListen, "HTTP control listen address (empty: off)")
+	var (
+		bestHold = fs.Bool("best-hold", false, "print the highest limit, in watts, that every GPU can be held at through 24 site hours of the replay without the site going dark, and exit; needs a replay block in the config file")
+		fleet    mock.Fleet
+	)
+	fs.IntVar(&fleet.GPUs, "gpus", 0, "with -best-hold: the number of GPUs")
+	fs.Float64Var(&fleet.BaseW, "base-w", 0, "with -best-hold: what the servers draw without their GPUs, all together, in watts")
+	fs.Float64Var(&fleet.MinW, "min-w", 0, "with -best-hold: a GPU's lowest limit, in watts")
+	fs.Float64Var(&fleet.MaxW, "max-w", 0, "with -best-hold: a GPU's highest limit, in watts")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -141,6 +153,12 @@ func loadConfig(args []string) (config, error) {
 		if err := cfg.Replay.check(); err != nil {
 			return config{}, err
 		}
+	}
+	if *bestHold {
+		if cfg.Replay == nil {
+			return config{}, errors.New("-best-hold: the config file has no replay block")
+		}
+		cfg.BestHold = &fleet
 	}
 	return cfg, nil
 }

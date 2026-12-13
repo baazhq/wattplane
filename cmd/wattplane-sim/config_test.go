@@ -151,3 +151,31 @@ func TestFleetWattsCountsLiveNodesOnly(t *testing.T) {
 		t.Errorf("fleet draws %v W, want 1300.5", got)
 	}
 }
+
+func TestBestHoldTakesItsFleetFromTheFlags(t *testing.T) {
+	path := writeFile(t, `
+replay:
+  trace: /etc/wattplane/traces/day.csv
+  speed: 144
+  start: "14:00"
+  site:
+    rated_ac_w: 5000
+    pv_peak_w: 10000
+    battery: {capacity_wh: 32000, reserve_pct: 10, max_charge_w: 6000, max_discharge_w: 5000, start_soc_pct: 100, restart_margin_pct: 5}
+`)
+	cfg, err := loadConfig([]string{"-config", path, "-best-hold", "-gpus", "8", "-base-w", "500", "-min-w", "100", "-max-w", "350"})
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if want := (mock.Fleet{GPUs: 8, BaseW: 500, MinW: 100, MaxW: 350}); cfg.BestHold == nil || *cfg.BestHold != want {
+		t.Errorf("fleet = %+v, want %+v", cfg.BestHold, want)
+	}
+	if cfg, err := loadConfig([]string{"-config", path}); err != nil || cfg.BestHold != nil {
+		t.Errorf("without -best-hold: %+v, %v; want no fleet", cfg.BestHold, err)
+	}
+
+	// The scenarios have no day to play.
+	if _, err := loadConfig([]string{"-best-hold", "-gpus", "8"}); err == nil || !strings.Contains(err.Error(), "replay block") {
+		t.Errorf("-best-hold with no replay block: %v, want an error naming the replay block", err)
+	}
+}

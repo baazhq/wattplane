@@ -12,6 +12,7 @@ Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP. W
 | `-unit` | `1` | unit ID it answers |
 | `-cycle` | `0` (off) | step through the scenarios in order at this interval |
 | `-http` | `:8020` | HTTP control address; empty turns it off |
+| `-best-hold` | off | print [the best fixed limit](#the-best-fixed-limit) of the replay in the config file and exit; takes `-gpus`, `-base-w`, `-min-w` and `-max-w` |
 
 What it serves:
 
@@ -77,17 +78,29 @@ go run ./hack/demo/solartrace list                       # one line per day, and
 go run ./hack/demo/solartrace convert -date 2019-09-07   # writes the trace, prints battery_until
 ```
 
-`list` prints for each day its energy as hours at full output, its number of dips, whether it has a flat zero stretch in daylight, and the first time its output passes 13% of the peak, which is the kind fleet's floor of 1,300 W on a 10 kW array. A dip is a fall of at least 30% of the peak within 5 minutes that is back to within 10% of the peak of where it fell from, within 30 minutes of its lowest point. A flat zero stretch is 10 minutes or more at zero between the day's first and last output.
+`list` prints for each day its energy as hours at full output, its number of dips, whether it has a flat zero stretch in daylight, and the first time its output passes 33% of the peak, which is the kind fleet's full draw of 3,300 W on a 10 kW array. A dip is a fall of at least 30% of the peak within 5 minutes that is back to within 10% of the peak of where it fell from, within 30 minutes of its lowest point. A flat zero stretch is 10 minutes or more at zero between the day's first and last output.
 
-The day is picked by rule, not by eye: of the days of September 2019 with no flat zero stretch in daylight, the one with the most energy among those with at least two dips. That is 7 September: 7.75 hours at full output and 3 dips. Its output first passes 13% at 06:53:12, so the demo sets `controller.battery_until=07:00`, the next quarter hour.
+The day is picked by rule, not by eye: of the days of September 2019 with no flat zero stretch in daylight, the one with the most energy among those with at least two dips. That is 7 September: 7.75 hours at full output and 3 dips. Its output first passes 33% at 07:23:08, so the demo sets `controller.battery_until=07:30`, the next quarter hour.
 
-The array needs no resizing for this day. Replayed from 14:00 with a full battery and the battery paced until 07:00, the site is back at a full battery by 13:00 the next day, so a run ends as it started and `pv_peak_w` stays at 10,000 W.
+The array needs no resizing for this day. Replayed from 14:00 with a full battery and the battery paced until 07:30, the charge is back at 99% or more, which is what full means here, before 14:00 the next day, so a run ends as it started and `pv_peak_w` stays at 10,000 W.
 
 **The day's clock is placed by the sun, not read from the file.** The dataset is one run of 7,397,222 readings with one start time, 1 August 2019 00:00:03, and a header that says no reading is missing. Counted at 4 seconds a reading, the first day fits the clock: the sun is up from about 07:00 to 17:30, taken as UTC+10. On the second day the output stops at 10:55, and from then on the sun would rise near 19:30 and set near 06:00: about 11.5 hours of readings are not in the file. More holes follow from mid November 2019.
 
 So `solartrace` cuts the series into days at its nights, and places each day's clock so that the middle of its output falls on the plant's solar noon. Solar noon by the clock is measured on the first day, which is on the clock as recorded, and moved to each later date by the equation of time. The middle of a day's output is the median over the days around it, so a cloudy morning does not move it. That is good to about ten minutes. `list` shows for every day whether its clock is as recorded or placed.
 
 Only that one hole lies before September 2019. Later months come after more holes, some of which may hide whole days, so their dates may be off by a day or two; `list` prints them, and the pick leaves them out.
+
+### The best fixed limit
+
+```sh
+wattplane-sim -config demo-day.yaml -best-hold -gpus 8 -base-w 500 -min-w 100 -max-w 350
+```
+
+Prints one number, in watts, and exits: the highest limit that every GPU can be held at for the whole day without the site going dark. It reads the replay block of the config file and the trace, and uses no clock and no network, so the same file gives the same answer.
+
+For each limit from `-max-w` down to `-min-w`, 10 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. The first limit at which the site is never dark and the charge never falls below one point above the reserve is printed. If no limit does, it fails.
+
+`make demo` holds every GPU at this limit in its `fixed-safe` run. On the kind cluster it is 190 W for the recorded day.
 
 ## wattplane-query
 

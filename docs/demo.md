@@ -165,10 +165,10 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
 
 ### The battery paced through the night
 
-Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 03:40 and the site is dark until the sun is back. Tell the controller when the sun carries the fleet again, and it spreads the battery over the hours until then:
+Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 03:40 and the site is dark until the sun is back. Tell the controller the time from which the sun alone carries the fleet at full power, 3,300 W, and it spreads the battery over the hours until then. On this day the sun passes 3,300 W at 07:32, so the time is the next quarter hour:
 
 ```sh
-$CTL set controller.battery_until=07:30
+$CTL set controller.battery_until=07:45
 $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
   "SELECT to_char(site_time AT TIME ZONE 'Australia/Brisbane', 'HH24:MI') AS at_the_site, pv_mw / 1000 AS pv_w,
           round(min_soc_pct::numeric, 1) AS charge_pct, round(usable_wh::numeric) AS usable_wh,
@@ -176,7 +176,7 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
    FROM supply_readings ORDER BY id DESC LIMIT 5"
 ```
 
-As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 275 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic. `hack/demo/check-pacing.sh` checks the same on the recorded day, `demo-day.yaml`, whose time is 07:00: there the firm GPUs stay near 245 W through the night and the charge at 07:00 is about 11%. Remove the time with `$CTL set controller.battery_until=`.
+As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 270 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:45 the charge is still above the reserve of 10%, near 15%. [settings.md](settings.md#pacing-the-battery) has the arithmetic. `hack/demo/check-pacing.sh` checks the same on the recorded day, `demo-day.yaml`, whose time is 07:30: there the firm GPUs stay near 240 W through the night and the charge at 07:30 is about 12%. Remove the time with `$CTL set controller.battery_until=`.
 
 ### The same day at one fixed limit
 
@@ -220,11 +220,11 @@ make demo-watch   # in a second terminal: one line per tick
 
 | Run | Settings | What it shows |
 |---|---|---|
-| `following` | `controller.battery_until=07:00` | WattPlane follows the supply and paces the battery through the night |
+| `following` | `controller.battery_until=07:30` | WattPlane follows the supply and paces the battery through the night |
 | `fixed-full` | `controller.hold_limit=350` | The same site with every GPU at full power, whatever the supply |
-| `fixed-safe` | `controller.hold_limit` at the night level of `following` | The same site at one fixed limit low enough to stay up |
+| `fixed-safe` | `controller.hold_limit` at the highest fixed limit that keeps the site up | The best the same site can do with one limit for the whole day |
 
-The night level is the lowest mean GPU limit between 20:00 and 05:00 at the site in the `following` run, rounded down to 10 W (`wattplane-ctl report -night-level`).
+That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 10 W, at which the site is never dark and the charge stays a point above the reserve. For this day it is 190 W.
 
 At the end it removes both settings, puts the scenarios back, prints the three reports and writes:
 
@@ -235,7 +235,7 @@ It then checks the three reports against each other, and fails if one does not h
 
 - `following` has no dark time;
 - `fixed-full` has dark time above zero;
-- `fixed-safe` has no dark time, and delivered less GPU energy than `following`.
+- `fixed-safe` has no dark time, and over the day `following` delivered more GPU energy than it.
 
 `make demo-watch` prints the time at the site, the sun, the charge, the budget, what the firm and the flexible GPUs draw, and `DARK` while the site is dark:
 
@@ -252,7 +252,8 @@ The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplan
 
 - The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).
 - WattPlane keeps the site up through a night in which the same site at full power goes dark.
-- WattPlane delivers more GPU energy than a fixed limit low enough to stay up, because it uses the day's sun.
+- Over the day, WattPlane delivers more GPU energy than the highest fixed limit that keeps the site up, because it uses the day's sun.
+- Do not claim more power at night. Through the night WattPlane's limits sit a little below that fixed limit: it spends the battery no faster, and takes its gain in the daylight hours.
 - Do not claim more GPU energy than the full-power run. That run delivers about as much, because a dark site spends nothing.
 - Say nothing about work done. Fake GPUs do no work.
 

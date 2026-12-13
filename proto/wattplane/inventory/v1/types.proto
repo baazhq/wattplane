@@ -426,7 +426,7 @@ message ControllerSettings {
   // The site's safe limit, as in AgentSettings. Zero means each GPU's own.
   int64 safe_limit_mw = 7;
   // The time of day, on the site's clock and written as "HH:MM", from
-  // which the sun alone carries the fleet's floor draw. The battery is
+  // which the sun alone carries the fleet's full draw. The battery is
   // paced to last until then. Empty means the battery is not paced.
   string battery_until = 8;
   // One limit held on every GPU, fitted into the range each GPU accepts.

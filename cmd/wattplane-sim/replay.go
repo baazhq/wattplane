@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -114,6 +115,30 @@ func runReplay(cfg config, log *slog.Logger) error {
 	wg.Wait()
 	log.Info("stopped")
 	return runErr
+}
+
+// bestHold prints the highest limit, in whole watts, that every GPU of
+// cfg.BestHold can be held at through 24 site hours of the replay of
+// cfg.Replay. It reads the trace and nothing else: no clock, no network.
+func bestHold(cfg config, out io.Writer) error {
+	rc := cfg.Replay
+	trace, err := mock.LoadTrace(rc.Trace)
+	if err != nil {
+		return fmt.Errorf("load trace: %w", err)
+	}
+	limit, err := mock.BestHold(mock.ReplayConfig{
+		Trace: trace,
+		Speed: rc.Speed,
+		Start: rc.start,
+		Loop:  rc.Loop,
+		Site:  rc.Site,
+		Unit:  uint8(cfg.Unit),
+	}, *cfg.BestHold)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "%.0f\n", limit)
+	return err
 }
 
 // loadFollower keeps a replay's load equal to what the fleet draws.

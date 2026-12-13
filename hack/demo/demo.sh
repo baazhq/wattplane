@@ -8,9 +8,9 @@
 #
 #   following    the battery paced until the morning (controller.battery_until)
 #   fixed-full   every GPU held at 350 W (controller.hold_limit)
-#   fixed-safe   every GPU held at the level the first run fell to in its
-#                night: the lowest mean GPU limit between 20:00 and 05:00,
-#                rounded down to 10 W
+#   fixed-safe   every GPU held at the highest fixed limit that keeps the
+#                site up through the day, as wattplane-sim -best-hold works
+#                it out from the replay's own model
 #
 # Each run restarts the simulator, so each starts at 14:00 with a full
 # battery, and is exported under its name. At the end both settings are
@@ -31,10 +31,12 @@ CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
 OUT="${WATTPLANE_DEMO_OUT:-out/demo}"
 # The replay config of the recorded day, a file of the ConfigMap
 # wattplane-sim, and the quarter hour after that day's sun first carries
-# the fleet's floor (hack/demo/solartrace printed it).
+# the fleet's full draw of 3,300 W (hack/demo/solartrace printed it).
 DAY=demo-day.yaml
-UNTIL="07:00"
-# The GPUs' highest limit, and what every server draws without its GPUs.
+UNTIL="07:30"
+# The GPUs' lowest and highest limit, and what every server draws without
+# its GPUs.
+MIN_W=100
 FULL_W=350
 NODE_BASE_W=250
 WANT_GPUS=8
@@ -186,10 +188,16 @@ wait_for "the GPUs are not all busy, four firm and four flexible" \
 
 mkdir -p "${OUT}"
 
+# The highest fixed limit that keeps this site up through this day, from
+# the simulator's model of it: no run is needed to find it.
+level=$("${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- /usr/local/bin/wattplane-sim \
+  "-config=/etc/wattplane/config/${DAY}" -best-hold -gpus "${WANT_GPUS}" -base-w "$((2 * NODE_BASE_W))" \
+  -min-w "${MIN_W}" -max-w "${FULL_W}") || fail "wattplane-sim -best-hold found no fixed limit that keeps the site up"
+[[ "${level}" =~ ^[0-9]+$ ]] || fail "wattplane-sim -best-hold printed \"${level}\", not a limit in watts"
+echo "demo: the highest fixed limit that keeps the site up through the day is ${level} W for each GPU"
+
 run following "controller.battery_until=${UNTIL}" controller.hold_limit=
 run fixed-full controller.battery_until= "controller.hold_limit=${FULL_W}"
-level=$("${CTL[@]}" report -night-level "${EXPORTS}/following") || fail "no night level from the run following"
-echo "demo: in its night the run following fell to a mean of ${level} W for each GPU"
 run fixed-safe controller.battery_until= "controller.hold_limit=${level}"
 
 echo
@@ -224,8 +232,8 @@ kwh_full=$(number fixed-full "GPU energy delivered, kWh")
 kwh_safe=$(number fixed-safe "GPU energy delivered, kWh")
 check "following: no dark time (${dark_following} site hours)" "${dark_following:-1} = 0"
 check "fixed-full, every GPU at ${FULL_W} W: dark for ${dark_full} site hours" "${dark_full:-0} > 0"
-check "fixed-safe, every GPU at ${level} W: no dark time (${dark_safe} site hours)" "${dark_safe:-1} = 0"
-check "fixed-safe delivered less GPU energy than following: ${kwh_safe} kWh against ${kwh_following} kWh" \
+check "fixed-safe, every GPU at ${level} W, the highest fixed limit that keeps the site up: no dark time (${dark_safe} site hours)" "${dark_safe:-1} = 0"
+check "over the day, following delivered more GPU energy than fixed-safe: ${kwh_following} kWh against ${kwh_safe} kWh" \
   "${kwh_safe:-0} < ${kwh_following:-0}"
 echo "demo: GPU energy delivered: following ${kwh_following} kWh, fixed-full ${kwh_full} kWh, fixed-safe ${kwh_safe} kWh"
 echo "demo: the report is ${OUT}/report.html; the exports are in the inventory manager's pod under ${EXPORTS}"

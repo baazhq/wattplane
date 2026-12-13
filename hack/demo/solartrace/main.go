@@ -66,9 +66,10 @@ const (
 	// A flat zero stretch is at least this long at zero between the day's
 	// first and last output.
 	_flatZero = 10 * 60 / _stepSeconds
-	// The fleet's floor draw as a share of the array's peak: the output
-	// from which the sun alone carries the fleet.
-	_floorShare = 0.13
+	// The fleet's full draw as a share of the array's peak (3,300 W on a
+	// 10,000 W array): the output from which the sun alone carries the
+	// fleet with every GPU at its maximum.
+	_fullShare = 0.33
 )
 
 // The month the demo's day is picked from. Only one hole in the recording
@@ -280,9 +281,9 @@ type day struct {
 	// flatZero says whether the output sat at zero for a stretch between
 	// the day's first and last output.
 	flatZero bool
-	// floorAt is the first step at which the output passes _floorShare, or
+	// fullAt is the first step at which the output passes _fullShare, or
 	// -1 if it never does.
-	floorAt int
+	fullAt int
 }
 
 // How the days are found.
@@ -414,7 +415,7 @@ func (s *series) days() []day {
 		}
 		recorded := time.Duration(at)*_stepSeconds*time.Second + s.start.Sub(first)
 		d := day{
-			date: sun.date.Format("2006-01-02"), holes: sun.holes, floorAt: -1,
+			date: sun.date.Format("2006-01-02"), holes: sun.holes, fullAt: -1,
 			shift:     (recorded%(24*time.Hour) + 24*time.Hour) % (24 * time.Hour),
 			fractions: make([]float64, _perDay),
 		}
@@ -438,8 +439,8 @@ func (d *day) measure() {
 			}
 			last = i
 		}
-		if d.floorAt < 0 && v > _floorShare {
-			d.floorAt = i
+		if d.fullAt < 0 && v > _fullShare {
+			d.fullAt = i
 		}
 	}
 
@@ -546,13 +547,13 @@ func list(out io.Writer, s *series) error {
 	p := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
 	p("%d readings from %s, clock %s; peak %.3f MW (the %.1fth percentile)\n",
 		len(s.mw), s.start.Format("2006-01-02 15:04:05"), _clock, s.peakMW, _peakPercentile*100)
-	p("%-10s  %-10s  %-4s  %-9s  %-13s  %s\n", "date", "full_hours", "dips", "flat_zero", "passes_13_pct", "clock")
+	p("%-10s  %-10s  %-4s  %-9s  %-13s  %s\n", "date", "full_hours", "dips", "flat_zero", "passes_33_pct", "clock")
 	for _, d := range days {
 		flat := "no"
 		if d.flatZero {
 			flat = "yes"
 		}
-		p("%-10s  %10.2f  %4d  %-9s  %-13s  %s\n", d.date, d.fullHours, d.dips, flat, clockTime(d.floorAt), d.clock())
+		p("%-10s  %10.2f  %4d  %-9s  %-13s  %s\n", d.date, d.fullHours, d.dips, flat, clockTime(d.fullAt), d.clock())
 	}
 	if d, ok := pick(days); ok {
 		p("pick: %s (%.2f full hours, %d dips), from %s with no flat zero stretch in daylight\n",
@@ -586,11 +587,11 @@ func convert(out io.Writer, s *series, date, dir string) error {
 
 	p := func(format string, args ...any) { _, _ = fmt.Fprintf(out, format, args...) }
 	p("wrote %s: %.2f full hours, %d dips, peak %.3f MW\n", path, d.fullHours, d.dips, s.peakMW)
-	if d.floorAt < 0 {
-		p("the output never passes %.0f%% of the peak\n", _floorShare*100)
+	if d.fullAt < 0 {
+		p("the output never passes %.0f%% of the peak\n", _fullShare*100)
 		return nil
 	}
 	p("the output first passes %.0f%% of the peak at %s; controller.battery_until=%s\n",
-		_floorShare*100, clockTime(d.floorAt), batteryUntil(d.floorAt))
+		_fullShare*100, clockTime(d.fullAt), batteryUntil(d.fullAt))
 	return nil
 }

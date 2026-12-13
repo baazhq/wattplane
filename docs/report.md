@@ -80,11 +80,3 @@ Every chart of power shares one scale, so the runs compare by eye.
 kubectl -n wattplane exec deployment/wattplane-inventory-manager -- \
   wattplane-ctl report -html - /tmp/wattplane-demo/following /tmp/wattplane-demo/fixed-full /tmp/wattplane-demo/fixed-safe > out/demo/report.html
 ```
-
-## The night level
-
-```sh
-wattplane-ctl report -night-level out/following
-```
-
-Prints one number, in watts: the lowest mean GPU limit at any reading between 20:00 and 05:00 at the site, rounded down to 10 W. A GPU's limit at a reading is the enforced limit of its sample stored nearest the reading. `make demo` holds every GPU at this level in its `fixed-safe` run: the one fixed limit that the following run shows the site can carry through its night.

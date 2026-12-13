@@ -55,7 +55,7 @@ func TestMeasureADay(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := day{fractions: flatDay(0.8), floorAt: -1}
+			d := day{fractions: flatDay(0.8), fullAt: -1}
 			tt.change(d.fractions)
 			d.measure()
 			if d.dips != tt.dips || d.flatZero != tt.flatZero {
@@ -64,8 +64,8 @@ func TestMeasureADay(t *testing.T) {
 			if diff := d.fullHours - tt.hours; diff > 0.001 || diff < -0.001 {
 				t.Errorf("got %.3f full hours, want %.3f", d.fullHours, tt.hours)
 			}
-			if got := clockTime(d.floorAt); got != "06:00:00" {
-				t.Errorf("passes the floor at %s, want 06:00:00", got)
+			if got := clockTime(d.fullAt); got != "06:00:00" {
+				t.Errorf("passes 33%% of the peak at %s, want 06:00:00", got)
 			}
 		})
 	}
@@ -145,11 +145,11 @@ func TestDaysArePlacedByTheSunAfterAHole(t *testing.T) {
 	for i, d := range days[:5] {
 		want := time.Date(2019, 8, 1+i, 0, 0, 0, 0, time.UTC).Format("2006-01-02")
 		// Solar noon moves about half a minute from one of these dates to
-		// the next, so the sun passes the floor within a few minutes of
+		// the next, so the sun passes 33% of the peak within a few minutes of
 		// 06:00.
-		at := d.floorAt * _stepSeconds
+		at := d.fullAt * _stepSeconds
 		if d.date != want || d.flatZero || at < 6*3600-300 || at > 6*3600+300 {
-			t.Errorf("day %d: %s, sun up at %s, flat zero %v; want %s near 06:00:00", i, d.date, clockTime(d.floorAt), d.flatZero, want)
+			t.Errorf("day %d: %s, sun up at %s, flat zero %v; want %s near 06:00:00", i, d.date, clockTime(d.fullAt), d.flatZero, want)
 		}
 		if on := d.holes == 0; on != (i < 2) {
 			t.Errorf("day %d: %d holes before it", i, d.holes)

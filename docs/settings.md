@@ -22,7 +22,7 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.raise_cooldown` | the controller's `raise_cooldown` (2s) | The least time between two raises of one GPU's limit. Limits are lowered at once |
 | `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
 | `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
-| `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's floor draw. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
+| `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's full draw, with every GPU at its maximum. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
 | `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
 
 Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`.
@@ -32,6 +32,8 @@ The defaults named above are keys of each program's config file; see [Configurat
 ## Pacing the battery
 
 With no `controller.battery_until` stored, the plan counts the battery's whole discharge power as available until the reserve, then nothing. Over a night the GPUs would run flat out, empty the battery and lose power hours before the sun is back.
+
+The time to store is the one from which the sun alone carries the fleet's full draw, not its lowest draw. With the earlier time, the battery's share would end while the sun is still weak, and the limits would drop at sunrise before they rise.
 
 With a time stored, on every tick the controller works out a budget and hands the plan that in place of what the inverters can supply now:
 

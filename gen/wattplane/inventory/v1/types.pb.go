@@ -2226,7 +2226,7 @@ type ControllerSettings struct {
 	// The site's safe limit, as in AgentSettings. Zero means each GPU's own.
 	SafeLimitMw int64 `protobuf:"varint,7,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
 	// The time of day, on the site's clock and written as "HH:MM", from
-	// which the sun alone carries the fleet's floor draw. The battery is
+	// which the sun alone carries the fleet's full draw. The battery is
 	// paced to last until then. Empty means the battery is not paced.
 	BatteryUntil string `protobuf:"bytes,8,opt,name=battery_until,json=batteryUntil,proto3" json:"battery_until,omitempty"`
 	// One limit held on every GPU, fitted into the range each GPU accepts.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replays a night of the real day on the cluster made by hack/kind-up.sh,
-# with the battery paced to last until 07:00 (the setting
+# with the battery paced to last until 07:30 (the setting
 # controller.battery_until), and checks:
 #
 #   1. the site never goes dark;
@@ -8,7 +8,7 @@
 #      their lowest limit. The flexible GPUs give way first, so they do sit
 #      at 100 W for the hours when the paced budget cannot bring the firm
 #      ones to full power;
-#   3. the charge at 07:00 is above the reserve;
+#   3. the charge at 07:30 is above the reserve;
 #   4. the budget the controller worked out is stored with every reading of
 #      the night, and the night's decisions carry the reason battery_paced;
 #   5. wattplane-ctl exports the run with its GPU samples and node power,
@@ -21,9 +21,10 @@
 #      all of them at 350 W again.
 #
 # The day is testdata/traces/aemo-solar-2019-09-07.csv, a recorded one
-# (docs/third-party.md), and 07:00 is the quarter hour after its sun first
-# carries the fleet's floor. The replay starts at 14:00 and 07:00 is 17 site
-# hours on: a little over 7 minutes at speed 144. Then it removes the setting and puts the
+# (docs/third-party.md), and 07:30 is the quarter hour after its sun first
+# carries the fleet's full draw of 3,300 W. The replay starts at 14:00 and
+# 07:30 is 17.5 site hours on: a little over 7 minutes at speed 144. Then it
+# removes the setting and puts the
 # scenarios back. Needs kubectl, the cluster up (make kind-up) and the demo
 # pods (hack/demo/check-workloads.sh), so that the GPUs draw their limits.
 set -euo pipefail
@@ -31,7 +32,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
-UNTIL="07:00"
+UNTIL="07:30"
 # The night is the hours before UNTIL, from 19:00, when the sun is gone.
 NIGHT="12 hours"
 # From the ConfigMaps: the replay's inverter and the site's time zone.
