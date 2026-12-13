@@ -31,6 +31,8 @@ inventory: inventory.wattplane:9090
 cluster: prod-east
 limit_mode: autonomous
 rediscover_interval: 1m
+register_retry: 3s
+register_retry_max: 2m
 power_profiles: /etc/wattplane/profiles.yaml
 simulate_power: true
 kube_api: http://127.0.0.1:8001
@@ -68,6 +70,8 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 		KubeAPI:            "http://127.0.0.1:8001",
 		LimitMode:          "autonomous",
 		RediscoverInterval: time.Minute,
+		RegisterRetry:      3 * time.Second,
+		RegisterRetryMax:   2 * time.Minute,
 		PowerProfiles:      "/etc/wattplane/profiles.yaml",
 		SimulatePower:      true,
 		DCGM:               dcgmConfig{URL: "http://127.0.0.1:9400/metrics", Namespace: "nvidia", Selector: "app=dcgm", Port: 9500},
@@ -131,6 +135,8 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		{"no node name", "cluster: c1\n", "no node name", map[string]string{}},
 		{"bad duration", "rediscover_interval: soon\n", "into time.Duration", base},
 		{"zero interval", "rediscover_interval: 0s\n", "must be positive", base},
+		{"zero retry", "register_retry: 0s\n", "must be positive", base},
+		{"retry over its longest", "register_retry: 1m\n", "must not be less than register_retry", base},
 		{"negative watts", "base_power: {static_watts: -1}\n", "must not be negative", base},
 		{"unknown source", "base_power: {source: ipmi}\n", `"ipmi"`, base},
 		{"redfish without address", "base_power: {source: redfish}\n", "address: required", base},

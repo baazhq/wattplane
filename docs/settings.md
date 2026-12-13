@@ -8,7 +8,7 @@ A change needs no restart. The inventory manager applies its own settings at onc
 
 | Key | Default | What it does |
 |---|---|---|
-| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time |
+| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time. Keep the [DCGM exporter's own interval](node-agent.md#the-exporters-own-interval) at or below it |
 | `agent.rediscover_interval` | the agent's `rediscover_interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
 | `agent.call_timeout` | the agent's own (5s) | How long an agent waits for one call to the inventory manager or to its GPU backend |
 | `agent.base_power_poll_interval` | 10s | How often each agent that reads its server's BMC asks it for the server's power, from which the node's base power is worked out |
@@ -75,7 +75,7 @@ kubectl -n wattplane exec deploy/wattplane-inventory-manager -- wattplane-ctl se
 
 ## Not settings yet
 
-- The agent's registration retry times are fixed in the code.
+- The agent's registration retry times are keys of its config file, `register_retry` and `register_retry_max`, not stored settings. An agent retries when it cannot reach the inventory manager, which is where stored settings come from.
 - The power limits each GPU model accepts, and each model's own safe limit, are the table in the repository. `gpu.safe_limit` is one value for the whole site.
 - Things that say where a program runs or what it connects to are not settings: addresses, the cluster and node name, the NVML library, the BMC's address and credentials. They are in each program's [config file](configuration.md), and passwords in Secrets.
 - A node's base power is not a setting: it is read from the server's BMC.

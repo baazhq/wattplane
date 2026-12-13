@@ -35,11 +35,12 @@ const (
 	DefaultCallTimeout = 5 * time.Second
 )
 
-// Registration is retried after _retryMin, then twice as long each time, up
-// to _retryMax.
+// A registration that did not go through is retried after
+// DefaultRetryInterval, then twice as long each time, up to
+// DefaultRetryMax.
 const (
-	_retryMin = time.Second
-	_retryMax = 30 * time.Second
+	DefaultRetryInterval = time.Second
+	DefaultRetryMax      = 30 * time.Second
 )
 
 // Config holds what the agent starts with. A zero duration means its
@@ -85,6 +86,9 @@ type Config struct {
 	// RetryInterval is the wait before the first retry of a registration
 	// that did not go through.
 	RetryInterval time.Duration
+	// RetryMax is the longest wait between retries of a registration. The
+	// wait doubles from RetryInterval up to it.
+	RetryMax time.Duration
 
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
@@ -167,8 +171,13 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 		cfg.NodePowerInterval = DefaultNodePowerInterval
 	}
 	if cfg.RetryInterval <= 0 {
-		cfg.RetryInterval = _retryMin
+		cfg.RetryInterval = DefaultRetryInterval
 	}
+	if cfg.RetryMax <= 0 {
+		cfg.RetryMax = DefaultRetryMax
+	}
+	// A first wait longer than the longest wait is the longest wait.
+	cfg.RetryMax = max(cfg.RetryMax, cfg.RetryInterval)
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -268,7 +277,7 @@ func (a *Agent) registerUntilDone(ctx context.Context) bool {
 		if !a.waitHoldingSafe(ctx, wait) {
 			return false
 		}
-		wait = min(2*wait, max(_retryMax, a.cfg.RetryInterval))
+		wait = min(2*wait, a.cfg.RetryMax)
 	}
 }
 

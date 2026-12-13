@@ -40,6 +40,8 @@ type config struct {
 	KubeAPI            string        `yaml:"kube_api"`
 	LimitMode          string        `yaml:"limit_mode"`
 	RediscoverInterval time.Duration `yaml:"rediscover_interval"`
+	RegisterRetry      time.Duration `yaml:"register_retry"`
+	RegisterRetryMax   time.Duration `yaml:"register_retry_max"`
 	PowerProfiles      string        `yaml:"power_profiles"`
 	SimulatePower      bool          `yaml:"simulate_power"`
 	DCGM               dcgmConfig    `yaml:"dcgm"`
@@ -91,6 +93,8 @@ func defaults() config {
 		Inventory:          "localhost:9090",
 		LimitMode:          string(nodeagent.ModeRecommend),
 		RediscoverInterval: nodeagent.DefaultRediscoverInterval,
+		RegisterRetry:      nodeagent.DefaultRetryInterval,
+		RegisterRetryMax:   nodeagent.DefaultRetryMax,
 		DCGM: dcgmConfig{
 			Namespace: dcgm.DefaultNamespace,
 			Selector:  dcgm.DefaultPodSelector,
@@ -129,6 +133,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.StringVar(&f.NVML.Library, "nvml-library", "", "path of libnvidia-ml.so.1 (default: the dynamic loader's search path)")
 	fs.BoolVar(&f.NVML.ByIndex, "nvml-by-index", false, "address a GPU by index when NVML does not know its UUID; only for a development cluster whose mock NVML and fake DCGM exporter disagree on UUIDs")
 	fs.DurationVar(&f.RediscoverInterval, "rediscover-interval", def.RediscoverInterval, "how often to look for a change in the node and its GPUs")
+	fs.DurationVar(&f.RegisterRetry, "register-retry", def.RegisterRetry, "wait before the first retry of a registration that did not go through; it doubles each time")
+	fs.DurationVar(&f.RegisterRetryMax, "register-retry-max", def.RegisterRetryMax, "longest wait between retries of a registration")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -174,6 +180,10 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.NVML.ByIndex = f.NVML.ByIndex
 		case "rediscover-interval":
 			cfg.RediscoverInterval = f.RediscoverInterval
+		case "register-retry":
+			cfg.RegisterRetry = f.RegisterRetry
+		case "register-retry-max":
+			cfg.RegisterRetryMax = f.RegisterRetryMax
 		case "base-power-mw":
 			cfg.BasePower.StaticWatts = float64(*basePowerMW) / 1000
 		}
@@ -214,6 +224,10 @@ func (c *config) check() error {
 		return errors.New("no node name: set node_name in the config file, -node-name or $" + _nodeNameEnv)
 	case c.RediscoverInterval <= 0:
 		return fmt.Errorf("rediscover_interval %s: must be positive", c.RediscoverInterval)
+	case c.RegisterRetry <= 0:
+		return fmt.Errorf("register_retry %s: must be positive", c.RegisterRetry)
+	case c.RegisterRetryMax < c.RegisterRetry:
+		return fmt.Errorf("register_retry_max %s: must not be less than register_retry %s", c.RegisterRetryMax, c.RegisterRetry)
 	case c.BasePower.StaticWatts < 0:
 		return fmt.Errorf("base_power.static_watts %v: must not be negative", c.BasePower.StaticWatts)
 	}

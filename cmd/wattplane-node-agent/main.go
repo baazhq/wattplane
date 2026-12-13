@@ -122,6 +122,8 @@ func run() error {
 		LimitMode:          mode,
 		NoLimitSetter:      !cfg.NVML.Enabled && !cfg.SimulatePower,
 		RediscoverInterval: cfg.RediscoverInterval,
+		RetryInterval:      cfg.RegisterRetry,
+		RetryMax:           cfg.RegisterRetryMax,
 	}
 	if cfg.BasePower.Source == _sourceRedfish {
 		opts := cfg.redfishOptions()

@@ -345,6 +345,24 @@ func TestAgentKeepsTryingToRegister(t *testing.T) {
 	})
 }
 
+func TestRegistrationRetryWaitIsCapped(t *testing.T) {
+	// Doubling from 5 ms with no cap, the twelfth wait alone would be 10 s.
+	rec := &recorder{failRegisters: 12, reportInterval: _tick}
+	conn := serve(t, func(s *grpc.Server) { inventoryv1.RegisterAgentServiceServer(s, rec) })
+	cfg := config(t)
+	cfg.RetryMax = 2 * _tick
+	began := time.Now()
+	start(t, conn, nodeA(), twoGPUs(), cfg)
+
+	eventually(t, "the agent registers", func() bool {
+		registers, _ := rec.counts()
+		return registers == 1
+	})
+	if took := time.Since(began); took > 3*time.Second {
+		t.Errorf("registering took %s: the retry wait was not capped", took)
+	}
+}
+
 func TestAgentRegistersAgainWhenAsked(t *testing.T) {
 	rec := &recorder{reportInterval: _tick}
 	conn := serve(t, func(s *grpc.Server) { inventoryv1.RegisterAgentServiceServer(s, rec) })

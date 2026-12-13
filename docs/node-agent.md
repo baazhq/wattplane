@@ -182,6 +182,12 @@ limit_mode: recommend
 # How often to look for a change in the node and its GPUs. The
 # agent.rediscover_interval setting takes its place while one is stored.
 rediscover_interval: 30s
+# When a registration does not go through, the agent waits register_retry,
+# then twice as long each time, up to register_retry_max. Not a stored
+# setting: these are the waits of an agent that cannot reach the inventory
+# manager, which is where stored settings come from.
+register_retry: 1s
+register_retry_max: 30s
 
 # YAML file with the power limits of each GPU product. Empty: built in.
 power_profiles: ""
@@ -246,8 +252,18 @@ Every flag from before the config file still works, and a flag given on the comm
 | `-dcgm-url` | found through the Kubernetes API | URL of the node's exporter metrics, to skip the pod lookup |
 | `-kube-api` | the cluster the pod runs in | Address of the Kubernetes API, such as that of `kubectl proxy` |
 | `-rediscover-interval` | 30 s | How often to look for a change in the node and its GPUs. The `agent.rediscover_interval` setting takes its place while one is stored |
+| `-register-retry` | 1 s | Wait before the first retry of a registration that did not go through. It doubles each time |
+| `-register-retry-max` | 30 s | Longest wait between retries of a registration |
 
 The agent finds its exporter by listing the pods that match `-dcgm-selector` on its own node, and reads `/metrics` from the first running one. It looks again when that pod stops answering.
+
+### The exporter's own interval
+
+The agent reads the exporter once per report, every 2 seconds unless the `agent.report_interval` setting says otherwise. It can only report what the exporter last collected, and NVIDIA's dcgm-exporter collects on its own interval, which is commonly 30 seconds. Left like that, fifteen reports in a row carry the same draw and utilization.
+
+On a real site, set the exporter's interval to the report interval or less. It takes milliseconds, from `--collect-interval` or the `DCGM_EXPORTER_INTERVAL` environment variable; with the GPU operator that is an entry under `dcgmExporter.env`, such as `DCGM_EXPORTER_INTERVAL=1000`. Change the two together when `agent.report_interval` changes.
+
+With NVML on, the enforced limit does not depend on this: the agent reads it from the driver on every report.
 
 ## On a kind cluster
 
@@ -300,7 +316,7 @@ kubectl -n wattplane exec <agent pod> -c redfish-mock -- \
 
 | What happens | What the agent does |
 |---|---|
-| The inventory manager, the Kubernetes API or the DCGM exporter is not reachable at start | Tries to register again after 1 s, then 2 s, doubling up to 30 s |
+| The inventory manager, the Kubernetes API or the DCGM exporter is not reachable at start | Tries to register again after 1 s, then 2 s, doubling up to 30 s (`register_retry`, `register_retry_max`) |
 | A report does not go through, or the exporter or NVML cannot be read | Logs it once and tries again every interval. Logs again when reports resume. Once the limits it holds run out, it brings its GPUs down to the safe limit |
 | The site controller stops renewing limits | Brings its GPUs down to the safe limit, and sets the wanted limits again when the controller is back |
 | The BMC does not answer, or gives no power reading | Logs it once and tries again every poll interval. The base power stays at its last value, or at `static_watts` if there never was a reading |

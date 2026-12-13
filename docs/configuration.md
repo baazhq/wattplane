@@ -95,6 +95,8 @@ raise_cooldown: 2s
 | `kube_api` | the cluster the pod runs in | Address of the Kubernetes API | `-kube-api` | no |
 | `limit_mode` | `recommend` | `recommend` logs each wanted limit, `autonomous` sets it | `-limit-mode` | `agent.limit_mode` |
 | `rediscover_interval` | `30s` | How often to look for a change in the node and its GPUs | `-rediscover-interval` | `agent.rediscover_interval` |
+| `register_retry` | `1s` | Wait before the first retry of a registration that did not go through. It doubles each time | `-register-retry` | no |
+| `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |
 | `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
 | `simulate_power` | `false` | Simulate each GPU's draw and energy. Fake GPUs only | `-simulate-power` | no |
 | `dcgm.url` | found through Kubernetes | URL of the node's DCGM exporter metrics | `-dcgm-url` | no |
