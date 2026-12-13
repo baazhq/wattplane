@@ -245,7 +245,8 @@ func className(c inventoryv1.WorkloadClass) string {
 // one HTML file about one or more.
 func reportRuns(out io.Writer, args []string) error {
 	fs := flag.NewFlagSet("wattplane-ctl report", flag.ContinueOnError)
-	htmlFile := fs.String("html", "", "write one self-contained HTML file about every run named, instead of printing one run's numbers")
+	htmlFile := fs.String("html", "", "write one self-contained HTML file about every run named, instead of printing one run's numbers; - writes it to standard output")
+	nightLevel := fs.Bool("night-level", false, "print only the level the run's GPUs were held down to in its night, in watts: the lowest mean GPU limit between 20:00 and 05:00 at the site, rounded down to 10 W")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -253,6 +254,8 @@ func reportRuns(out io.Writer, args []string) error {
 	switch {
 	case len(dirs) == 0:
 		return errors.New("report needs the directory of an exported run")
+	case *nightLevel && (*htmlFile != "" || len(dirs) > 1):
+		return errors.New("report -night-level takes one run and no -html")
 	case *htmlFile == "" && len(dirs) > 1:
 		return errors.New("report prints one run; with -html FILE it takes more")
 	}
@@ -264,8 +267,19 @@ func reportRuns(out io.Writer, args []string) error {
 		}
 		runs[i] = run
 	}
-	if *htmlFile == "" {
+	switch {
+	case *nightLevel:
+		mw, err := report.NightLevelMW(runs[0], runs[0].Meta.Zone(), 20, 5)
+		if err != nil {
+			return err
+		}
+		_, err = fmt.Fprintln(out, mw/1000)
+		return err
+	case *htmlFile == "":
 		return report.WriteText(out, report.Summarize(runs[0]), runs[0].Meta.Zone())
+	case *htmlFile == "-":
+		// For a program with no way to copy a file out of where it runs.
+		return report.WriteHTML(out, runs)
 	}
 
 	f, err := os.Create(*htmlFile)

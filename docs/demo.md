@@ -149,6 +149,8 @@ state() { kubectl --context kind-wattplane get --raw /api/v1/namespaces/wattplan
 state; sleep 10; state
 ```
 
+That is a made-up day. The ConfigMap also has `demo-day.yaml`, the same site on a recorded day of sun, 7 September 2019 ([mock-and-query.md](mock-and-query.md#the-real-day)); put its name in the command above to replay that one.
+
 The run starts at 14:00 on a made-up day with a full battery. `site_time` moves 24 minutes every 10 seconds. Around 17:00 the sun no longer covers the busy GPUs and `charge_pct` starts to fall. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what is simulated, and `hack/demo/check-replay.sh` checks it.
 
 A replayed day has two clocks: real time, and the time of day at the site. The site controller reads the second from the inverter (SunSpec model 160 `Tms` of input 1) and stores it as `site_time` beside the real `read_at`, on the supply reading and on each inverter's. Its config names the site's time zone, `site.time_zone: Australia/Brisbane`, the clock of the replayed day:
@@ -174,7 +176,7 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
    FROM supply_readings ORDER BY id DESC LIMIT 5"
 ```
 
-As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 275 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic, and `hack/demo/check-pacing.sh` replays the night and checks it. Remove the time with `$CTL set controller.battery_until=`.
+As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 275 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:30 the charge is still above the reserve of 10%. [settings.md](settings.md#pacing-the-battery) has the arithmetic. `hack/demo/check-pacing.sh` checks the same on the recorded day, `demo-day.yaml`, whose time is 07:00: there the firm GPUs stay near 245 W through the night and the charge at 07:00 is about 11%. Remove the time with `$CTL set controller.battery_until=`.
 
 ### The same day at one fixed limit
 
@@ -205,7 +207,56 @@ Put the scenarios back with:
 kubectl --context kind-wattplane apply -f deploy/kind/wattplane.yaml
 ```
 
-## 10. Clean up
+## 10. The demo, in one command
+
+Everything from step 8 on, run for you on a recorded day of sun and put into one report:
+
+```sh
+make demo         # a little over 30 minutes; brings the cluster up first if it is not
+make demo-watch   # in a second terminal: one line per tick
+```
+
+`make demo` makes the eight GPUs busy with four firm and four flexible pods, sets every mock BMC to 250 W, and replays 7 September 2019 at a solar and battery site three times. Each run restarts the simulator, so each starts at 14:00 with a full battery, lasts 24 site hours, which is 10 minutes, and is exported under its name.
+
+| Run | Settings | What it shows |
+|---|---|---|
+| `following` | `controller.battery_until=07:00` | WattPlane follows the supply and paces the battery through the night |
+| `fixed-full` | `controller.hold_limit=350` | The same site with every GPU at full power, whatever the supply |
+| `fixed-safe` | `controller.hold_limit` at the night level of `following` | The same site at one fixed limit low enough to stay up |
+
+The night level is the lowest mean GPU limit between 20:00 and 05:00 at the site in the `following` run, rounded down to 10 W (`wattplane-ctl report -night-level`).
+
+At the end it removes both settings, puts the scenarios back, prints the three reports and writes:
+
+- `out/demo/report.html`: one page that opens with no network. A chart of the `following` run over the site's time of day, with the sun, the budget and the GPU power of each class, and the charge below it; the GPU power and the dark periods of the two other runs; and the numbers of all three.
+- `out/demo/following.txt`, `fixed-full.txt` and `fixed-safe.txt`: the reports as printed. [report.md](report.md) says how each number is worked out.
+
+It then checks the three reports against each other, and fails if one does not hold:
+
+- `following` has no dark time;
+- `fixed-full` has dark time above zero;
+- `fixed-safe` has no dark time, and delivered less GPU energy than `following`.
+
+`make demo-watch` prints the time at the site, the sun, the charge, the budget, what the firm and the flexible GPUs draw, and `DARK` while the site is dark:
+
+```
+site_time     pv_w   charge  budget_w   firm_w  flexible_w  dark
+07 17:34       456    90.5%  2366         1400         560
+07 17:48         0    88.7%  1900         1400         464
+07 18:03         0    86.9%  1900         1000         400
+```
+
+The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplane-demo`.
+
+### What the demo may claim
+
+- The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).
+- WattPlane keeps the site up through a night in which the same site at full power goes dark.
+- WattPlane delivers more GPU energy than a fixed limit low enough to stay up, because it uses the day's sun.
+- Do not claim more GPU energy than the full-power run. That run delivers about as much, because a dark site spends nothing.
+- Say nothing about work done. Fake GPUs do no work.
+
+## 11. Clean up
 
 ```sh
 $CTL set controller.margin= gpu.safe_limit=     # back to the defaults

@@ -2,8 +2,8 @@
 # that every fake GPU reaches Postgres. Then makes the GPUs busy with the
 # demo workloads and checks that each one's draw follows its limit, and
 # switches the mock inverter to replaying a day and checks its clock, its
-# battery and the controller's readings of it, and replays a night with the
-# battery paced until the morning, and once more with every GPU held at one
+# battery and the controller's readings of it, and replays a night of a
+# recorded day with the battery paced until the morning, and once more with every GPU held at one
 # limit until the site goes dark.
 name: kind
 
@@ -27,3 +27,19 @@ jobs:
       - run: hack/demo/check-replay.sh
       - run: hack/demo/check-pacing.sh
       - run: hack/demo/check-hold.sh
+
+  # make demo on a fresh cluster: the recorded day replayed three times, the
+  # three reports checked against each other, and the HTML report kept with
+  # the run. A little over 30 minutes after the cluster is up.
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: make demo
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-report
+          path: out/demo/
+          if-no-files-found: ignore

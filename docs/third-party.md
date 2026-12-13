@@ -8,6 +8,12 @@ wattplane is proprietary. It bundles or links the following third-party componen
 |---|---|---|
 | SunSpec model definitions, from [sunspec/models](https://github.com/sunspec/models) | `internal/driver/sunspec/models/`, embedded in the binaries, unchanged | Apache-2.0 |
 
+## Data
+
+Solar trace: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. One day, divided by the series' peak.
+
+The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock.
+
 ## Go modules linked into the binaries
 
 | Module | License |

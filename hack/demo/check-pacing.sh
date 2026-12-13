@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Replays a night of the sample day on the cluster made by hack/kind-up.sh,
-# with the battery paced to last until 07:30 (the setting
+# Replays a night of the real day on the cluster made by hack/kind-up.sh,
+# with the battery paced to last until 07:00 (the setting
 # controller.battery_until), and checks:
 #
 #   1. the site never goes dark;
@@ -8,7 +8,7 @@
 #      their lowest limit. The flexible GPUs give way first, so they do sit
 #      at 100 W for the hours when the paced budget cannot bring the firm
 #      ones to full power;
-#   3. the charge at 07:30 is above the reserve;
+#   3. the charge at 07:00 is above the reserve;
 #   4. the budget the controller worked out is stored with every reading of
 #      the night, and the night's decisions carry the reason battery_paced;
 #   5. wattplane-ctl exports the run with its GPU samples and node power,
@@ -20,8 +20,10 @@
 #      the firm GPUs are above the flexible ones, until the morning sun has
 #      all of them at 350 W again.
 #
-# The replay starts at 14:00 and 07:30 is 17.5 site hours on: a little over
-# 7 minutes at speed 144. Then it removes the setting and puts the
+# The day is testdata/traces/aemo-solar-2019-09-07.csv, a recorded one
+# (docs/third-party.md), and 07:00 is the quarter hour after its sun first
+# carries the fleet's floor. The replay starts at 14:00 and 07:00 is 17 site
+# hours on: a little over 7 minutes at speed 144. Then it removes the setting and puts the
 # scenarios back. Needs kubectl, the cluster up (make kind-up) and the demo
 # pods (hack/demo/check-workloads.sh), so that the GPUs draw their limits.
 set -euo pipefail
@@ -29,7 +31,9 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
-UNTIL="07:30"
+UNTIL="07:00"
+# The night is the hours before UNTIL, from 19:00, when the sun is gone.
+NIGHT="12 hours"
 # From the ConfigMaps: the replay's inverter and the site's time zone.
 RATED_AC_W=5000
 ZONE="Australia/Brisbane"
@@ -80,9 +84,9 @@ fail() {
   exit 1
 }
 
-echo "== The battery paced until ${UNTIL}: replay of the sample day from 14:00"
+echo "== The battery paced until ${UNTIL}: replay of the real day from 14:00"
 settings "controller.battery_until=${UNTIL}"
-sim_config replay.yaml
+sim_config demo-day.yaml
 # The readings are counted from the controller's first good one of the
 # replayed site.
 for _ in $(seq 1 30); do
@@ -93,14 +97,14 @@ for _ in $(seq 1 30); do
 done
 [[ -n "${since}" ]] || fail "the site controller has no good reading of the replayed site after a minute"
 
-# The night ends at the first 07:30 after the replay's start, on the site's
+# The night ends at the first ${UNTIL} after the replay's start, on the site's
 # clock.
 end=$("${PSQL[@]}" -Atc "SELECT (date_trunc('day', site_time AT TIME ZONE '${ZONE}') + interval '1 day' + time '${UNTIL}') AT TIME ZONE '${ZONE}'
   FROM supply_readings WHERE recorded_at >= '${since}' AND site_time IS NOT NULL ORDER BY id LIMIT 1")
 [[ -n "${end}" ]] || fail "the readings of the replayed site have no site_time"
-# And starts at 19:00 the evening before, when the sample day's sun is gone.
+# And starts at 19:00 the evening before.
 WINDOW="r.recorded_at >= '${since}' AND r.error IS NULL
-  AND r.site_time > '${end}'::timestamptz - interval '12 hours 30 minutes' AND r.site_time <= '${end}'"
+  AND r.site_time > '${end}'::timestamptz - interval '${NIGHT}' AND r.site_time <= '${end}'"
 
 # 1. Never dark, watched on the simulator while the night plays.
 echo "== Check: the site never goes dark, until ${end}"
@@ -158,7 +162,7 @@ read -r floor_mw low_load < <("${PSQL[@]}" -AtF' ' -c "SELECT
 [[ "${low_load}" -gt "${floor_mw}" ]] || fail "the load fell to ${low_load} mW in the night; the fleet's floor is ${floor_mw} mW"
 echo "check-pacing: OK: all night the firm GPUs at ${lowest_firm} W or more, the mean at ${lowest_mean} W or more; the load never below $((low_load / 1000)) W"
 
-# 3. The charge at 07:30.
+# 3. The charge at the end of the night.
 echo "== Check: the charge at ${UNTIL} is above the reserve"
 read -r charge reserve < <("${PSQL[@]}" -AtF' ' -c "SELECT round(r.min_soc_pct::numeric, 2), round(r.max_reserve_pct::numeric, 2)
   FROM supply_readings r WHERE ${WINDOW} ORDER BY r.id DESC LIMIT 1")
@@ -194,7 +198,7 @@ grep -Eq '^dark time, site hours +0\.00$' <<<"${numbers}" || fail "the report sh
 grep -Eq '^readings over budget +0 ' <<<"${numbers}" || fail "the report shows readings where base power plus the limits passed the budget"
 grep -Eq '^  firm +[0-9]' <<<"${numbers}" && grep -Eq '^  flexible +[0-9]' <<<"${numbers}" \
   || fail "the report does not give the GPU energy of each class"
-grep -Eq '^site hours covered +1[7-9]\.' <<<"${numbers}" || fail "the report does not cover the 17.5 site hours of the run"
+grep -Eq '^site hours covered +1[7-9]\.' <<<"${numbers}" || fail "the report does not cover the 17 site hours of the run"
 "${CTL[@]}" report -html /tmp/wattplane-export/report.html /tmp/wattplane-export/paced-night \
   || fail "wattplane-ctl report -html failed"
 echo "check-pacing: OK: ${samples} GPU samples and ${power} node power readings exported; the report shows no dark time and no reading over its budget"
@@ -211,10 +215,10 @@ echo "== Check: firm GPUs are lowered last and raised first"
   FROM (${BY_READING}) b WHERE b.site_time <= '${end}' ORDER BY date_trunc('hour', b.site_time), b.id"
 read -r evening passed below < <("${PSQL[@]}" -AtF' ' -c "SELECT
     count(*) FILTER (WHERE b.firm_low = ${FULL_W} * 1000 AND b.flex_high < ${FULL_W} * 1000
-      AND b.site_time <= '${end}'::timestamptz - interval '12 hours 30 minutes'),
+      AND b.site_time <= '${end}'::timestamptz - interval '${NIGHT}'),
     count(*) FILTER (WHERE b.firm_low < ${FULL_W} * 1000 AND b.flex_high > ${FLOOR_W} * 1000),
     count(*) FILTER (WHERE b.firm_low <= b.flex_high AND b.flex_high < ${FULL_W} * 1000
-      AND b.site_time > '${end}'::timestamptz - interval '12 hours 30 minutes' AND b.site_time <= '${end}')
+      AND b.site_time > '${end}'::timestamptz - interval '${NIGHT}' AND b.site_time <= '${end}')
   FROM (${BY_READING}) b WHERE NOT b.stale")
 [[ "${evening:-0}" -ge 1 ]] || fail "no reading before the night has the firm GPUs at ${FULL_W} W and the flexible ones below"
 [[ "${passed}" == 0 ]] || fail "at ${passed} readings a firm GPU was below ${FULL_W} W while a flexible one was above ${FLOOR_W} W"

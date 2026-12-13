@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down demo demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -46,6 +46,17 @@ kind-up:
 
 kind-down:
 	hack/kind-up.sh down
+
+# The demo: one recorded day of sun, replayed three times on the kind
+# cluster, and a report that compares the runs in out/demo/report.html. A
+# little over 30 minutes. Brings the cluster up if it is not. See
+# docs/demo.md.
+demo:
+	hack/demo/demo.sh
+
+# One line per tick of the site controller, for a second terminal.
+demo-watch:
+	hack/demo/watch.sh
 
 clean:
 	rm -rf bin

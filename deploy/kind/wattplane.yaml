@@ -174,6 +174,36 @@ data:
           max_discharge_w: 5000
           start_soc_pct: 100
           restart_margin_pct: 5
+  # The same site replaying a recorded day of sun, 7 September 2019, for the
+  # demo. With it, set controller.battery_until=07:00: the quarter hour after
+  # this day's sun first carries the fleet's floor of 1,300 W.
+  demo-day.yaml: |
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    replay:
+      # A recorded day, a file in the image: see docs/third-party.md.
+      trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Invented numbers, sized for this cluster's eight GPUs.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
 ---
 apiVersion: apps/v1
 kind: Deployment

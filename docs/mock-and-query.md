@@ -66,6 +66,29 @@ On the kind cluster the replay's config is the file `replay.yaml` of the ConfigM
 
 The scenarios do not implement `Tms`, so with them the site controller stores no `site_time`.
 
+### The real day
+
+`testdata/traces/aemo-solar-2019-09-07.csv` is one day of a real solar plant, 7 September 2019: AEMO's 4-second solar generation, from the "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. The plant is not named. Each reading is divided by the 99.9th percentile of the whole series, 116.2 MW; a negative value is 0 and a value above the peak is 1. On the kind cluster its replay config is `demo-day.yaml` of the ConfigMap `wattplane-sim`. The simulator multiplies each fraction by the site's `pv_peak_w`, 10,000 W there, so a row of 0.50 is 5,000 W of sun.
+
+`hack/demo/solartrace` makes the file. It uses the Go standard library only, downloads the dataset (0.8 MB) unless `-zip` names a copy, and checks its MD5.
+
+```sh
+go run ./hack/demo/solartrace list                       # one line per day, and the day picked
+go run ./hack/demo/solartrace convert -date 2019-09-07   # writes the trace, prints battery_until
+```
+
+`list` prints for each day its energy as hours at full output, its number of dips, whether it has a flat zero stretch in daylight, and the first time its output passes 13% of the peak, which is the kind fleet's floor of 1,300 W on a 10 kW array. A dip is a fall of at least 30% of the peak within 5 minutes that is back to within 10% of the peak of where it fell from, within 30 minutes of its lowest point. A flat zero stretch is 10 minutes or more at zero between the day's first and last output.
+
+The day is picked by rule, not by eye: of the days of September 2019 with no flat zero stretch in daylight, the one with the most energy among those with at least two dips. That is 7 September: 7.75 hours at full output and 3 dips. Its output first passes 13% at 06:53:12, so the demo sets `controller.battery_until=07:00`, the next quarter hour.
+
+The array needs no resizing for this day. Replayed from 14:00 with a full battery and the battery paced until 07:00, the site is back at a full battery by 13:00 the next day, so a run ends as it started and `pv_peak_w` stays at 10,000 W.
+
+**The day's clock is placed by the sun, not read from the file.** The dataset is one run of 7,397,222 readings with one start time, 1 August 2019 00:00:03, and a header that says no reading is missing. Counted at 4 seconds a reading, the first day fits the clock: the sun is up from about 07:00 to 17:30, taken as UTC+10. On the second day the output stops at 10:55, and from then on the sun would rise near 19:30 and set near 06:00: about 11.5 hours of readings are not in the file. More holes follow from mid November 2019.
+
+So `solartrace` cuts the series into days at its nights, and places each day's clock so that the middle of its output falls on the plant's solar noon. Solar noon by the clock is measured on the first day, which is on the clock as recorded, and moved to each later date by the equation of time. The middle of a day's output is the median over the days around it, so a cloudy morning does not move it. That is good to about ten minutes. `list` shows for every day whether its clock is as recorded or placed.
+
+Only that one hole lies before September 2019. Later months come after more holes, some of which may hide whole days, so their dates may be off by a day or two; `list` prints them, and the pick leaves them out.
+
 ## wattplane-query
 
 Scans a device and prints every implemented point. It only reads.

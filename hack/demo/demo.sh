@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# The demo, in one command: make demo.
+#
+# Brings the kind cluster up if it is not (hack/kind-up.sh), makes the eight
+# fake GPUs busy with four firm and four flexible pods, sets every mock BMC
+# to 250 W, and then replays one recorded day of sun three times, 24 site
+# hours each, 10 minutes of real time:
+#
+#   following    the battery paced until the morning (controller.battery_until)
+#   fixed-full   every GPU held at 350 W (controller.hold_limit)
+#   fixed-safe   every GPU held at the level the first run fell to in its
+#                night: the lowest mean GPU limit between 20:00 and 05:00,
+#                rounded down to 10 W
+#
+# Each run restarts the simulator, so each starts at 14:00 with a full
+# battery, and is exported under its name. At the end both settings are
+# removed, out/demo/report.html is written from the three exports, and the
+# three reports are printed and checked:
+#
+#   following    no dark time
+#   fixed-full   dark time above zero
+#   fixed-safe   no dark time, and less GPU energy than following
+#
+# It takes a little over 30 minutes on a cluster that is up. Watch it from a
+# second terminal with make demo-watch. Needs docker, kind, kubectl and helm.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
+OUT="${WATTPLANE_DEMO_OUT:-out/demo}"
+# The replay config of the recorded day, a file of the ConfigMap
+# wattplane-sim, and the quarter hour after that day's sun first carries
+# the fleet's floor (hack/demo/solartrace printed it).
+DAY=demo-day.yaml
+UNTIL="07:00"
+# The GPUs' highest limit, and what every server draws without its GPUs.
+FULL_W=350
+NODE_BASE_W=250
+WANT_GPUS=8
+# Where the exports are written: in the inventory manager's pod, which has
+# wattplane-ctl. The image has no shell to copy them out with.
+EXPORTS=/tmp/wattplane-demo
+ZONE="Australia/Brisbane"
+BMC_POWER_URL=http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
+KCTL=(kubectl --context "kind-${CLUSTER}")
+PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
+CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
+
+sim_config() {
+  "${KCTL[@]}" -n wattplane patch deployment wattplane-sim --type=json -p \
+    "[{\"op\": \"replace\", \"path\": \"/spec/template/spec/containers/0/args\", \"value\": [\"-config=/etc/wattplane/config/$1\"]}]" >/dev/null
+}
+state() {
+  "${KCTL[@]}" get --raw /api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy/state
+}
+# restore leaves the cluster as make kind-up left it.
+restore() {
+  "${CTL[@]}" set controller.battery_until= controller.hold_limit= >/dev/null || true
+  sim_config sim.yaml || true
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m >/dev/null || true
+  "${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- \
+    /usr/local/bin/wattplane-ctl scenario midday_surplus >/dev/null || true
+}
+fail() {
+  echo "demo: FAILED: $1" >&2
+  state >&2 || true
+  "${KCTL[@]}" -n wattplane logs deployment/wattplane-sim --tail 20 >&2 || true
+  "${KCTL[@]}" -n wattplane logs deployment/wattplane-controller --tail 20 >&2 || true
+  restore
+  exit 1
+}
+# wait_for WHAT SQL waits up to two minutes for SQL to give "t".
+wait_for() {
+  local got=""
+  for _ in $(seq 1 60); do
+    got=$("${PSQL[@]}" -Atc "$2" 2>/dev/null || true)
+    [[ "${got}" == t ]] && return 0
+    sleep 2
+  done
+  fail "$1"
+}
+
+# run LABEL SETTING... replays the day once with the settings given, and
+# exports it under LABEL.
+run() {
+  local label="$1" restarted since end done_ exported
+  shift
+  echo
+  echo "== Run ${label}: $*"
+  "${CTL[@]}" set "$@" >/dev/null
+  # Two ticks, so that the controller has read the settings before the
+  # day starts.
+  sleep 5
+
+  restarted=$("${PSQL[@]}" -Atc "SELECT now()")
+  sim_config "${DAY}"
+  # A simulator already on this config is not restarted by the patch.
+  "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-sim >/dev/null
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m >/dev/null
+
+  # The run is counted from the controller's first good reading of the new
+  # day: one taken after the restart, in the first hour from 14:00, where
+  # the site's clock went back. The simulator of the run before keeps
+  # answering until the new one is ready, and its clock is a day or more on,
+  # so a reading of it is never taken for the start.
+  since=""
+  for _ in $(seq 1 60); do
+    since=$("${PSQL[@]}" -Atc "SELECT recorded_at FROM (
+        SELECT id, recorded_at, site_time, lag(site_time) OVER (ORDER BY id) AS before
+        FROM supply_readings WHERE error IS NULL AND site_time IS NOT NULL) r
+      WHERE recorded_at > '${restarted}'
+        AND (site_time AT TIME ZONE '${ZONE}')::time BETWEEN '14:00' AND '15:00'
+        AND (before IS NULL OR site_time < before)
+      ORDER BY id LIMIT 1")
+    [[ -n "${since}" ]] && break
+    sleep 2
+  done
+  [[ -n "${since}" ]] || fail "${label}: the site controller has no good reading of the restarted day after two minutes"
+  end=$("${PSQL[@]}" -Atc "SELECT site_time + interval '24 hours' FROM supply_readings
+    WHERE recorded_at >= '${since}' AND error IS NULL AND site_time IS NOT NULL ORDER BY id LIMIT 1")
+  echo "demo: ${label}: started; waiting for 24 site hours, until $("${PSQL[@]}" -Atc "SELECT to_char('${end}'::timestamptz AT TIME ZONE '${ZONE}', 'HH24:MI \"on\" YYYY-MM-DD')") at the site, 10 minutes from now"
+
+  done_=""
+  for i in $(seq 1 150); do
+    done_=$("${PSQL[@]}" -Atc "SELECT max(site_time) >= '${end}' FROM supply_readings
+      WHERE recorded_at >= '${since}' AND error IS NULL" 2>/dev/null || true)
+    [[ "${done_}" == t ]] && break
+    # A line every site hour and a half or so.
+    if ((i % 8 == 0)); then
+      "${PSQL[@]}" -Atc "SELECT 'demo: ${label}: ' || to_char(r.site_time AT TIME ZONE '${ZONE}', 'HH24:MI') || ' at the site, sun '
+          || r.pv_mw / 1000 || ' W, charge ' || round(r.min_soc_pct::numeric, 1) || '%, load ' || r.load_mw / 1000 || ' W'
+          || CASE WHEN r.load_mw = 0 AND i.battery_state = 2 THEN ', DARK' ELSE '' END
+        FROM supply_readings r LEFT JOIN inverter_readings i ON i.supply_reading_id = r.id
+        WHERE r.error IS NULL ORDER BY r.id DESC LIMIT 1" 2>/dev/null || true
+    fi
+    sleep 5
+  done
+  [[ "${done_}" == t ]] || fail "${label}: the replay did not cover 24 site hours in 12 minutes"
+
+  exported=$("${CTL[@]}" export -from "$(utc "${since}")" -label "${label}" \
+    -sim-url http://wattplane-sim.wattplane:8020 -out "${EXPORTS}/${label}") || fail "${label}: wattplane-ctl export failed"
+  echo "demo: ${exported}"
+}
+# utc TIMESTAMP writes a Postgres timestamp as RFC 3339 in UTC.
+utc() {
+  "${PSQL[@]}" -Atc "SELECT to_char('$1'::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')"
+}
+# number LABEL LINE prints the first number on the report line that starts
+# with LINE.
+number() {
+  sed -n "s/^$2  *\([0-9][0-9.]*\).*/\1/p" "${OUT}/$1.txt" | head -1
+}
+
+echo "== The cluster"
+if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
+  || ! "${KCTL[@]}" -n wattplane get deployment wattplane-sim >/dev/null 2>&1; then
+  hack/kind-up.sh
+fi
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
+"${KCTL[@]}" -n wattplane get configmap wattplane-sim -o "jsonpath={.data.demo-day\.yaml}" | grep -q trace \
+  || fail "the cluster is from before the demo: its simulator has no ${DAY}. Run make kind-up again"
+
+echo "== The workloads: four firm pods and four flexible ones, one GPU each"
+"${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
+"${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
+  || fail "the demo pods are not all running"
+
+echo "== Every server's BMC reports ${NODE_BASE_W} W"
+for pod in $("${KCTL[@]}" -n wattplane get pods -l app=wattplane-node-agent -o name); do
+  "${KCTL[@]}" -n wattplane exec "${pod}" -c redfish-mock -- \
+    curl -fsS -o /dev/null -X PATCH -H 'Content-Type: application/json' \
+    -d "{\"PowerWatts\": {\"Reading\": ${NODE_BASE_W}}}" "${BMC_POWER_URL}" \
+    || fail "could not set the mock BMC of ${pod}"
+done
+wait_for "the nodes' base power is not ${NODE_BASE_W} W" \
+  "SELECT count(*) = 2 AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
+wait_for "the GPUs are not all busy, four firm and four flexible" \
+  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = 4
+     AND count(*) FILTER (WHERE workload_class = 2) = 4 AND bool_and(utilization_pct = 100)
+   FROM gpus WHERE removed_at IS NULL AND sampled_at > now() - interval '10 seconds'"
+"${PSQL[@]}" -c "SELECT n.name AS node, n.base_power_mw / 1000 AS base_w, g.gpu_index, g.pod_name,
+    CASE g.workload_class WHEN 1 THEN 'firm' WHEN 2 THEN 'flexible' END AS class
+  FROM gpus g JOIN nodes n ON n.id = g.node_id WHERE g.removed_at IS NULL ORDER BY 1, 3"
+
+mkdir -p "${OUT}"
+
+run following "controller.battery_until=${UNTIL}" controller.hold_limit=
+run fixed-full controller.battery_until= "controller.hold_limit=${FULL_W}"
+level=$("${CTL[@]}" report -night-level "${EXPORTS}/following") || fail "no night level from the run following"
+echo "demo: in its night the run following fell to a mean of ${level} W for each GPU"
+run fixed-safe controller.battery_until= "controller.hold_limit=${level}"
+
+echo
+echo "== The settings are removed and the scenarios are back"
+restore
+
+echo "== The report"
+"${CTL[@]}" report -html - "${EXPORTS}/following" "${EXPORTS}/fixed-full" "${EXPORTS}/fixed-safe" >"${OUT}/report.html" \
+  || fail "wattplane-ctl report -html failed"
+grep -q '</html>' "${OUT}/report.html" || fail "${OUT}/report.html is not a whole page"
+for label in following fixed-full fixed-safe; do
+  "${CTL[@]}" report "${EXPORTS}/${label}" >"${OUT}/${label}.txt" || fail "wattplane-ctl report ${label} failed"
+  echo
+  cat "${OUT}/${label}.txt"
+done
+echo
+
+verdict=0
+check() {
+  if [[ "$("${PSQL[@]}" -Atc "SELECT $2")" == t ]]; then
+    echo "demo: OK: $1"
+  else
+    echo "demo: NOT AS EXPECTED: $1" >&2
+    verdict=1
+  fi
+}
+dark_following=$(number following "dark time, site hours")
+dark_full=$(number fixed-full "dark time, site hours")
+dark_safe=$(number fixed-safe "dark time, site hours")
+kwh_following=$(number following "GPU energy delivered, kWh")
+kwh_full=$(number fixed-full "GPU energy delivered, kWh")
+kwh_safe=$(number fixed-safe "GPU energy delivered, kWh")
+check "following: no dark time (${dark_following} site hours)" "${dark_following:-1} = 0"
+check "fixed-full, every GPU at ${FULL_W} W: dark for ${dark_full} site hours" "${dark_full:-0} > 0"
+check "fixed-safe, every GPU at ${level} W: no dark time (${dark_safe} site hours)" "${dark_safe:-1} = 0"
+check "fixed-safe delivered less GPU energy than following: ${kwh_safe} kWh against ${kwh_following} kWh" \
+  "${kwh_safe:-0} < ${kwh_following:-0}"
+echo "demo: GPU energy delivered: following ${kwh_following} kWh, fixed-full ${kwh_full} kWh, fixed-safe ${kwh_safe} kWh"
+echo "demo: the report is ${OUT}/report.html; the exports are in the inventory manager's pod under ${EXPORTS}"
+exit "${verdict}"
