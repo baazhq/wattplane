@@ -1544,12 +1544,16 @@ type SupplyReading struct {
 	// if it was not worked out.
 	BudgetMw *int64 `protobuf:"varint,16,opt,name=budget_mw,json=budgetMw,proto3,oneof" json:"budget_mw,omitempty"`
 	// How the budget was set, as a short stable word: "supply",
-	// "battery_paced" or "held". Empty if it was not said.
+	// "battery_paced", "night_saving" or "held". Empty if it was not said.
 	BudgetRule string `protobuf:"bytes,17,opt,name=budget_rule,json=budgetRule,proto3" json:"budget_rule,omitempty"`
 	// When the inventory manager stored the reading, by its own clock: the
 	// clock the history of GPU samples and node power is stamped with too.
 	// Set by the inventory manager; ignored in RecordSupplyReading.
-	RecordedAt    *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	RecordedAt *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=recorded_at,json=recordedAt,proto3" json:"recorded_at,omitempty"`
+	// The energy the batteries should hold for the night the plan was
+	// looking at, in watt-hours. Unset unless a time to be ready for the
+	// night by is stored (controller.ready_by) and the battery is paced.
+	NightNeedWh   *float64 `protobuf:"fixed64,19,opt,name=night_need_wh,json=nightNeedWh,proto3,oneof" json:"night_need_wh,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1708,6 +1712,13 @@ func (x *SupplyReading) GetRecordedAt() *timestamppb.Timestamp {
 		return x.RecordedAt
 	}
 	return nil
+}
+
+func (x *SupplyReading) GetNightNeedWh() float64 {
+	if x != nil && x.NightNeedWh != nil {
+		return *x.NightNeedWh
+	}
+	return 0
 }
 
 // Decision is one change of one GPU's power limit.
@@ -2241,8 +2252,15 @@ type ControllerSettings struct {
 	// batteries when it paces them. Unset means none is stored: the
 	// controller keeps the value it was started with.
 	ReserveMarginPct *float64 `protobuf:"fixed64,10,opt,name=reserve_margin_pct,json=reserveMarginPct,proto3,oneof" json:"reserve_margin_pct,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// The time of day, on the site's clock and written as "HH:MM", by which
+	// the batteries should hold the energy for the coming night. Empty
+	// means none is stored: the controller has no rule for the day.
+	ReadyBy string `protobuf:"bytes,11,opt,name=ready_by,json=readyBy,proto3" json:"ready_by,omitempty"`
+	// Extra energy counted for the night, in percent. Unset means none is
+	// stored: the controller keeps the value it was started with.
+	NightAllowancePct *float64 `protobuf:"fixed64,12,opt,name=night_allowance_pct,json=nightAllowancePct,proto3,oneof" json:"night_allowance_pct,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2341,6 +2359,20 @@ func (x *ControllerSettings) GetHoldLimitMw() int64 {
 func (x *ControllerSettings) GetReserveMarginPct() float64 {
 	if x != nil && x.ReserveMarginPct != nil {
 		return *x.ReserveMarginPct
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetReadyBy() string {
+	if x != nil {
+		return x.ReadyBy
+	}
+	return ""
+}
+
+func (x *ControllerSettings) GetNightAllowancePct() float64 {
+	if x != nil && x.NightAllowancePct != nil {
+		return *x.NightAllowancePct
 	}
 	return 0
 }
@@ -2464,7 +2496,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"capacityWh\x12\"\n" +
 	"\rmax_charge_mw\x18\v \x01(\x03R\vmaxChargeMw\x12(\n" +
 	"\x10max_discharge_mw\x18\f \x01(\x03R\x0emaxDischargeMw\x127\n" +
-	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xf5\x05\n" +
+	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xb0\x06\n" +
 	"\rSupplyReading\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x123\n" +
 	"\aread_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12\x14\n" +
@@ -2487,12 +2519,14 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\vbudget_rule\x18\x11 \x01(\tR\n" +
 	"budgetRule\x12;\n" +
 	"\vrecorded_at\x18\x12 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"recordedAtB\f\n" +
+	"recordedAt\x12'\n" +
+	"\rnight_need_wh\x18\x13 \x01(\x01H\x03R\vnightNeedWh\x88\x01\x01B\f\n" +
 	"\n" +
 	"_usable_whB\x13\n" +
 	"\x11_battery_share_mwB\f\n" +
 	"\n" +
-	"_budget_mw\"\xbf\x03\n" +
+	"_budget_mwB\x10\n" +
+	"\x0e_night_need_wh\"\xbf\x03\n" +
 	"\bDecision\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x129\n" +
 	"\n" +
@@ -2546,7 +2580,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xdb\x04\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xc3\x05\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -2559,12 +2593,15 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\rbattery_until\x18\b \x01(\tR\fbatteryUntil\x12'\n" +
 	"\rhold_limit_mw\x18\t \x01(\x03H\x02R\vholdLimitMw\x88\x01\x01\x121\n" +
 	"\x12reserve_margin_pct\x18\n" +
-	" \x01(\x01H\x03R\x10reserveMarginPct\x88\x01\x01B\f\n" +
+	" \x01(\x01H\x03R\x10reserveMarginPct\x88\x01\x01\x12\x19\n" +
+	"\bready_by\x18\v \x01(\tR\areadyBy\x123\n" +
+	"\x13night_allowance_pct\x18\f \x01(\x01H\x04R\x11nightAllowancePct\x88\x01\x01B\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +
 	"\x0e_hold_limit_mwB\x15\n" +
-	"\x13_reserve_margin_pct*V\n" +
+	"\x13_reserve_margin_pctB\x16\n" +
+	"\x14_night_allowance_pct*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +

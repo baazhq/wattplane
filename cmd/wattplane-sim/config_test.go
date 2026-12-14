@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,6 +74,7 @@ replay:
   speed: 144
   start: "14:00"
   loop: true
+  day_scale_pct: [100, 54, 45, 100]
   inventory: wattplane-inventory-manager.wattplane:9090
   site:
     rated_ac_w: 5000
@@ -100,6 +102,9 @@ replay:
 		r.Inventory != "wattplane-inventory-manager.wattplane:9090" {
 		t.Errorf("replay = %+v", r)
 	}
+	if !slices.Equal(r.DayScalePct, []float64{100, 54, 45, 100}) {
+		t.Errorf("day_scale_pct = %v", r.DayScalePct)
+	}
 	want := mock.Site{RatedACW: 5000, PVPeakW: 10000, InverterEfficiencyPct: 95, OwnUseW: 60, Battery: mock.Battery{
 		CapacityWh: 32000, ReservePct: 10, MaxChargeW: 6000, MaxDischargeW: 5000, StartSoCPct: 100, RestartMarginPct: 5,
 		RoundTripEfficiencyPct: 96,
@@ -120,6 +125,7 @@ replay:
 		"bad start":      {`start: "14:00"`, `start: "2pm"`, "replay.start"},
 		"no capacity":    {"capacity_wh: 32000", "capacity_wh: 0", "replay.site.battery.capacity_wh"},
 		"unknown key":    {"loop: true", "repeat: true", "repeat"},
+		"day scale over": {"day_scale_pct: [100, 54, 45, 100]", "day_scale_pct: [100, 154]", "replay.day_scale_pct"},
 	} {
 		_, err := loadConfig([]string{"-config", writeFile(t, strings.Replace(block, tt.old, tt.new, 1))})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -180,6 +186,16 @@ replay:
 	cfg, err = loadConfig([]string{"-config", path, "-best-hold", "-gpus", "8", "-min-w", "100", "-max-w", "350", "-margin-pct", "10"})
 	if err != nil || cfg.BestHoldMarginPct != 10 {
 		t.Errorf("-margin-pct 10: margin %v, %v", cfg.BestHoldMarginPct, err)
+	}
+	if cfg.BestHoldDays != 1 {
+		t.Errorf("days with no -days = %d, want 1", cfg.BestHoldDays)
+	}
+	cfg, err = loadConfig([]string{"-config", path, "-best-hold", "-gpus", "8", "-min-w", "100", "-max-w", "350", "-days", "3"})
+	if err != nil || cfg.BestHoldDays != 3 {
+		t.Errorf("-days 3: days %d, %v", cfg.BestHoldDays, err)
+	}
+	if _, err := loadConfig([]string{"-config", path, "-best-hold", "-gpus", "8", "-days", "0"}); err == nil {
+		t.Error("-days 0: no error")
 	}
 	if cfg, err := loadConfig([]string{"-config", path}); err != nil || cfg.BestHold != nil {
 		t.Errorf("without -best-hold: %+v, %v; want no fleet", cfg.BestHold, err)

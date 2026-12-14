@@ -383,11 +383,12 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 			err := tx.QueryRow(ctx, `
 				INSERT INTO supply_readings (read_at, recorded_at, available_now_mw, pv_mw,
 					battery_mw, load_mw, rated_ac_mw, max_discharge_mw, min_soc_pct, max_reserve_pct,
-					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, '')) RETURNING id`,
+					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule, night_need_wh)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, ''), $16) RETURNING id`,
 				readAt, now, r.GetAvailableNowMw(), r.GetPvMw(), r.GetBatteryMw(), r.GetLoadMw(),
 				r.GetRatedAcMw(), r.GetMaxDischargeMw(), r.GetMinSocPct(), r.GetMaxReservePct(),
 				timeOrNull(r.GetSiteTime()), r.UsableWh, r.BatteryShareMw, r.BudgetMw, r.GetBudgetRule(),
+				r.NightNeedWh,
 			).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert supply reading: %w", err)

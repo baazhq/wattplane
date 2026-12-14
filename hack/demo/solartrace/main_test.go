@@ -55,7 +55,7 @@ func TestMeasureADay(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			d := day{fractions: flatDay(0.8), fullAt: -1}
+			d := day{fractions: flatDay(0.8), fullAt: -1, fullUntil: -1}
 			tt.change(d.fractions)
 			d.measure()
 			if d.dips != tt.dips || d.flatZero != tt.flatZero {
@@ -68,6 +68,35 @@ func TestMeasureADay(t *testing.T) {
 				t.Errorf("passes 33%% of the peak at %s, want 06:00:00", got)
 			}
 		})
+	}
+}
+
+func TestReadyByIsTwoHoursBeforeTheSunStopsCarryingTheFleet(t *testing.T) {
+	for clock, want := range map[string]string{"16:44:20": "14:30", "16:45:00": "14:45", "17:00:04": "15:00", "16:59:56": "14:45", "02:00:00": "00:00"} {
+		at, err := time.Parse("15:04:05", clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		step := (at.Hour()*3600 + at.Minute()*60 + at.Second()) / _stepSeconds
+		if got, ok := readyBy(step); !ok || got != want {
+			t.Errorf("last at full draw at %s: ready_by %s, %v; want %s", clock, got, ok, want)
+		}
+	}
+	if got, ok := readyBy(1799); ok {
+		t.Errorf("last at full draw before 02:00: ready_by %s, want none", got)
+	}
+
+	// The last step at or above 33% of the peak, not the first step below.
+	d := day{fractions: flatDay(0.8), fullAt: -1, fullUntil: -1}
+	d.measure()
+	last := -1
+	for i, v := range d.fractions {
+		if v >= _fullShare {
+			last = i
+		}
+	}
+	if d.fullUntil != last || last < 0 {
+		t.Errorf("fullUntil = %d, want %d", d.fullUntil, last)
 	}
 }
 

@@ -39,7 +39,7 @@ func checkPercent(field string, v float64) error {
 }
 
 // _budgetRules is the words a supply reading's budget_rule takes.
-var _budgetRules = []string{"supply", "battery_paced", "held"}
+var _budgetRules = []string{"supply", "battery_paced", "night_saving", "held"}
 
 // checkClass rejects a workload class this version does not know.
 func checkClass(field string, c inventoryv1.WorkloadClass) error {
@@ -167,6 +167,8 @@ func validateSupplyReading(r *inventoryv1.SupplyReading) error {
 	switch {
 	case math.IsNaN(r.GetUsableWh()) || math.IsInf(r.GetUsableWh(), 0) || r.GetUsableWh() < 0:
 		return invalid("reading.usable_wh: must be a number, and not negative")
+	case math.IsNaN(r.GetNightNeedWh()) || math.IsInf(r.GetNightNeedWh(), 0) || r.GetNightNeedWh() < 0:
+		return invalid("reading.night_need_wh: must be a number, and not negative")
 	case r.GetBatteryShareMw() < 0:
 		return invalid("reading.battery_share_mw: must not be negative")
 	case r.GetBudgetMw() < 0:

@@ -57,8 +57,10 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"controller.inverter_timeout":    "3s",
 		"controller.margin":              "0",
 		"controller.min_raise":           "5",
+		"controller.night_allowance":     "0",
 		"controller.poll_interval":       "2s",
 		"controller.raise_cooldown":      "2s",
+		"controller.ready_by":            "",
 		"controller.reserve_margin":      "0",
 		"controller.supply_stale_after":  "15s",
 		"gpu.safe_limit":                 "0",
@@ -84,10 +86,10 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 			t.Errorf("%s: no description or kind", s.GetKey())
 		}
 		// The inventory manager applies its own three and the safe limit,
-		// and battery_until and hold_limit have no flag; agents and the controller keep
+		// and battery_until, ready_by and hold_limit have no flag; agents and the controller keep
 		// their flags for the rest.
 		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit" ||
-			s.GetKey() == "controller.battery_until" || s.GetKey() == "controller.hold_limit"
+			s.GetKey() == "controller.battery_until" || s.GetKey() == "controller.hold_limit" || s.GetKey() == "controller.ready_by"
 		if s.GetDefaultFromFlag() == own {
 			t.Errorf("%s: default_from_flag = %v", s.GetKey(), s.GetDefaultFromFlag())
 		}
@@ -396,5 +398,90 @@ func TestReserveMarginIsPointsOfChargeTheControllerIsSent(t *testing.T) {
 	h.update(t, "controller.reserve_margin", "")
 	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got != nil {
 		t.Errorf("reserve_margin_pct after it was removed: %v", *got)
+	}
+}
+
+func TestReadyByMustBeAnHourAfterBatteryUntilOnTheClock(t *testing.T) {
+	h := newHarness(t)
+	set := func(pairs ...string) error {
+		req := &inventoryv1.UpdateSettingsRequest{}
+		for i := 0; i < len(pairs); i += 2 {
+			req.Changes = append(req.Changes, &inventoryv1.SettingChange{Key: pairs[i], Value: pairs[i+1]})
+		}
+		_, err := h.sets.UpdateSettings(context.Background(), req)
+		return err
+	}
+	sent := func() (until, ready string) {
+		s := h.snapshot(t).GetSettings()
+		return s.GetBatteryUntil(), s.GetReadyBy()
+	}
+
+	// Without battery_until it does nothing, so any time of day is taken.
+	if err := set("controller.ready_by", "3:00"); err != nil {
+		t.Fatalf("ready_by alone: %v", err)
+	}
+	if _, ready := sent(); ready != "03:00" {
+		t.Errorf("ready_by sent to the controller: %q, want 03:00", ready)
+	}
+	// With it, ready_by must be at least an hour later on the clock.
+	if err := set("controller.battery_until", "07:30"); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("battery_until 07:30 with ready_by 03:00: %v, want InvalidArgument", err)
+	}
+	if err := set("controller.battery_until", "07:30", "controller.ready_by", "14:30"); err != nil {
+		t.Fatalf("both, seven hours apart: %v", err)
+	}
+	for _, bad := range []string{"07:30", "08:29", "07:00", "00:00", "25:00", "noon"} {
+		if err := set("controller.ready_by", bad); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("ready_by=%q with battery_until 07:30: %v, want InvalidArgument", bad, err)
+		}
+	}
+	// A battery_until moved to within the hour is turned down too.
+	if err := set("controller.battery_until", "13:45"); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("battery_until 13:45 with ready_by 14:30: %v, want InvalidArgument", err)
+	}
+	if until, ready := sent(); until != "07:30" || ready != "14:30" {
+		t.Errorf("after bad values: battery_until %q, ready_by %q; want 07:30 and 14:30", until, ready)
+	}
+	// Exactly an hour is enough.
+	if err := set("controller.ready_by", "08:30"); err != nil {
+		t.Errorf("ready_by an hour after battery_until: %v", err)
+	}
+
+	// battery_until can be removed and ready_by left: it does nothing then.
+	if err := set("controller.battery_until", ""); err != nil {
+		t.Fatalf("remove battery_until: %v", err)
+	}
+	if err := set("controller.ready_by", ""); err != nil {
+		t.Fatalf("remove ready_by: %v", err)
+	}
+	if until, ready := sent(); until != "" || ready != "" {
+		t.Errorf("after both were removed: battery_until %q, ready_by %q", until, ready)
+	}
+}
+
+func TestNightAllowanceIsAPercentageTheControllerIsSent(t *testing.T) {
+	h := newHarness(t)
+	if got := h.snapshot(t).GetSettings().NightAllowancePct; got != nil {
+		t.Errorf("night_allowance_pct with nothing stored: %v", *got)
+	}
+	after := byKey(h.update(t, "controller.night_allowance", "10"))
+	if s := after["controller.night_allowance"]; s.GetValue() != "10" || s.GetKind() != inventoryv1.SettingKind_SETTING_KIND_PERCENT ||
+		!s.GetDefaultFromFlag() || s.GetMinValue() != "0" || s.GetMaxValue() != "50" {
+		t.Errorf("stored: %v", s)
+	}
+	if got := h.snapshot(t).GetSettings().NightAllowancePct; got == nil || *got != 10 {
+		t.Errorf("night_allowance_pct sent to the controller: %v, want 10", got)
+	}
+	for _, bad := range []string{"-1", "50.5", "much"} {
+		_, err := h.sets.UpdateSettings(context.Background(), &inventoryv1.UpdateSettingsRequest{
+			Changes: []*inventoryv1.SettingChange{{Key: "controller.night_allowance", Value: bad}},
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("night_allowance=%q: %v, want InvalidArgument", bad, err)
+		}
+	}
+	h.update(t, "controller.night_allowance", "")
+	if got := h.snapshot(t).GetSettings().NightAllowancePct; got != nil {
+		t.Errorf("night_allowance_pct after it was removed: %v", *got)
 	}
 }

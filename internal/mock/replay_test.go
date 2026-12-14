@@ -372,6 +372,8 @@ func TestReplayStateOverHTTP(t *testing.T) {
 		"load_w":         2000.0,
 		"dark":           false,
 		"speed":          14400.0,
+		"day":            1.0,
+		"day_scale_pct":  100.0,
 		"trace": map[string]any{
 			"source": "a test", "date": "2000-03-20", "clock": "+10:00", "step_seconds": 3600.0, "peak_mw": 1.0,
 		},
@@ -440,6 +442,8 @@ func TestNewReplayChecksItsConfig(t *testing.T) {
 		"inverter efficiency below 50":  func(c *mock.ReplayConfig) { c.Site.InverterEfficiencyPct = 49 },
 		"inverter efficiency above 100": func(c *mock.ReplayConfig) { c.Site.InverterEfficiencyPct = 101 },
 		"round trip below 50":           func(c *mock.ReplayConfig) { c.Site.Battery.RoundTripEfficiencyPct = 20 },
+		"day scale above 100":           func(c *mock.ReplayConfig) { c.DayScalePct = []float64{100, 101} },
+		"negative day scale":            func(c *mock.ReplayConfig) { c.DayScalePct = []float64{-1} },
 		"negative own use":              func(c *mock.ReplayConfig) { c.Site.OwnUseW = -1 },
 	} {
 		cfg := good

@@ -144,12 +144,12 @@ func TestBestHoldKeepsTheChargeAtTheReservePlusTheMargin(t *testing.T) {
 		// for each GPU, so 137 W.
 		{"a margin of 10", 10, 137},
 	} {
-		got, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), fleet, tt.marginPct)
+		got, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), fleet, tt.marginPct, 1)
 		if err != nil || got != tt.want {
 			t.Errorf("%s: BestHold = %g W, %v; want %g W", tt.name, got, err, tt.want)
 		}
 	}
-	if _, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), fleet, -1); err == nil {
+	if _, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), fleet, -1, 1); err == nil {
 		t.Error("a negative margin: no error")
 	}
 }
@@ -163,7 +163,7 @@ func TestBestHoldPlaysTheLosses(t *testing.T) {
 	// load, 137.48 W for each GPU.
 	cfg := bestHoldConfig(t, eightHoursOfSun(), true)
 	cfg.Site = lossySite(100)
-	got, err := mock.BestHold(cfg, mock.Fleet{GPUs: 8, BaseW: 500, MinW: 100, MaxW: 350}, 0)
+	got, err := mock.BestHold(cfg, mock.Fleet{GPUs: 8, BaseW: 500, MinW: 100, MaxW: 350}, 0, 1)
 	if err != nil || got != 137 {
 		t.Errorf("BestHold = %g W, %v; want 137 W", got, err)
 	}

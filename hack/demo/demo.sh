@@ -7,6 +7,7 @@
 # hours each, 10 minutes of real time:
 #
 #   following    the battery paced until the morning (controller.battery_until)
+#                and filled for the night by the afternoon (controller.ready_by)
 #   fixed-full   every GPU held at 350 W (controller.hold_limit)
 #   fixed-safe   every GPU held at the highest fixed limit that keeps the
 #                site up through the day, as wattplane-sim -best-hold works
@@ -15,11 +16,11 @@
 #                margin (reserve_margin_pct of its config)
 #
 # Each run restarts the simulator, so each starts at 14:00 with a full
-# battery, and is exported under its name. At the end both settings are
+# battery, and is exported under its name. At the end the settings are
 # removed, out/demo/report.html is written from the three exports, and the
 # three reports are printed and checked:
 #
-#   following    no dark time, a lowest charge at or above the reserve plus
+#   following    no dark time, no reading over its budget, a lowest charge at or above the reserve plus
 #                the reserve margin, and a charge of 99% or more again
 #                before the 24 site hours are over
 #   fixed-full   dark time above zero
@@ -39,6 +40,7 @@ OUT="${WATTPLANE_DEMO_OUT:-out/demo}"
 source hack/demo/day.sh
 DAY="${DEMO_DAY}"
 UNTIL="${DEMO_BATTERY_UNTIL}"
+READY="${DEMO_READY_BY}"
 # The GPUs' lowest and highest limit, and what every server draws without
 # its GPUs.
 MIN_W=100
@@ -63,7 +65,7 @@ state() {
 }
 # restore leaves the cluster as make kind-up left it.
 restore() {
-  "${CTL[@]}" set controller.battery_until= controller.hold_limit= >/dev/null || true
+  "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= >/dev/null || true
   sim_config sim.yaml || true
   "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m >/dev/null || true
   "${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- \
@@ -217,7 +219,7 @@ level=$("${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- /usr/local/bi
 [[ "${level}" =~ ^[0-9]+$ ]] || fail "wattplane-sim -best-hold printed \"${level}\", not a limit in watts"
 echo "demo: the highest fixed limit that keeps the site up through the day, with the charge ${MARGIN_PCT} points or more above the reserve, is ${level} W for each GPU"
 
-run following "controller.battery_until=${UNTIL}" controller.hold_limit=
+run following "controller.battery_until=${UNTIL}" "controller.ready_by=${READY}" controller.hold_limit=
 # The battery of the run that follows the supply: its lowest charge against
 # the floor of the plan, and when it was full again after the night.
 FOLLOWING="recorded_at >= '${RUN_SINCE}' AND recorded_at <= '${RUN_UNTIL}' AND error IS NULL"
@@ -227,8 +229,8 @@ read -r lowest_following floor_following above_following < <("${PSQL[@]}" -AtF' 
 full_following=$("${PSQL[@]}" -Atc "SELECT to_char(min(site_time) AT TIME ZONE '${ZONE}', 'HH24:MI')
   FROM supply_readings WHERE ${FOLLOWING} AND min_soc_pct >= 99
     AND id > (SELECT id FROM supply_readings WHERE ${FOLLOWING} ORDER BY min_soc_pct, id LIMIT 1)")
-run fixed-full controller.battery_until= "controller.hold_limit=${FULL_W}"
-run fixed-safe controller.battery_until= "controller.hold_limit=${level}"
+run fixed-full controller.battery_until= controller.ready_by= "controller.hold_limit=${FULL_W}"
+run fixed-safe controller.battery_until= controller.ready_by= "controller.hold_limit=${level}"
 
 echo
 echo "== The settings are removed and the scenarios are back"
@@ -261,6 +263,8 @@ kwh_following=$(number following "GPU energy delivered, kWh")
 kwh_full=$(number fixed-full "GPU energy delivered, kWh")
 kwh_safe=$(number fixed-safe "GPU energy delivered, kWh")
 check "following: no dark time (${dark_following} site hours)" "${dark_following:-1} = 0"
+over_following=$(number following "readings over budget")
+check "following: no reading over its budget (${over_following} readings)" "${over_following:-1} = 0"
 check "following: the lowest charge, ${lowest_following}%, is at or above the reserve plus the margin, ${floor_following}%" \
   "'${above_following}' = 't'"
 check "following: the charge is 99% or more again before the 24 site hours are over, at ${full_following:-no time} the next day" \

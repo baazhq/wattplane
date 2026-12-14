@@ -58,6 +58,12 @@ type Settings struct {
 	// ReserveMarginPct is how many points of charge above the reserve the
 	// plan leaves in the batteries when it paces them.
 	ReserveMarginPct *float64
+	// ReadyBy is the time of day on the site's clock, written HH:MM, by
+	// which the batteries should hold the energy for the coming night.
+	// Empty means none is stored: there is no rule for the day.
+	ReadyBy string
+	// NightAllowancePct is extra energy counted for the night, in percent.
+	NightAllowancePct *float64
 }
 
 // Budget is what the controller worked out it can hand out on one tick
@@ -70,10 +76,13 @@ type Budget struct {
 	BatteryShareMW int64 `json:"battery_share_mw"`
 	// BudgetMW is what the plan hands out, before the margin comes off.
 	BudgetMW int64 `json:"budget_mw"`
-	// Rule names what set the budget: RuleSupply, RuleBatteryPaced or
-	// RuleHeld. Under RuleHeld no budget is worked out, and the numbers
-	// above are not stored.
+	// Rule names what set the budget: RuleSupply, RuleBatteryPaced,
+	// RuleNightSaving or RuleHeld. Under RuleHeld no budget is worked out,
+	// and the numbers above are not stored.
 	Rule string `json:"budget_rule"`
+	// NightNeedWh is the energy the batteries should hold for the night
+	// the plan was looking at. Nil unless a time to be ready by is stored.
+	NightNeedWh *float64 `json:"night_need_wh,omitempty"`
 }
 
 // The rules that set a budget.
@@ -83,6 +92,10 @@ const (
 	// RuleBatteryPaced means the battery's share was held below its
 	// discharge power to make its energy last.
 	RuleBatteryPaced = "battery_paced"
+	// RuleNightSaving means the batteries held less than the coming night
+	// needs, so part of the sun was left for them, or the night's share
+	// was cut.
+	RuleNightSaving = "night_saving"
 	// RuleHeld means one limit was held on every GPU: nothing was handed
 	// out, so there is no budget.
 	RuleHeld = "held"

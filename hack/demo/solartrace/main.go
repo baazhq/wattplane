@@ -284,6 +284,9 @@ type day struct {
 	// fullAt is the first step at which the output passes _fullShare, or
 	// -1 if it never does.
 	fullAt int
+	// fullUntil is the last step at which the output is at or above
+	// _fullShare, or -1 if it never is.
+	fullUntil int
 }
 
 // How the days are found.
@@ -415,7 +418,7 @@ func (s *series) days() []day {
 		}
 		recorded := time.Duration(at)*_stepSeconds*time.Second + s.start.Sub(first)
 		d := day{
-			date: sun.date.Format("2006-01-02"), holes: sun.holes, fullAt: -1,
+			date: sun.date.Format("2006-01-02"), holes: sun.holes, fullAt: -1, fullUntil: -1,
 			shift:     (recorded%(24*time.Hour) + 24*time.Hour) % (24 * time.Hour),
 			fractions: make([]float64, _perDay),
 		}
@@ -441,6 +444,9 @@ func (d *day) measure() {
 		}
 		if d.fullAt < 0 && v > _fullShare {
 			d.fullAt = i
+		}
+		if v >= _fullShare {
+			d.fullUntil = i
 		}
 	}
 
@@ -512,6 +518,22 @@ func batteryUntil(step int) string {
 	secs := step * _stepSeconds
 	quarters := (secs + 15*60 - 1) / (15 * 60)
 	return fmt.Sprintf("%02d:%02d", quarters/4, quarters%4*15)
+}
+
+// _readyAhead is how long before the sun stops carrying the fleet's full
+// draw the batteries should hold the night's energy.
+const _readyAhead = 2 * 3600
+
+// readyBy is two hours before the time of step, rounded down to a quarter
+// hour, as the setting controller.ready_by takes it. Before 02:00 there is
+// no such time on the day's clock.
+func readyBy(step int) (string, bool) {
+	secs := step*_stepSeconds - _readyAhead
+	if secs < 0 {
+		return "", false
+	}
+	quarters := secs / (15 * 60)
+	return fmt.Sprintf("%02d:%02d", quarters/4, quarters%4*15), true
 }
 
 // pick returns the day the demo uses: of the days of _pickMonths with no
@@ -593,5 +615,9 @@ func convert(out io.Writer, s *series, date, dir string) error {
 	}
 	p("the output first passes %.0f%% of the peak at %s; controller.battery_until=%s\n",
 		_fullShare*100, clockTime(d.fullAt), batteryUntil(d.fullAt))
+	if ready, ok := readyBy(d.fullUntil); ok {
+		p("the output is last at or above %.0f%% of the peak at %s; two hours before that, controller.ready_by=%s\n",
+			_fullShare*100, clockTime(d.fullUntil), ready)
+	}
 	return nil
 }

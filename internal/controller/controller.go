@@ -40,12 +40,19 @@ type Config struct {
 	// plan leaves in the batteries when it paces them. Also the
 	// controller.reserve_margin setting.
 	ReserveMarginPct float64
-	Logger           *log.Logger
-	Now              func() time.Time
+	// NightAllowancePct is extra energy counted for the night, in percent,
+	// when a time to be ready by is stored. Also the
+	// controller.night_allowance setting.
+	NightAllowancePct float64
+	Logger            *log.Logger
+	Now               func() time.Time
 
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
 	batteryUntil *TimeOfDay
+	// readyBy is the controller.ready_by setting, nil when none is
+	// stored. It has no start-up value.
+	readyBy *TimeOfDay
 	// holdLimitMW is the controller.hold_limit setting, nil when none is
 	// stored. It has no start-up value.
 	holdLimitMW *int64
@@ -152,6 +159,14 @@ func (s *Server) applySettings(set inventory.Settings) {
 	if set.ReserveMarginPct != nil {
 		cfg.ReserveMarginPct = *set.ReserveMarginPct
 	}
+	if set.NightAllowancePct != nil {
+		cfg.NightAllowancePct = *set.NightAllowancePct
+	}
+	if set.ReadyBy != "" {
+		if ready, err := ParseTimeOfDay(set.ReadyBy); err == nil {
+			cfg.readyBy = &ready
+		}
+	}
 	if set.BatteryUntil != "" {
 		// A value this controller cannot read, such as one stored by a
 		// later version, is treated as not stored.
@@ -178,6 +193,13 @@ func (s *Server) applySettings(set inventory.Settings) {
 		cfg.Logger.Printf("settings: the battery is paced to last until %s at the site (%s)", cfg.batteryUntil, cfg.SiteZone)
 	case cfg.batteryUntil == nil && old.batteryUntil != nil:
 		cfg.Logger.Printf("settings: the battery is no longer paced")
+	}
+	switch {
+	case cfg.readyBy != nil && (old.readyBy == nil || *old.readyBy != *cfg.readyBy || old.NightAllowancePct != cfg.NightAllowancePct):
+		cfg.Logger.Printf("settings: the batteries are to be ready for the night by %s at the site, with a night allowance of %g%%",
+			cfg.readyBy, cfg.NightAllowancePct)
+	case cfg.readyBy == nil && old.readyBy != nil:
+		cfg.Logger.Printf("settings: no time to be ready for the night by any more; the day has no rule")
 	}
 
 	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions ||
@@ -224,7 +246,15 @@ func (s *Server) Step(ctx context.Context) error {
 		if at.IsZero() {
 			at = now
 		}
-		b := PaceBattery(sup, *cfg.batteryUntil, cfg.ReserveMarginPct, at.In(cfg.SiteZone))
+		// The fleet is the one the last tick read: this tick's snapshot
+		// is read after the reading is stored.
+		s.mu.RLock()
+		lowestMW := LowestDrawMW(s.lastCluster)
+		s.mu.RUnlock()
+		b := PaceDayAndNight(sup, Pacing{
+			Until: *cfg.batteryUntil, ReadyBy: cfg.readyBy, MarginPct: cfg.ReserveMarginPct,
+			AllowancePct: cfg.NightAllowancePct, LowestDrawMW: lowestMW,
+		}, at.In(cfg.SiteZone))
 		budget = &b
 	}
 
@@ -292,10 +322,10 @@ func (s *Server) Step(ctx context.Context) error {
 			return err
 		}
 	}
-	if activeBudget != nil && activeBudget.Rule == inventory.RuleBatteryPaced {
+	if activeBudget != nil && (activeBudget.Rule == inventory.RuleBatteryPaced || activeBudget.Rule == inventory.RuleNightSaving) {
 		for i := range decisions {
 			if !decisions[i].Stale {
-				decisions[i].Reason = inventory.RuleBatteryPaced
+				decisions[i].Reason = activeBudget.Rule
 			}
 		}
 	}
@@ -435,6 +465,10 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()
+	}
+	if cfg.readyBy != nil {
+		settings["ready_by"] = cfg.readyBy.String()
+		settings["night_allowance_pct"] = cfg.NightAllowancePct
 	}
 	if cfg.holdLimitMW != nil {
 		settings["hold_limit_mw"] = *cfg.holdLimitMW

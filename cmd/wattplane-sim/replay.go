@@ -37,12 +37,13 @@ func runReplay(cfg config, log *slog.Logger) error {
 		return fmt.Errorf("load trace: %w", err)
 	}
 	replay, err := mock.NewReplay(mock.ReplayConfig{
-		Trace: trace,
-		Speed: rc.Speed,
-		Start: rc.start,
-		Loop:  rc.Loop,
-		Site:  rc.Site,
-		Unit:  uint8(cfg.Unit),
+		Trace:       trace,
+		Speed:       rc.Speed,
+		Start:       rc.start,
+		Loop:        rc.Loop,
+		DayScalePct: rc.DayScalePct,
+		Site:        rc.Site,
+		Unit:        uint8(cfg.Unit),
 	})
 	if err != nil {
 		return err
@@ -76,7 +77,7 @@ func runReplay(cfg config, log *slog.Logger) error {
 		return fmt.Errorf("start Modbus server on %s: %w", cfg.Listen, err)
 	}
 	log.Info("replaying", "modbus", cfg.Listen, "unit", cfg.Unit, "trace", rc.Trace, "source", trace.Source,
-		"date", trace.Date, "clock", trace.Clock, "start", rc.Start, "speed", rc.Speed, "loop", rc.Loop)
+		"date", trace.Date, "clock", trace.Clock, "start", rc.Start, "speed", rc.Speed, "loop", rc.Loop, "day_scale_pct", rc.DayScalePct)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -130,13 +131,14 @@ func bestHold(cfg config, out io.Writer) error {
 		return fmt.Errorf("load trace: %w", err)
 	}
 	limit, err := mock.BestHold(mock.ReplayConfig{
-		Trace: trace,
-		Speed: rc.Speed,
-		Start: rc.start,
-		Loop:  rc.Loop,
-		Site:  rc.Site,
-		Unit:  uint8(cfg.Unit),
-	}, *cfg.BestHold, cfg.BestHoldMarginPct)
+		Trace:       trace,
+		Speed:       rc.Speed,
+		Start:       rc.start,
+		Loop:        rc.Loop,
+		DayScalePct: rc.DayScalePct,
+		Site:        rc.Site,
+		Unit:        uint8(cfg.Unit),
+	}, *cfg.BestHold, cfg.BestHoldMarginPct, cfg.BestHoldDays)
 	if err != nil {
 		return err
 	}

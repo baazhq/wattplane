@@ -36,6 +36,8 @@ const (
 	KeyControllerBatteryUntil  = "controller.battery_until"
 	KeyControllerHoldLimit     = "controller.hold_limit"
 	KeyControllerReserveMargin = "controller.reserve_margin"
+	KeyControllerReadyBy       = "controller.ready_by"
+	KeyControllerNightAllow    = "controller.night_allowance"
 )
 
 // The words of the agent.limit_mode setting.
@@ -143,6 +145,16 @@ func settingDefs(cfg Config) []settingDef {
 				"The supply is still read and stored. For comparing a fixed limit with limits that follow the supply. With no value stored, limits follow the supply.",
 		},
 		{
+			key: KeyControllerReadyBy, kind: inventoryv1.SettingKind_SETTING_KIND_TIME_OF_DAY,
+			desc: "The time of day, on the site's clock, by which the batteries should hold the energy for the coming night: two hours before the sun stops carrying the fleet's full draw on a clear day. " +
+				"With a value stored, by day the site controller leaves part of the sun for the batteries while they hold less than the night needs. " +
+				"It does nothing without " + KeyControllerBatteryUntil + ", and must be at least an hour later on the clock than it.",
+		},
+		{
+			key: KeyControllerNightAllow, kind: percent, def: "0", fromFlag: true, min: "0", max: "50",
+			desc: "Extra energy counted for the night, in percent of what the fleet's lowest draw takes, for what is lost between the batteries and the servers. Used with " + KeyControllerReadyBy + ".",
+		},
+		{
 			key: KeyControllerReserveMargin, kind: percent, def: "0", fromFlag: true, min: "0", max: "30",
 			desc: "How many points of charge above the reserve the site controller leaves in the batteries when it paces them (" + KeyControllerBatteryUntil + "). " +
 				"A battery's charge reading is an estimate, and the plan does not count what the inverter and the battery lose: the margin keeps the plan clear of the reserve.",
@@ -222,6 +234,16 @@ func (d *settingDef) parse(value string) (string, error) {
 // _timeOfDay is how a SETTING_KIND_TIME_OF_DAY value is written: hours and
 // minutes on a 24-hour clock, each of two digits.
 const _timeOfDay = "15:04"
+
+// minutesOfDay is a time of day, written as _timeOfDay, in minutes since
+// midnight.
+func minutesOfDay(value string) int {
+	t, err := time.Parse(_timeOfDay, value)
+	if err != nil {
+		panic(fmt.Sprintf("inventorymanager: bad time of day %q", value))
+	}
+	return t.Hour()*60 + t.Minute()
+}
 
 // _maxWatts keeps a power well inside what fits in milliwatts.
 const _maxWatts = 1e12
@@ -372,10 +394,26 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		pct := mustPercent(v)
 		e.controller.ReserveMarginPct = &pct
 	}
+	if v, isStored := value(KeyControllerNightAllow); isStored {
+		pct := mustPercent(v)
+		e.controller.NightAllowancePct = &pct
+	}
+	readyBy, hasReadyBy := value(KeyControllerReadyBy)
+	if hasReadyBy {
+		e.controller.ReadyBy = readyBy
+	}
 
 	// Limits that run out between two reports, or between two ticks of the
 	// controller, would drop every GPU to its safe limit again and again.
 	poll, _ := dur(KeyControllerPollInterval)
+	// The day ends at ready_by and the night at battery_until: a day of
+	// less than an hour is a mistake, such as the two times swapped.
+	if until := e.controller.GetBatteryUntil(); hasReadyBy && until != "" {
+		if minutesOfDay(readyBy)-minutesOfDay(until) < 60 {
+			return e, fmt.Errorf("%s (%s) must be at least an hour later on the clock than %s (%s)",
+				KeyControllerReadyBy, readyBy, KeyControllerBatteryUntil, until)
+		}
+	}
 	switch {
 	case e.staleAfter <= e.reportInterval:
 		return e, fmt.Errorf("%s (%s) must be longer than %s (%s)",

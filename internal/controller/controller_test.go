@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log"
+	"math"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -804,4 +805,72 @@ func TestControllerLeavesTheReserveMarginInTheBattery(t *testing.T) {
 	s.set(t, "controller.reserve_margin", "")
 	tick()
 	want("the margin removed", tick(), 9000, 900_000, 3_300_000)
+}
+
+func TestControllerSavesForTheNightWhenReadyByIsStored(t *testing.T) {
+	s := newTestSite(t)
+	// 10:30 at the site, by day. The battery holds 60% of 20,000 Wh with a
+	// reserve of 10%: 10,000 Wh usable, 18,000 Wh when full. The sun
+	// gives 2,400 W.
+	day := time.Date(2000, 3, 20, 10, 30, 0, 0, _siteZone)
+	sup := &fakeSupply{sup: pacedSupply(t, day)}
+	srv := s.controller(sup, Config{SiteZone: _siteZone, NightAllowancePct: 10})
+	tick := func() *inventoryv1.SupplyReading {
+		t.Helper()
+		s.clock.Advance(3 * time.Second)
+		// Both nodes keep reporting: a stale node is not in the lowest draw.
+		s.report(t, "node-a", 600_000)
+		s.report(t, "node-b", 600_000)
+		step(t, srv)
+		return s.readings(t)[0]
+	}
+	s.set(t, "controller.battery_until", "07:30", "controller.raise_cooldown", "0s")
+	tick()
+	// No ready_by: PaceBattery's budget, and no night need on the reading.
+	r := tick()
+	if r.NightNeedWh != nil || r.GetBudgetRule() == "night_saving" {
+		t.Errorf("with no ready_by: night need %v, rule %q", r.NightNeedWh, r.GetBudgetRule())
+	}
+
+	// The lowest draw is the fleet's: every node's base power plus every
+	// GPU's lowest limit.
+	lowest := LowestDrawMW(srv.lastCluster)
+	if lowest <= 0 {
+		t.Fatalf("the test site's lowest draw is %d mW", lowest)
+	}
+	// By day the night is the 17 hours from 14:30 to 07:30. Its need,
+	// with the allowance of 10%, is held to 90% of the 18,000 Wh.
+	need := min(float64(lowest)/1000*17*1.1, 16_200)
+	// 4 hours to ready_by.
+	wantBudget := max(2_400_000+int64(math.Round((10_000-need)/4*1000)), lowest)
+
+	s.set(t, "controller.ready_by", "14:30")
+	if r := tick(); r.NightNeedWh != nil {
+		t.Errorf("the tick that reads ready_by: night need %v", r.GetNightNeedWh())
+	}
+	before := len(s.decisions(t))
+	r = tick()
+	if r.NightNeedWh == nil || math.Abs(r.GetNightNeedWh()-need) > 1e-6 || r.GetBudgetRule() != "night_saving" ||
+		r.GetBudgetMw() != wantBudget || r.GetBatteryShareMw() != 0 || r.GetUsableWh() != 10_000 {
+		t.Errorf("saving: need %v Wh, rule %q, budget %d mW, share %d mW, usable %v Wh; want %v, night_saving, %d, 0, 10000",
+			r.GetNightNeedWh(), r.GetBudgetRule(), r.GetBudgetMw(), r.GetBatteryShareMw(), r.GetUsableWh(), need, wantBudget)
+	}
+	// The decisions made under it carry the rule as their reason.
+	made := s.decisions(t)
+	made = made[:len(made)-before]
+	if len(made) == 0 {
+		t.Fatal("no decision when the day's rule cut the budget")
+	}
+	for _, d := range made {
+		if d.GetReason() != "night_saving" || d.GetNewLimitMw() >= d.GetOldLimitMw() {
+			t.Errorf("decision %v: want a lower limit with the reason night_saving", d)
+		}
+	}
+
+	// Removed: PaceBattery's budget again, from the tick after.
+	s.set(t, "controller.ready_by", "")
+	tick()
+	if r := tick(); r.NightNeedWh != nil || r.GetBudgetRule() == "night_saving" {
+		t.Errorf("ready_by removed: night need %v, rule %q", r.NightNeedWh, r.GetBudgetRule())
+	}
 }

@@ -43,3 +43,19 @@ jobs:
           name: demo-report
           path: out/demo/
           if-no-files-found: ignore
+
+  # make demo-days on a fresh cluster: three days in a row with weaker sun
+  # on the second and third, replayed with the rule for the day and without
+  # it. A little over an hour after the cluster is up.
+  demo-days:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - run: make demo-days
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-days-report
+          path: out/demo-days/
+          if-no-files-found: ignore

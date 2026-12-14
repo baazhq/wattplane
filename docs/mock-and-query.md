@@ -12,7 +12,7 @@ Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP. W
 | `-unit` | `1` | unit ID it answers |
 | `-cycle` | `0` (off) | step through the scenarios in order at this interval |
 | `-http` | `:8020` | HTTP control address; empty turns it off |
-| `-best-hold` | off | print [the best fixed limit](#the-best-fixed-limit) of the replay in the config file and exit; takes `-gpus`, `-base-w`, `-min-w`, `-max-w` and `-margin-pct` |
+| `-best-hold` | off | print [the best fixed limit](#the-best-fixed-limit) of the replay in the config file and exit; takes `-gpus`, `-base-w`, `-min-w`, `-max-w`, `-margin-pct` and `-days` |
 
 What it serves:
 
@@ -37,7 +37,7 @@ With a `replay:` block in its [config file](configuration.md#replaying-a-day), `
 
 **The model.** It steps every 250 ms of real time. Each step covers 250 ms × `speed` of site time.
 
-1. Sun: the mean `pv_fraction` over the step, times `pv_peak_w`.
+1. Sun: the mean `pv_fraction` over the step, times `pv_peak_w`, times the day's scale when the run has [several days](#several-days).
 2. Load: the base power plus the GPU draw of every live node, read from the inventory manager's `ListNodes` once a second.
 3. Intake: what the inverter takes in to serve the load. That is the load divided by the inverter's efficiency, plus its own use. With no [losses](#losses) it is the load.
 4. If the sun gives more than the intake, the rest charges the battery, up to `max_charge_w` and up to full. Sun the battery cannot take is not produced: the PV reported is the intake plus the charge, the way an inverter holds its panels back.
@@ -62,6 +62,17 @@ Real equipment loses energy at every conversion. Three keys of `replay.site` put
 
 The site controller does not correct its budget for these losses. It leaves a margin above the reserve in its plan instead: see [the reserve margin](settings.md#the-reserve-margin). On the kind cluster the three keys are 95, 60 and 96. They are working values, until a power engineer has reviewed the model.
 
+#### Several days
+
+With `loop: true` the trace starts again at midnight. The site time keeps counting and the battery keeps its charge, so a replay can run for several days. `replay.day_scale_pct` makes those days differ: a list of numbers from 0 to 100.
+
+- Day 1 is the day, on the trace's clock, in which the replay starts. A replay started at 14:00 is in day 1 until midnight.
+- The n-th number scales the trace's fractions on day n: with `[100, 54]`, day 2 gives 54% of day 1's sun at the same time of day.
+- Days past the end of the list use the last number.
+- With no list every day plays as recorded.
+
+`GET /state` says which day of the run it is, `day`, and that day's number, `day_scale_pct`. On the kind cluster `demo-days.yaml` of the ConfigMap `wattplane-sim` is the recorded day with `day_scale_pct: [100, 54, 45, 100]`; the 54 and 45 are example levels for an average day and a dull one.
+
 **The registers.** The same map as the scenarios: models 1, 103, 120, 124 and 160 from wire address 40000. A point not listed here is not implemented.
 
 | Point | What it is |
@@ -80,7 +91,7 @@ Each scale factor is picked once, when the replay starts, to keep the most decim
 
 | Route | Does |
 |---|---|
-| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, and the trace's `#` fields under `trace`. 503 before the replay's first step |
+| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, `day` and `day_scale_pct` (the day of the run and what its sun is scaled by), and the trace's `#` fields under `trace`. 503 before the replay's first step |
 
 On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge, the controller's readings and the `site_time` it stores, and switches back.
 
@@ -94,12 +105,12 @@ The scenarios do not implement `Tms`, so with them the site controller stores no
 
 ```sh
 go run ./hack/demo/solartrace list                       # one line per day, and the day picked
-go run ./hack/demo/solartrace convert -date 2019-09-07   # writes the trace, prints battery_until
+go run ./hack/demo/solartrace convert -date 2019-09-07   # writes the trace, prints battery_until and ready_by
 ```
 
 `list` prints for each day its energy as hours at full output, its number of dips, whether it has a flat zero stretch in daylight, and the first time its output passes 33% of the peak, which is the kind fleet's full draw of 3,300 W on a 10 kW array. A dip is a fall of at least 30% of the peak within 5 minutes that is back to within 10% of the peak of where it fell from, within 30 minutes of its lowest point. A flat zero stretch is 10 minutes or more at zero between the day's first and last output.
 
-The day is picked by rule, not by eye: of the days of September 2019 with no flat zero stretch in daylight, the one with the most energy among those with at least two dips. That is 7 September: 7.75 hours at full output and 3 dips. Its output first passes 33% at 07:23:08, so the demo sets `controller.battery_until=07:30`, the next quarter hour.
+The day is picked by rule, not by eye: of the days of September 2019 with no flat zero stretch in daylight, the one with the most energy among those with at least two dips. That is 7 September: 7.75 hours at full output and 3 dips. Its output first passes 33% at 07:23:08, so the demo sets `controller.battery_until=07:30`, the next quarter hour. Its output is last at or above 33% at 16:44:20. `convert` also prints the time to store as `controller.ready_by`: two hours before that, rounded down to a quarter hour, 14:30.
 
 The array needs no resizing for this day. Replayed from 14:00 with a full battery and the battery paced until 07:30, the charge is back at 99% or more, which is what full means here, before 14:00 the next day, so a run ends as it started and `pv_peak_w` stays at 10,000 W.
 
@@ -117,11 +128,13 @@ wattplane-sim -config demo-day.yaml -best-hold -gpus 8 -base-w 500 -min-w 100 -m
 
 Prints one number, in watts, and exits: the highest limit that every GPU can be held at for the whole day without the site going dark. It reads the replay block of the config file and the trace, and uses no clock and no network, so the same file gives the same answer.
 
-For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. It plays the same model as a replay, so it takes the [losses](#losses) of the config file with no flag of its own.
+For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. With `-days N` it plays N times 24 site hours from `start`, with the day scales of the config file, and the limit has to hold through all of them. Without it, it plays one day.
+
+It plays the same model as a replay, so it takes the [losses](#losses) of the config file with no flag of its own.
 
 The first limit at which the site is never dark and the charge never falls below its floor is printed. If no limit does, it fails. The floor is the reserve plus `-margin-pct` points of charge, which is the floor the controller's plan keeps with [the reserve margin](settings.md#the-reserve-margin): a fixed limit that may drain the battery further than the plan may would make an unfair comparison. With no `-margin-pct`, or one under 1, the floor is one point above the reserve.
 
-`make demo` holds every GPU at this limit in its `fixed-safe` run, and passes the controller's `reserve_margin_pct` as `-margin-pct`. On the kind cluster, with the losses and a margin of 10, it is 148 W for the recorded day.
+`make demo` holds every GPU at this limit in its `fixed-safe` run, and passes the controller's `reserve_margin_pct` as `-margin-pct`. On the kind cluster, with the losses and a margin of 10, it is 148 W for the recorded day, and 114 W for the three days of `demo-days.yaml`.
 
 ## wattplane-query
 

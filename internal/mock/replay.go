@@ -49,7 +49,12 @@ type ReplayConfig struct {
 	// Loop starts the trace again at midnight; the site time keeps
 	// counting up. Without it the replay stops at midnight.
 	Loop bool
-	Site Site
+	// DayScalePct scales the trace's fractions day by day, in percent from
+	// 0 to 100. Day 1 is the day, on the trace's clock, in which the
+	// replay starts; the n-th number scales day n, and days past the end
+	// of the list use the last number. Empty plays every day as recorded.
+	DayScalePct []float64
+	Site        Site
 	// Unit is the Modbus unit ID answered.
 	Unit uint8
 }
@@ -86,6 +91,11 @@ func NewReplay(cfg ReplayConfig) (*Replay, error) {
 		return nil, errors.New("replay: speed: must be above zero")
 	case cfg.Start < 0 || cfg.Start >= 24*time.Hour:
 		return nil, errors.New("replay: start: must be a time of day")
+	}
+	for i, pct := range cfg.DayScalePct {
+		if !(pct >= 0 && pct <= 100) {
+			return nil, fmt.Errorf("replay: day_scale_pct: number %d is %v, must be from 0 to 100", i+1, pct)
+		}
 	}
 	if err := cfg.Site.Check(); err != nil {
 		return nil, fmt.Errorf("replay: %w", err)
@@ -196,9 +206,25 @@ func (r *Replay) Step() {
 			return
 		}
 	}
-	sunW := r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Site.PVPeakW
+	// A step that crosses midnight takes the scale of the day it starts in.
+	sunW := r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Site.PVPeakW * (r.cfg.DayScale(r.cfg.Day(from)) / 100)
 	r.state = r.cfg.Site.step(r.state, seconds, sunW, r.loadW)
 	r.stepped = true
+}
+
+// Day is the day of the run that siteSeconds, counted from midnight of the
+// trace's day, falls in. Day 1 is the day in which the replay starts.
+func (c ReplayConfig) Day(siteSeconds float64) int {
+	return int(math.Floor(siteSeconds/_secondsPerDay)) + 1
+}
+
+// DayScale is what the trace's fractions are scaled by on a day of the run,
+// in percent.
+func (c ReplayConfig) DayScale(day int) float64 {
+	if len(c.DayScalePct) == 0 {
+		return 100
+	}
+	return c.DayScalePct[min(max(day, 1), len(c.DayScalePct))-1]
 }
 
 // SiteTime is the time at the site, on the trace's clock.
@@ -328,7 +354,11 @@ type replayState struct {
 	LoadW    float64 `json:"load_w"`
 	Dark     bool    `json:"dark"`
 	Speed    float64 `json:"speed"`
-	Trace    struct {
+	// Day is the day of the run, from 1, and DayScalePct what the trace
+	// is scaled by on it.
+	Day         int     `json:"day"`
+	DayScalePct float64 `json:"day_scale_pct"`
+	Trace       struct {
 		Source      string  `json:"source"`
 		Date        string  `json:"date"`
 		Clock       string  `json:"clock"`
@@ -357,7 +387,9 @@ func (r *Replay) HTTPHandler() http.Handler {
 			LoadW:        st.LoadW,
 			Dark:         st.Dark,
 			Speed:        r.cfg.Speed,
+			Day:          r.cfg.Day(st.SiteSeconds),
 		}
+		out.DayScalePct = r.cfg.DayScale(out.Day)
 		t := r.cfg.Trace
 		out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Source, t.Date, t.Clock
 		out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW

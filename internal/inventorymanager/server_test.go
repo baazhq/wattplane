@@ -1060,6 +1060,7 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		})},
 		{"reading: bad site time", newReading(func(r *inventoryv1.SupplyReading) { r.SiteTime = badTime })},
 		{"reading: bad site time on an inverter", newReading(func(r *inventoryv1.SupplyReading) { r.Inverters[0].SiteTime = badTime })},
+		{"reading: negative night need", newReading(func(r *inventoryv1.SupplyReading) { r.NightNeedWh = proto.Float64(-1) })},
 		{"reading: negative usable energy", newReading(func(r *inventoryv1.SupplyReading) { r.UsableWh = proto.Float64(-1) })},
 		{"reading: usable energy not a number", newReading(func(r *inventoryv1.SupplyReading) { r.UsableWh = proto.Float64(math.NaN()) })},
 		{"reading: negative battery share", newReading(func(r *inventoryv1.SupplyReading) { r.BatteryShareMw = proto.Int64(-1) })},
@@ -1226,7 +1227,8 @@ func TestSupplyReadingKeepsSiteTimeAndBudget(t *testing.T) {
 	paced.UsableWh = proto.Float64(11_475.5)
 	paced.BatteryShareMw = proto.Int64(1_150_000)
 	paced.BudgetMw = proto.Int64(5_150_000)
-	paced.BudgetRule = "battery_paced"
+	paced.BudgetRule = "night_saving"
+	paced.NightNeedWh = proto.Float64(23_040)
 	pacedID := h.recordReading(t, paced)
 
 	// Zeros are values, not "unset": an empty battery has nothing usable.

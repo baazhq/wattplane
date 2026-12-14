@@ -234,6 +234,47 @@ data:
           restart_margin_pct: 5
           # Of the energy that goes into the battery, 96% comes out again.
           round_trip_efficiency_pct: 96
+  # The same day replayed for several days with weaker sun on the second and
+  # third, for make demo-days (hack/demo/check-days.sh).
+  demo-days.yaml: |
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    replay:
+      # A recorded day, a file in the image: see docs/third-party.md.
+      trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # The sun of each day of the run, in percent of the recorded day: a
+      # sunny day, an average one, a dull one, then sunny again. The 54 and
+      # 45 are example levels.
+      day_scale_pct: [100, 54, 45, 100]
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # efficiencies and the own use are working values, until a power
+      # engineer has reviewed the model.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -316,6 +357,10 @@ data:
     # when it paces it: what the controller.reserve_margin setting starts
     # with. A working value, like the simulator's losses.
     reserve_margin_pct: 10
+    # Extra energy counted for the night, in percent, when
+    # controller.ready_by is stored: what the controller.night_allowance
+    # setting starts with. A working value too.
+    night_allowance_pct: 10
 ---
 apiVersion: apps/v1
 kind: Deployment

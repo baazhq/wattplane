@@ -51,7 +51,7 @@ The site controller needs an inventory manager with GPUs in it, which node agent
 make kind-up
 ```
 
-[The demo](docs/demo.md) walks through it. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes.
+[The demo](docs/demo.md) walks through it. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun.
 
 ## Docs
 

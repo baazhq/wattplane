@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down demo demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down demo demo-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -53,6 +53,13 @@ kind-down:
 # docs/demo.md.
 demo:
 	hack/demo/demo.sh
+
+# Three days in a row with weaker sun on the second and third, replayed
+# twice on the kind cluster: with the rule for the day
+# (controller.ready_by) and without it. A little over an hour. Brings the
+# cluster up if it is not. See docs/demo.md.
+demo-days:
+	hack/demo/check-days.sh
 
 # One line per tick of the site controller, for a second terminal.
 demo-watch:

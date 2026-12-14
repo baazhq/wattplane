@@ -224,20 +224,20 @@ make demo-watch   # in a second terminal: one line per tick
 
 | Run | Settings | What it shows |
 |---|---|---|
-| `following` | `controller.battery_until=07:30` | WattPlane follows the supply and paces the battery through the night |
+| `following` | `controller.battery_until=07:30`, `controller.ready_by=14:30` | WattPlane follows the supply, paces the battery through the night and fills it for the night by day |
 | `fixed-full` | `controller.hold_limit=350` | The same site with every GPU at full power, whatever the supply |
 | `fixed-safe` | `controller.hold_limit` at the highest fixed limit that keeps the site up | The best the same site can do with one limit for the whole day |
 
 That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 1 W, at which the site is never dark and the charge stays at or above the reserve plus the controller's reserve margin, the floor the plan of the `following` run keeps too. For this day, with a margin of 10, it is 148 W.
 
-At the end it removes both settings, puts the scenarios back, prints the three reports and writes:
+At the end it removes the settings, puts the scenarios back, prints the three reports and writes:
 
 - `out/demo/report.html`: one page that opens with no network. A chart of the `following` run over the site's time of day, with the sun, the budget and the GPU power of each class, and the charge below it; the GPU power and the dark periods of the two other runs; and the numbers of all three.
 - `out/demo/following.txt`, `fixed-full.txt` and `fixed-safe.txt`: the reports as printed. [report.md](report.md) says how each number is worked out.
 
 It then checks the three reports against each other, and fails if one does not hold:
 
-- `following` has no dark time, its lowest charge is at or above the reserve plus the reserve margin, and its charge is 99% or more again before the 24 site hours are over;
+- `following` has no dark time and no reading over its budget, its lowest charge is at or above the reserve plus the reserve margin, and its charge is 99% or more again before the 24 site hours are over;
 - `fixed-full` has dark time above zero;
 - `fixed-safe` has no dark time, and over the day `following` delivered more GPU energy than it.
 
@@ -252,19 +252,45 @@ site_time     pv_w   charge  budget_w   firm_w  flexible_w  dark
 07 17:46         0    89.7%  1620          720         400
 ```
 
-Those lines are the sunset of the `following` run, with `controller.battery_until=07:30`: the flexible GPUs are at their lowest first, then the firm ones come down to what the battery's share carries, 180 W each. The next morning the same run shows the firm GPUs raised first, and no limit falling on the way up:
+Those lines are the sunset of the `following` run, with `controller.battery_until=07:30` and `controller.ready_by=14:30`: the flexible GPUs are at their lowest first, then the firm ones come down to what the battery's share carries, 180 W each. The next morning the same run shows the firm GPUs raised first as the sun comes up:
 
 ```
-08 06:29         0    23.6%  1150          400         400
-08 06:39       482    23.0%  1602          700         400
-08 06:53      1159    22.1%  2279         1376         400
-08 07:03      1738    21.7%  2798         1400         896
-08 07:12      2530    21.3%  3360         1400        1400
+08 06:29         0    24.1%  1300          400         400
+08 06:39       482    23.5%  1426          524         400
+08 06:53      1159    22.7%  2529         1400         628
+08 07:12      2530    21.7%  2917         1400        1016
+08 07:27      3451    21.6%  3657         1400        1400
+08 07:31      3855    21.7%  1300          400         400
+08 08:05      6747    27.1%  3508         1400        1400
+08 10:00      9320    58.5%  5000         1400        1400
 ```
 
-The first of those lines is the end of a night on a site with losses: the budget, 1,150 W, is below the 1,300 W the fleet draws at its lowest, so every GPU is at 100 W and the battery is drawing on its reserve margin ([settings.md](settings.md#the-reserve-margin)).
+The first of those lines is the end of the night: the budget never goes below the 1,300 W the fleet draws at its lowest, so no reading is over its budget. At 07:30 the night is over and the rule for the day takes its place ([settings.md](settings.md#ready-for-the-night)): the battery holds less than the coming night needs, so the budget falls to the fleet's lowest draw and the sun charges the battery, and half an hour later the sun alone carries every GPU at its highest.
 
 The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplane-demo`.
+
+### Three days in a row
+
+`make demo` replays one sunny day and starts with full batteries, so it cannot show a battery that starts the night part full. `make demo-days` can:
+
+```sh
+make demo-days    # a little over an hour; brings the cluster up first if it is not
+```
+
+It replays the recorded day for three site days from 14:00, with the sun of the second day at 54% and of the third at 45% (`demo-days.yaml`, [mock-and-query.md](mock-and-query.md#several-days)), twice. Each run is 72 site hours, 30 minutes.
+
+| Run | Settings | What it shows |
+|---|---|---|
+| `ready` | `controller.battery_until=07:30`, `controller.ready_by=14:30` | By day WattPlane leaves part of the sun for the battery until it holds the night's energy ([settings.md](settings.md#ready-for-the-night)) |
+| `unready` | `controller.battery_until=07:30` | By day the GPUs get all the sun. After a weak day the battery starts the night part full |
+
+It fails if one of these does not hold:
+
+- `ready` has no dark time, no reading over its budget, a lowest charge above the reserve, and readings under the rule `night_saving`;
+- `unready` has dark time above zero;
+- `ready` delivered more GPU energy than the best fixed limit would have. That limit is not run. `wattplane-sim -best-hold -days 3` works it out for the three days, held to the reserve plus the controller's reserve margin, and a held limit with no dark time delivers the limit × the GPUs × 72 hours.
+
+Both times are the recorded day's, at 100%: a site's settings are made for a clear day. The reports are written to `out/demo-days/`.
 
 ### What the demo may claim
 

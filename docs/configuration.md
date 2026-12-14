@@ -66,6 +66,7 @@ margin_watts: 0
 min_raise_watts: 5
 raise_cooldown: 2s
 reserve_margin_pct: 0
+night_allowance_pct: 0
 ```
 
 | Key | Default | What it does | Flag | Also a setting |
@@ -82,6 +83,7 @@ reserve_margin_pct: 0
 | `min_raise_watts` | `5` | The smallest raise of a GPU's limit worth making | `-min-raise-w` | `controller.min_raise` |
 | `raise_cooldown` | `2s` | The least time between two raises of one GPU's limit | `-raise-cooldown` | `controller.raise_cooldown` |
 | `reserve_margin_pct` | `0` | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it [paces them](settings.md#the-reserve-margin) | `-reserve-margin-pct` | `controller.reserve_margin` |
+| `night_allowance_pct` | `0` | Extra energy counted for the night, in percent from 0 to 50, when [a time to be ready by](settings.md#ready-for-the-night) is stored | `-night-allowance-pct` | `controller.night_allowance` |
 
 ## Node agent
 
@@ -167,6 +169,7 @@ replay:
 | `replay.speed` | `1` | Seconds of site time for each second of real time |
 | `replay.start` | `00:00` | Time of day on the trace's clock the replay starts at, `HH:MM` |
 | `replay.loop` | `false` | At midnight, start the trace again. Without it the replay stops at midnight |
+| `replay.day_scale_pct` | none | A list of numbers from 0 to 100, such as `[100, 54, 45, 100]`: the sun of each day of the run, in percent of the trace. See [several days](mock-and-query.md#several-days) |
 | `replay.inventory` | none | Address of the inventory manager the load is read from, once a second. Empty means no load |
 | `replay.site.rated_ac_w` | none, required | The inverter's AC rating, in watts |
 | `replay.site.pv_peak_w` | none, required | The array's rating: its output where the trace says 1 |

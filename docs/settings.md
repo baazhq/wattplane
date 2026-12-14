@@ -23,6 +23,8 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
 | `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
 | `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's full draw, with every GPU at its maximum. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
+| `controller.ready_by` | none | A time of day on the site's clock: the time by which the batteries should hold the energy for the coming night. With a value stored the day has a rule too, see [Ready for the night](#ready-for-the-night). It does nothing without `controller.battery_until`, and must be at least an hour later on the clock than it |
+| `controller.night_allowance` | the controller's `night_allowance_pct` (0) | Extra energy counted for the night, in percent from 0 to 50, for what is lost between the batteries and the servers. Used with `controller.ready_by` |
 | `controller.reserve_margin` | the controller's `reserve_margin_pct` (0) | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it paces them. See [the reserve margin](#the-reserve-margin) |
 | `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
 
@@ -43,6 +45,8 @@ With a time stored, on every tick the controller works out a budget and hands th
 3. Battery share: the usable energy ÷ the hours left, at most the inverters' total discharge power, rounded down to a multiple of 10 W.
 4. Budget: the PV plus the battery share, at most the inverters' total AC rating.
 
+That plan is for the night only. By day it hands the GPUs all the sun, and the batteries get what is left over. [Ready for the night](#ready-for-the-night) gives the day a rule.
+
 The `controller.margin` setting still comes off the budget. The four numbers are stored with the supply reading: `usable_wh`, `battery_share_mw`, `budget_mw` and `budget_rule`, which is `battery_paced` when the share is below the discharge power and `supply` when it is all of it. Decisions made under `battery_paced` carry that word as their reason. The controller's `/status` shows the budget of its last reading.
 
 The budget of a reading is worked out before that tick reads the settings, so a change of `controller.battery_until` paces, or stops pacing, from the tick after the one that reads it.
@@ -55,9 +59,49 @@ The plan above aims to end the night exactly at the batteries' reserve. Two thin
 
 The budget is not corrected for the losses. The controller works a new plan out on every reading, from the charge as it is, so a battery that drains faster than planned gets a smaller share on the next tick. What the plan cannot see comes out of the margin.
 
-One thing follows from that. Near the end of the night the usable energy can reach zero a little before `controller.battery_until`. The budget then falls below the fleet's lowest draw, which no limit can follow: every GPU sits at its lowest limit, the report counts those readings as over budget, and the battery draws on the margin until the sun is up. The margin has to be large enough to carry that.
+One thing follows from that. Near the end of the night the usable energy can reach zero a little before `controller.battery_until`. The budget then falls below the fleet's lowest draw, which no limit can follow: every GPU sits at its lowest limit, the report counts those readings as over budget, and the battery draws on the margin until the sun is up. The margin has to be large enough to carry that. With `controller.ready_by` stored the budget is never below the lowest draw, so no reading is over it ([Ready for the night](#ready-for-the-night)).
 
 On the kind cluster the simulated site has [losses](mock-and-query.md#losses) and the controller's `reserve_margin_pct` is 10. Both are working values, until a power engineer has reviewed the model.
+
+## Ready for the night
+
+Pacing alone plans the battery for the night. By day the GPUs get all the sun, and the batteries get what is left over. On a very sunny day that still fills them. On an ordinary day it does not: the batteries start the night part full, and the site goes dark before morning.
+
+`controller.ready_by` is the time of day by which the batteries should hold the energy for the coming night. The value to store is two hours before the sun stops carrying the fleet's full draw on a clear day; `hack/demo/solartrace convert` prints it for a recorded day. It needs `controller.battery_until`, and the inventory manager refuses a value that is not at least an hour later on the clock than that.
+
+With both times stored, every tick's budget is worked out from four numbers:
+
+- **Lowest draw**: every live node's base power plus the lowest limit of every GPU on a live node. The fleet is the one the tick before read.
+- **Usable energy**: as in pacing, with [the reserve margin](#the-reserve-margin) taken off.
+- **Full usable energy**: the same sum with every charge at 100%.
+- **Night need**: the lowest draw × the hours the night still has to cover × (1 + `controller.night_allowance` ÷ 100), and never more than 90% of the full usable energy.
+
+1. **By day**, while the site's clock is at or after `controller.battery_until` and before `controller.ready_by`. The night has to cover the hours from `ready_by` to the next `battery_until`. The budget is the PV + (usable energy − night need) ÷ the hours to `ready_by`, never counted as less than 0.25. That second term is at most the inverters' discharge power, and above zero it is rounded down to a multiple of 10 W. While the batteries hold less than the night needs it is below zero: that much of the sun is left for the batteries.
+2. **From `ready_by` to `battery_until`.** The night has to cover the hours left to `battery_until`, as pacing counts them. If the usable energy is at or above the night need, the budget is what pacing gives. If it is below, the budget is the PV + usable energy ÷ hours left − (night need − usable energy) ÷ 0.25.
+3. Either way the budget is at least the lowest draw and at most the inverters' AC rating.
+
+With a lowest draw of 1,300 W, `battery_until` 07:30, `ready_by` 14:30, an allowance of 10, and one 32 kWh battery with a reserve of 10 and a margin of 10, the full usable energy is 25.6 kWh, and by day the night need is 1,300 × 17 × 1.1 = 24.31 kWh, held to 23.04 kWh:
+
+| Site time | Usable energy | PV | Budget | Rule |
+|---|---|---|---|---|
+| 10:30 | 11.04 kWh | 5,000 W | 2,000 W | `night_saving` |
+| 10:30 | 11.04 kWh | 3,000 W | 1,300 W | `night_saving` |
+| 10:30 | 25.04 kWh | 2,000 W | 2,500 W | `battery_paced` |
+| 15:30 | 22.00 kWh | 4,000 W | 1,855 W | `night_saving` |
+| 18:00 | 18.00 kWh | 0 W | 1,300 W | `night_saving` |
+| 18:00 | 20.00 kWh | 0 W | 1,480 W | `battery_paced` |
+
+The reading's `budget_rule` is `night_saving` on every tick where the usable energy is below the night need. On the other ticks it is what it was: `battery_paced` when the battery's part of the budget is below the inverters' discharge power, `supply` otherwise. Decisions made under `night_saving` carry that word as their reason. The night need is stored with the reading as `night_need_wh` whenever `controller.ready_by` is stored, and `battery_share_mw` is 0 where the battery's part is below zero.
+
+Because the budget is never below the lowest draw, a reading is no longer over its budget at the end of a night whose usable energy ran out early ([the reserve margin](#the-reserve-margin)).
+
+`controller.margin` still comes off the budget, `controller.hold_limit` still wins over everything, and a changed `controller.ready_by` takes effect a tick later, as `controller.battery_until` does. With no `controller.ready_by` stored, nothing of this applies: every budget is what pacing gives.
+
+One thing to expect: at `battery_until`, after a night that drained the batteries, the day starts well short of the night need. The GPUs are held at or near their lowest limits through the morning, and come up as the batteries fill.
+
+Not part of this rule: switching servers off when the batteries cannot carry even the lowest draw, smoothing the sun's short dips before they reach the GPUs, and any weather forecast.
+
+On the kind cluster the controller's `night_allowance_pct` is 10, a working value. `make demo` stores `controller.ready_by=14:30` for its run that follows the supply, and `make demo-days` replays three days with it and without it ([demo.md](demo.md#three-days-in-a-row)).
 
 ## Firm and flexible
 

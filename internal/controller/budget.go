@@ -86,3 +86,139 @@ func PaceBattery(supply site.Supply, until TimeOfDay, marginPct float64, at time
 	b.BudgetMW = max(min(supply.RatedACMW, supply.PVMW+b.BatteryShareMW), 0)
 	return b
 }
+
+const (
+	// _minHoursToReady is the least time the day's surplus, or the day's
+	// shortfall, is spread over. Close to the time to be ready by, the
+	// hours left go to zero.
+	_minHoursToReady = 0.25
+	// _catchUpHours is the time a night that started short is given to
+	// save what it is short of.
+	_catchUpHours = 0.25
+	// _maxNightShare is the most of the batteries' full usable energy a
+	// night may ask for: a need the batteries cannot hold would keep the
+	// plan saving all day.
+	_maxNightShare = 0.9
+)
+
+// Pacing is what the controller paces the batteries with.
+type Pacing struct {
+	// Until is the time from which the sun alone carries the fleet's full
+	// draw: the end of the night.
+	Until TimeOfDay
+	// ReadyBy is the time by which the batteries should hold the energy
+	// for the coming night. Nil means there is no rule for the day: the
+	// budget is PaceBattery's.
+	ReadyBy *TimeOfDay
+	// MarginPct is how many points of charge above the reserve the plan
+	// leaves in the batteries.
+	MarginPct float64
+	// AllowancePct is extra energy counted for the night, in percent.
+	AllowancePct float64
+	// LowestDrawMW is what the fleet draws at its lowest: every live
+	// node's base power plus the lowest limit of every GPU on a live node.
+	LowestDrawMW int64
+}
+
+// LowestDrawMW is what the fleet draws at its lowest: the base power of
+// every live node plus the lowest limit of every GPU on one. They are the
+// nodes and GPUs the plan hands power to.
+func LowestDrawMW(cluster inventory.ClusterSnapshot) int64 {
+	var mw int64
+	for _, n := range cluster.Nodes {
+		if n.Status == inventory.NodeStale {
+			continue
+		}
+		mw += n.BasePowerMW
+		for _, g := range n.GPUs {
+			mw += g.MinLimitMW
+		}
+	}
+	return mw
+}
+
+// PaceDayAndNight works out the budget of one tick when the batteries are
+// paced. With no ReadyBy it is PaceBattery. With one, the day gets a rule
+// too: the batteries should hold the night's energy by then.
+//
+// The night need is the fleet's lowest draw times the hours the night still
+// has to cover, plus the allowance, and never more than 90% of what the
+// batteries can hold above their reserve and the margin.
+//
+//  1. By day, from Until to ReadyBy, the night runs from ReadyBy to the next
+//     Until. The budget is the PV plus (usable energy - night need) spread
+//     over the hours to ReadyBy, never over less than a quarter hour. That
+//     term is at most the inverters' discharge power, and above zero it is
+//     rounded down to 10 W. Below zero it is the part of the sun left for
+//     the batteries.
+//  2. From ReadyBy to Until the night is the hours left to Until. With the
+//     night's energy in the batteries the budget is PaceBattery's. With
+//     less, it is the PV plus the usable energy spread over the hours left,
+//     less the shortfall spread over a quarter hour.
+//  3. Either way the budget is at least the fleet's lowest draw and at most
+//     the inverters' AC rating.
+//
+// The rule's name is night_saving whenever the usable energy is below the
+// night need; otherwise battery_paced when the battery's part is below the
+// inverters' discharge power, and supply when it is all of it.
+func PaceDayAndNight(supply site.Supply, p Pacing, at time.Time) inventory.Budget {
+	paced := PaceBattery(supply, p.Until, p.MarginPct, at)
+	if p.ReadyBy == nil {
+		return paced
+	}
+	untilMin, readyMin := p.Until.minutes(), p.ReadyBy.minutes()
+	if readyMin <= untilMin {
+		// No day between the two times. The inventory manager refuses
+		// such a pair; one that got through is treated as not stored.
+		return paced
+	}
+
+	var fullWh float64
+	for _, r := range supply.Inverters {
+		fullWh += r.CapacityWh * max(100-r.ReservePct-p.MarginPct, 0) / 100
+	}
+	usableWh := paced.UsableWh
+	lowestW := float64(max(p.LowestDrawMW, 0)) / 1000
+	maxDischargeMW := float64(max(supply.MaxDischargeMW, 0))
+
+	clock := float64(at.Hour()*60+at.Minute()) + float64(at.Second())/60
+	byDay := clock >= float64(untilMin) && clock < float64(readyMin)
+	nightHours := max(p.Until.HoursUntil(at), _minHoursLeft)
+	if byDay {
+		nightHours = 24 - float64(readyMin-untilMin)/60
+	}
+	needWh := min(lowestW*nightHours*(1+max(p.AllowancePct, 0)/100), _maxNightShare*fullWh)
+
+	// The battery's part of the budget, in milliwatts. Below zero it is
+	// taken off the PV.
+	var shareMW float64
+	switch {
+	case byDay:
+		hours := max(p.ReadyBy.HoursUntil(at), _minHoursToReady)
+		shareMW = min((usableWh-needWh)/hours*1000, maxDischargeMW)
+		if shareMW > 0 {
+			shareMW = float64(int64(shareMW) / _shareStepMW * _shareStepMW)
+		}
+	case usableWh >= needWh:
+		shareMW = float64(paced.BatteryShareMW)
+	default:
+		shareMW = (usableWh/nightHours - (needWh-usableWh)/_catchUpHours) * 1000
+	}
+
+	b := inventory.Budget{UsableWh: usableWh, NightNeedWh: &needWh, Rule: inventory.RuleSupply}
+	switch {
+	case usableWh < needWh:
+		b.Rule = inventory.RuleNightSaving
+	case shareMW < maxDischargeMW:
+		b.Rule = inventory.RuleBatteryPaced
+	}
+	b.BatteryShareMW = max(int64(math.Round(shareMW)), 0)
+	budgetMW := supply.PVMW + int64(math.Round(shareMW))
+	b.BudgetMW = max(min(supply.RatedACMW, max(budgetMW, p.LowestDrawMW)), 0)
+	return b
+}
+
+// minutes is the time of day in minutes since midnight.
+func (t TimeOfDay) minutes() int {
+	return t.Hour*60 + t.Minute
+}

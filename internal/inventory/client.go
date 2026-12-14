@@ -51,6 +51,7 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 				reading.UsableWh = &budget.UsableWh
 				reading.BatteryShareMw = &budget.BatteryShareMW
 				reading.BudgetMw = &budget.BudgetMW
+				reading.NightNeedWh = budget.NightNeedWh
 			}
 		}
 		for i, r := range supply.Inverters {
@@ -189,6 +190,8 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.BatteryUntil = s.GetBatteryUntil()
 		out.HoldLimitMW = s.HoldLimitMw
 		out.ReserveMarginPct = s.ReserveMarginPct
+		out.ReadyBy = s.GetReadyBy()
+		out.NightAllowancePct = s.NightAllowancePct
 	}
 	return out
 }

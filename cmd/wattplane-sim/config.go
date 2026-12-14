@@ -38,6 +38,9 @@ type config struct {
 	// BestHoldMarginPct, set by the flag -margin-pct, is how many points
 	// of charge above the reserve that limit keeps the battery.
 	BestHoldMarginPct float64 `yaml:"-"`
+	// BestHoldDays, set by the flag -days, is how many days of 24 site
+	// hours that limit is played through.
+	BestHoldDays int `yaml:"-"`
 }
 
 // replayConfig is the file's replay block.
@@ -50,6 +53,9 @@ type replayConfig struct {
 	Start string `yaml:"start"`
 	// Loop starts the trace again at midnight.
 	Loop bool `yaml:"loop"`
+	// DayScalePct scales the trace day by day, in percent: the n-th number
+	// is for the n-th day of the run, and later days use the last.
+	DayScalePct []float64 `yaml:"day_scale_pct"`
 	// Inventory is the address of the inventory manager the load is read
 	// from. Empty means no load.
 	Inventory string `yaml:"inventory"`
@@ -79,6 +85,11 @@ func (r *replayConfig) check() error {
 		return fmt.Errorf("replay.start %q: want a time of day such as \"14:00\"", r.Start)
 	}
 	r.start = time.Duration(at.Hour())*time.Hour + time.Duration(at.Minute())*time.Minute
+	for i, pct := range r.DayScalePct {
+		if !(pct >= 0 && pct <= 100) {
+			return fmt.Errorf("replay.day_scale_pct: number %d is %v, must be from 0 to 100", i+1, pct)
+		}
+	}
 	if err := r.Site.Check(); err != nil {
 		return fmt.Errorf("replay.%w", err)
 	}
@@ -120,6 +131,7 @@ func loadConfig(args []string) (config, error) {
 	fs.Float64Var(&fleet.MinW, "min-w", 0, "with -best-hold: a GPU's lowest limit, in watts")
 	fs.Float64Var(&fleet.MaxW, "max-w", 0, "with -best-hold: a GPU's highest limit, in watts")
 	marginPct := fs.Float64("margin-pct", 0, "with -best-hold: the points of charge above the reserve the limit keeps the battery at or above, as controller.reserve_margin does for the controller's plan; under 1 counts as 1")
+	days := fs.Int("days", 1, "with -best-hold: how many times 24 site hours to play from the start time, with the day scales of the config file")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -164,6 +176,10 @@ func loadConfig(args []string) (config, error) {
 		}
 		cfg.BestHold = &fleet
 		cfg.BestHoldMarginPct = *marginPct
+		if *days < 1 {
+			return config{}, fmt.Errorf("-days %d: must be 1 or more", *days)
+		}
+		cfg.BestHoldDays = *days
 	}
 	return cfg, nil
 }
