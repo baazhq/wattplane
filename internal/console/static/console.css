@@ -1,0 +1,13 @@
+/* The fonts are served by the console itself: nothing is loaded from
+   outside the cluster. Both are under the SIL Open Font License, in
+   fonts/OFL.txt. */
+@font-face{font-family:Geist;font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/Geist-Variable.woff2) format("woff2")}
+@font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/GeistMono-Variable.woff2) format("woff2")}
+body{margin:0;background:#0A0E15;color:#E9EDF3;font-family:Geist,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:#A3ACB9;text-decoration:none}a:hover{color:#FFFFFF}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #5B8CFF;outline-offset:2px}
+input::placeholder{color:#6B7587}
+/* "Sign out" posts a form; it looks like the links beside it. */
+button.link{color:#A3ACB9}button.link:hover{color:#FFFFFF}
+/* The last row of a table that ends its card has no line under it. */
+table.ends-card tbody:last-child tr:last-child>*{border-bottom:0!important}

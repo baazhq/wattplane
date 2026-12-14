@@ -7,6 +7,7 @@ wattplane is proprietary. It bundles or links the following third-party componen
 | Component | Where | License |
 |---|---|---|
 | SunSpec model definitions, from [sunspec/models](https://github.com/sunspec/models) | `internal/driver/sunspec/models/`, embedded in the binaries, unchanged | Apache-2.0 |
+| Geist and Geist Mono fonts, the variable `woff2` files of the npm package [`geist`](https://www.npmjs.com/package/geist) 1.10.0, from [vercel/geist-font](https://github.com/vercel/geist-font) | `internal/console/static/fonts/`, embedded in `wattplane-console` and served by it, unchanged, with the license in `OFL.txt` beside them | SIL Open Font License 1.1 |
 
 ## Data
 
@@ -21,6 +22,7 @@ The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulat
 | `github.com/simonvetter/modbus` | MIT |
 | `github.com/goburrow/serial` | MIT |
 | `gopkg.in/yaml.v3` | MIT and Apache-2.0 |
+| `golang.org/x/crypto` (bcrypt, in `wattplane-console`) | BSD-3-Clause |
 
 ## Used on the development cluster only
 

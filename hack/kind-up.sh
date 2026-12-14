@@ -87,10 +87,11 @@ echo "== wattplane"
 "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-inventory-manager
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m
 "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-sim deployment/wattplane-controller \
-  daemonset/wattplane-node-agent
+  deployment/wattplane-console daemonset/wattplane-node-agent
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m
 "${KCTL[@]}" -n wattplane rollout status daemonset/wattplane-node-agent --timeout 3m
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m
 
 # settings KEY=VALUE... stores settings through the inventory manager's API.
 settings() {

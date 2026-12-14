@@ -1,0 +1,18 @@
+{{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Overview</h1>
+        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">The result of the last replay shows up here.</p>
+      </div>
+      <div style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 64px 24px 68px">
+        <div aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: rgba(91,140,255,0.13)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#9DB8FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 24px; height: 24px"><circle cx="12" cy="12" r="9"></circle><path d="M10 8.5l6 3.5-6 3.5z"></path></svg>
+        </div>
+        <h2 style="margin: 0; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em">No replay yet</h2>
+        <p style="margin: 0; max-width: 54ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Run a day of solar data through this site's GPUs. You will see whether the site stayed up through the night, and how much energy the GPUs got.</p>
+        <a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600; margin-top: 8px">Choose a day to replay</a>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px">
+        <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Time without power</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Hours the GPUs were dark, if any.</div></div>
+        <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Energy to the GPUs</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Compared with one fixed power limit.</div></div>
+        <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Power over the day</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">GPU power, battery and sun, hour by hour.</div></div>
+      </div>
+{{end}}

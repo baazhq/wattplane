@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WattPlane Console: Sign in</title>
+<link href="/static/console.css" rel="stylesheet">
+</head>
+<body>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #0A0E15; color: #E9EDF3; font-size: 14px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 64px; box-sizing: border-box; padding: 10px 32px">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; flex: none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#E9EDF3"></rect><path d="M5 14c2-7 5-7 7 0s5 7 7 0" fill="none" stroke="#0A0E15" stroke-width="2" stroke-linecap="round"></path></svg>
+      <div style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">WattPlane</div>
+    </div>
+    <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 14px">Docs</a>
+  </div>
+  <div style="flex: 1 1 auto; box-sizing: border-box; padding: 32px 24px 96px; display: flex; align-items: center; justify-content: center">
+    <form method="post" action="/sign-in" style="width: 100%; max-width: 380px; box-sizing: border-box; padding: 32px 32px 28px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: #0E131C; display: flex; flex-direction: column; gap: 20px">
+      <input type="hidden" name="token" value="{{.Token}}">
+      <div style="display: flex; flex-direction: column; gap: 6px">
+        <h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Sign in</h1>
+        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #A3ACB9">Power management for GPU fleets.</p>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <label for="email" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Work email</label>
+        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required value="{{.Email}}" style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px">
+          <label for="password" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Password</label>
+        </div>
+        {{if .Error}}<input id="password" name="password" type="password" autocomplete="current-password" required aria-invalid="true" aria-describedby="password-error" style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid #FF8F8F; background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
+        <div id="password-error" role="alert" style="font-size: 13px; line-height: 1.5; color: #FF8F8F">{{.Error}}</div>
+        {{else}}<input id="password" name="password" type="password" autocomplete="current-password" required style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
+        {{end}}
+      </div>
+      <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 48px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Sign in</button>
+    </form>
+  </div>
+</div>
+</body>
+</html>

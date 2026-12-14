@@ -1,0 +1,152 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/baazhq/wattplane/internal/configfile"
+)
+
+const (
+	// The one account and the key that signs the cookies come from these
+	// environment variables, which a deployment fills from a Secret. The
+	// config file's sign_in keys win over the first two.
+	_emailEnv        = "WATTPLANE_CONSOLE_EMAIL"
+	_passwordHashEnv = "WATTPLANE_CONSOLE_PASSWORD_HASH" //nolint:gosec // the name of a variable, not a password
+	_sessionKeyEnv   = "WATTPLANE_CONSOLE_SESSION_KEY"
+
+	// The shortest session key taken.
+	_minSessionKey = 32
+)
+
+// config is everything the console is told at start-up: the file named by
+// -config, with any flag given on the command line put over it. The YAML
+// names are the file's keys; docs/configuration.md describes each.
+type config struct {
+	// Listen is the HTTP listen address of the pages.
+	Listen string `yaml:"listen"`
+	// Inventory is the address of the inventory manager's gRPC API.
+	Inventory string `yaml:"inventory"`
+	// SimulatorURL and ControllerURL are the HTTP addresses of the
+	// simulator and the site controller.
+	SimulatorURL  string `yaml:"simulator_url"`
+	ControllerURL string `yaml:"controller_url"`
+	// DocsURL is where the "Docs" links lead.
+	DocsURL string `yaml:"docs_url"`
+	// Timeout bounds one call to another program.
+	Timeout time.Duration `yaml:"timeout"`
+	SignIn  signInConfig  `yaml:"sign_in"`
+
+	// sessionKey signs the cookies. Empty means a key made at start-up.
+	sessionKey []byte
+}
+
+type signInConfig struct {
+	// Email and PasswordHash are the one account: the sign-in email and
+	// the bcrypt hash of the password. Left out, they come from
+	// $WATTPLANE_CONSOLE_EMAIL and $WATTPLANE_CONSOLE_PASSWORD_HASH.
+	Email        string `yaml:"email"`
+	PasswordHash string `yaml:"password_hash"`
+}
+
+func defaults() config {
+	return config{
+		Listen:        ":8090",
+		Inventory:     "localhost:9090",
+		SimulatorURL:  "http://localhost:8020",
+		ControllerURL: "http://localhost:8080",
+		DocsURL:       "https://docs.wattplane.example/",
+		Timeout:       3 * time.Second,
+	}
+}
+
+// loadConfig works out the configuration from the command line: the
+// defaults, then the file named by -config, then every flag that was
+// given, then the environment for what the file leaves out of sign_in.
+func loadConfig(args []string, getenv func(string) (string, bool)) (config, error) {
+	cfg, def := defaults(), defaults()
+
+	fs := flag.NewFlagSet("wattplane-console", flag.ContinueOnError)
+	var (
+		path = fs.String("config", "", "YAML file with the console's configuration; a flag given on the command line wins over the file")
+		f    config
+	)
+	fs.StringVar(&f.Listen, "listen", def.Listen, "HTTP listen address of the pages")
+	fs.StringVar(&f.Inventory, "inventory", def.Inventory, "address of the inventory manager's gRPC API")
+	fs.StringVar(&f.SimulatorURL, "simulator-url", def.SimulatorURL, "HTTP address of the simulator")
+	fs.StringVar(&f.ControllerURL, "controller-url", def.ControllerURL, "HTTP address of the site controller")
+	fs.StringVar(&f.DocsURL, "docs-url", def.DocsURL, "where the Docs links lead")
+	fs.DurationVar(&f.Timeout, "timeout", def.Timeout, "longest wait for an answer from another program")
+	if err := fs.Parse(args); err != nil {
+		return config{}, err
+	}
+	if fs.NArg() > 0 {
+		return config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if err := configfile.Read(*path, &cfg); err != nil {
+		return config{}, err
+	}
+	fs.Visit(func(fl *flag.Flag) {
+		switch fl.Name {
+		case "listen":
+			cfg.Listen = f.Listen
+		case "inventory":
+			cfg.Inventory = f.Inventory
+		case "simulator-url":
+			cfg.SimulatorURL = f.SimulatorURL
+		case "controller-url":
+			cfg.ControllerURL = f.ControllerURL
+		case "docs-url":
+			cfg.DocsURL = f.DocsURL
+		case "timeout":
+			cfg.Timeout = f.Timeout
+		}
+	})
+
+	if cfg.SignIn.Email == "" {
+		cfg.SignIn.Email, _ = getenv(_emailEnv)
+	}
+	if cfg.SignIn.PasswordHash == "" {
+		cfg.SignIn.PasswordHash, _ = getenv(_passwordHashEnv)
+	}
+	cfg.SignIn.Email = strings.TrimSpace(cfg.SignIn.Email)
+	cfg.SignIn.PasswordHash = strings.TrimSpace(cfg.SignIn.PasswordHash)
+	if key, ok := getenv(_sessionKeyEnv); ok && key != "" {
+		cfg.sessionKey = []byte(key)
+	}
+
+	switch {
+	case cfg.Listen == "":
+		return config{}, errors.New("listen: an address is required")
+	case cfg.Inventory == "":
+		return config{}, errors.New("inventory: an address is required")
+	case cfg.Timeout <= 0:
+		return config{}, fmt.Errorf("timeout %s: must be positive", cfg.Timeout)
+	case cfg.SignIn.Email == "":
+		return config{}, fmt.Errorf("sign_in.email: an email is required, here or in $%s", _emailEnv)
+	case !strings.Contains(cfg.SignIn.Email, "@"):
+		return config{}, errors.New("sign_in.email: not an email address")
+	case cfg.SignIn.PasswordHash == "":
+		return config{}, fmt.Errorf("sign_in.password_hash: a bcrypt hash is required, here or in $%s", _passwordHashEnv)
+	case cfg.sessionKey != nil && len(cfg.sessionKey) < _minSessionKey:
+		return config{}, fmt.Errorf("$%s: must be at least %d characters", _sessionKeyEnv, _minSessionKey)
+	}
+	if _, err := bcrypt.Cost([]byte(cfg.SignIn.PasswordHash)); err != nil {
+		return config{}, errors.New("sign_in.password_hash: not a bcrypt hash; wattplane-console -hash-password makes one")
+	}
+	for key, value := range map[string]string{
+		"simulator_url": cfg.SimulatorURL, "controller_url": cfg.ControllerURL, "docs_url": cfg.DocsURL,
+	} {
+		u, err := url.Parse(value)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return config{}, fmt.Errorf("%s %q: want an address such as http://host:8020", key, value)
+		}
+	}
+	return cfg, nil
+}

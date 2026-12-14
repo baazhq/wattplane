@@ -5,7 +5,7 @@ Every wattplane program is configured the same way, in three layers. This is the
 | Layer | Holds | Where it lives | Changed by |
 |---|---|---|---|
 | **Config file** | What the program connects to, where it runs, and what each setting starts with | One YAML file per program, named by `-config`. In a cluster, a ConfigMap of its own | A deploy. The program reads it once, at start |
-| **Secrets** | Passwords: the database URL, the BMC's account | A Kubernetes Secret, mounted as a file or handed over as an environment variable | A deploy |
+| **Secrets** | Passwords: the database URL, the BMC's account, the console's account | A Kubernetes Secret, mounted as a file or handed over as an environment variable | A deploy |
 | **Settings** | Timings, the limit mode, the safe limit, the margin | Postgres, behind the inventory manager's `SettingsService` | A person, while everything runs. See [Settings](settings.md) |
 
 A stored setting wins over the config file for as long as it is stored. Removing it brings the file's value back.
@@ -15,7 +15,7 @@ A stored setting wins over the config file for as long as it is stored. Removing
 - **One file per program**, with every input in it. A deployment passes `-config` and nothing else.
 - **A key the program does not know is an error at start.** A misspelt key is never silently ignored.
 - **Durations** are written like `2s`, `500ms` or `1m30s`. **Power** is in watts, in a key that ends in `_watts`.
-- **Secrets come from a Secret.** A password reaches a program as an environment variable or a mounted file, filled from a Kubernetes Secret, so the ConfigMap holds none. The database URL has `database.url_file` and `$WATTPLANE_DATABASE_URL`; the BMC account has `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD`. The BMC's `username` and `password` keys exist for running by hand.
+- **Secrets come from a Secret.** A password reaches a program as an environment variable or a mounted file, filled from a Kubernetes Secret, so the ConfigMap holds none. The database URL has `database.url_file` and `$WATTPLANE_DATABASE_URL`; the BMC account has `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD`. The console's account has `$WATTPLANE_CONSOLE_EMAIL`, `$WATTPLANE_CONSOLE_PASSWORD_HASH` and `$WATTPLANE_CONSOLE_SESSION_KEY`. The BMC's `username` and `password` keys exist for running by hand.
 - **A key left out has its default.** An empty file is valid.
 - **Flags still work, for running a program by hand.** A flag given on the command line wins over the file. A flag that is not given does not.
 
@@ -184,6 +184,32 @@ replay:
 | `replay.site.battery.round_trip_efficiency_pct` | `100` | Of the energy sent into the battery, the share that comes out again, from 50 to 100. Half of the loss is taken on the way in and half on the way out |
 
 The replay keys have no flags.
+
+## Console
+
+`wattplane-console -config console.yaml`
+
+```yaml
+listen: ":8090"
+inventory: wattplane-inventory-manager.wattplane:9090
+simulator_url: http://wattplane-sim.wattplane:8020
+controller_url: http://wattplane-controller.wattplane:8080
+docs_url: https://docs.wattplane.example/
+timeout: 3s
+```
+
+| Key | Default | What it is | Flag | Setting |
+|---|---|---|---|---|
+| `listen` | `:8090` | HTTP listen address of the pages | `-listen` | no |
+| `inventory` | `localhost:9090` | Address of the inventory manager's gRPC API | `-inventory` | no |
+| `simulator_url` | `http://localhost:8020` | HTTP address of the simulator. The console asks it whether a replay is running | `-simulator-url` | no |
+| `controller_url` | `http://localhost:8080` | HTTP address of the site controller. The console asks its `/healthz` | `-controller-url` | no |
+| `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
+| `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
+| `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
+| `sign_in.password_hash` | `$WATTPLANE_CONSOLE_PASSWORD_HASH` | The bcrypt hash of the account's password, as `wattplane-console -hash-password` prints it. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
+
+`$WATTPLANE_CONSOLE_SESSION_KEY`, from the same Secret, signs the session cookies. It has no key in the file. [console.md](console.md#sign-in) says what each of the three does.
 
 ## Settings with no config key
 

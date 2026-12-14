@@ -42,6 +42,7 @@ flowchart TB
 | `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters and aggregates the supply. Every tick it stores the reading in the inventory manager, reads every node and GPU from it, and stores a limit decision per GPU | Built |
 | `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; sets limits through NVML, or only recommends them. See [Node agent](node-agent.md) |
 | `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent and the controller call it. It also stores the [settings](settings.md) |
+| `wattplane-console` | Deployment | The web console: sign-in, the overview and the GPUs page. Reads the fleet from the inventory manager, and asks the controller and the simulator how they are | First pages built. See [Web console](console.md) |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
 
 `wattplane-query` is a command-line client for people, not a service: it reads a SunSpec device and prints its points or a site summary.
@@ -109,6 +110,7 @@ cmd/wattplane-controller/     site controller
 cmd/wattplane-inventory-manager/  inventory manager (gRPC on Postgres)
 cmd/wattplane-node-agent/     node agent
 cmd/wattplane-ctl/            lists and changes settings; switches the mock inverter's scenario
+cmd/wattplane-console/        web console
 internal/site/                Reading, Supply, the Reader interface, multi-inverter aggregation
 internal/driver/sunspec/      SunSpec scanner, decoder, register layouts, Modbus client
 internal/inventory/           the controller's view of the inventory, and its gRPC client of the inventory manager
@@ -120,6 +122,7 @@ internal/bmc/redfish/         reads a server's power from its BMC over Redfish, 
 internal/kube/                the small Kubernetes API client the agent uses
 internal/nodeagent/           the node agent's loop: discover, register, report, limit
 internal/mock/                mock inverter data loader and Modbus server
+internal/console/             the console's pages, sign-in, templates and static files
 testdata/                     mock inverter scenarios, DCGM exporter pages
 deploy/kind/, hack/           the local kind cluster and its setup script
 ```

@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down demo demo-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down console demo demo-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -46,6 +46,12 @@ kind-up:
 
 kind-down:
 	hack/kind-up.sh down
+
+# Forwards a local port to the web console on the kind cluster and prints
+# its address and the sign-in. Needs the cluster up (make kind-up). See
+# docs/console.md.
+console:
+	hack/console.sh
 
 # The demo: one recorded day of sun, replayed three times on the kind
 # cluster, and a report that compares the runs in out/demo/report.html. A

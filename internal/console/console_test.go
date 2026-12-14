@@ -1,0 +1,722 @@
+package console
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+	"google.golang.org/grpc"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+)
+
+const (
+	_testEmail    = "operator@example.com"
+	_testPassword = "a password for the tests"
+)
+
+// fakeNodes is the inventory manager's ListNodes.
+type fakeNodes struct {
+	mu    sync.Mutex
+	nodes []*inventoryv1.Node
+	err   error
+}
+
+func (f *fakeNodes) ListNodes(context.Context, *inventoryv1.ListNodesRequest, ...grpc.CallOption) (*inventoryv1.ListNodesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &inventoryv1.ListNodesResponse{Nodes: f.nodes}, f.err
+}
+
+func (f *fakeNodes) set(nodes []*inventoryv1.Node, err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.nodes, f.err = nodes, err
+}
+
+// testGPU is one GPU of a test node: a model with limits from 120 to 400 W.
+func testGPU(index int32, pod string, class inventoryv1.WorkloadClass, enforcedW int64) *inventoryv1.Gpu {
+	g := &inventoryv1.Gpu{
+		Info: &inventoryv1.GpuInfo{
+			Uuid: fmt.Sprintf("GPU-%s-%d", pod, index), Index: index, Model: "Test GPU",
+			MinLimitMw: 120_000, MaxLimitMw: 400_000,
+		},
+		Sample: &inventoryv1.GpuSample{EnforcedLimitMw: enforcedW * 1000},
+	}
+	if pod != "" {
+		g.Sample.PodNamespace, g.Sample.PodName, g.Sample.WorkloadClass = "jobs", pod, class
+	}
+	return g
+}
+
+// testNodes is two reporting servers: rack-a with a firm and a flexible
+// pod, rack-b with a firm pod and a GPU with no pod.
+func testNodes() []*inventoryv1.Node {
+	firm, flexible := inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM, inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
+	return []*inventoryv1.Node{
+		{
+			Info: &inventoryv1.NodeInfo{Name: "rack-a"}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			// Out of order: the page orders GPUs by index.
+			Gpus: []*inventoryv1.Gpu{testGPU(1, "batch-1", flexible, 400), testGPU(0, "serve-1", firm, 400)},
+		},
+		{
+			Info: &inventoryv1.NodeInfo{Name: "rack-b"}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			Gpus: []*inventoryv1.Gpu{testGPU(0, "serve-2", firm, 400), testGPU(1, "", firm, 400)},
+		},
+	}
+}
+
+// testConsole is a console with the programs it asks.
+type testConsole struct {
+	t     *testing.T
+	url   string
+	nodes *fakeNodes
+	clock *testClock
+	// controllerUp and replaying are what the fake controller and the
+	// fake simulator answer.
+	mu           sync.Mutex
+	controllerUp bool
+	replaying    bool
+}
+
+type testClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
+
+func (c *testClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *testClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
+
+func newTestConsole(t *testing.T) *testConsole {
+	t.Helper()
+	tc := &testConsole{
+		t: t, nodes: &fakeNodes{nodes: testNodes()}, controllerUp: true,
+		// The real time at the start: the test browsers' cookie jars
+		// drop a cookie that has expired by the real clock.
+		clock: &testClock{now: time.Now().Truncate(time.Second)},
+	}
+	others := http.NewServeMux()
+	others.HandleFunc("GET /controller/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		if !tc.controllerUp {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	})
+	others.HandleFunc("GET /sim/state", func(w http.ResponseWriter, _ *http.Request) {
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		if !tc.replaying {
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	otherSrv := httptest.NewServer(others)
+	t.Cleanup(otherSrv.Close)
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(_testPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(tc.nodes, Config{
+		Email: _testEmail, PasswordHash: hash, SessionKey: []byte(strings.Repeat("k", 32)),
+		SimulatorURL: otherSrv.URL + "/sim", ControllerURL: otherSrv.URL + "/controller/",
+		DocsURL: "https://docs.example/", Now: tc.clock.Now, Logger: log.New(io.Discard, "", 0),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	httpSrv := httptest.NewServer(srv.Handler())
+	t.Cleanup(httpSrv.Close)
+	tc.url = httpSrv.URL
+	return tc
+}
+
+func (tc *testConsole) set(controllerUp, replaying bool) {
+	tc.mu.Lock()
+	defer tc.mu.Unlock()
+	tc.controllerUp, tc.replaying = controllerUp, replaying
+}
+
+// browser is one browser: it keeps cookies and does not follow redirects,
+// so a test sees where it is sent.
+type browser struct {
+	t      *testing.T
+	base   string
+	client *http.Client
+}
+
+func (tc *testConsole) browser() *browser {
+	tc.t.Helper()
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		tc.t.Fatal(err)
+	}
+	return &browser{t: tc.t, base: tc.url, client: &http.Client{
+		Jar:           jar,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
+}
+
+type answer struct {
+	status   int
+	location string
+	body     string
+	header   http.Header
+}
+
+func (b *browser) do(req *http.Request) answer {
+	b.t.Helper()
+	resp, err := b.client.Do(req)
+	if err != nil {
+		b.t.Fatalf("%s %s: %v", req.Method, req.URL, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(body), header: resp.Header}
+}
+
+func (b *browser) get(path string) answer {
+	b.t.Helper()
+	req, err := http.NewRequest(http.MethodGet, b.base+path, nil)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return b.do(req)
+}
+
+func (b *browser) post(path string, form url.Values) answer {
+	b.t.Helper()
+	req, err := http.NewRequest(http.MethodPost, b.base+path, strings.NewReader(form.Encode()))
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	return b.do(req)
+}
+
+var _tokenRE = regexp.MustCompile(`name="token" value="([^"]+)"`)
+
+// token returns the token of the form on a page.
+func (b *browser) token(page answer) string {
+	b.t.Helper()
+	m := _tokenRE.FindStringSubmatch(page.body)
+	if m == nil {
+		b.t.Fatalf("no form token on the page (status %d)", page.status)
+	}
+	return m[1]
+}
+
+// signIn fills the sign-in form in and posts it.
+func (b *browser) signIn(email, password string) answer {
+	b.t.Helper()
+	return b.post("/sign-in", url.Values{
+		"token": {b.token(b.get("/sign-in"))}, "email": {email}, "password": {password},
+	})
+}
+
+// signedIn returns a browser with a session.
+func (tc *testConsole) signedIn() *browser {
+	tc.t.Helper()
+	b := tc.browser()
+	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther || a.location != "/" {
+		tc.t.Fatalf("sign-in: status %d to %q", a.status, a.location)
+	}
+	return b
+}
+
+func wantContains(t *testing.T, what, body string, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(body, want) {
+			t.Errorf("%s: no %q", what, want)
+		}
+	}
+}
+
+func wantWithout(t *testing.T, what, body string, unwanted ...string) {
+	t.Helper()
+	for _, u := range unwanted {
+		if strings.Contains(body, u) {
+			t.Errorf("%s: has %q", what, u)
+		}
+	}
+}
+
+func TestNewRefusesABadAccount(t *testing.T) {
+	hash, err := bcrypt.GenerateFromPassword([]byte(_testPassword), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := []byte(strings.Repeat("k", 32))
+	for name, cfg := range map[string]Config{
+		"no email":            {PasswordHash: hash, SessionKey: key},
+		"a password, no hash": {Email: _testEmail, PasswordHash: []byte(_testPassword), SessionKey: key},
+		"a short key":         {Email: _testEmail, PasswordHash: hash, SessionKey: key[:31]},
+	} {
+		if _, err := New(&fakeNodes{}, cfg); err == nil {
+			t.Errorf("%s: New took it", name)
+		}
+	}
+	if _, err := New(nil, Config{Email: _testEmail, PasswordHash: hash, SessionKey: key}); err == nil {
+		t.Error("New took no inventory manager")
+	}
+}
+
+func TestPagesNeedASession(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.browser()
+	for _, path := range []string{"/", "/gpus", "/gpus/live", "/replay", "/settings", "/no-such-page"} {
+		if a := b.get(path); a.status != http.StatusSeeOther || a.location != "/sign-in" {
+			t.Errorf("GET %s without a session: status %d to %q, want 303 to /sign-in", path, a.status, a.location)
+		}
+	}
+	if a := b.post("/sign-out", url.Values{}); a.status != http.StatusSeeOther || a.location != "/sign-in" {
+		t.Errorf("POST /sign-out without a session: status %d to %q", a.status, a.location)
+	}
+
+	// Open to everybody: the health check, the static files and sign-in.
+	if a := b.get("/healthz"); a.status != http.StatusOK || a.body != "ok\n" {
+		t.Errorf("/healthz: %d %q", a.status, a.body)
+	}
+	for path, contentType := range map[string]string{
+		"/static/console.css":                    "text/css",
+		"/static/gpus.js":                        "text/javascript",
+		"/static/fonts/Geist-Variable.woff2":     "font/woff2",
+		"/static/fonts/GeistMono-Variable.woff2": "font/woff2",
+		"/static/fonts/OFL.txt":                  "text/plain",
+	} {
+		a := b.get(path)
+		if a.status != http.StatusOK || !strings.HasPrefix(a.header.Get("Content-Type"), contentType) {
+			t.Errorf("%s: status %d, type %q, want 200 and %s", path, a.status, a.header.Get("Content-Type"), contentType)
+		}
+	}
+	a := b.get("/sign-in")
+	if a.status != http.StatusOK {
+		t.Fatalf("/sign-in: status %d", a.status)
+	}
+	wantContains(t, "sign-in", a.body, "<h1", "Sign in", "Power management for GPU fleets.",
+		`<label for="email"`, "Work email", `<label for="password"`, `href="https://docs.example/"`)
+	// One account, set in a Secret: no way to reset a password.
+	wantWithout(t, "sign-in", a.body, "Forgot password", "fonts.googleapis.com")
+	if csp := a.header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
+		t.Errorf("Content-Security-Policy %q: nothing may load from outside", csp)
+	}
+}
+
+func TestSignIn(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.browser()
+
+	// A wrong password, a wrong email and both: the same answer.
+	for name, try := range map[string][2]string{
+		"a wrong password": {_testEmail, "not the password"},
+		"a wrong email":    {"somebody@example.com", _testPassword},
+		"no password":      {_testEmail, ""},
+	} {
+		a := b.signIn(try[0], try[1])
+		if a.status != http.StatusUnauthorized {
+			t.Errorf("%s: status %d, want 401", name, a.status)
+		}
+		wantContains(t, name, a.body, "The email or the password is not right.", "border: 1px solid #FF8F8F", `aria-invalid="true"`)
+		if got := b.get("/"); got.status != http.StatusSeeOther {
+			t.Errorf("%s: GET / is %d, want sign-in", name, got.status)
+		}
+	}
+
+	// The right one, with the email in other letters and spaces.
+	a := b.signIn("  Operator@Example.com ", _testPassword)
+	if a.status != http.StatusSeeOther || a.location != "/" {
+		t.Fatalf("the right password: status %d to %q", a.status, a.location)
+	}
+	var cookie *http.Cookie
+	u, _ := url.Parse(tc.url)
+	for _, c := range b.client.Jar.Cookies(u) {
+		if c.Name == _sessionCookie {
+			cookie = c
+		}
+	}
+	if cookie == nil {
+		t.Fatal("no session cookie")
+	}
+	page := b.get("/")
+	if page.status != http.StatusOK {
+		t.Fatalf("GET / with a session: status %d", page.status)
+	}
+	// Signed in already: sign-in leads on.
+	if a := b.get("/sign-in"); a.status != http.StatusSeeOther || a.location != "/" {
+		t.Errorf("/sign-in with a session: status %d to %q", a.status, a.location)
+	}
+
+	// A cookie somebody changed is no session.
+	forged := tc.browser()
+	req, _ := http.NewRequest(http.MethodGet, tc.url+"/", nil)
+	req.AddCookie(&http.Cookie{Name: _sessionCookie, Value: "x" + cookie.Value})
+	if a := forged.do(req); a.status != http.StatusSeeOther {
+		t.Errorf("a changed cookie: status %d", a.status)
+	}
+
+	// Good for 12 hours.
+	tc.clock.Advance(SessionLifetime - time.Minute)
+	if a := b.get("/"); a.status != http.StatusOK {
+		t.Errorf("a minute before 12 hours: status %d", a.status)
+	}
+	tc.clock.Advance(time.Minute)
+	if a := b.get("/"); a.status != http.StatusSeeOther || a.location != "/sign-in" {
+		t.Errorf("after 12 hours: status %d to %q", a.status, a.location)
+	}
+}
+
+func TestSessionCookieAttributes(t *testing.T) {
+	tc := newTestConsole(t)
+
+	for _, https := range []bool{false, true} {
+		b := tc.browser()
+		form := url.Values{"token": {b.token(b.get("/sign-in"))}, "email": {_testEmail}, "password": {_testPassword}}
+		req, _ := http.NewRequest(http.MethodPost, tc.url+"/sign-in", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if https {
+			req.Header.Set("X-Forwarded-Proto", "https")
+		}
+		resp, err := b.client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		var found bool
+		for _, c := range resp.Cookies() {
+			if c.Name != _sessionCookie {
+				continue
+			}
+			found = true
+			if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode || c.Path != "/" || c.Secure != https {
+				t.Errorf("https=%v: session cookie %+v: want HttpOnly, SameSite=Lax, Path=/ and Secure=%v", https, c, https)
+			}
+			if left := c.Expires.Sub(tc.clock.Now()); left != SessionLifetime {
+				t.Errorf("session cookie expires in %s, want %s", left, SessionLifetime)
+			}
+		}
+		if !found {
+			t.Fatalf("https=%v: no session cookie", https)
+		}
+	}
+}
+
+func TestSignInFormNeedsItsToken(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.browser()
+	form := url.Values{"email": {_testEmail}, "password": {_testPassword}}
+
+	// No token, and no visitor cookie either.
+	if a := b.post("/sign-in", form); a.status != http.StatusForbidden {
+		t.Errorf("no token: status %d, want 403", a.status)
+	}
+	// Another browser's token.
+	other := tc.browser()
+	form.Set("token", other.token(other.get("/sign-in")))
+	b.get("/sign-in")
+	if a := b.post("/sign-in", form); a.status != http.StatusForbidden {
+		t.Errorf("another browser's token: status %d, want 403", a.status)
+	}
+	if a := b.get("/"); a.status != http.StatusSeeOther {
+		t.Errorf("signed in without a good token: GET / is %d", a.status)
+	}
+	// Neither counted as a failed sign-in.
+	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther {
+		t.Errorf("the right password after them: status %d", a.status)
+	}
+}
+
+func TestFiveFailedSignInsAMinute(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.browser()
+	for i := 1; i <= MaxFailedSignIns; i++ {
+		if a := b.signIn(_testEmail, "wrong"); a.status != http.StatusUnauthorized {
+			t.Fatalf("failed sign-in %d: status %d", i, a.status)
+		}
+		tc.clock.Advance(5 * time.Second)
+	}
+	// The sixth is refused, with the right password too, from any browser
+	// at that address.
+	for name, br := range map[string]*browser{"the same browser": b, "another browser": tc.browser()} {
+		a := br.signIn(_testEmail, _testPassword)
+		if a.status != http.StatusTooManyRequests || a.header.Get("Retry-After") == "" {
+			t.Errorf("%s after five failures: status %d, want 429 with Retry-After", name, a.status)
+		}
+		wantContains(t, name, a.body, "Too many tries. Wait a minute, then try again.")
+	}
+	// A minute after the first failure there is room for one again.
+	tc.clock.Advance(FailedSignInWindow - 25*time.Second)
+	if a := b.signIn(_testEmail, "wrong"); a.status != http.StatusUnauthorized {
+		t.Errorf("a minute after the first failure: status %d, want 401", a.status)
+	}
+	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusTooManyRequests {
+		t.Errorf("five failures in the last minute again: status %d, want 429", a.status)
+	}
+	tc.clock.Advance(FailedSignInWindow)
+	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther {
+		t.Errorf("a quiet minute later: status %d, want 303", a.status)
+	}
+}
+
+func TestSignOutEndsTheSession(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+	page := b.get("/")
+	token := b.token(page)
+	u, _ := url.Parse(tc.url)
+	var old *http.Cookie
+	for _, c := range b.client.Jar.Cookies(u) {
+		if c.Name == _sessionCookie {
+			old = c
+		}
+	}
+
+	// Without the session's token nothing happens.
+	for name, form := range map[string]url.Values{"no token": {}, "a wrong token": {"token": {token + "x"}}} {
+		if a := b.post("/sign-out", form); a.status != http.StatusForbidden {
+			t.Errorf("sign-out with %s: status %d, want 403", name, a.status)
+		}
+		if a := b.get("/"); a.status != http.StatusOK {
+			t.Errorf("after sign-out with %s: GET / is %d", name, a.status)
+		}
+	}
+	// Another session's token is a wrong token.
+	other := tc.signedIn()
+	if a := b.post("/sign-out", url.Values{"token": {other.token(other.get("/"))}}); a.status != http.StatusForbidden {
+		t.Errorf("sign-out with another session's token: status %d", a.status)
+	}
+
+	if a := b.post("/sign-out", url.Values{"token": {token}}); a.status != http.StatusSeeOther || a.location != "/sign-in" {
+		t.Fatalf("sign-out: status %d to %q", a.status, a.location)
+	}
+	if a := b.get("/"); a.status != http.StatusSeeOther {
+		t.Errorf("after sign-out: GET / is %d", a.status)
+	}
+	// The cookie it had is no longer good, wherever it is sent from.
+	replay := tc.browser()
+	req, _ := http.NewRequest(http.MethodGet, tc.url+"/", nil)
+	req.AddCookie(old)
+	if a := replay.do(req); a.status != http.StatusSeeOther {
+		t.Errorf("the signed-out cookie again: status %d, want sign-in", a.status)
+	}
+	// The other session goes on.
+	if a := other.get("/"); a.status != http.StatusOK {
+		t.Errorf("the other session: status %d", a.status)
+	}
+}
+
+func TestShellAndOverview(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+
+	a := b.get("/")
+	wantContains(t, "overview", a.body,
+		"<title>WattPlane Console: Overview</title>",
+		"4 GPUs on 2 servers", "Controller running", "background: #3DD68C",
+		`<a href="/" aria-current="page"`, `<a href="/replay" style=`, `<a href="/gpus" style=`, `<a href="/settings" style=`,
+		`href="https://docs.example/"`, `action="/sign-out"`, "Sign out",
+		"No replay yet", "The result of the last replay shows up here.", "Choose a day to replay",
+		"Time without power", "Energy to the GPUs", "Power over the day")
+	wantWithout(t, "overview", a.body, "Controller not answering", "fonts.googleapis.com", "Demo site")
+	if n := strings.Count(a.body, `aria-current="page"`); n != 1 {
+		t.Errorf("overview: %d current pages in the sidebar, want 1", n)
+	}
+
+	tc.set(false, false)
+	a = b.get("/gpus")
+	wantContains(t, "gpus with the controller down", a.body, "Controller not answering", "background: #FF8F8F",
+		`<a href="/gpus" aria-current="page"`, "<title>WattPlane Console: GPUs</title>")
+	wantWithout(t, "gpus with the controller down", a.body, "Controller running")
+
+	// The pages of later steps open in the shell.
+	for path, title := range map[string]string{"/replay": "Replay", "/settings": "Settings"} {
+		a := b.get(path)
+		if a.status != http.StatusOK {
+			t.Errorf("%s: status %d", path, a.status)
+		}
+		wantContains(t, path, a.body, "<title>WattPlane Console: "+title+"</title>", `<a href="`+path+`" aria-current="page"`)
+	}
+	if a := b.get("/no-such-page"); a.status != http.StatusNotFound {
+		t.Errorf("a page that does not exist, with a session: status %d", a.status)
+	}
+
+	// One server, one GPU.
+	nodes := testNodes()[:1]
+	nodes[0].Gpus = nodes[0].Gpus[:1]
+	tc.nodes.set(nodes, nil)
+	wantContains(t, "one GPU", b.get("/").body, "1 GPU on 1 server")
+	// The inventory manager down: the page still opens.
+	tc.nodes.set(nil, errors.New("down"))
+	if a := b.get("/"); a.status != http.StatusOK {
+		t.Errorf("overview with the inventory manager down: status %d", a.status)
+	} else {
+		wantContains(t, "overview with the inventory manager down", a.body, "0 GPUs on 0 servers")
+	}
+}
+
+// rows returns the table rows of a page, each with its tags taken out and
+// its spaces folded.
+func rows(body string) []string {
+	var out []string
+	tag := regexp.MustCompile(`<[^>]*>`)
+	for _, row := range regexp.MustCompile(`(?s)<tr>.*?</tr>`).FindAllString(body, -1) {
+		out = append(out, strings.Join(strings.Fields(tag.ReplaceAllString(row, " ")), " "))
+	}
+	return out
+}
+
+func TestGPUsPage(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+
+	a := b.get("/gpus")
+	if a.status != http.StatusOK {
+		t.Fatalf("status %d", a.status)
+	}
+	got := rows(a.body)
+	want := []string{
+		"GPU Work running Class Limit now Lowest in the last replay",
+		"rack-a 2 × Test GPU, 120 to 400 W each",
+		"GPU 0 jobs/serve-1 Firm 400 W –",
+		"GPU 1 jobs/batch-1 Flexible 400 W –",
+		"rack-b 2 × Test GPU, 120 to 400 W each",
+		"GPU 0 jobs/serve-2 Firm 400 W –",
+		// No pod: no work, and flexible whatever class the sample names.
+		"GPU 1 No work Flexible 400 W –",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	wantContains(t, "gpus", a.body,
+		"Every GPU on this site, the work running on it, and the power limit WattPlane has set.",
+		"Both reporting", "Test GPU, 120 to 400 W", "Keep their power first", "Slow down first",
+		"No replay running. Every GPU is at full power.",
+		"wattplane.baaz.dev/class: firm", "Read more in the docs",
+		`<script src="/static/gpus.js"></script>`, `data-src="/gpus/live"`,
+		`scope="col"`, `scope="row"`, `scope="rowgroup"`)
+	// Step 5 builds the page the frame's "Add servers" leads to.
+	wantWithout(t, "gpus", a.body, "Add servers")
+
+	// The part that reloads holds the same numbers and no shell.
+	live := b.get("/gpus/live")
+	if live.status != http.StatusOK || strings.Join(rows(live.body), "\n") != strings.Join(want, "\n") {
+		t.Errorf("/gpus/live: status %d, rows:\n%s", live.status, strings.Join(rows(live.body), "\n"))
+	}
+	wantWithout(t, "/gpus/live", live.body, "<html", "<aside", "Sign out")
+	wantContains(t, "/gpus/live", live.body, "No replay running. Every GPU is at full power.")
+}
+
+func TestGPUsPageLineAboveTheTable(t *testing.T) {
+	const atRest = "No replay running. Every GPU is at full power."
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+
+	// A replay running, every GPU at full power: not both true.
+	tc.set(true, true)
+	body := b.get("/gpus/live").body
+	wantContains(t, "replay running", body, "0 of 4 GPUs are below full power.")
+	wantWithout(t, "replay running", body, atRest)
+
+	// No replay, one GPU below full power, then two.
+	tc.set(true, false)
+	nodes := testNodes()
+	nodes[0].Gpus[0].Sample.EnforcedLimitMw = 399_000
+	tc.nodes.set(nodes, nil)
+	body = b.get("/gpus/live").body
+	wantContains(t, "one GPU below", body, "1 of 4 GPUs is below full power.", "399 W")
+	wantWithout(t, "one GPU below", body, atRest)
+	nodes[1].Gpus[0].Sample.EnforcedLimitMw = 120_000
+	body = b.get("/gpus/live").body
+	wantContains(t, "two GPUs below", body, "2 of 4 GPUs are below full power.", "120 W")
+
+	// The simulator not answering: no replay is running.
+	tc.nodes.set(testNodes(), nil)
+	tc.set(true, false)
+	wantContains(t, "at rest", b.get("/gpus/live").body, atRest)
+}
+
+func TestGPUsPageFollowsTheInventory(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+
+	// A pod's class label changes: the next reload shows it.
+	nodes := testNodes()
+	nodes[0].Gpus[0].Sample.WorkloadClass = inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM
+	tc.nodes.set(nodes, nil)
+	got := rows(b.get("/gpus/live").body)
+	if got[3] != "GPU 1 jobs/batch-1 Firm 400 W –" {
+		t.Errorf("after the label changed: %q", got[3])
+	}
+
+	// A server that stopped reporting, a GPU with no sample yet, a removed
+	// GPU and a second model.
+	nodes = testNodes()
+	nodes[1].Status = inventoryv1.NodeStatus_NODE_STATUS_STALE
+	nodes[1].Gpus[1].Sample = nil
+	nodes[1].Gpus[0].Info.Model = "Other GPU"
+	gone := testGPU(2, "gone", inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM, 400)
+	gone.RemovedAt = nodes[1].GetLastSeenAt()
+	tc.nodes.set(nodes, nil)
+	body := b.get("/gpus").body
+	got = rows(body)
+	want := []string{
+		"rack-b 2 GPUs, not reporting",
+		"GPU 0 jobs/serve-2 Firm 400 W –",
+		"GPU 1 No work Flexible – –",
+	}
+	if strings.Join(got[4:], "\n") != strings.Join(want, "\n") {
+		t.Errorf("rows of the second server:\n%s\nwant:\n%s", strings.Join(got[4:], "\n"), strings.Join(want, "\n"))
+	}
+	wantContains(t, "one server stale", body, "1 of 2 reporting", "Several models", "4 GPUs on 2 servers")
+
+	// No server at all.
+	tc.nodes.set(nil, nil)
+	body = b.get("/gpus").body
+	wantContains(t, "no server", body, "No server is reporting yet.", "None reporting", "0 GPUs on 0 servers")
+
+	// The inventory manager down: the page says so and does not claim
+	// that all is well.
+	tc.nodes.set(nil, errors.New("down"))
+	a := b.get("/gpus/live")
+	if a.status != http.StatusOK {
+		t.Errorf("/gpus/live with the inventory manager down: status %d", a.status)
+	}
+	wantContains(t, "inventory manager down", a.body, "The inventory manager is not answering.")
+	wantWithout(t, "inventory manager down", a.body, "Every GPU is at full power.")
+}
+
+func TestPagesEscapeWhatTheyAreTold(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+	nodes := testNodes()
+	nodes[0].Info.Name = `<script>alert(1)</script>`
+	nodes[0].Gpus[0].Sample.PodName = `"><img src=x>`
+	tc.nodes.set(nodes, nil)
+	body := b.get("/gpus").body
+	wantWithout(t, "gpus", body, "<script>alert(1)", "<img src=x>")
+	wantContains(t, "gpus", body, "&lt;script&gt;alert(1)")
+}

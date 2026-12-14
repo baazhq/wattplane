@@ -138,6 +138,14 @@ $PSQL -c "SELECT n.name AS node, g.gpu_index, g.pod_namespace, g.pod_name, g.wor
 
 `workload_class` is `1` for firm and `2` for flexible. When the supply does not cover every GPU at 350 W, the flexible ones are lowered first ([settings.md](settings.md#firm-and-flexible)).
 
+### See it in the console
+
+```sh
+make console
+```
+
+prints the address of the [web console](console.md) and the sign-in of the development cluster. Its GPUs page lists the eight GPUs with their pods, their classes and the limit each one enforces now.
+
 ## 9. Replay a day
 
 The scenarios are frozen moments. The mock inverter can also play one day forward, with a battery that fills and drains and a load that is what the nodes and GPUs draw: 24 hours of site time in 10 minutes.
