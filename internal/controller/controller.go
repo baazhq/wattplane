@@ -36,8 +36,12 @@ type Config struct {
 	// SiteZone is the time zone the site keeps its clock in: a time of day
 	// in a setting is a time on that clock. Nil means UTC.
 	SiteZone *time.Location
-	Logger   *log.Logger
-	Now      func() time.Time
+	// ReserveMarginPct is how many points of charge above the reserve the
+	// plan leaves in the batteries when it paces them. Also the
+	// controller.reserve_margin setting.
+	ReserveMarginPct float64
+	Logger           *log.Logger
+	Now              func() time.Time
 
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
@@ -145,6 +149,9 @@ func (s *Server) applySettings(set inventory.Settings) {
 		cfg.DecisionOptions.MinRaiseMW = *set.MinRaiseMW
 	}
 	cfg.DecisionOptions.SafeLimitMW = set.SafeLimitMW
+	if set.ReserveMarginPct != nil {
+		cfg.ReserveMarginPct = *set.ReserveMarginPct
+	}
 	if set.BatteryUntil != "" {
 		// A value this controller cannot read, such as one stored by a
 		// later version, is treated as not stored.
@@ -173,10 +180,11 @@ func (s *Server) applySettings(set inventory.Settings) {
 		cfg.Logger.Printf("settings: the battery is no longer paced")
 	}
 
-	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions {
+	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions ||
+		old.ReserveMarginPct != cfg.ReserveMarginPct {
 		o := cfg.DecisionOptions
-		cfg.Logger.Printf("settings: poll every %s, supply stale after %s, margin %d W, min raise %d W, raise cooldown %s, site safe limit %d W",
-			cfg.PollInterval, cfg.StaleAfter, o.MarginMW/1000, o.MinRaiseMW/1000, o.RaiseCooldown, o.SafeLimitMW/1000)
+		cfg.Logger.Printf("settings: poll every %s, supply stale after %s, margin %d W, min raise %d W, raise cooldown %s, site safe limit %d W, reserve margin %g points of charge",
+			cfg.PollInterval, cfg.StaleAfter, o.MarginMW/1000, o.MinRaiseMW/1000, o.RaiseCooldown, o.SafeLimitMW/1000, cfg.ReserveMarginPct)
 	}
 	if set.InverterTimeout != s.inverterTimeout {
 		s.inverterTimeout = set.InverterTimeout
@@ -216,7 +224,7 @@ func (s *Server) Step(ctx context.Context) error {
 		if at.IsZero() {
 			at = now
 		}
-		b := PaceBattery(sup, *cfg.batteryUntil, at.In(cfg.SiteZone))
+		b := PaceBattery(sup, *cfg.batteryUntil, cfg.ReserveMarginPct, at.In(cfg.SiteZone))
 		budget = &b
 	}
 
@@ -423,6 +431,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"min_raise_mw":       cfg.DecisionOptions.MinRaiseMW,
 		"raise_cooldown":     cfg.DecisionOptions.RaiseCooldown.String(),
 		"safe_limit_mw":      cfg.DecisionOptions.SafeLimitMW,
+		"reserve_margin_pct": cfg.ReserveMarginPct,
 	}
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()

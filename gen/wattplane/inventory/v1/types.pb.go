@@ -387,6 +387,9 @@ const (
 	// A time of day on the site's clock, written as "HH:MM" from "00:00" to
 	// "23:59".
 	SettingKind_SETTING_KIND_TIME_OF_DAY SettingKind = 4
+	// A percentage, or a number of points of charge, as a decimal number
+	// such as "10" or "2.5".
+	SettingKind_SETTING_KIND_PERCENT SettingKind = 5
 )
 
 // Enum value maps for SettingKind.
@@ -397,6 +400,7 @@ var (
 		2: "SETTING_KIND_WATTS",
 		3: "SETTING_KIND_CHOICE",
 		4: "SETTING_KIND_TIME_OF_DAY",
+		5: "SETTING_KIND_PERCENT",
 	}
 	SettingKind_value = map[string]int32{
 		"SETTING_KIND_UNSPECIFIED": 0,
@@ -404,6 +408,7 @@ var (
 		"SETTING_KIND_WATTS":       2,
 		"SETTING_KIND_CHOICE":      3,
 		"SETTING_KIND_TIME_OF_DAY": 4,
+		"SETTING_KIND_PERCENT":     5,
 	}
 )
 
@@ -1529,8 +1534,8 @@ type SupplyReading struct {
 	// own clock. Unset if no inverter reported a time. A day replayed faster
 	// than real time moves this clock, not read_at.
 	SiteTime *timestamppb.Timestamp `protobuf:"bytes,13,opt,name=site_time,json=siteTime,proto3" json:"site_time,omitempty"`
-	// Battery energy stored above the reserve, summed over the inverters, in
-	// watt-hours. Unset if it was not worked out.
+	// Battery energy stored above the reserve and the reserve margin, summed
+	// over the inverters, in watt-hours. Unset if it was not worked out.
 	UsableWh *float64 `protobuf:"fixed64,14,opt,name=usable_wh,json=usableWh,proto3,oneof" json:"usable_wh,omitempty"`
 	// The battery power the plan was allowed to count on. Unset if it was
 	// not worked out.
@@ -2231,9 +2236,13 @@ type ControllerSettings struct {
 	BatteryUntil string `protobuf:"bytes,8,opt,name=battery_until,json=batteryUntil,proto3" json:"battery_until,omitempty"`
 	// One limit held on every GPU, fitted into the range each GPU accepts.
 	// Unset means no limit is held: limits follow the supply.
-	HoldLimitMw   *int64 `protobuf:"varint,9,opt,name=hold_limit_mw,json=holdLimitMw,proto3,oneof" json:"hold_limit_mw,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	HoldLimitMw *int64 `protobuf:"varint,9,opt,name=hold_limit_mw,json=holdLimitMw,proto3,oneof" json:"hold_limit_mw,omitempty"`
+	// How many points of charge above the reserve the plan leaves in the
+	// batteries when it paces them. Unset means none is stored: the
+	// controller keeps the value it was started with.
+	ReserveMarginPct *float64 `protobuf:"fixed64,10,opt,name=reserve_margin_pct,json=reserveMarginPct,proto3,oneof" json:"reserve_margin_pct,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2325,6 +2334,13 @@ func (x *ControllerSettings) GetBatteryUntil() string {
 func (x *ControllerSettings) GetHoldLimitMw() int64 {
 	if x != nil && x.HoldLimitMw != nil {
 		return *x.HoldLimitMw
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetReserveMarginPct() float64 {
+	if x != nil && x.ReserveMarginPct != nil {
+		return *x.ReserveMarginPct
 	}
 	return 0
 }
@@ -2530,7 +2546,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\x91\x04\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xdb\x04\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -2541,11 +2557,14 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"minRaiseMw\x88\x01\x01\x12\"\n" +
 	"\rsafe_limit_mw\x18\a \x01(\x03R\vsafeLimitMw\x12#\n" +
 	"\rbattery_until\x18\b \x01(\tR\fbatteryUntil\x12'\n" +
-	"\rhold_limit_mw\x18\t \x01(\x03H\x02R\vholdLimitMw\x88\x01\x01B\f\n" +
+	"\rhold_limit_mw\x18\t \x01(\x03H\x02R\vholdLimitMw\x88\x01\x01\x121\n" +
+	"\x12reserve_margin_pct\x18\n" +
+	" \x01(\x01H\x03R\x10reserveMarginPct\x88\x01\x01B\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +
-	"\x0e_hold_limit_mw*V\n" +
+	"\x0e_hold_limit_mwB\x15\n" +
+	"\x13_reserve_margin_pct*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -2578,13 +2597,14 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x1dRECOMMENDATION_STATUS_APPLIED\x10\x02\x12#\n" +
 	"\x1fRECOMMENDATION_STATUS_DISMISSED\x10\x03\x12$\n" +
 	" RECOMMENDATION_STATUS_SUPERSEDED\x10\x04\x12!\n" +
-	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\x95\x01\n" +
+	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\xaf\x01\n" +
 	"\vSettingKind\x12\x1c\n" +
 	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SETTING_KIND_DURATION\x10\x01\x12\x16\n" +
 	"\x12SETTING_KIND_WATTS\x10\x02\x12\x17\n" +
 	"\x13SETTING_KIND_CHOICE\x10\x03\x12\x1c\n" +
-	"\x18SETTING_KIND_TIME_OF_DAY\x10\x04BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x18SETTING_KIND_TIME_OF_DAY\x10\x04\x12\x18\n" +
+	"\x14SETTING_KIND_PERCENT\x10\x05BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_types_proto_rawDescOnce sync.Once

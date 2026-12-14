@@ -47,19 +47,31 @@ func (t TimeOfDay) HoursUntil(at time.Time) float64 {
 	return next.Sub(at).Hours()
 }
 
+// UsableWh is the energy the plan may spend: what the batteries hold above
+// their reserve and marginPct points of charge more, summed over the
+// inverters. A battery below that floor counts as zero, not as a debt.
+func UsableWh(supply site.Supply, marginPct float64) float64 {
+	var usableWh float64
+	for _, r := range supply.Inverters {
+		usableWh += r.CapacityWh * max(r.SoCPct-r.ReservePct-marginPct, 0) / 100
+	}
+	return usableWh
+}
+
 // PaceBattery works out what the site can hand out when the energy the
-// batteries hold above their reserve has to last until the clock at the
-// site shows until. at is the time at the site, in the site's time zone.
+// batteries hold above their reserve and the margin has to last until the
+// clock at the site shows until. at is the time at the site, in the site's
+// time zone. marginPct is how many points of charge above the reserve the
+// plan leaves in the batteries.
 //
 // The battery's share is its usable energy spread over the hours left,
 // never over less than half an hour, and at most the inverters' discharge
 // power. The budget is the PV plus that share, and at most the inverters'
-// AC rating.
-func PaceBattery(supply site.Supply, until TimeOfDay, at time.Time) inventory.Budget {
-	var usableWh float64
-	for _, r := range supply.Inverters {
-		usableWh += r.UsableWhAboveReserve()
-	}
+// AC rating. Nothing is corrected for what the inverters and the batteries
+// lose: the plan is made again on every reading, and the margin is what
+// keeps it clear of the reserve.
+func PaceBattery(supply site.Supply, until TimeOfDay, marginPct float64, at time.Time) inventory.Budget {
+	usableWh := UsableWh(supply, marginPct)
 	hours := math.Max(until.HoursUntil(at), _minHoursLeft)
 
 	b := inventory.Budget{UsableWh: usableWh, Rule: inventory.RuleSupply}

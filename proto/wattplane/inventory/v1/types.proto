@@ -279,8 +279,8 @@ message SupplyReading {
   // own clock. Unset if no inverter reported a time. A day replayed faster
   // than real time moves this clock, not read_at.
   google.protobuf.Timestamp site_time = 13;
-  // Battery energy stored above the reserve, summed over the inverters, in
-  // watt-hours. Unset if it was not worked out.
+  // Battery energy stored above the reserve and the reserve margin, summed
+  // over the inverters, in watt-hours. Unset if it was not worked out.
   optional double usable_wh = 14;
   // The battery power the plan was allowed to count on. Unset if it was
   // not worked out.
@@ -357,6 +357,9 @@ enum SettingKind {
   // A time of day on the site's clock, written as "HH:MM" from "00:00" to
   // "23:59".
   SETTING_KIND_TIME_OF_DAY = 4;
+  // A percentage, or a number of points of charge, as a decimal number
+  // such as "10" or "2.5".
+  SETTING_KIND_PERCENT = 5;
 }
 
 // Setting is one setting of the site as the inventory manager holds it: the
@@ -432,4 +435,8 @@ message ControllerSettings {
   // One limit held on every GPU, fitted into the range each GPU accepts.
   // Unset means no limit is held: limits follow the supply.
   optional int64 hold_limit_mw = 9;
+  // How many points of charge above the reserve the plan leaves in the
+  // batteries when it paces them. Unset means none is stored: the
+  // controller keeps the value it was started with.
+  optional double reserve_margin_pct = 10;
 }

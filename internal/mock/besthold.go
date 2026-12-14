@@ -12,6 +12,10 @@ const _bestHoldStepW = 1
 // _bestHoldHours is the site time BestHold plays each limit through.
 const _bestHoldHours = 24
 
+// _bestHoldMinMarginPct is the least BestHold keeps the charge above the
+// reserve, in points of charge.
+const _bestHoldMinMarginPct = 1
+
 // Fleet is the load a fleet puts on the site when every GPU is held at one
 // limit.
 type Fleet struct {
@@ -30,14 +34,19 @@ type Fleet struct {
 // the replay's model through 24 hours of site time from cfg.Start, in the
 // replay's own steps (250 ms x Speed of site time), with the load held at
 // BaseW plus GPUs times the limit. A limit is good when the site is never
-// dark and the charge never falls below one point above the reserve. The
+// dark and the charge never falls below the reserve plus marginPct points,
+// the floor the controller's plan keeps with controller.reserve_margin.
+// With a margin under 1 the floor is one point above the reserve. The
 // trace starts again at midnight, whatever cfg.Loop says: the 24 hours
 // from a start in the afternoon need the next morning.
 //
-// It uses no clock and no network: the answer depends on cfg and the fleet
-// alone.
-func BestHold(cfg ReplayConfig, fleet Fleet) (float64, error) {
+// It uses no clock and no network: the answer depends on cfg, the fleet
+// and the margin alone.
+func BestHold(cfg ReplayConfig, fleet Fleet, marginPct float64) (float64, error) {
+	b := cfg.Site.Battery
 	switch {
+	case math.IsNaN(marginPct) || marginPct < 0 || b.ReservePct+marginPct >= 100:
+		return 0, errors.New("best hold: the margin must not be negative, and the reserve plus it must be below 100")
 	case fleet.GPUs <= 0:
 		return 0, errors.New("best hold: the number of GPUs must be above zero")
 	case math.IsNaN(fleet.BaseW) || math.IsInf(fleet.BaseW, 0) || fleet.BaseW < 0:
@@ -50,9 +59,9 @@ func BestHold(cfg ReplayConfig, fleet Fleet) (float64, error) {
 		return 0, err
 	}
 	steps := int(math.Ceil(_bestHoldHours * 3600 / (_replayTick.Seconds() * cfg.Speed)))
-	b := cfg.Site.Battery
-	// One point above the reserve, as energy.
-	lowestWh := b.CapacityWh * (b.ReservePct + 1) / 100
+	// The floor, as energy.
+	floorPct := b.ReservePct + math.Max(marginPct, _bestHoldMinMarginPct)
+	lowestWh := b.CapacityWh * floorPct / 100
 
 	for limit := fleet.MaxW; limit >= fleet.MinW; limit -= _bestHoldStepW {
 		r, err := NewReplay(cfg)
@@ -70,6 +79,6 @@ func BestHold(cfg ReplayConfig, fleet Fleet) (float64, error) {
 			return limit, nil
 		}
 	}
-	return 0, fmt.Errorf("best hold: no limit from %g W down to %g W keeps the site up for %d hours with the charge a point above the reserve",
-		fleet.MaxW, fleet.MinW, _bestHoldHours)
+	return 0, fmt.Errorf("best hold: no limit from %g W down to %g W keeps the site up for %d hours with the charge at %g%% or more",
+		fleet.MaxW, fleet.MinW, _bestHoldHours, floorPct)
 }

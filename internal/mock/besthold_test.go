@@ -81,7 +81,7 @@ func TestBestHoldOnAHandWorkedDay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			// The trace is played over midnight with and without loop.
 			for _, loop := range []bool{true, false} {
-				got, err := mock.BestHold(bestHoldConfig(t, tt.sun, loop), tt.fleet)
+				got, err := mock.BestHold(bestHoldConfig(t, tt.sun, loop), tt.fleet, 0)
 				if err != nil || got != tt.want {
 					t.Errorf("loop %v: BestHold = %g W, %v; want %g W", loop, got, err, tt.want)
 				}
@@ -93,7 +93,7 @@ func TestBestHoldOnAHandWorkedDay(t *testing.T) {
 func TestBestHoldFailsWhenNoLimitKeepsTheSiteUp(t *testing.T) {
 	// At the lowest limit the load is 2,000 + 8 x 100 = 2,800 W: the night
 	// takes 44,800 Wh.
-	_, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), mock.Fleet{GPUs: 8, BaseW: 2000, MinW: 100, MaxW: 350})
+	_, err := mock.BestHold(bestHoldConfig(t, eightHoursOfSun(), true), mock.Fleet{GPUs: 8, BaseW: 2000, MinW: 100, MaxW: 350}, 0)
 	if err == nil || !strings.Contains(err.Error(), "no limit") {
 		t.Errorf("BestHold with a base power the battery cannot carry: %v, want an error that no limit holds", err)
 	}
@@ -107,7 +107,7 @@ func TestBestHoldChecksTheFleet(t *testing.T) {
 		"lowest above highest": {GPUs: 8, BaseW: 500, MinW: 360, MaxW: 350},
 		"no lowest limit":      {GPUs: 8, BaseW: 500, MinW: 0, MaxW: 350},
 	} {
-		if _, err := mock.BestHold(cfg, fleet); err == nil {
+		if _, err := mock.BestHold(cfg, fleet, 0); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}

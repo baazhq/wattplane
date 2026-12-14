@@ -23,9 +23,10 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.margin` | the controller's `margin_watts` (0) | Watts held back from what the site can supply before it is shared among the GPUs |
 | `controller.min_raise` | the controller's `min_raise_watts` (5) | The smallest raise of a GPU's limit worth making, in watts |
 | `controller.battery_until` | none | A time of day on the site's clock, in the time zone of the controller's `site.time_zone`: the time from which the sun alone carries the fleet's full draw, with every GPU at its maximum. With a value stored the controller paces the battery, see below. With none, the battery's whole discharge power counts as available until the reserve |
+| `controller.reserve_margin` | the controller's `reserve_margin_pct` (0) | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it paces them. See [the reserve margin](#the-reserve-margin) |
 | `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
 
-Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`.
+Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`.
 
 The defaults named above are keys of each program's config file; see [Configuration](configuration.md).
 
@@ -37,7 +38,7 @@ The time to store is the one from which the sun alone carries the fleet's full d
 
 With a time stored, on every tick the controller works out a budget and hands the plan that in place of what the inverters can supply now:
 
-1. Usable energy: for each inverter, capacity × (charge − reserve) ÷ 100, not below zero; summed.
+1. Usable energy: for each inverter, capacity × (charge − reserve − margin) ÷ 100, not below zero; summed. The margin is [the reserve margin](#the-reserve-margin), 0 unless it is set.
 2. Hours left: from the reading's `site_time` to the next time the site's clock shows `controller.battery_until`, and never less than 0.5. A reading with no `site_time` counts from real time.
 3. Battery share: the usable energy ÷ the hours left, at most the inverters' total discharge power, rounded down to a multiple of 10 W.
 4. Budget: the PV plus the battery share, at most the inverters' total AC rating.
@@ -45,6 +46,18 @@ With a time stored, on every tick the controller works out a budget and hands th
 The `controller.margin` setting still comes off the budget. The four numbers are stored with the supply reading: `usable_wh`, `battery_share_mw`, `budget_mw` and `budget_rule`, which is `battery_paced` when the share is below the discharge power and `supply` when it is all of it. Decisions made under `battery_paced` carry that word as their reason. The controller's `/status` shows the budget of its last reading.
 
 The budget of a reading is worked out before that tick reads the settings, so a change of `controller.battery_until` paces, or stops pacing, from the tick after the one that reads it.
+
+### The reserve margin
+
+The plan above aims to end the night exactly at the batteries' reserve. Two things make that too fine. A battery's charge reading is an estimate. And the plan counts the energy in the battery as energy for the GPUs, while an inverter and a battery lose some of it on the way.
+
+`controller.reserve_margin` is a number of points of charge, from 0 to 30, that the plan leaves in each battery above its reserve. The usable energy becomes capacity × (charge − reserve − margin) ÷ 100, not below zero, and nothing else in the plan changes. With a 32,000 Wh battery, a margin of 10 lowers the usable energy by 3,200 Wh, 10% of the capacity. With no value stored, the margin is `reserve_margin_pct` of the controller's config file, which is 0 unless set. Like the other numbers of the budget, a changed margin takes effect on the tick after the one that reads it.
+
+The budget is not corrected for the losses. The controller works a new plan out on every reading, from the charge as it is, so a battery that drains faster than planned gets a smaller share on the next tick. What the plan cannot see comes out of the margin.
+
+One thing follows from that. Near the end of the night the usable energy can reach zero a little before `controller.battery_until`. The budget then falls below the fleet's lowest draw, which no limit can follow: every GPU sits at its lowest limit, the report counts those readings as over budget, and the battery draws on the margin until the sun is up. The margin has to be large enough to carry that.
+
+On the kind cluster the simulated site has [losses](mock-and-query.md#losses) and the controller's `reserve_margin_pct` is 10. Both are working values, until a power engineer has reviewed the model.
 
 ## Firm and flexible
 

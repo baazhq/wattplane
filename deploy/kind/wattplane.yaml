@@ -177,10 +177,16 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs.
+      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # efficiencies and the own use are working values, until a power
+      # engineer has reviewed the model.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
         battery:
           capacity_wh: 32000
           reserve_pct: 10
@@ -188,6 +194,8 @@ data:
           max_discharge_w: 5000
           start_soc_pct: 100
           restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
   # The same site replaying a recorded day of sun, 7 September 2019, for the
   # demo. With it, set controller.battery_until=07:30: the quarter hour after
   # this day's sun first carries the fleet's full draw of 3,300 W.
@@ -207,10 +215,16 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs.
+      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # efficiencies and the own use are working values, until a power
+      # engineer has reviewed the model.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
         battery:
           capacity_wh: 32000
           reserve_pct: 10
@@ -218,6 +232,8 @@ data:
           max_discharge_w: 5000
           start_soc_pct: 100
           restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -296,6 +312,10 @@ data:
     margin_watts: 0
     min_raise_watts: 5
     raise_cooldown: 2s
+    # Points of charge above the reserve that the plan leaves in the battery
+    # when it paces it: what the controller.reserve_margin setting starts
+    # with. A working value, like the simulator's losses.
+    reserve_margin_pct: 10
 ---
 apiVersion: apps/v1
 kind: Deployment

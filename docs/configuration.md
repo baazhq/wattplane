@@ -65,6 +65,7 @@ supply_stale_after: 15s
 margin_watts: 0
 min_raise_watts: 5
 raise_cooldown: 2s
+reserve_margin_pct: 0
 ```
 
 | Key | Default | What it does | Flag | Also a setting |
@@ -80,6 +81,7 @@ raise_cooldown: 2s
 | `margin_watts` | `0` | Watts held back from the supply before it is shared among the GPUs | `-margin-w` | `controller.margin` |
 | `min_raise_watts` | `5` | The smallest raise of a GPU's limit worth making | `-min-raise-w` | `controller.min_raise` |
 | `raise_cooldown` | `2s` | The least time between two raises of one GPU's limit | `-raise-cooldown` | `controller.raise_cooldown` |
+| `reserve_margin_pct` | `0` | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it [paces them](settings.md#the-reserve-margin) | `-reserve-margin-pct` | `controller.reserve_margin` |
 
 ## Node agent
 
@@ -168,12 +170,15 @@ replay:
 | `replay.inventory` | none | Address of the inventory manager the load is read from, once a second. Empty means no load |
 | `replay.site.rated_ac_w` | none, required | The inverter's AC rating, in watts |
 | `replay.site.pv_peak_w` | none, required | The array's rating: its output where the trace says 1 |
+| `replay.site.inverter_efficiency_pct` | `100` | Of the power the inverter takes in for the load, the share that reaches it, from 50 to 100. See [losses](mock-and-query.md#losses) |
+| `replay.site.own_use_w` | `0` | What the inverter draws for itself, in watts, whether it serves a load or not |
 | `replay.site.battery.capacity_wh` | none, required | The battery's capacity, in watt-hours |
 | `replay.site.battery.reserve_pct` | `0` | The charge the battery keeps back |
 | `replay.site.battery.max_charge_w` | none, required | The most the battery charges at |
 | `replay.site.battery.max_discharge_w` | none, required | The most the battery discharges at |
 | `replay.site.battery.start_soc_pct` | none, required | The charge a replay starts with, from `reserve_pct` to 100 |
 | `replay.site.battery.restart_margin_pct` | `0` | How far above the reserve the charge must be before a dark site serves its load again |
+| `replay.site.battery.round_trip_efficiency_pct` | `100` | Of the energy sent into the battery, the share that comes out again, from 50 to 100. Half of the loss is taken on the way in and half on the way out |
 
 The replay keys have no flags.
 

@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -92,7 +93,7 @@ func TestPaceBatterySpreadsTheUsableEnergyOverTheHoursLeft(t *testing.T) {
 			inventory.Budget{UsableWh: 0, BatteryShareMW: 0, BudgetMW: 700_000, Rule: inventory.RuleBatteryPaced},
 		},
 	} {
-		if got := PaceBattery(tt.supply, until, tt.at); got != tt.want {
+		if got := PaceBattery(tt.supply, until, 0, tt.at); got != tt.want {
 			t.Errorf("%s:\n got %+v\nwant %+v", name, got, tt.want)
 		}
 	}
@@ -110,8 +111,54 @@ func TestPaceBatterySumsTheInverters(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := inventory.Budget{UsableWh: 9000, BatteryShareMW: 900_000, BudgetMW: 1_400_000, Rule: inventory.RuleBatteryPaced}
-	if got := PaceBattery(sup, TimeOfDay{Hour: 7, Minute: 30}, atSite(21, 30)); got != want {
+	if got := PaceBattery(sup, TimeOfDay{Hour: 7, Minute: 30}, 0, atSite(21, 30)); got != want {
 		t.Errorf("got %+v\nwant %+v", got, want)
+	}
+}
+
+func TestReserveMarginComesOffTheUsableEnergy(t *testing.T) {
+	until := TimeOfDay{Hour: 7, Minute: 30}
+
+	// A margin of 10 points lowers the usable energy by 10% of the
+	// capacity of 32,000 Wh: from 16,000 Wh to 12,800 Wh. Over 7.5 hours
+	// that is 1,706.7 W, 1,700 W, where it was 2,130 W.
+	without := PaceBattery(oneInverter(0, 60), until, 0, atSite(24, 0))
+	with := PaceBattery(oneInverter(0, 60), until, 10, atSite(24, 0))
+	if got := without.UsableWh - with.UsableWh; got != 3200 {
+		t.Errorf("a margin of 10 lowered the usable energy by %v Wh, want 3,200 Wh, 10%% of the capacity", got)
+	}
+	want := inventory.Budget{UsableWh: 12800, BatteryShareMW: 1_700_000, BudgetMW: 1_700_000, Rule: inventory.RuleBatteryPaced}
+	if with != want {
+		t.Errorf("with a margin of 10:\n got %+v\nwant %+v", with, want)
+	}
+
+	for name, tt := range map[string]struct {
+		chargePct, marginPct, wantWh float64
+	}{
+		"no margin":                      {60, 0, 16000},
+		"a margin of 2.5 points":         {60, 2.5, 15200},
+		"at the reserve plus the margin": {20, 10, 0},
+		"between reserve and margin":     {15, 10, 0}, // zero, not negative
+		"below the reserve":              {4, 10, 0},
+		"a full battery, margin of 30":   {100, 30, 19200},
+	} {
+		if got := UsableWh(oneInverter(0, tt.chargePct), tt.marginPct); math.Abs(got-tt.wantWh) > 1e-9 {
+			t.Errorf("%s: usable %v Wh, want %v Wh", name, got, tt.wantWh)
+		}
+	}
+
+	// Each battery has the margin above its own reserve. The first holds
+	// 45 points above its reserve, 35 above the margin: 7,000 Wh. The
+	// second is 5 points above its reserve, inside the margin: zero.
+	sup, err := site.AggregateReadings([]site.Reading{
+		{SoCPct: 55, ReservePct: 10, RatedACW: 5000, CapacityWh: 20000, MaxDischargeW: 5000},
+		{SoCPct: 25, ReservePct: 20, RatedACW: 3000, CapacityWh: 10000, MaxDischargeW: 3000},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := UsableWh(sup, 10); got != 7000 {
+		t.Errorf("two inverters with a margin of 10: usable %v Wh, want 7,000 Wh", got)
 	}
 }
 

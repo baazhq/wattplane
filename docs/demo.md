@@ -165,7 +165,7 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
 
 ### The battery paced through the night
 
-Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 02:25 and the site is dark until the sun is back. Tell the controller the time from which the sun alone carries the fleet at full power, 3,300 W, and it spreads the battery over the hours until then. On this day the sun passes 3,300 W at 07:32, so the time is the next quarter hour:
+Left alone, the GPUs run flat out into the evening, the battery is at its reserve around 01:35 and the site is dark until the sun is back. Tell the controller the time from which the sun alone carries the fleet at full power, 3,300 W, and it spreads the battery over the hours until then. On this day the sun passes 3,300 W at 07:32, so the time is the next quarter hour:
 
 ```sh
 $CTL set controller.battery_until=07:45
@@ -176,7 +176,11 @@ $K exec deploy/postgres -- psql -U wattplane -d wattplane -c \
    FROM supply_readings ORDER BY id DESC LIMIT 5"
 ```
 
-As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 2,000 W: 500 W for the two servers, 100 W for each flexible GPU and about 270 W for each firm one, all night. The controller's `/status` shows the two classes added up under `classes`. At 07:45 the charge is still above the reserve of 10%, near 15%. [settings.md](settings.md#pacing-the-battery) has the arithmetic. `hack/demo/check-pacing.sh` checks the same on the recorded day, `demo-day.yaml`, whose time is 07:30: there the firm GPUs stay near 240 W through the night and the charge at 07:30 is about 12%. Remove the time with `$CTL set controller.battery_until=`.
+As the sun goes, the flexible GPUs are lowered first: for a while the firm GPUs are still at 350 W and the flexible ones below. With the sun gone the budget is the battery's share, near 1,700 W at first: 500 W for the two servers, 100 W for each flexible GPU and about 200 W for each firm one. The controller's `/status` shows the two classes added up under `classes`. [settings.md](settings.md#pacing-the-battery) has the arithmetic.
+
+The simulated site loses energy on the way from the battery to the servers ([mock-and-query.md](mock-and-query.md#losses)), and the plan does not count that. So the share shrinks a little through the night, to about 1,400 W by the morning, and the plan leaves 10 points of charge above the reserve to be safe ([the reserve margin](settings.md#the-reserve-margin)): at 07:45 the charge is near 22%, where the reserve is 10%.
+
+`hack/demo/check-pacing.sh` checks the same on the recorded day, `demo-day.yaml`, whose time is 07:30. There the firm GPUs start the night near 180 W and come down to 100 W about two hours before 07:30, when the plan's usable energy has run out, and the charge at 07:30 is about 21%. Remove the time with `$CTL set controller.battery_until=`.
 
 ### The same day at one fixed limit
 
@@ -224,7 +228,7 @@ make demo-watch   # in a second terminal: one line per tick
 | `fixed-full` | `controller.hold_limit=350` | The same site with every GPU at full power, whatever the supply |
 | `fixed-safe` | `controller.hold_limit` at the highest fixed limit that keeps the site up | The best the same site can do with one limit for the whole day |
 
-That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 1 W, at which the site is never dark and the charge stays a point above the reserve. For this day it is 195 W.
+That limit is not taken from a run. Before the first run, `wattplane-sim -best-hold` works it out from the simulator's own model of the site and the day ([mock-and-query.md](mock-and-query.md#the-best-fixed-limit)): the highest limit, in steps of 1 W, at which the site is never dark and the charge stays at or above the reserve plus the controller's reserve margin, the floor the plan of the `following` run keeps too. For this day, with a margin of 10, it is 148 W.
 
 At the end it removes both settings, puts the scenarios back, prints the three reports and writes:
 
@@ -233,7 +237,7 @@ At the end it removes both settings, puts the scenarios back, prints the three r
 
 It then checks the three reports against each other, and fails if one does not hold:
 
-- `following` has no dark time;
+- `following` has no dark time, its lowest charge is at or above the reserve plus the reserve margin, and its charge is 99% or more again before the 24 site hours are over;
 - `fixed-full` has dark time above zero;
 - `fixed-safe` has no dark time, and over the day `following` delivered more GPU energy than it.
 
@@ -241,22 +245,24 @@ It then checks the three reports against each other, and fails if one does not h
 
 ```
 site_time     pv_w   charge  budget_w   firm_w  flexible_w  dark
-07 17:33       456    91.4%  2316         1400         520
-07 17:38       275    90.9%  2135         1400         416
-07 17:43       126    90.3%  1986         1232         400
-07 17:48         0    89.8%  1860         1084         400
-07 17:52         0    89.3%  1860          960         400
+07 17:03       733    94.1%  2373         1400         472
+07 17:27       628    91.7%  2258         1356         400
+07 17:36       275    90.7%  1895          992         400
+07 17:41       189    90.2%  1809          908         400
+07 17:46         0    89.7%  1620          720         400
 ```
 
-Those lines are the sunset of the `following` run, with `controller.battery_until=07:30`: the flexible GPUs are at their lowest first, then the firm ones come down to what the battery's share carries, 240 W each. The next morning the same run shows the firm GPUs raised first, and no limit falling on the way up:
+Those lines are the sunset of the `following` run, with `controller.battery_until=07:30`: the flexible GPUs are at their lowest first, then the firm ones come down to what the battery's share carries, 180 W each. The next morning the same run shows the firm GPUs raised first, and no limit falling on the way up:
 
 ```
-08 06:31         0    15.8%  1880          980         400
-08 06:40       482    15.0%  2412         1248         400
-08 06:50      1024    14.3%  3094         1400         860
-08 07:00      1738    13.6%  4038         1400        1400
-08 07:24      3546    12.7%  5000         1400        1400
+08 06:29         0    23.6%  1150          400         400
+08 06:39       482    23.0%  1602          700         400
+08 06:53      1159    22.1%  2279         1376         400
+08 07:03      1738    21.7%  2798         1400         896
+08 07:12      2530    21.3%  3360         1400        1400
 ```
+
+The first of those lines is the end of a night on a site with losses: the budget, 1,150 W, is below the 1,300 W the fleet draws at its lowest, so every GPU is at 100 W and the battery is drawing on its reserve margin ([settings.md](settings.md#the-reserve-margin)).
 
 The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplane-demo`.
 

@@ -55,12 +55,16 @@ type Settings struct {
 	// each accepts, whatever the supply is. Nil means none is stored:
 	// limits follow the supply.
 	HoldLimitMW *int64
+	// ReserveMarginPct is how many points of charge above the reserve the
+	// plan leaves in the batteries when it paces them.
+	ReserveMarginPct *float64
 }
 
 // Budget is what the controller worked out it can hand out on one tick
 // when it paces the battery, stored with the tick's supply reading.
 type Budget struct {
-	// UsableWh is the batteries' energy above their reserve.
+	// UsableWh is the batteries' energy above their reserve and the
+	// reserve margin.
 	UsableWh float64 `json:"usable_wh"`
 	// BatteryShareMW is the battery power counted on this tick.
 	BatteryShareMW int64 `json:"battery_share_mw"`

@@ -35,6 +35,9 @@ type config struct {
 	// BestHold, set by the flag -best-hold, is the fleet to print the best
 	// held limit for, in place of serving anything.
 	BestHold *mock.Fleet `yaml:"-"`
+	// BestHoldMarginPct, set by the flag -margin-pct, is how many points
+	// of charge above the reserve that limit keeps the battery.
+	BestHoldMarginPct float64 `yaml:"-"`
 }
 
 // replayConfig is the file's replay block.
@@ -116,6 +119,7 @@ func loadConfig(args []string) (config, error) {
 	fs.Float64Var(&fleet.BaseW, "base-w", 0, "with -best-hold: what the servers draw without their GPUs, all together, in watts")
 	fs.Float64Var(&fleet.MinW, "min-w", 0, "with -best-hold: a GPU's lowest limit, in watts")
 	fs.Float64Var(&fleet.MaxW, "max-w", 0, "with -best-hold: a GPU's highest limit, in watts")
+	marginPct := fs.Float64("margin-pct", 0, "with -best-hold: the points of charge above the reserve the limit keeps the battery at or above, as controller.reserve_margin does for the controller's plan; under 1 counts as 1")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -159,6 +163,7 @@ func loadConfig(args []string) (config, error) {
 			return config{}, errors.New("-best-hold: the config file has no replay block")
 		}
 		cfg.BestHold = &fleet
+		cfg.BestHoldMarginPct = *marginPct
 	}
 	return cfg, nil
 }

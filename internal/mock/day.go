@@ -13,6 +13,13 @@ type Site struct {
 	RatedACW float64 `yaml:"rated_ac_w" json:"rated_ac_w"`
 	// PVPeakW is the array's rating: its output at a pv_fraction of 1.
 	PVPeakW float64 `yaml:"pv_peak_w" json:"pv_peak_w"`
+	// InverterEfficiencyPct is the share of the power the inverter takes
+	// in for the load that reaches the load, from 50 to 100. Zero means
+	// 100: no loss.
+	InverterEfficiencyPct float64 `yaml:"inverter_efficiency_pct" json:"inverter_efficiency_pct"`
+	// OwnUseW is what the inverter draws for itself, whether it serves a
+	// load or not.
+	OwnUseW float64 `yaml:"own_use_w" json:"own_use_w"`
 	Battery Battery `yaml:"battery" json:"battery"`
 }
 
@@ -28,6 +35,37 @@ type Battery struct {
 	// RestartMarginPct is how far above the reserve the charge must be
 	// before a dark site serves its load again.
 	RestartMarginPct float64 `yaml:"restart_margin_pct" json:"restart_margin_pct"`
+	// RoundTripEfficiencyPct is the share of the energy sent into the
+	// battery that comes out of it again, from 50 to 100. Zero means 100:
+	// no loss. Half of the loss is taken on the way in and half on the way
+	// out.
+	RoundTripEfficiencyPct float64 `yaml:"round_trip_efficiency_pct" json:"round_trip_efficiency_pct"`
+}
+
+// The bounds of the two efficiencies, in percent.
+const (
+	_minEfficiencyPct = 50
+	_maxEfficiencyPct = 100
+)
+
+// efficiency turns a percentage of the config file into a factor. Zero, a
+// key that was left out, is no loss.
+func efficiency(pct float64) float64 {
+	if pct == 0 {
+		return 1
+	}
+	return pct / 100
+}
+
+// inverterEfficiency is the inverter's efficiency as a factor.
+func (s Site) inverterEfficiency() float64 {
+	return efficiency(s.InverterEfficiencyPct)
+}
+
+// oneWayEfficiency is what is left of energy on its way into the battery,
+// and again on its way out: the square root of the round-trip efficiency.
+func (b Battery) oneWayEfficiency() float64 {
+	return math.Sqrt(efficiency(b.RoundTripEfficiencyPct))
 }
 
 // Check reports whether the site's numbers make sense.
@@ -41,7 +79,16 @@ func (s Site) Check() error {
 			return fmt.Errorf("site.%s: must be above zero", name)
 		}
 	}
+	for name, v := range map[string]float64{
+		"inverter_efficiency_pct": s.InverterEfficiencyPct, "battery.round_trip_efficiency_pct": b.RoundTripEfficiencyPct,
+	} {
+		if v != 0 && !(v >= _minEfficiencyPct && v <= _maxEfficiencyPct) {
+			return fmt.Errorf("site.%s: must be from %d to %d", name, _minEfficiencyPct, _maxEfficiencyPct)
+		}
+	}
 	switch {
+	case math.IsNaN(s.OwnUseW) || math.IsInf(s.OwnUseW, 0) || s.OwnUseW < 0:
+		return errors.New("site.own_use_w: must not be negative")
 	case !(b.ReservePct >= 0 && b.ReservePct < 100):
 		return errors.New("site.battery.reserve_pct: must be from 0 to below 100")
 	case !(b.StartSoCPct >= b.ReservePct && b.StartSoCPct <= 100):
@@ -96,17 +143,28 @@ const _powerSlack = 1e-6
 // step moves the site forward by seconds of site time, with the sun giving
 // sunW and the fleet asking for loadW throughout.
 //
-//  1. Sun above the load: the rest charges the battery, up to its charge
+// To serve the load the inverter takes in the load divided by its
+// efficiency, plus its own use. Energy that goes into the battery is
+// multiplied by the battery's one-way efficiency, and energy that comes out
+// of it is divided by it. The battery's charge and discharge rates bound the
+// power at the battery, before that loss on the way in and after it on the
+// way out. With both efficiencies at 100 and no own use, the intake is the
+// load and nothing is lost.
+//
+//  1. Sun above the intake: the rest charges the battery, up to its charge
 //     rate and up to full. Sun the battery cannot take is not produced.
-//  2. Sun below the load: the battery makes up the difference, up to its
+//  2. Sun below the intake: the battery makes up the difference, up to its
 //     discharge rate and down to its reserve.
-//  3. A load that still cannot be met turns the site dark: no output, and
+//  3. An intake that still cannot be met turns the site dark: no output, and
 //     the sun charges the battery. It stays dark until the charge is above
-//     the reserve plus the restart margin.
+//     the reserve plus the restart margin. A dark inverter still draws its
+//     own use: from the sun first, then from the battery, also below the
+//     reserve.
 func (s Site) step(st DayState, seconds, sunW, loadW float64) DayState {
 	b := s.Battery
 	hours := seconds / 3600
 	reserveWh := b.CapacityWh * b.ReservePct / 100
+	oneWay := b.oneWayEfficiency()
 
 	next := DayState{
 		SiteSeconds:  st.SiteSeconds + seconds,
@@ -119,14 +177,16 @@ func (s Site) step(st DayState, seconds, sunW, loadW float64) DayState {
 		next.Dark = false
 	}
 
-	if !next.Dark && sunW < loadW {
-		need := loadW - sunW
+	// What the inverter takes in to serve the load.
+	intake := loadW/s.inverterEfficiency() + s.OwnUseW
+	if !next.Dark && sunW < intake {
+		need := intake - sunW
 		discharge := math.Min(need, b.MaxDischargeW)
 		if hours > 0 {
-			discharge = math.Min(discharge, math.Max(next.EnergyWh-reserveWh, 0)/hours)
+			discharge = math.Min(discharge, math.Max(next.EnergyWh-reserveWh, 0)*oneWay/hours)
 		}
 		if discharge >= need-_powerSlack {
-			next.EnergyWh -= discharge * hours
+			next.EnergyWh -= discharge / oneWay * hours
 			next.PVReportedW = sunW
 			next.BatteryW = discharge
 			next.OutputW = loadW
@@ -135,19 +195,33 @@ func (s Site) step(st DayState, seconds, sunW, loadW float64) DayState {
 		next.Dark = true
 	}
 
-	// Dark, or the sun covers the load: what the load leaves charges the
-	// battery.
 	served := loadW
 	if next.Dark {
-		served = 0
+		// No output: only the inverter's own use is left to feed.
+		served, intake = 0, s.OwnUseW
 	}
-	charge := math.Min(sunW-served, b.MaxChargeW)
+	if sunW < intake {
+		// Dark with too little sun for the inverter itself: the battery
+		// feeds it, down to empty.
+		discharge := math.Min(intake-sunW, b.MaxDischargeW)
+		if hours > 0 {
+			discharge = math.Min(discharge, math.Max(next.EnergyWh, 0)*oneWay/hours)
+		}
+		next.EnergyWh = math.Max(next.EnergyWh-discharge/oneWay*hours, 0)
+		next.PVReportedW = sunW
+		next.BatteryW = discharge
+		return next
+	}
+
+	// Dark, or the sun covers the intake: what the intake leaves charges
+	// the battery.
+	charge := math.Min(sunW-intake, b.MaxChargeW)
 	if hours > 0 {
-		charge = math.Min(charge, math.Max(b.CapacityWh-next.EnergyWh, 0)/hours)
+		charge = math.Min(charge, math.Max(b.CapacityWh-next.EnergyWh, 0)/oneWay/hours)
 	}
 	charge = math.Max(charge, 0)
-	next.EnergyWh = math.Min(next.EnergyWh+charge*hours, b.CapacityWh)
-	next.PVReportedW = served + charge
+	next.EnergyWh = math.Min(next.EnergyWh+charge*oneWay*hours, b.CapacityWh)
+	next.PVReportedW = intake + charge
 	if charge > 0 {
 		next.BatteryW = -charge
 	}

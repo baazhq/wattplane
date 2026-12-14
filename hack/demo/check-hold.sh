@@ -8,8 +8,8 @@
 #      /state shows the site dark;
 #   3. the exported run's report shows dark time above zero.
 #
-# The replay starts at 14:00 and the battery is at its reserve around 02:25:
-# a little over 5 minutes at speed 144. Then it removes the setting and puts
+# The replay starts at 14:00 and the battery is at its reserve around 01:35:
+# a little under 5 minutes at speed 144. Then it removes the setting and puts
 # the scenarios back. Needs kubectl, the cluster up (make kind-up) and the
 # demo pods (hack/demo/check-workloads.sh), so that the GPUs draw their
 # limits.

@@ -764,3 +764,44 @@ func TestControllerGivesFirmGPUsThePoolFirst(t *testing.T) {
 		t.Errorf("/status flexible: %+v, want %+v", got, want)
 	}
 }
+
+func TestControllerLeavesTheReserveMarginInTheBattery(t *testing.T) {
+	s := newTestSite(t)
+	// 21:30 at the site: 10 hours to 07:30. The battery holds 60% of
+	// 20,000 Wh with a reserve of 10%, and the sun gives 2,400 W.
+	night := time.Date(2000, 3, 20, 21, 30, 0, 0, _siteZone)
+	sup := &fakeSupply{sup: pacedSupply(t, night)}
+	// Started with a margin of 5 points.
+	srv := s.controller(sup, Config{SiteZone: _siteZone, ReserveMarginPct: 5})
+	tick := func() *inventoryv1.SupplyReading {
+		t.Helper()
+		s.clock.Advance(3 * time.Second)
+		step(t, srv)
+		return s.readings(t)[0]
+	}
+	want := func(when string, r *inventoryv1.SupplyReading, usableWh float64, shareMW, budgetMW int64) {
+		t.Helper()
+		if r.UsableWh == nil || r.GetUsableWh() != usableWh || r.GetBatteryShareMw() != shareMW || r.GetBudgetMw() != budgetMW {
+			t.Errorf("%s: usable %v Wh, share %d mW, budget %d mW; want %v, %d, %d", when,
+				r.GetUsableWh(), r.GetBatteryShareMw(), r.GetBudgetMw(), usableWh, shareMW, budgetMW)
+		}
+	}
+
+	s.set(t, "controller.battery_until", "07:30")
+	tick()
+	// Nothing stored for the margin: the 5 points the controller was
+	// started with. 45 points of 20,000 Wh are 9,000 Wh: 900 W over the
+	// 10 hours.
+	want("the start-up margin", tick(), 9000, 900_000, 3_300_000)
+
+	// A stored margin takes its place from the tick after the one that
+	// reads it: 40 points are 8,000 Wh, 800 W.
+	s.set(t, "controller.reserve_margin", "10")
+	want("the tick that reads the margin", tick(), 9000, 900_000, 3_300_000)
+	want("the stored margin", tick(), 8000, 800_000, 3_200_000)
+
+	// Removed: the start-up value again.
+	s.set(t, "controller.reserve_margin", "")
+	tick()
+	want("the margin removed", tick(), 9000, 900_000, 3_300_000)
+}

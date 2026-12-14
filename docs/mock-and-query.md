@@ -12,7 +12,7 @@ Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP. W
 | `-unit` | `1` | unit ID it answers |
 | `-cycle` | `0` (off) | step through the scenarios in order at this interval |
 | `-http` | `:8020` | HTTP control address; empty turns it off |
-| `-best-hold` | off | print [the best fixed limit](#the-best-fixed-limit) of the replay in the config file and exit; takes `-gpus`, `-base-w`, `-min-w` and `-max-w` |
+| `-best-hold` | off | print [the best fixed limit](#the-best-fixed-limit) of the replay in the config file and exit; takes `-gpus`, `-base-w`, `-min-w`, `-max-w` and `-margin-pct` |
 
 What it serves:
 
@@ -39,9 +39,28 @@ With a `replay:` block in its [config file](configuration.md#replaying-a-day), `
 
 1. Sun: the mean `pv_fraction` over the step, times `pv_peak_w`.
 2. Load: the base power plus the GPU draw of every live node, read from the inventory manager's `ListNodes` once a second.
-3. If the sun gives more than the load, the rest charges the battery, up to `max_charge_w` and up to full. Sun the battery cannot take is not produced: the PV reported is the load plus the charge, the way an inverter holds its panels back.
-4. If the sun gives less than the load, the battery makes up the difference, up to `max_discharge_w` and down to the reserve.
-5. If the load still cannot be met, the site goes **dark**: the output is zero, the load is not served, and the sun charges the battery. It stays dark until the charge is above the reserve plus `restart_margin_pct`. The cluster itself keeps running; dark is a state the simulator reports.
+3. Intake: what the inverter takes in to serve the load. That is the load divided by the inverter's efficiency, plus its own use. With no [losses](#losses) it is the load.
+4. If the sun gives more than the intake, the rest charges the battery, up to `max_charge_w` and up to full. Sun the battery cannot take is not produced: the PV reported is the intake plus the charge, the way an inverter holds its panels back.
+5. If the sun gives less than the intake, the battery makes up the difference, up to `max_discharge_w` and down to the reserve.
+6. If the intake still cannot be met, the site goes **dark**: the output is zero, the load is not served, and the sun charges the battery. It stays dark until the charge is above the reserve plus `restart_margin_pct`. The cluster itself keeps running; dark is a state the simulator reports.
+
+#### Losses
+
+Real equipment loses energy at every conversion. Three keys of `replay.site` put that into the model. With none of them set nothing is lost, and the model is what it was before they existed.
+
+| Key | What it does |
+|---|---|
+| `inverter_efficiency_pct` | From 50 to 100, 100 when left out. To serve a load the inverter takes in the load divided by this |
+| `own_use_w` | In watts, 0 when left out. What the inverter draws for itself. It is added to the intake in every step |
+| `battery.round_trip_efficiency_pct` | From 50 to 100, 100 when left out. Of the energy sent into the battery, this much comes out again |
+
+- **The inverter.** A load of 1,000 W with an efficiency of 95% and an own use of 60 W takes 1,000 ÷ 0.95 + 60 = 1,112.6 W into the inverter. The AC output is still 1,000 W.
+- **The battery.** The round-trip loss is split evenly between charging and discharging: energy going into the battery is multiplied by the square root of the round-trip efficiency, and energy coming out is divided by it. At 96%, an hour of charging at 1,000 W stores 1,000 × √0.96 = 979.8 Wh, and an hour of discharging at 1,000 W takes 1,000 ÷ √0.96 = 1,020.6 Wh out of the store.
+- **The rates.** `max_charge_w` and `max_discharge_w` bound the power at the battery: what is sent into it before the loss, and what comes out of it after the loss.
+- **What is reported.** The PV reported is what the inverter takes in for the load plus what goes into the battery. The battery's power is the power at the battery. The AC output is the load. So with losses the PV and the battery together are more than the AC output.
+- **When dark.** The output is off but the inverter still draws its own use: from the sun first, then from the battery, which may take the charge below the reserve.
+
+The site controller does not correct its budget for these losses. It leaves a margin above the reserve in its plan instead: see [the reserve margin](settings.md#the-reserve-margin). On the kind cluster the three keys are 95, 60 and 96. They are working values, until a power engineer has reviewed the model.
 
 **The registers.** The same map as the scenarios: models 1, 103, 120, 124 and 160 from wire address 40000. A point not listed here is not implemented.
 
@@ -50,7 +69,7 @@ With a `replay:` block in its [config file](configuration.md#replaying-a-day), `
 | Model 160 `DCW`, inputs 1 and 2 | The PV reported, split in two |
 | Model 160 `DCW`, input 3 and input 4 | Battery charging, and battery discharging |
 | Model 160 `Tms`, every input | The site time, in seconds since 2000-01-01 00:00:00 UTC, from the trace's `date`, `clock` and the replay's position |
-| Model 103 `W` | The AC output: the load, or zero when dark |
+| Model 103 `W` | The AC output: the load, or zero when dark. With [losses](#losses) it is less than the PV and the battery together |
 | Model 124 `ChaState` | The charge, in percent |
 | Model 124 `ChaSt` | What the battery is doing: charging, discharging, full or holding; empty when dark |
 | Model 120 `WRtg`, `WHRtg`, `MaxChaRte`, `MaxDisChaRte`; model 124 `MinRsvPct`; model 1 | Fixed, from `replay.site` |
@@ -93,14 +112,16 @@ Only that one hole lies before September 2019. Later months come after more hole
 ### The best fixed limit
 
 ```sh
-wattplane-sim -config demo-day.yaml -best-hold -gpus 8 -base-w 500 -min-w 100 -max-w 350
+wattplane-sim -config demo-day.yaml -best-hold -gpus 8 -base-w 500 -min-w 100 -max-w 350 -margin-pct 10
 ```
 
 Prints one number, in watts, and exits: the highest limit that every GPU can be held at for the whole day without the site going dark. It reads the replay block of the config file and the trace, and uses no clock and no network, so the same file gives the same answer.
 
-For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. The first limit at which the site is never dark and the charge never falls below one point above the reserve is printed. If no limit does, it fails.
+For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's model through 24 site hours from `start`, in the replay's own step of site time (250 ms × `speed`), with the load held at `-base-w` plus `-gpus` times the limit. `-base-w` is what all the servers draw without their GPUs. The trace starts again at midnight for this, whatever `loop` says. It plays the same model as a replay, so it takes the [losses](#losses) of the config file with no flag of its own.
 
-`make demo` holds every GPU at this limit in its `fixed-safe` run. On the kind cluster it is 195 W for the recorded day.
+The first limit at which the site is never dark and the charge never falls below its floor is printed. If no limit does, it fails. The floor is the reserve plus `-margin-pct` points of charge, which is the floor the controller's plan keeps with [the reserve margin](settings.md#the-reserve-margin): a fixed limit that may drain the battery further than the plan may would make an unfair comparison. With no `-margin-pct`, or one under 1, the floor is one point above the reserve.
+
+`make demo` holds every GPU at this limit in its `fixed-safe` run, and passes the controller's `reserve_margin_pct` as `-margin-pct`. On the kind cluster, with the losses and a margin of 10, it is 148 W for the recorded day.
 
 ## wattplane-query
 

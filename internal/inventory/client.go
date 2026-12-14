@@ -188,6 +188,7 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.MinRaiseMW = s.MinRaiseMw
 		out.BatteryUntil = s.GetBatteryUntil()
 		out.HoldLimitMW = s.HoldLimitMw
+		out.ReserveMarginPct = s.ReserveMarginPct
 	}
 	return out
 }

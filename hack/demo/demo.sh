@@ -10,14 +10,18 @@
 #   fixed-full   every GPU held at 350 W (controller.hold_limit)
 #   fixed-safe   every GPU held at the highest fixed limit that keeps the
 #                site up through the day, as wattplane-sim -best-hold works
-#                it out from the replay's own model
+#                it out from the replay's own model. It is held to the same
+#                floor as the plan: the reserve plus the controller's reserve
+#                margin (reserve_margin_pct of its config)
 #
 # Each run restarts the simulator, so each starts at 14:00 with a full
 # battery, and is exported under its name. At the end both settings are
 # removed, out/demo/report.html is written from the three exports, and the
 # three reports are printed and checked:
 #
-#   following    no dark time
+#   following    no dark time, a lowest charge at or above the reserve plus
+#                the reserve margin, and a charge of 99% or more again
+#                before the 24 site hours are over
 #   fixed-full   dark time above zero
 #   fixed-safe   no dark time, and less GPU energy than following
 #
@@ -85,7 +89,10 @@ wait_for() {
 }
 
 # run LABEL SETTING... replays the day once with the settings given, and
-# exports it under LABEL.
+# exports it under LABEL. It leaves the run's span in Postgres's real time
+# in RUN_SINCE and RUN_UNTIL.
+RUN_SINCE=""
+RUN_UNTIL=""
 run() {
   local label="$1" restarted since end done_ until exported
   shift
@@ -149,6 +156,8 @@ run() {
   exported=$("${CTL[@]}" export -from "$(utc "${since}")" -to "$(utc "${until}")" -label "${label}" \
     -sim-url http://wattplane-sim.wattplane:8020 -out "${EXPORTS}/${label}") || fail "${label}: wattplane-ctl export failed"
   echo "demo: ${exported}"
+  RUN_SINCE="${since}"
+  RUN_UNTIL="${until}"
 }
 # utc TIMESTAMP writes a Postgres timestamp as RFC 3339 in UTC.
 utc() {
@@ -169,6 +178,12 @@ fi
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane get configmap wattplane-sim -o "jsonpath={.data.demo-day\.yaml}" | grep -q trace \
   || fail "the cluster is from before the demo: its simulator has no ${DAY}. Run make kind-up again"
+# The points of charge above the reserve that the controller's plan leaves
+# in the battery, from its config. The best fixed limit is held to the same
+# floor.
+MARGIN_PCT=$("${KCTL[@]}" -n wattplane get configmap wattplane-controller -o 'jsonpath={.data.controller\.yaml}' \
+  | sed -n 's/^ *reserve_margin_pct: *\([0-9.]*\).*/\1/p')
+MARGIN_PCT="${MARGIN_PCT:-0}"
 
 echo "== The workloads: four firm pods and four flexible ones, one GPU each"
 "${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
@@ -198,11 +213,20 @@ mkdir -p "${OUT}"
 # the simulator's model of it: no run is needed to find it.
 level=$("${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- /usr/local/bin/wattplane-sim \
   "-config=/etc/wattplane/config/${DAY}" -best-hold -gpus "${WANT_GPUS}" -base-w "$((2 * NODE_BASE_W))" \
-  -min-w "${MIN_W}" -max-w "${FULL_W}") || fail "wattplane-sim -best-hold found no fixed limit that keeps the site up"
+  -min-w "${MIN_W}" -max-w "${FULL_W}" -margin-pct "${MARGIN_PCT}") || fail "wattplane-sim -best-hold found no fixed limit that keeps the site up"
 [[ "${level}" =~ ^[0-9]+$ ]] || fail "wattplane-sim -best-hold printed \"${level}\", not a limit in watts"
-echo "demo: the highest fixed limit that keeps the site up through the day is ${level} W for each GPU"
+echo "demo: the highest fixed limit that keeps the site up through the day, with the charge ${MARGIN_PCT} points or more above the reserve, is ${level} W for each GPU"
 
 run following "controller.battery_until=${UNTIL}" controller.hold_limit=
+# The battery of the run that follows the supply: its lowest charge against
+# the floor of the plan, and when it was full again after the night.
+FOLLOWING="recorded_at >= '${RUN_SINCE}' AND recorded_at <= '${RUN_UNTIL}' AND error IS NULL"
+read -r lowest_following floor_following above_following < <("${PSQL[@]}" -AtF' ' -c "SELECT round(min(min_soc_pct)::numeric, 2),
+    round((max(max_reserve_pct) + ${MARGIN_PCT})::numeric, 2), min(min_soc_pct) >= max(max_reserve_pct) + ${MARGIN_PCT}
+  FROM supply_readings WHERE ${FOLLOWING}")
+full_following=$("${PSQL[@]}" -Atc "SELECT to_char(min(site_time) AT TIME ZONE '${ZONE}', 'HH24:MI')
+  FROM supply_readings WHERE ${FOLLOWING} AND min_soc_pct >= 99
+    AND id > (SELECT id FROM supply_readings WHERE ${FOLLOWING} ORDER BY min_soc_pct, id LIMIT 1)")
 run fixed-full controller.battery_until= "controller.hold_limit=${FULL_W}"
 run fixed-safe controller.battery_until= "controller.hold_limit=${level}"
 
@@ -237,6 +261,10 @@ kwh_following=$(number following "GPU energy delivered, kWh")
 kwh_full=$(number fixed-full "GPU energy delivered, kWh")
 kwh_safe=$(number fixed-safe "GPU energy delivered, kWh")
 check "following: no dark time (${dark_following} site hours)" "${dark_following:-1} = 0"
+check "following: the lowest charge, ${lowest_following}%, is at or above the reserve plus the margin, ${floor_following}%" \
+  "'${above_following}' = 't'"
+check "following: the charge is 99% or more again before the 24 site hours are over, at ${full_following:-no time} the next day" \
+  "'${full_following}' <> ''"
 check "fixed-full, every GPU at ${FULL_W} W: dark for ${dark_full} site hours" "${dark_full:-0} > 0"
 check "fixed-safe, every GPU at ${level} W, the highest fixed limit that keeps the site up: no dark time (${dark_safe} site hours)" "${dark_safe:-1} = 0"
 check "over the day, following delivered more GPU energy than fixed-safe: ${kwh_following} kWh against ${kwh_safe} kWh" \

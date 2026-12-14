@@ -20,13 +20,16 @@ type config struct {
 	Listen    string         `yaml:"listen"`
 	Inverters inverterConfig `yaml:"inverters"`
 	Site      siteConfig     `yaml:"site"`
-	// The five below are what the controller.* settings of the same
+	// The six below are what the controller.* settings of the same
 	// meaning start with.
 	PollInterval     time.Duration `yaml:"poll_interval"`
 	SupplyStaleAfter time.Duration `yaml:"supply_stale_after"`
 	MarginWatts      float64       `yaml:"margin_watts"`
 	MinRaiseWatts    float64       `yaml:"min_raise_watts"`
 	RaiseCooldown    time.Duration `yaml:"raise_cooldown"`
+	// ReserveMarginPct is how many points of charge above the reserve the
+	// plan leaves in the batteries when it paces them.
+	ReserveMarginPct float64 `yaml:"reserve_margin_pct"`
 }
 
 type siteConfig struct {
@@ -82,6 +85,7 @@ func loadConfig(args []string) (config, error) {
 	fs.Float64Var(&f.MarginWatts, "margin-w", def.MarginWatts, "safety margin in watts subtracted from available site power")
 	fs.Float64Var(&f.MinRaiseWatts, "min-raise-w", def.MinRaiseWatts, "minimum watt increase before raising a GPU limit")
 	fs.DurationVar(&f.RaiseCooldown, "raise-cooldown", def.RaiseCooldown, "minimum time between upward GPU limit changes")
+	fs.Float64Var(&f.ReserveMarginPct, "reserve-margin-pct", def.ReserveMarginPct, "points of charge above the reserve that the plan leaves in the batteries when it paces them, from 0 to 30")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -123,6 +127,8 @@ func loadConfig(args []string) (config, error) {
 			cfg.MinRaiseWatts = f.MinRaiseWatts
 		case "raise-cooldown":
 			cfg.RaiseCooldown = f.RaiseCooldown
+		case "reserve-margin-pct":
+			cfg.ReserveMarginPct = f.ReserveMarginPct
 		}
 	})
 
@@ -151,6 +157,8 @@ func loadConfig(args []string) (config, error) {
 		return config{}, fmt.Errorf("margin_watts %v: must not be negative", cfg.MarginWatts)
 	case cfg.MinRaiseWatts < 0:
 		return config{}, fmt.Errorf("min_raise_watts %v: must not be negative", cfg.MinRaiseWatts)
+	case !(cfg.ReserveMarginPct >= 0 && cfg.ReserveMarginPct <= 30):
+		return config{}, fmt.Errorf("reserve_margin_pct %v: must be from 0 to 30", cfg.ReserveMarginPct)
 	}
 	loc, err := loadTimeZone(cfg.Site.TimeZone)
 	if err != nil {

@@ -175,6 +175,9 @@ func rangeOf(s *inventoryv1.Setting) string {
 	if s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_WATTS {
 		unit = " W"
 	}
+	if s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_PERCENT {
+		unit = " %"
+	}
 	switch {
 	case len(s.GetChoices()) > 0:
 		return strings.Join(s.GetChoices(), " | ")

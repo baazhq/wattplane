@@ -35,6 +35,7 @@ const (
 	KeyControllerMinRaise      = "controller.min_raise"
 	KeyControllerBatteryUntil  = "controller.battery_until"
 	KeyControllerHoldLimit     = "controller.hold_limit"
+	KeyControllerReserveMargin = "controller.reserve_margin"
 )
 
 // The words of the agent.limit_mode setting.
@@ -68,6 +69,7 @@ type settingDef struct {
 func settingDefs(cfg Config) []settingDef {
 	duration := inventoryv1.SettingKind_SETTING_KIND_DURATION
 	watts := inventoryv1.SettingKind_SETTING_KIND_WATTS
+	percent := inventoryv1.SettingKind_SETTING_KIND_PERCENT
 	defs := []settingDef{
 		{
 			key: KeyAgentReportInterval, kind: duration, def: cfg.ReportInterval.String(), min: "100ms", max: "1m0s",
@@ -140,6 +142,11 @@ func settingDefs(cfg Config) []settingDef {
 			desc: "One limit held on every GPU, fitted into the range each GPU accepts, whatever the supply is. " +
 				"The supply is still read and stored. For comparing a fixed limit with limits that follow the supply. With no value stored, limits follow the supply.",
 		},
+		{
+			key: KeyControllerReserveMargin, kind: percent, def: "0", fromFlag: true, min: "0", max: "30",
+			desc: "How many points of charge above the reserve the site controller leaves in the batteries when it paces them (" + KeyControllerBatteryUntil + "). " +
+				"A battery's charge reading is an estimate, and the plan does not count what the inverter and the battery lose: the margin keeps the plan clear of the reserve.",
+		},
 	}
 	slices.SortFunc(defs, func(a, b settingDef) int { return compare(a.key, b.key) })
 	return defs
@@ -184,6 +191,18 @@ func (d *settingDef) parse(value string) (string, error) {
 			return "", fmt.Errorf("%s W is above the highest value, %s W", formatWatts(mw), d.max)
 		}
 		return formatWatts(mw), nil
+	case inventoryv1.SettingKind_SETTING_KIND_PERCENT:
+		v, err := parsePercent(value)
+		if err != nil {
+			return "", err
+		}
+		if lo := mustPercent(d.min); d.min != "" && v < lo {
+			return "", fmt.Errorf("%s is below the lowest value, %s", formatPercent(v), d.min)
+		}
+		if hi := mustPercent(d.max); d.max != "" && v > hi {
+			return "", fmt.Errorf("%s is above the highest value, %s", formatPercent(v), d.max)
+		}
+		return formatPercent(v), nil
 	case inventoryv1.SettingKind_SETTING_KIND_CHOICE:
 		if !slices.Contains(d.choices, value) {
 			return "", fmt.Errorf("%q is not one of %q", value, d.choices)
@@ -218,6 +237,30 @@ func parseWatts(value string) (int64, error) {
 
 func formatWatts(mw int64) string {
 	return strconv.FormatFloat(float64(mw)/1000, 'f', -1, 64)
+}
+
+// parsePercent reads a percentage, or a number of points of charge.
+func parsePercent(value string) (float64, error) {
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, fmt.Errorf("%q is not a number such as \"10\" or \"2.5\"", value)
+	}
+	return v, nil
+}
+
+func formatPercent(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
+
+func mustPercent(s string) float64 {
+	if s == "" {
+		return 0
+	}
+	v, err := parsePercent(s)
+	if err != nil {
+		panic(fmt.Sprintf("inventorymanager: bad percentage %q in a setting's definition", s))
+	}
+	return v
 }
 
 func mustDuration(s string) time.Duration {
@@ -325,6 +368,10 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		e.controller.BatteryUntil = until
 	}
 	e.controller.HoldLimitMw = ownWatts(KeyControllerHoldLimit)
+	if v, isStored := value(KeyControllerReserveMargin); isStored {
+		pct := mustPercent(v)
+		e.controller.ReserveMarginPct = &pct
+	}
 
 	// Limits that run out between two reports, or between two ticks of the
 	// controller, would drop every GPU to its safe limit again and again.

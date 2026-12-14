@@ -435,8 +435,12 @@ func TestNewReplayChecksItsConfig(t *testing.T) {
 		"start below reserve": func(c *mock.ReplayConfig) {
 			c.Site.Battery.StartSoCPct = 5
 		},
-		"margin past full": func(c *mock.ReplayConfig) { c.Site.Battery.RestartMarginPct = 95 },
-		"array too large":  func(c *mock.ReplayConfig) { c.Site.PVPeakW = 1e12 },
+		"margin past full":              func(c *mock.ReplayConfig) { c.Site.Battery.RestartMarginPct = 95 },
+		"array too large":               func(c *mock.ReplayConfig) { c.Site.PVPeakW = 1e12 },
+		"inverter efficiency below 50":  func(c *mock.ReplayConfig) { c.Site.InverterEfficiencyPct = 49 },
+		"inverter efficiency above 100": func(c *mock.ReplayConfig) { c.Site.InverterEfficiencyPct = 101 },
+		"round trip below 50":           func(c *mock.ReplayConfig) { c.Site.Battery.RoundTripEfficiencyPct = 20 },
+		"negative own use":              func(c *mock.ReplayConfig) { c.Site.OwnUseW = -1 },
 	} {
 		cfg := good
 		edit(&cfg)

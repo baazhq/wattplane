@@ -90,9 +90,10 @@ func run() (err error) {
 	invStore := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), inverterAddrs)
 
 	srv := controller.New(supplyReader, invStore, controller.Config{
-		PollInterval: cfg.PollInterval,
-		StaleAfter:   cfg.SupplyStaleAfter,
-		SiteZone:     cfg.Site.location,
+		PollInterval:     cfg.PollInterval,
+		StaleAfter:       cfg.SupplyStaleAfter,
+		SiteZone:         cfg.Site.location,
+		ReserveMarginPct: cfg.ReserveMarginPct,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
 				stored = cfg.Inverters.Timeout

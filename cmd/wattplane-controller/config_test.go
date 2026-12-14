@@ -32,6 +32,7 @@ supply_stale_after: 20s
 margin_watts: 250.5
 min_raise_watts: 10
 raise_cooldown: 0s
+reserve_margin_pct: 7.5
 `
 
 func TestEveryInputComesFromTheFile(t *testing.T) {
@@ -54,18 +55,19 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 		MarginWatts:      250.5,
 		MinRaiseWatts:    10,
 		RaiseCooldown:    0,
+		ReserveMarginPct: 7.5,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
 	}
 
 	// A flag that is given wins over the file.
-	cfg, err = loadConfig([]string{"-config", path, "-addrs= a:1 , b:2,", "-margin-w=0", "-unit=1"})
+	cfg, err = loadConfig([]string{"-config", path, "-addrs= a:1 , b:2,", "-margin-w=0", "-unit=1", "-reserve-margin-pct=12"})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if !reflect.DeepEqual(cfg.Inverters.Addresses, []string{"a:1", "b:2"}) || cfg.MarginWatts != 0 ||
-		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second {
+		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second || cfg.ReserveMarginPct != 12 {
 		t.Errorf("with flags: %+v", cfg)
 	}
 }
@@ -123,17 +125,19 @@ func TestDefaultsWithNoFileOrAFileThatNamesNoInverter(t *testing.T) {
 
 func TestBadConfigIsTurnedDown(t *testing.T) {
 	for name, tt := range map[string]struct{ file, want string }{
-		"no inverter":     {"inverters: {addresses: []}\n", "at least one inverter"},
-		"unit":            {"inverters: {unit: 300}\n", "inverters.unit"},
-		"zero timeout":    {"inverters: {timeout: 0s}\n", "inverters.timeout"},
-		"zero poll":       {"poll_interval: 0s\n", "poll_interval"},
-		"negative margin": {"margin_watts: -1\n", "margin_watts"},
-		"unknown key":     {"margin_w: 5\n", "margin_w"},
-		"no such zone":    {"site: {time_zone: Brisbane}\n", "site.time_zone \"Brisbane\""},
-		"an offset":       {"site: {time_zone: \"+10:00\"}\n", "site.time_zone"},
-		"empty zone":      {"site: {time_zone: \"\"}\n", "site.time_zone"},
-		"local zone":      {"site: {time_zone: Local}\n", "site.time_zone"},
-		"site key":        {"site: {timezone: UTC}\n", "timezone"},
+		"no inverter":             {"inverters: {addresses: []}\n", "at least one inverter"},
+		"unit":                    {"inverters: {unit: 300}\n", "inverters.unit"},
+		"zero timeout":            {"inverters: {timeout: 0s}\n", "inverters.timeout"},
+		"zero poll":               {"poll_interval: 0s\n", "poll_interval"},
+		"negative margin":         {"margin_watts: -1\n", "margin_watts"},
+		"unknown key":             {"margin_w: 5\n", "margin_w"},
+		"negative reserve margin": {"reserve_margin_pct: -1\n", "reserve_margin_pct"},
+		"reserve margin above 30": {"reserve_margin_pct: 31\n", "reserve_margin_pct"},
+		"no such zone":            {"site: {time_zone: Brisbane}\n", "site.time_zone \"Brisbane\""},
+		"an offset":               {"site: {time_zone: \"+10:00\"}\n", "site.time_zone"},
+		"empty zone":              {"site: {time_zone: \"\"}\n", "site.time_zone"},
+		"local zone":              {"site: {time_zone: Local}\n", "site.time_zone"},
+		"site key":                {"site: {timezone: UTC}\n", "timezone"},
 	} {
 		_, err := loadConfig([]string{"-config", writeFile(t, tt.file)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {

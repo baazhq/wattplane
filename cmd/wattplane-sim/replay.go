@@ -136,7 +136,7 @@ func bestHold(cfg config, out io.Writer) error {
 		Loop:  rc.Loop,
 		Site:  rc.Site,
 		Unit:  uint8(cfg.Unit),
-	}, *cfg.BestHold)
+	}, *cfg.BestHold, cfg.BestHoldMarginPct)
 	if err != nil {
 		return err
 	}

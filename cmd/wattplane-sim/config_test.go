@@ -77,6 +77,8 @@ replay:
   site:
     rated_ac_w: 5000
     pv_peak_w: 10000
+    inverter_efficiency_pct: 95
+    own_use_w: 60
     battery:
       capacity_wh: 32000
       reserve_pct: 10
@@ -84,6 +86,7 @@ replay:
       max_discharge_w: 5000
       start_soc_pct: 100
       restart_margin_pct: 5
+      round_trip_efficiency_pct: 96
 `
 	cfg, err := loadConfig([]string{"-config", writeFile(t, block)})
 	if err != nil {
@@ -97,8 +100,9 @@ replay:
 		r.Inventory != "wattplane-inventory-manager.wattplane:9090" {
 		t.Errorf("replay = %+v", r)
 	}
-	want := mock.Site{RatedACW: 5000, PVPeakW: 10000, Battery: mock.Battery{
+	want := mock.Site{RatedACW: 5000, PVPeakW: 10000, InverterEfficiencyPct: 95, OwnUseW: 60, Battery: mock.Battery{
 		CapacityWh: 32000, ReservePct: 10, MaxChargeW: 6000, MaxDischargeW: 5000, StartSoCPct: 100, RestartMarginPct: 5,
+		RoundTripEfficiencyPct: 96,
 	}}
 	if r.Site != want {
 		t.Errorf("site = %+v, want %+v", r.Site, want)
@@ -169,6 +173,13 @@ replay:
 	}
 	if want := (mock.Fleet{GPUs: 8, BaseW: 500, MinW: 100, MaxW: 350}); cfg.BestHold == nil || *cfg.BestHold != want {
 		t.Errorf("fleet = %+v, want %+v", cfg.BestHold, want)
+	}
+	if cfg.BestHoldMarginPct != 0 {
+		t.Errorf("margin with no -margin-pct = %v, want 0", cfg.BestHoldMarginPct)
+	}
+	cfg, err = loadConfig([]string{"-config", path, "-best-hold", "-gpus", "8", "-min-w", "100", "-max-w", "350", "-margin-pct", "10"})
+	if err != nil || cfg.BestHoldMarginPct != 10 {
+		t.Errorf("-margin-pct 10: margin %v, %v", cfg.BestHoldMarginPct, err)
 	}
 	if cfg, err := loadConfig([]string{"-config", path}); err != nil || cfg.BestHold != nil {
 		t.Errorf("without -best-hold: %+v, %v; want no fleet", cfg.BestHold, err)

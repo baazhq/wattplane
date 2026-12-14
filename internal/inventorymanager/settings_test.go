@@ -59,6 +59,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"controller.min_raise":           "5",
 		"controller.poll_interval":       "2s",
 		"controller.raise_cooldown":      "2s",
+		"controller.reserve_margin":      "0",
 		"controller.supply_stale_after":  "15s",
 		"gpu.safe_limit":                 "0",
 		"inventory.limits_valid_for":     "15s",
@@ -349,5 +350,51 @@ func TestHoldLimitIsSentToTheControllerOnlyWhenStored(t *testing.T) {
 	h.update(t, "controller.hold_limit", "")
 	if got := h.snapshot(t).GetSettings(); got.HoldLimitMw != nil {
 		t.Errorf("hold_limit after it was removed: %d", got.GetHoldLimitMw())
+	}
+}
+
+func TestReserveMarginIsPointsOfChargeTheControllerIsSent(t *testing.T) {
+	h := newHarness(t)
+
+	// Nothing stored: the controller is sent none, and keeps the value of
+	// its config file.
+	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got != nil {
+		t.Errorf("reserve_margin_pct with nothing stored: %v", *got)
+	}
+
+	after := byKey(h.update(t, "controller.reserve_margin", "10.0"))
+	if s := after["controller.reserve_margin"]; s.GetValue() != "10" ||
+		s.GetKind() != inventoryv1.SettingKind_SETTING_KIND_PERCENT || s.GetDefaultValue() != "0" || !s.GetDefaultFromFlag() ||
+		s.GetMinValue() != "0" || s.GetMaxValue() != "30" {
+		t.Errorf("stored: %v", s)
+	}
+	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got == nil || *got != 10 {
+		t.Errorf("reserve_margin_pct sent to the controller: %v, want 10", got)
+	}
+
+	// A stored zero is a value: it takes the place of the config file's.
+	h.update(t, "controller.reserve_margin", "0")
+	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got == nil || *got != 0 {
+		t.Errorf("reserve_margin_pct after 0 was stored: %v, want 0", got)
+	}
+	h.update(t, "controller.reserve_margin", "2.5")
+
+	// Out of 0 to 30, or not a number: turned down, and the stored value
+	// stays.
+	for _, bad := range []string{"-1", "30.5", "100", "ten", "NaN", "10%"} {
+		_, err := h.sets.UpdateSettings(context.Background(), &inventoryv1.UpdateSettingsRequest{
+			Changes: []*inventoryv1.SettingChange{{Key: "controller.reserve_margin", Value: bad}},
+		})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("reserve_margin=%q: %v, want InvalidArgument", bad, err)
+		}
+	}
+	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got == nil || *got != 2.5 {
+		t.Errorf("reserve_margin_pct after bad values: %v, want 2.5", got)
+	}
+
+	h.update(t, "controller.reserve_margin", "")
+	if got := h.snapshot(t).GetSettings().ReserveMarginPct; got != nil {
+		t.Errorf("reserve_margin_pct after it was removed: %v", *got)
 	}
 }
