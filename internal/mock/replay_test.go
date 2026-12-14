@@ -364,6 +364,8 @@ func TestReplayStateOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
+		"running":        true,
+		"hours_done":     1.0,
 		"site_time":      "2000-03-20T15:00:00+10:00",
 		"pv_available_w": 5000.0,
 		"pv_reported_w":  5000.0,
@@ -375,14 +377,14 @@ func TestReplayStateOverHTTP(t *testing.T) {
 		"day":            1.0,
 		"day_scale_pct":  100.0,
 		"trace": map[string]any{
-			"source": "a test", "date": "2000-03-20", "clock": "+10:00", "step_seconds": 3600.0, "peak_mw": 1.0,
+			"name": "trace.csv", "source": "a test", "date": "2000-03-20", "clock": "+10:00", "step_seconds": 3600.0, "peak_mw": 1.0,
 		},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("GET /state:\n got  %v\n want %v", got, want)
 	}
 
-	// The scenario routes are not served by a replay.
+	// The scenario routes are not served by a replay on its own.
 	resp2, err := http.Get(srv.URL + "/scenario")
 	if err != nil {
 		t.Fatal(err)

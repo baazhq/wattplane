@@ -29,11 +29,13 @@ HTTP control:
 | `GET /scenarios` | every scenario, with the current one marked |
 | `POST /scenario/{id}` | switch scenario; 404 for an unknown id |
 
+The simulator has more routes, for [replaying a day](#the-replay-over-http). All of them are served whether a replay runs or the scenarios do.
+
 ### Replaying a day
 
-With a `replay:` block in its [config file](configuration.md#replaying-a-day), `wattplane-sim` plays one day of a solar trace forward. The scenarios are frozen moments with registers worked out ahead of time; a replay has a battery that fills and drains and a load that is what the fleet really draws, and builds its registers from the state of the moment on every read.
+`wattplane-sim` can play one day of a solar trace forward in place of the scenarios. It starts on a replay when the `replay:` block of its [config file](configuration.md#replaying-a-day) names a trace, and it starts or stops one while it runs when it is told to [over HTTP](#the-replay-over-http). The scenarios are frozen moments with registers worked out ahead of time; a replay has a battery that fills and drains and a load that is what the fleet really draws, and builds its registers from the state of the moment on every read.
 
-**The trace file.** Lines starting with `#` come first and carry `source`, `date`, `clock` (the offset from UTC, such as `+10:00`), `step_seconds` and `peak_mw`. Then a header line `t_seconds,pv_fraction` and one row per step, from midnight to the end of the day. `t_seconds` counts from midnight of `date` on the trace's clock. `pv_fraction` is the array's output as a fraction of its rating, from 0 to 1. `testdata/traces/sample-day.csv` is a made-up day at a 4-second step: a half sine wave from 06:10 to 18:20 that peaks at 0.95, with two dips to half the curve, from 13:10 to 13:25 and from 14:40 to 14:50.
+**The trace file.** Lines starting with `#` come first and carry `source`, `date`, `clock` (the offset from UTC, such as `+10:00`), `step_seconds` and `peak_mw`. Other `#` lines are kept and given out by `GET /traces`. Then a header line `t_seconds,pv_fraction` and one row per step, from midnight to the end of the day. `t_seconds` counts from midnight of `date` on the trace's clock. `pv_fraction` is the array's output as a fraction of its rating, from 0 to 1. `testdata/traces/sample-day.csv` is a made-up day at a 4-second step: a half sine wave from 06:10 to 18:20 that peaks at 0.95, with two dips to half the curve, from 13:10 to 13:25 and from 14:40 to 14:50.
 
 **The model.** It steps every 250 ms of real time. Each step covers 250 ms × `speed` of site time.
 
@@ -87,13 +89,55 @@ With `loop: true` the trace starts again at midnight. The site time keeps counti
 
 Each scale factor is picked once, when the replay starts, to keep the most decimals with which the largest value still fits, and stays fixed for the run.
 
-**HTTP.** A replay serves one route, and none of the scenario routes.
+#### The replay over HTTP
+
+These routes are served in both modes, beside the scenario routes. Answers are JSON. A request that cannot be done answers with `{"error": "..."}` and changes nothing.
 
 | Route | Does |
 |---|---|
-| `GET /state` | the site as it is now: `site_time`, `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, `day` and `day_scale_pct` (the day of the run and what its sun is scaled by), and the trace's `#` fields under `trace`. 503 before the replay's first step |
+| `GET /state` | With a replay running: `running: true`, `site_time`, `hours_done` (site hours since the replay's start), `pv_available_w`, `pv_reported_w`, `charge_pct`, `battery_w` (positive when discharging), `load_w`, `dark`, `speed`, `day` and `day_scale_pct` (the day of the run and what its sun is scaled by), and under `trace` the trace's file name, `name`, and its `source`, `date`, `clock`, `step_seconds` and `peak_mw`. With none: `running: false` and `scenario`, the scenario being served |
+| `GET /traces` | Every `.csv` file of the trace directory (`trace_dir`), by name: its `name`, its `#` lines under `fields`, and under `facts` the day's `full_output_hours` (the sum of the fractions times the step), `first_output` and `last_output` (the start of the first row with output and the end of the last, as `HH:MM:SS`, and as `first_output_seconds` and `last_output_seconds`), and `highest_fraction`. A file that is no trace has `error` in place of the rest |
+| `GET /traces/{name}/series?points=288` | The day's fractions averaged into that many equal parts from midnight, under `fractions`. `points` is from 1 to the trace's number of rows; left out it is 288, one part for every 5 minutes |
+| `GET /site` | The site the simulator was configured with: `replay.site` of its config file. 404 when the file has no `replay:` block |
+| `POST /replay` | Starts a replay, or starts it again when one runs. Answers with the state after the replay's first step |
+| `POST /replay/stop` | Ends the replay and serves the scenario `midday_surplus` again. Answers with the state. With no replay running it changes nothing |
+| `POST /hold` | Plays the site model with every GPU held at one limit and answers with what that gives. It starts no replay |
 
-On the kind cluster the replay's config is the file `replay.yaml` of the ConfigMap `wattplane-sim`; the deployment starts on the scenarios. `hack/demo/check-replay.sh` switches the simulator to the replay, checks the site time's pace, the charge, the controller's readings and the `site_time` it stores, and switches back.
+**`POST /replay`** takes a JSON body:
+
+```json
+{
+  "trace": "aemo-solar-2019-09-07.csv",
+  "speed": 144,
+  "start": "14:00",
+  "day_scale_pct": [100, 54, 45, 100],
+  "site": {"rated_ac_w": 5000, "pv_peak_w": 10000, "battery": {"capacity_wh": 32000, "reserve_pct": 10}}
+}
+```
+
+| Key | What it is |
+|---|---|
+| `trace` | The file name of a trace of the trace directory. A name, never a path |
+| `trace_content` | In place of `trace`: the content of a trace file |
+| `speed`, `start` | Left out, the `speed` and `start` of the config file's `replay:` block |
+| `day_scale_pct` | The [day scales](#several-days). Left out, every day is as recorded |
+| `site` | The four sizes to use in place of the configured ones: `rated_ac_w`, `pv_peak_w`, `battery.capacity_wh` and `battery.reserve_pct`. One left out keeps the configured size. Every other number of the site, the losses among them, is always the configured one |
+
+A replay started this way always starts its trace again at midnight. It needs a `replay:` block in the config file, for the site: without one the answer is 409. The simulator is not restarted, so the site controller keeps its connection: its next reading is of the replayed site.
+
+**`POST /hold`** takes the same keys, and:
+
+| Key | What it is |
+|---|---|
+| `gpus`, `base_w` | The number of GPUs, and what all the servers draw without them, in watts |
+| `limit_w` | The limit to hold every GPU at. Left out, the [best fixed limit](#the-best-fixed-limit) is found first, 1 W apart, from `max_w` down to `min_w` |
+| `min_w`, `max_w` | A GPU's range of limits. Needed with no `limit_w` |
+| `margin_pct` | With no `limit_w`: the points of charge above the reserve the best fixed limit keeps the battery at or above |
+| `days` | How many times 24 site hours to play. Left out, 1; at most 31 |
+
+It answers with `found`, `limit_w`, `best` (true when the limit is the best fixed limit it found), `hours` (the site time played), `dark_hours`, `gpu_energy_wh` (the limit times the number of GPUs, for the time the site was not dark) and `lowest_charge_pct`. When no limit was given and none of the range keeps the site up, `found` is false and `reason` says so. It plays the code of `-best-hold`, in the replay's own steps, so `speed` must be 10 or more.
+
+On the kind cluster the deployment starts on `sim.yaml` of the ConfigMap `wattplane-sim`: the scenarios, with the site of a replay and no trace. `hack/demo/check-replay-api.sh` starts the recorded day over HTTP, checks the site time's pace and the controller's readings, asks `POST /hold`, and stops the replay again. The file `replay.yaml` of the same ConfigMap starts the simulator on a replay of the sample day: `hack/demo/check-replay.sh` restarts the simulator on it, checks the site time's pace, the charge, the controller's readings and the `site_time` it stores, and switches back.
 
 The scenarios do not implement `Tms`, so with them the site controller stores no `site_time`.
 
@@ -133,6 +177,8 @@ For each limit from `-max-w` down to `-min-w`, 1 W apart, it plays the replay's 
 It plays the same model as a replay, so it takes the [losses](#losses) of the config file with no flag of its own.
 
 The first limit at which the site is never dark and the charge never falls below its floor is printed. If no limit does, it fails. The floor is the reserve plus `-margin-pct` points of charge, which is the floor the controller's plan keeps with [the reserve margin](settings.md#the-reserve-margin): a fixed limit that may drain the battery further than the plan may would make an unfair comparison. With no `-margin-pct`, or one under 1, the floor is one point above the reserve.
+
+`POST /hold` with no `limit_w` finds the same limit with the same code.
 
 `make demo` holds every GPU at this limit in its `fixed-safe` run, and passes the controller's `reserve_margin_pct` as `-margin-pct`. On the kind cluster, with the losses and a margin of 10, it is 148 W for the recorded day, and 114 W for the three days of `demo-days.yaml`.
 

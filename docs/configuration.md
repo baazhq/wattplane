@@ -129,6 +129,7 @@ listen: ":5020"
 unit: 1
 cycle: 0s
 http_listen: ":8020"
+trace_dir: testdata/traces
 ```
 
 | Key | Default | What it does | Flag |
@@ -139,10 +140,11 @@ http_listen: ":8020"
 | `unit` | `1` | Modbus unit ID answered | `-unit` |
 | `cycle` | `0s` | Step through the scenarios at this interval. `0s` stays on one | `-cycle` |
 | `http_listen` | `:8020` | HTTP control listen address. Empty turns it off | `-http` |
+| `trace_dir` | `testdata/traces` | Directory of the trace files that `GET /traces` lists and `POST /replay` plays by name | `-trace-dir` |
 
 ### Replaying a day
 
-With a `replay:` block the mock inverter plays one day of a solar trace forward in place of the scenarios: a battery that fills and drains, and a load that is what the nodes and GPUs really draw. `data`, `scenario` and `cycle` are then unused. With no such block the scenarios are served as before. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what it simulates.
+The `replay:` block is the site of a replay: a battery that fills and drains, and a load that is what the nodes and GPUs really draw. With a `trace` in it the mock inverter starts on a replay of that trace in place of the scenarios. Without one it starts on the scenarios, and a replay is started and stopped [over HTTP](mock-and-query.md#the-replay-over-http). The scenarios are loaded either way: they are served again when a replay is stopped. With no such block the scenarios are served, and a replay cannot be started. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what it simulates.
 
 ```yaml
 replay:
@@ -165,9 +167,9 @@ replay:
 
 | Key | Default | What it does |
 |---|---|---|
-| `replay.trace` | none, required | The trace file to play |
-| `replay.speed` | `1` | Seconds of site time for each second of real time |
-| `replay.start` | `00:00` | Time of day on the trace's clock the replay starts at, `HH:MM` |
+| `replay.trace` | none | The trace file to play from the start. Left out, the simulator starts on the scenarios |
+| `replay.speed` | `1` | Seconds of site time for each second of real time. Also what a replay started over HTTP uses when the request names none |
+| `replay.start` | `00:00` | Time of day on the trace's clock the replay starts at, `HH:MM`. Also for a replay started over HTTP |
 | `replay.loop` | `false` | At midnight, start the trace again. Without it the replay stops at midnight |
 | `replay.day_scale_pct` | none | A list of numbers from 0 to 100, such as `[100, 54, 45, 100]`: the sun of each day of the run, in percent of the trace. See [several days](mock-and-query.md#several-days) |
 | `replay.inventory` | none | Address of the inventory manager the load is read from, once a second. Empty means no load |

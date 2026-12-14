@@ -339,10 +339,14 @@ func (r *Replay) chaSt(st DayState) int {
 	}
 }
 
-// replayState is what GET /state returns.
+// replayState is what GET /state returns while a replay runs.
 type replayState struct {
+	// Running is true: a replay is running.
+	Running bool `json:"running"`
 	// SiteTime is the time at the site, on the trace's clock.
 	SiteTime time.Time `json:"site_time"`
+	// HoursDone is the site time since the replay's start, in hours.
+	HoursDone float64 `json:"hours_done"`
 	// PVAvailableW is what the sun could give; PVReportedW is what the
 	// array produced.
 	PVAvailableW float64 `json:"pv_available_w"`
@@ -359,6 +363,9 @@ type replayState struct {
 	Day         int     `json:"day"`
 	DayScalePct float64 `json:"day_scale_pct"`
 	Trace       struct {
+		// Name is the trace's file name. Empty for a trace that came in
+		// the body of POST /replay.
+		Name        string  `json:"name"`
 		Source      string  `json:"source"`
 		Date        string  `json:"date"`
 		Clock       string  `json:"clock"`
@@ -367,32 +374,46 @@ type replayState struct {
 	} `json:"trace"`
 }
 
-// HTTPHandler is the replay's HTTP endpoint:
+// stateJSON is the replay's answer to GET /state, and whether it has made
+// its first step and so has one.
+func (r *Replay) stateJSON() (replayState, bool) {
+	st, ok := r.answering()
+	if !ok {
+		return replayState{}, false
+	}
+	out := replayState{
+		Running:      true,
+		SiteTime:     r.SiteTime(st).Truncate(time.Second),
+		HoursDone:    (st.SiteSeconds - r.cfg.Start.Seconds()) / 3600,
+		PVAvailableW: st.PVAvailableW,
+		PVReportedW:  st.PVReportedW,
+		ChargePct:    r.cfg.Site.SoCPct(st),
+		BatteryW:     st.BatteryW,
+		LoadW:        st.LoadW,
+		Dark:         st.Dark,
+		Speed:        r.cfg.Speed,
+		Day:          r.cfg.Day(st.SiteSeconds),
+	}
+	out.DayScalePct = r.cfg.DayScale(out.Day)
+	t := r.cfg.Trace
+	out.Trace.Name, out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Name, t.Source, t.Date, t.Clock
+	out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW
+	return out, true
+}
+
+// HTTPHandler is the HTTP endpoint of a replay on its own:
 //
 //	GET /state  the site as it is now; 503 before the first step
+//
+// The simulator serves a Sim's handler, which has this route and more.
 func (r *Replay) HTTPHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
-		st, ok := r.answering()
+		out, ok := r.stateJSON()
 		if !ok {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the replay has not made its first step"})
 			return
 		}
-		out := replayState{
-			SiteTime:     r.SiteTime(st).Truncate(time.Second),
-			PVAvailableW: st.PVAvailableW,
-			PVReportedW:  st.PVReportedW,
-			ChargePct:    r.cfg.Site.SoCPct(st),
-			BatteryW:     st.BatteryW,
-			LoadW:        st.LoadW,
-			Dark:         st.Dark,
-			Speed:        r.cfg.Speed,
-			Day:          r.cfg.Day(st.SiteSeconds),
-		}
-		out.DayScalePct = r.cfg.DayScale(out.Day)
-		t := r.cfg.Trace
-		out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Source, t.Date, t.Clock
-		out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW
 		writeJSON(w, http.StatusOK, out)
 	})
 	return mux

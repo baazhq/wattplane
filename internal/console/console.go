@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -351,34 +352,41 @@ func (s *Server) fleet(ctx context.Context) (fleet, error) {
 
 // controllerUp reports whether the site controller answers its /healthz.
 func (s *Server) controllerUp(ctx context.Context) bool {
-	status, err := s.get(ctx, s.cfg.ControllerURL+"/healthz")
+	status, _, err := s.get(ctx, s.cfg.ControllerURL+"/healthz")
 	return err == nil && status == http.StatusOK
 }
 
-// replayRunning reports whether the simulator is replaying a day. A
-// simulator started on a replay serves GET /state, and answers it with
-// 503 until the replay's first step; one that serves scenarios has no such
-// route.
+// replayRunning reports whether the simulator is replaying a day: what its
+// GET /state says. A simulator that does not answer is replaying nothing.
 func (s *Server) replayRunning(ctx context.Context) bool {
-	status, err := s.get(ctx, s.cfg.SimulatorURL+"/state")
-	return err == nil && (status == http.StatusOK || status == http.StatusServiceUnavailable)
+	var state struct {
+		Running bool `json:"running"`
+	}
+	status, body, err := s.get(ctx, s.cfg.SimulatorURL+"/state")
+	if err != nil || status != http.StatusOK {
+		return false
+	}
+	return json.Unmarshal(body, &state) == nil && state.Running
 }
 
-// get returns the status of a GET of url.
-func (s *Server) get(ctx context.Context, url string) (int, error) {
+// get returns the status and the body of a GET of url.
+func (s *Server) get(ctx context.Context, url string) (int, []byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	resp, err := s.cfg.HTTPClient.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	return resp.StatusCode, nil
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return 0, nil, err
+	}
+	return resp.StatusCode, body, nil
 }
 
 // render writes a template. A template that fails writes nothing of

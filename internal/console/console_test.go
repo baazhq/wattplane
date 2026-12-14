@@ -127,9 +127,8 @@ func newTestConsole(t *testing.T) *testConsole {
 	others.HandleFunc("GET /sim/state", func(w http.ResponseWriter, _ *http.Request) {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
-		if !tc.replaying {
-			w.WriteHeader(http.StatusNotFound)
-		}
+		// What the simulator's GET /state says, with a replay or not.
+		_, _ = fmt.Fprintf(w, `{"running": %v}`, tc.replaying)
 	})
 	otherSrv := httptest.NewServer(others)
 	t.Cleanup(otherSrv.Close)

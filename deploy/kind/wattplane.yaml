@@ -158,13 +158,47 @@ data:
     listen: ":5020"
     unit: 1
     http_listen: ":8020"
+    # The days of sun it can replay, files in the image.
+    trace_dir: /etc/wattplane/traces
+    # The site of a replay started with POST /replay. With no trace here
+    # the simulator starts on the scenarios.
+    replay:
+      # What a replay started over HTTP uses when the request names none:
+      # 24 hours of site time in 10 minutes, from 14:00 on the trace's clock.
+      speed: 144
+      start: "14:00"
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # efficiencies and the own use are working values, until a power
+      # engineer has reviewed the model.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
   # The same inverter replaying one day of sun at a solar and battery site,
   # in place of the scenarios. The deployment starts on sim.yaml;
   # hack/demo/check-replay.sh shows how to switch it to this file.
   replay.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
     listen: ":5020"
     unit: 1
     http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
     replay:
       # A made-up day, a file in the image.
       trace: /etc/wattplane/traces/sample-day.csv
@@ -200,9 +234,13 @@ data:
   # demo. With it, set controller.battery_until=07:30: the quarter hour after
   # this day's sun first carries the fleet's full draw of 3,300 W.
   demo-day.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
     listen: ":5020"
     unit: 1
     http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
     replay:
       # A recorded day, a file in the image: see docs/third-party.md.
       trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
@@ -237,9 +275,13 @@ data:
   # The same day replayed for several days with weaker sun on the second and
   # third, for make demo-days (hack/demo/check-days.sh).
   demo-days.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
     listen: ":5020"
     unit: 1
     http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
     replay:
       # A recorded day, a file in the image: see docs/third-party.md.
       trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv

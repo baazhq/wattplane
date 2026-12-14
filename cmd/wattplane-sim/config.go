@@ -27,9 +27,13 @@ type config struct {
 	Cycle time.Duration `yaml:"cycle"`
 	// HTTPListen is the HTTP control listen address. Empty turns it off.
 	HTTPListen string `yaml:"http_listen"`
-	// Replay, when the file has the block, plays one day of a solar trace
-	// forward in place of the scenarios. Data, Scenario and Cycle are then
-	// unused.
+	// TraceDir is the directory of the trace files GET /traces lists and
+	// POST /replay plays by name.
+	TraceDir string `yaml:"trace_dir"`
+	// Replay, when the file has the block, is the site a replay simulates.
+	// With a trace in it the simulator starts on a replay of that trace in
+	// place of the scenarios; without one it starts on the scenarios, and
+	// a replay is started with POST /replay.
 	Replay *replayConfig `yaml:"replay"`
 
 	// BestHold, set by the flag -best-hold, is the fleet to print the best
@@ -45,7 +49,8 @@ type config struct {
 
 // replayConfig is the file's replay block.
 type replayConfig struct {
-	// Trace is the trace file to play.
+	// Trace is the trace file to play from the start. Empty starts on the
+	// scenarios.
 	Trace string `yaml:"trace"`
 	// Speed is how many seconds of site time pass in one second.
 	Speed float64 `yaml:"speed"`
@@ -68,9 +73,6 @@ type replayConfig struct {
 
 // check fills in the block's defaults and checks it.
 func (r *replayConfig) check() error {
-	if r.Trace == "" {
-		return errors.New("replay.trace: required")
-	}
 	if r.Speed == 0 {
 		r.Speed = 1
 	}
@@ -103,6 +105,7 @@ func defaults() config {
 		Listen:     ":5020",
 		Unit:       1,
 		HTTPListen: ":8020",
+		TraceDir:   "testdata/traces",
 	}
 }
 
@@ -122,6 +125,7 @@ func loadConfig(args []string) (config, error) {
 	fs.UintVar(&f.Unit, "unit", def.Unit, "Modbus unit ID to answer")
 	fs.DurationVar(&f.Cycle, "cycle", def.Cycle, "step through the scenarios in order at this interval (0: stay on one)")
 	fs.StringVar(&f.HTTPListen, "http", def.HTTPListen, "HTTP control listen address (empty: off)")
+	fs.StringVar(&f.TraceDir, "trace-dir", def.TraceDir, "directory of the trace files")
 	var (
 		bestHold = fs.Bool("best-hold", false, "print the highest limit, in watts, that every GPU can be held at through 24 site hours of the replay without the site going dark, and exit; needs a replay block in the config file")
 		fleet    mock.Fleet
@@ -156,6 +160,8 @@ func loadConfig(args []string) (config, error) {
 			cfg.Cycle = f.Cycle
 		case "http":
 			cfg.HTTPListen = f.HTTPListen
+		case "trace-dir":
+			cfg.TraceDir = f.TraceDir
 		}
 	})
 
@@ -171,8 +177,8 @@ func loadConfig(args []string) (config, error) {
 		}
 	}
 	if *bestHold {
-		if cfg.Replay == nil {
-			return config{}, errors.New("-best-hold: the config file has no replay block")
+		if cfg.Replay == nil || cfg.Replay.Trace == "" {
+			return config{}, errors.New("-best-hold: the config file has no replay block with a trace")
 		}
 		cfg.BestHold = &fleet
 		cfg.BestHoldMarginPct = *marginPct

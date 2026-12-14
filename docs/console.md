@@ -37,7 +37,7 @@ On every page the sidebar shows how many GPUs on how many servers are listed, an
 On the GPUs page:
 
 - A GPU with no pod reads "No work" and counts as flexible. A pod without the label `wattplane.baaz.dev/class: firm` is flexible too.
-- The line above the table reads "No replay running. Every GPU is at full power." only when both are true. Otherwise it says how many GPUs enforce a limit below their highest. A replay is running when the simulator was started on one: it then serves `GET /state`.
+- The line above the table reads "No replay running. Every GPU is at full power." only when both are true. Otherwise it says how many GPUs enforce a limit below their highest. A replay is running when the simulator's `GET /state` says so.
 - A server whose agent has stopped reporting stays in the table, marked "not reporting".
 - "Lowest in the last replay" shows a dash until the console keeps the result of a replay.
 

@@ -105,7 +105,7 @@ func simState(ctx context.Context, simURL string) (json.RawMessage, error) {
 		return nil, fmt.Errorf("mock inverter at %s: %w", simURL, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("mock inverter at %s: GET /state: %s; only a replay has a state", simURL, resp.Status)
+		return nil, fmt.Errorf("mock inverter at %s: GET /state: %s", simURL, resp.Status)
 	}
 	if !json.Valid(body) {
 		return nil, fmt.Errorf("mock inverter at %s: GET /state did not answer with JSON", simURL)

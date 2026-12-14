@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/mock"
@@ -29,22 +32,24 @@ listen: ":5021"
 unit: 7
 cycle: 30s
 http_listen: ""
+trace_dir: /etc/wattplane/traces
 `)
 	cfg, err := loadConfig([]string{"-config", path})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	want := config{Data: "/etc/wattplane/sunspec-mock.yaml", Scenario: "midday_surplus", Listen: ":5021", Unit: 7, Cycle: 30 * time.Second}
+	want := config{Data: "/etc/wattplane/sunspec-mock.yaml", Scenario: "midday_surplus", Listen: ":5021", Unit: 7, Cycle: 30 * time.Second,
+		TraceDir: "/etc/wattplane/traces"}
 	if cfg != want {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
 	}
 
 	// A flag that is given wins over the file.
-	cfg, err = loadConfig([]string{"-config", path, "-scenario=at_reserve", "-http=:8020", "-cycle=0s"})
+	cfg, err = loadConfig([]string{"-config", path, "-scenario=at_reserve", "-http=:8020", "-cycle=0s", "-trace-dir=traces"})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if cfg.Scenario != "at_reserve" || cfg.HTTPListen != ":8020" || cfg.Cycle != 0 || cfg.Unit != 7 {
+	if cfg.Scenario != "at_reserve" || cfg.HTTPListen != ":8020" || cfg.Cycle != 0 || cfg.Unit != 7 || cfg.TraceDir != "traces" {
 		t.Errorf("with flags: %+v", cfg)
 	}
 }
@@ -120,7 +125,6 @@ replay:
 	}
 
 	for name, tt := range map[string]struct{ old, new, want string }{
-		"no trace":       {"  trace: /etc/wattplane/traces/sample-day.csv\n", "", "replay.trace"},
 		"negative speed": {"speed: 144", "speed: -1", "replay.speed"},
 		"bad start":      {`start: "14:00"`, `start: "2pm"`, "replay.start"},
 		"no capacity":    {"capacity_wh: 32000", "capacity_wh: 0", "replay.site.battery.capacity_wh"},
@@ -131,6 +135,19 @@ replay:
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v, want an error that says %q", name, err, tt.want)
 		}
+	}
+
+	// A block with no trace is the site of a replay that is started over
+	// HTTP: the simulator starts on the scenarios. -best-hold needs the
+	// trace.
+	noTrace := strings.Replace(block, "  trace: /etc/wattplane/traces/sample-day.csv\n", "", 1)
+	cfg, err = loadConfig([]string{"-config", writeFile(t, noTrace)})
+	if err != nil || cfg.Replay == nil || cfg.Replay.Trace != "" || cfg.Replay.Site != want || cfg.Replay.Speed != 144 {
+		t.Errorf("a block with no trace: replay = %+v, err = %v", cfg.Replay, err)
+	}
+	if _, err := loadConfig([]string{"-config", writeFile(t, noTrace), "-best-hold", "-gpus=8", "-min-w=100", "-max-w=350"}); err == nil ||
+		!strings.Contains(err.Error(), "-best-hold") {
+		t.Errorf("-best-hold with no trace: %v", err)
 	}
 
 	// A block that leaves speed and start out plays in real time from
@@ -204,5 +221,65 @@ replay:
 	// The scenarios have no day to play.
 	if _, err := loadConfig([]string{"-best-hold", "-gpus", "8"}); err == nil || !strings.Contains(err.Error(), "replay block") {
 		t.Errorf("-best-hold with no replay block: %v, want an error naming the replay block", err)
+	}
+}
+
+// Every config file of the kind cluster's ConfigMap wattplane-sim loads:
+// the one the deployment starts on has the site of a replay and no trace,
+// and the others start on a replay. All four name the scenarios and the
+// trace directory of the image.
+func TestKindConfigFilesLoad(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/kind/wattplane.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var files map[string]string
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc struct {
+			Kind     string `yaml:"kind"`
+			Metadata struct {
+				Name string `yaml:"name"`
+			} `yaml:"metadata"`
+			Data map[string]string `yaml:"data"`
+		}
+		if err := dec.Decode(&doc); err != nil {
+			break
+		}
+		if doc.Kind == "ConfigMap" && doc.Metadata.Name == "wattplane-sim" {
+			files = doc.Data
+		}
+	}
+	wantTrace := map[string]string{
+		"sim.yaml":       "",
+		"replay.yaml":    "/etc/wattplane/traces/sample-day.csv",
+		"demo-day.yaml":  "/etc/wattplane/traces/aemo-solar-2019-09-07.csv",
+		"demo-days.yaml": "/etc/wattplane/traces/aemo-solar-2019-09-07.csv",
+	}
+	if len(files) != len(wantTrace) {
+		t.Fatalf("the ConfigMap wattplane-sim has %d files, want %d", len(files), len(wantTrace))
+	}
+	var site mock.Site
+	for name, trace := range wantTrace {
+		cfg, err := loadConfig([]string{"-config", writeFile(t, files[name])})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if cfg.Replay == nil || cfg.Replay.Trace != trace || cfg.Data != "/etc/wattplane/sunspec-mock.yaml" ||
+			cfg.Scenario != "midday_surplus" || cfg.TraceDir != "/etc/wattplane/traces" ||
+			cfg.Replay.Inventory != "wattplane-inventory-manager.wattplane:9090" || cfg.Replay.Speed != 144 || cfg.Replay.Start != "14:00" {
+			t.Errorf("%s: %+v, replay %+v", name, cfg, cfg.Replay)
+		}
+		// One site in all four.
+		if name == "sim.yaml" {
+			site = cfg.Replay.Site
+		}
+	}
+	for name := range wantTrace {
+		cfg, err := loadConfig([]string{"-config", writeFile(t, files[name])})
+		if err == nil && cfg.Replay.Site != site {
+			t.Errorf("%s: site %+v, want the site of sim.yaml, %+v", name, cfg.Replay.Site, site)
+		}
 	}
 }

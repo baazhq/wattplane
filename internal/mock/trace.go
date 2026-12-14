@@ -3,8 +3,10 @@ package mock
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"math"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,12 @@ const _traceHeader = "t_seconds,pv_fraction"
 // midnight of date on the trace's clock; pv_fraction is the array's output
 // as a fraction of its rating, from 0 to 1.
 type Trace struct {
+	// Name is the name of the file the trace was read from, without its
+	// directory. Empty for a trace that was not read from a file.
+	Name string
+	// Fields holds every "# key: value" line of the file, the five the
+	// loader needs and any other.
+	Fields map[string]string
 	// Source says where the day is from.
 	Source string
 	// Date is the day, as YYYY-MM-DD.
@@ -49,10 +57,21 @@ func LoadTrace(path string) (*Trace, error) {
 		return nil, err
 	}
 	defer func() { _ = f.Close() }()
+	t, err := ParseTrace(f, path)
+	if err != nil {
+		return nil, err
+	}
+	t.Name = filepath.Base(path)
+	return t, nil
+}
 
+// ParseTrace reads and checks the content of a trace file. what names the
+// content in errors: a path, or what the content is.
+func ParseTrace(r io.Reader, what string) (*Trace, error) {
+	path := what
 	t := &Trace{}
 	fields := make(map[string]string)
-	sc := bufio.NewScanner(f)
+	sc := bufio.NewScanner(r)
 	line := 0
 	inRows := false
 	for sc.Scan() {
@@ -110,6 +129,7 @@ func (t *Trace) setFields(fields map[string]string) error {
 			return fmt.Errorf("no \"# %s:\" line", key)
 		}
 	}
+	t.Fields = fields
 	t.Source, t.Date, t.Clock = fields["source"], fields["date"], fields["clock"]
 
 	midnight, err := time.Parse("2006-01-02 -07:00", t.Date+" "+t.Clock)
@@ -159,4 +179,55 @@ func (t *Trace) at(secs float64) float64 {
 		i += len(t.fractions)
 	}
 	return t.fractions[i]
+}
+
+// Rows is the number of rows of the trace: one per step of its day.
+func (t *Trace) Rows() int {
+	return len(t.fractions)
+}
+
+// DayFacts is what a trace's day holds, worked out from its rows.
+type DayFacts struct {
+	// FullOutputHours is the day's output as hours at full output: the
+	// sum of the fractions times the step.
+	FullOutputHours float64
+	// FirstOutput and LastOutput are the start of the first row with
+	// output and the end of the last, in seconds since midnight. Both are
+	// zero and HasOutput is false for a day with none.
+	FirstOutput, LastOutput int
+	HasOutput               bool
+	// HighestFraction is the largest fraction of the day.
+	HighestFraction float64
+}
+
+// Facts works the day's facts out.
+func (t *Trace) Facts() DayFacts {
+	var f DayFacts
+	var sum float64
+	for i, v := range t.fractions {
+		sum += v
+		f.HighestFraction = math.Max(f.HighestFraction, v)
+		if v > 0 {
+			if !f.HasOutput {
+				f.FirstOutput, f.HasOutput = i*t.StepSeconds, true
+			}
+			f.LastOutput = (i + 1) * t.StepSeconds
+		}
+	}
+	f.FullOutputHours = sum * float64(t.StepSeconds) / 3600
+	return f
+}
+
+// Series is the day's fractions averaged into points equal parts, from
+// midnight. points is from 1 to the number of rows.
+func (t *Trace) Series(points int) ([]float64, error) {
+	if points < 1 || points > len(t.fractions) {
+		return nil, fmt.Errorf("points %d: must be from 1 to %d, the trace's number of rows", points, len(t.fractions))
+	}
+	out := make([]float64, points)
+	part := float64(_secondsPerDay) / float64(points)
+	for i := range out {
+		out[i] = t.MeanFraction(float64(i)*part, float64(i+1)*part)
+	}
+	return out, nil
 }
