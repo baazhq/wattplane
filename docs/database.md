@@ -260,6 +260,69 @@ One row per setting a person has stored, such as `agent.report_interval`. A sett
 | `value` | text | The value as written: a duration like `2s`, watts like `150`, a word like `autonomous`, or a time of day like `07:30`. The inventory manager checks it before storing it | A person |
 | `updated_at` | timestamptz | When it was last changed | The inventory manager's clock |
 
+## `replay_runs`
+
+One row per replay started from the console. Written by `CreateRun` when the console starts one and by `UpdateRun` when it ends and when the console has the fixed limits to compare it with. At most one row has the outcome `running`. Rows are kept: nothing removes them.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The run's number | Postgres |
+| `trace` | text | The trace's file name in the simulator's trace directory, or `saved:` and the id of a row of [`saved_traces`](#saved_traces) | Console, from the page |
+| `title` | text | The trace's name as the page shows it, from its `# name` line | Console, from the simulator's `GET /traces` |
+| `speed` | double precision | Site seconds per real second: 72, 144 or 288 | Console, from the page |
+| `days` | integer | The site days the run replays | Console, from the trace's `# days` line, or 1 |
+| `day_scale_pct` | double precision[] | Each day's share of the trace's sun, in percent. Empty plays every day as recorded | Console, from the trace's `# day_scale_pct` line |
+| `rated_ac_w` | double precision, W | The inverters' rated AC output of the site that was replayed | Console, from the simulator's `GET /site` |
+| `pv_peak_w` | double precision, W | The solar array's peak | Same |
+| `battery_capacity_wh` | double precision, Wh | What the batteries hold when full | Same |
+| `battery_reserve_pct` | double precision, % | The charge the batteries are not taken below | Same |
+| `started_at` | timestamptz | When the run started, in real time | The inventory manager's clock, at `CreateRun` |
+| `ended_at` | timestamptz | When it ended. NULL while it is going | The inventory manager's clock, at the `UpdateRun` that ends it |
+| `first_site_time` | timestamptz | The site time of the run's first supply reading. NULL for a run that ended before one | Console, from the readings |
+| `last_site_time` | timestamptz | The site time of its latest supply reading | Same |
+| `outcome` | text | `running`, `finished` (every site hour was replayed), `stopped` (a person stopped it) or `failed` | Console |
+| `failure` | text | Why a failed run failed, in words. Empty otherwise | Console |
+| `settings_before` | jsonb | `controller.hold_limit`, `controller.battery_until` and `controller.ready_by` as they were stored before the run, as `{"key": "value"}`. An empty value means none was stored. They are stored again when the run ends | Console, from `ListSettings` |
+| `settings_during` | jsonb | The same three as the run stored them | Console |
+| `readings` | bigint | The good supply readings of the run. This and the columns below are NULL until the run has ended, and for a run that ended before its first reading | Console, worked out by `internal/report` from the run's rows |
+| `dark_seconds` | double precision, s | The site time the site put out nothing because its batteries were at their reserve | Same |
+| `gpu_energy_wh` | double precision, Wh | The energy the GPUs drew over the run, in site time | Same |
+| `firm_energy_wh` | double precision, Wh | The part of it drawn by GPUs with firm work | Same |
+| `flexible_energy_wh` | double precision, Wh | The part drawn by every other GPU | Same |
+| `lowest_charge_pct` | double precision, % | The lowest charge of the batteries | Same |
+| `lowest_charge_at` | timestamptz | The site time of that reading | Same |
+| `budget_readings` | bigint | The readings that carry a budget | Same |
+| `over_budget_readings` | bigint | Those where the site's load was above the budget | Same |
+| `fleet_gpus` | integer | The number of GPUs the run was replayed on. This and the four columns below are NULL for a run stored before they existed | Console, from `ListNodes` when the run starts |
+| `fleet_base_w` | double precision, W | What the servers draw without their GPUs, all together | Same |
+| `gpu_min_w` | double precision, W | A GPU's lowest limit: the mean over the fleet | Same |
+| `gpu_max_w` | double precision, W | A GPU's highest limit: the mean over the fleet | Same |
+| `reserve_margin_pct` | double precision, points | The points of charge the controller's plan left above the reserve | Console, from the controller's `GET /status` when the run starts |
+| `full_power` | jsonb | What every GPU held at its highest limit gives for the run's days, by the simulator's model: `{"found": true, "limit_w", "hours", "dark_seconds", "gpu_energy_wh", "lowest_charge_pct"}`. NULL until the console has asked, after the run reached its end | Console, from the simulator's `POST /hold` |
+| `best_fixed` | jsonb | The same for the best fixed limit: the highest one that keeps the site up. `{"found": false, "reason": "..."}` when no limit of the GPUs' range does | Same |
+
+## `saved_traces`
+
+One row per day of sun a person brought on the console's "Bring your own data" page. Written by `SaveTrace`; rows are kept, nothing removes them. The console reads a row's content once and sends it to the simulator's `POST /replay` and `POST /hold` as `trace_content`.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The saved day's number. The pages and `replay_runs.trace` name it `saved:` and this number | Postgres |
+| `name` | text | The name of the file it came from, up to 120 characters | Console, from the upload |
+| `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. At most 3 MiB | Console, from the file's first full day |
+| `saved_at` | timestamptz | When it was saved | Inventory manager's clock |
+
+## `site_tokens`
+
+The site's token, which every node agent sends with each call; the inventory manager takes an `AgentService` call whose token's SHA-256 is here. Written by `EnsureSiteToken` when the console creates the site; nothing replaces or removes the row. There is one site, so at most one row; a console with several sites would key the table by site.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | smallint | Always 1 | Postgres |
+| `nonce` | text | What the console made the token from, with `$WATTPLANE_CONSOLE_TOKEN_KEY`. Not secret without the key | Console, at random |
+| `token_hash` | bytea | The SHA-256 of the token, 32 bytes. The token itself is not kept | Console |
+| `created_at` | timestamptz | When it was stored | Inventory manager's clock |
+
 ## `control_state`
 
 Always exactly one row: the site controller's heartbeat.

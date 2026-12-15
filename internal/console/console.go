@@ -1,6 +1,7 @@
 // Package console is WattPlane's web console: pages made on the server
 // from what the inventory manager, the simulator and the site controller
-// answer. It keeps nothing of its own.
+// answer. What it must keep, the replays it starts, it keeps in the
+// inventory manager.
 package console
 
 import (
@@ -16,12 +17,14 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 //go:embed templates/*.html
@@ -54,11 +57,32 @@ type Config struct {
 	ControllerURL string
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string
+	// AgentChart is the address of the node agent's Helm chart, such as
+	// "oci://registry.example/wattplane/node-agent", and AgentInventory
+	// the inventory manager's host:port as the agents reach it. The
+	// install command that "Add your GPU servers" and Settings show is
+	// made of them and the site's token. AgentChart empty: the pages say
+	// that none is set. AgentInventory empty: the console's own address
+	// of the inventory manager.
+	AgentChart, AgentInventory string
+	// TokenKey makes the site's token, which the inventory manager keeps
+	// only a hash of: with the same key the console shows the same token
+	// after a restart. At least 32 bytes.
+	TokenKey []byte
 	// Timeout bounds one call to another program. Zero means 3 seconds.
 	Timeout time.Duration
 	// HTTPClient makes the calls to the simulator and the controller. Nil
 	// means http.DefaultClient.
 	HTTPClient *http.Client
+	// SimulatedGPUs says that the site's GPUs are simulated ones: the
+	// result of a replay then says so.
+	SimulatedGPUs bool
+	// WatchEvery is how often the console looks at a run that is going.
+	// Zero means 2 seconds.
+	WatchEvery time.Duration
+	// SimulatorGrace is how long the simulator may fail to answer before
+	// a run that is going is ended as failed. Zero means 30 seconds.
+	SimulatorGrace time.Duration
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 	// Logger receives one line per failed call. Nil means log.Default().
@@ -69,28 +93,60 @@ type Config struct {
 type Server struct {
 	cfg   Config
 	nodes NodeLister
-	auth  *auth
-	pages map[string]*template.Template
-	// signIn is the one page without the shell.
-	signIn *template.Template
-	static http.Handler
+	inv   Inventory
+	sim   sim
+	// opMu is held by whatever starts, follows or ends a run, one at a
+	// time. resumed says that a run left going by an earlier console has
+	// been looked for.
+	opMu    sync.Mutex
+	resumed bool
+	// mu guards current, the run that is going, rows, the traces' days
+	// read so far, saved, the saved days read so far, and uploads, the
+	// files that passed their checks and wait to be saved.
+	mu      sync.Mutex
+	current *liveRun
+	rows    map[string][]float64
+	saved   map[int64]savedTrace
+	uploads map[string]pendingUpload
+	// token is the site's token once read; mu guards it too.
+	token string
+	// resultMu guards result, the last finished run as the Overview shows
+	// it, and comparedAt, when the simulator was last asked for the fixed
+	// limits of a run that has none.
+	resultMu   sync.Mutex
+	result     *result
+	comparedAt time.Time
+	auth       *auth
+	pages      map[string]*template.Template
+	// signIn and createSite are the pages without the shell.
+	signIn, createSite *template.Template
+	static             http.Handler
 }
 
-// New returns a console that reads the fleet from nodes.
-func New(nodes NodeLister, cfg Config) (*Server, error) {
+// New returns a console on the inventory manager inv.
+func New(inv Inventory, cfg Config) (*Server, error) {
+	var nodes NodeLister = inv
 	switch {
-	case nodes == nil:
+	case inv == nil:
 		return nil, errors.New("console: no inventory manager")
 	case cfg.Email == "":
 		return nil, errors.New("console: no sign-in email")
 	case len(cfg.SessionKey) < 32:
 		return nil, errors.New("console: the session key must be at least 32 bytes")
+	case len(cfg.TokenKey) < sitetoken.MinKeyLen:
+		return nil, fmt.Errorf("console: the token key must be at least %d bytes", sitetoken.MinKeyLen)
 	}
 	if _, err := bcrypt.Cost(cfg.PasswordHash); err != nil {
 		return nil, fmt.Errorf("console: the password hash is not a bcrypt hash: %w", err)
 	}
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = 3 * time.Second
+	}
+	if cfg.WatchEvery <= 0 {
+		cfg.WatchEvery = 2 * time.Second
+	}
+	if cfg.SimulatorGrace <= 0 {
+		cfg.SimulatorGrace = 30 * time.Second
 	}
 	if cfg.HTTPClient == nil {
 		cfg.HTTPClient = http.DefaultClient
@@ -107,11 +163,14 @@ func New(nodes NodeLister, cfg Config) (*Server, error) {
 	s := &Server{
 		cfg:   cfg,
 		nodes: nodes,
+		inv:   inv,
+		sim:   sim{base: cfg.SimulatorURL, client: cfg.HTTPClient, timeout: cfg.Timeout},
+		rows:  map[string][]float64{}, saved: map[int64]savedTrace{}, uploads: map[string]pendingUpload{},
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "gpus", "later"} {
-		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/"+page+".html")
+	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload"} {
+		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/steps.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
 		}
@@ -119,6 +178,9 @@ func New(nodes NodeLister, cfg Config) (*Server, error) {
 	}
 	var err error
 	if s.signIn, err = template.ParseFS(_templateFiles, "templates/sign-in.html"); err != nil {
+		return nil, fmt.Errorf("console: %w", err)
+	}
+	if s.createSite, err = template.ParseFS(_templateFiles, "templates/create-site.html", "templates/steps.html", "templates/fields.html"); err != nil {
 		return nil, fmt.Errorf("console: %w", err)
 	}
 	static, err := fs.Sub(_staticFiles, "static")
@@ -142,8 +204,20 @@ func New(nodes NodeLister, cfg Config) (*Server, error) {
 //	GET  /           Overview
 //	GET  /gpus       GPUs
 //	GET  /gpus/live  the part of GPUs that reloads
-//	GET  /replay     Replay, not built yet
-//	GET  /settings   Settings, not built yet
+//	GET  /replay            Replay: choose a day, or the run that is going
+//	POST /replay/start      starts a replay
+//	GET  /replay/run        the replay that is running
+//	GET  /replay/run/live   the part of it that reloads
+//	POST /replay/stop       stops the replay
+//	GET  /replay/upload       Bring your own data
+//	POST /replay/upload       checks a file of readings
+//	POST /replay/upload/save  saves a file that passed and chooses its day
+//	GET  /create-site       Create your site, while the site has no name
+//	POST /create-site       stores the site's name and sizes
+//	GET  /gpus/add          Add your GPU servers
+//	GET  /gpus/add/live     the part of it that reloads
+//	GET  /settings          Settings
+//	POST /settings          stores the site's name and sizes
 //
 // Anything else from a browser without a session goes to sign-in.
 func (s *Server) Handler() http.Handler {
@@ -159,8 +233,20 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /{$}", s.signedIn(s.handleOverview))
 	mux.Handle("GET /gpus", s.signedIn(s.handleGPUs))
 	mux.Handle("GET /gpus/live", s.signedIn(s.handleGPUsLive))
-	mux.Handle("GET /replay", s.signedIn(s.later("replay", "Replay")))
-	mux.Handle("GET /settings", s.signedIn(s.later("settings", "Settings")))
+	mux.Handle("GET /replay", s.signedIn(s.handleReplay))
+	mux.Handle("POST /replay/start", s.signedIn(s.handleReplayStart))
+	mux.Handle("GET /replay/run", s.signedIn(s.handleRunning))
+	mux.Handle("GET /replay/run/live", s.signedIn(s.handleRunningLive))
+	mux.Handle("POST /replay/stop", s.signedIn(s.handleReplayStop))
+	mux.Handle("GET /replay/upload", s.signedIn(s.handleUpload))
+	mux.HandleFunc("POST /replay/upload", s.handleUploadPost)
+	mux.Handle("POST /replay/upload/save", s.signedIn(s.handleUploadSave))
+	mux.Handle("GET /create-site", s.signedIn(s.handleCreateSite))
+	mux.Handle("POST /create-site", s.signedIn(s.handleCreateSitePost))
+	mux.Handle("GET /gpus/add", s.signedIn(s.handleAddServers))
+	mux.Handle("GET /gpus/add/live", s.signedIn(s.handleAddServersLive))
+	mux.Handle("GET /settings", s.signedIn(s.handleSettings))
+	mux.Handle("POST /settings", s.signedIn(s.handleSettingsPost))
 	// Every other path needs a session too, before it is not found.
 	mux.Handle("/", s.signedIn(func(w http.ResponseWriter, r *http.Request, _ session) {
 		http.NotFound(w, r)
@@ -244,7 +330,28 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.start(w, r)
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	http.Redirect(w, r, s.firstPage(r.Context()), http.StatusSeeOther)
+}
+
+// firstPage is the page sign-in opens: the step the first visit has
+// reached, or Overview once a run has finished or when the inventory
+// manager does not answer.
+func (s *Server) firstPage(ctx context.Context) string {
+	settings, err := s.settings(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list settings: %v", err)
+		return "/"
+	}
+	f, err := s.fleet(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+	}
+	st, err := s.steps(ctx, settings, f)
+	if err != nil {
+		s.cfg.Logger.Printf("console: the first steps: %v", err)
+		return "/"
+	}
+	return st.next()
 }
 
 func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request, sess session) {
@@ -275,6 +382,44 @@ type page struct {
 	DocsURL string
 	// Fleet is set on the GPUs page.
 	Fleet gpusView
+	// Parent, if set, is the page this one belongs under in the top bar,
+	// and ParentURL its address.
+	Parent, ParentURL string
+	// Choose is set on the Replay page and Run on the page of a running
+	// replay.
+	Choose *choosePage
+	Run    *runningPage
+	// Result is set on the Overview once a replay has finished, and
+	// Problem when the result could not be read.
+	Result  *resultPage
+	Problem string
+	// Steps is the bar of the first steps, on the pages of those steps
+	// until a run has finished. AddServers puts "Add servers" in the top
+	// bar, on GPUs.
+	Steps      *stepBar
+	AddServers bool
+	// Servers is set on "Add your GPU servers", Site on Settings.
+	Servers *serversView
+	Site    *siteForm
+	// Upload is set on "Bring your own data".
+	Upload *uploadPage
+	// Install is the command that adds GPU servers, set on "Add your GPU
+	// servers" and Settings; InstallProblem says why it is not there.
+	// Connected is the servers that report, such as "8 GPUs on 2
+	// servers".
+	Install, InstallProblem, Connected, ConnectedVerb string
+
+	// settings is every setting as newPage read them; nil if it could
+	// not.
+	settings map[string]*inventoryv1.Setting
+}
+
+// withSteps puts the step bar of step current on the page, as far as the
+// first visit has got.
+func (s *Server) withSteps(ctx context.Context, p *page, f fleet, current int) {
+	if p.settings != nil {
+		p.Steps = s.stepBarOf(ctx, p.settings, f, current)
+	}
 }
 
 // gpusView is the part of the GPUs page that reloads.
@@ -298,30 +443,43 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 		}
 		f = &read
 	}
+	site := DefaultSiteName
+	settings, err := s.settings(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: list settings: %v", err)
+	} else {
+		site = siteName(settings)
+	}
+	connected := newServersView(*f)
 	return page{
 		Page: name, Title: title, DocsURL: s.cfg.DocsURL,
 		Shell: shell{
-			Site: DefaultSiteName, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			Site: site, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
 			DocsURL: s.cfg.DocsURL, Token: s.auth.token(sess),
 		},
+		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
+		settings: settings,
 	}
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess session) {
-	s.render(w, http.StatusOK, s.pages["overview"], "layout", s.newPage(r, sess, "overview", "Overview", nil))
-}
-
-// later serves a page of the sidebar that a later step builds.
-func (s *Server) later(name, title string) func(http.ResponseWriter, *http.Request, session) {
-	return func(w http.ResponseWriter, r *http.Request, sess session) {
-		s.render(w, http.StatusOK, s.pages["later"], "layout", s.newPage(r, sess, name, title, nil))
+	p := s.newPage(r, sess, "overview", "Overview", nil)
+	res, err := s.lastResult(r.Context())
+	switch {
+	case err != nil:
+		s.cfg.Logger.Printf("console: the last result: %v", err)
+		p.Problem = "The inventory manager did not answer, so the last replay's result cannot be shown. Reload the page to try again."
+	case res != nil:
+		p.Result = newResultPage(res, s.cfg.SimulatedGPUs)
 	}
+	s.render(w, http.StatusOK, s.pages["overview"], "layout", p)
 }
 
 func (s *Server) handleGPUs(w http.ResponseWriter, r *http.Request, sess session) {
 	view := s.gpusView(r.Context())
 	p := s.newPage(r, sess, "gpus", "GPUs", &view.fleet)
 	p.Fleet = view
+	p.AddServers = true
 	s.render(w, http.StatusOK, s.pages["gpus"], "layout", p)
 }
 
@@ -336,7 +494,21 @@ func (s *Server) gpusView(ctx context.Context) gpusView {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 		return gpusView{Error: "The inventory manager is not answering."}
 	}
-	return gpusView{fleet: f, AtRest: f.BelowFull == 0 && !s.replayRunning(ctx)}
+	// "Lowest in the last replay", from the run the Overview shows.
+	if res, err := s.lastResult(ctx); err != nil {
+		s.cfg.Logger.Printf("console: the last result: %v", err)
+	} else if res != nil {
+		lowest := res.lowestLimits()
+		for i := range f.Servers {
+			for j := range f.Servers[i].GPUs {
+				g := &f.Servers[i].GPUs[j]
+				if mw, ok := lowest[gpuKey(g.Server, g.UUID)]; ok {
+					g.Lowest = watts(mw)
+				}
+			}
+		}
+	}
+	return gpusView{fleet: f, AtRest: f.BelowFull == 0 && s.live() == nil && !s.replayRunning(ctx)}
 }
 
 // fleet reads the nodes and their GPUs from the inventory manager.
@@ -354,6 +526,23 @@ func (s *Server) fleet(ctx context.Context) (fleet, error) {
 func (s *Server) controllerUp(ctx context.Context) bool {
 	status, _, err := s.get(ctx, s.cfg.ControllerURL+"/healthz")
 	return err == nil && status == http.StatusOK
+}
+
+// reserveMargin is the points of charge the site controller's plan leaves
+// in the batteries above their reserve: what the controller's GET /status
+// says, which is the stored controller.reserve_margin or else the value of
+// its config file. ok is false when the controller does not say.
+func (s *Server) reserveMargin(ctx context.Context) (pct float64, ok bool) {
+	var st struct {
+		Settings struct {
+			ReserveMarginPct *float64 `json:"reserve_margin_pct"`
+		} `json:"settings"`
+	}
+	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.ReserveMarginPct == nil {
+		return 0, false
+	}
+	return *st.Settings.ReserveMarginPct, true
 }
 
 // replayRunning reports whether the simulator is replaying a day: what its
@@ -401,4 +590,9 @@ func (s *Server) render(w http.ResponseWriter, status int, t *template.Template,
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = w.Write(buf.Bytes())
+}
+
+// contextWithTimeout bounds one call made for a request.
+func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(r.Context(), d)
 }

@@ -1,0 +1,70 @@
+package inventorymanager
+
+import (
+	"context"
+	"crypto/subtle"
+	"strings"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/sitetoken"
+)
+
+// _maxNonce is the longest nonce stored, in bytes.
+const _maxNonce = 64
+
+// _agentMethods starts the full name of every AgentService method.
+var _agentMethods = "/" + inventoryv1.AgentService_ServiceDesc.ServiceName + "/"
+
+// EnsureSiteToken implements SiteService.
+func (s *Server) EnsureSiteToken(ctx context.Context, req *inventoryv1.EnsureSiteTokenRequest) (*inventoryv1.EnsureSiteTokenResponse, error) {
+	nonce := req.GetNonce()
+	switch {
+	case strings.TrimSpace(nonce) == "" || len(nonce) > _maxNonce:
+		return nil, invalid("nonce: 1 to %d characters", _maxNonce)
+	case len(req.GetTokenHash()) != sitetoken.HashLen:
+		return nil, invalid("token_hash: %d bytes, want the %d of a SHA-256", len(req.GetTokenHash()), sitetoken.HashLen)
+	}
+	t, created, err := s.store.EnsureSiteToken(ctx, s.cfg.Now(), nonce, req.GetTokenHash())
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.EnsureSiteTokenResponse{Token: t, Created: created}, nil
+}
+
+// Interceptor returns what checks the site token of every AgentService
+// call: a call without a token, or with one that is neither the site's
+// nor Config.AgentToken, fails with UNAUTHENTICATED. Calls to the other
+// services pass unchecked.
+func (s *Server) Interceptor() grpc.UnaryServerInterceptor {
+	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		if strings.HasPrefix(info.FullMethod, _agentMethods) {
+			if err := s.checkToken(ctx); err != nil {
+				return nil, err
+			}
+		}
+		return handler(ctx, req)
+	}
+}
+
+func (s *Server) checkToken(ctx context.Context) error {
+	token, err := sitetoken.FromContext(ctx)
+	if err != nil {
+		return status.Error(codes.Unauthenticated, "no site token: the agent needs the site's token, from the console's install command")
+	}
+	hash := sitetoken.Hash(token)
+	if s.agentTokenHash != nil && subtle.ConstantTimeCompare(hash, s.agentTokenHash) == 1 {
+		return nil
+	}
+	known, err := s.store.SiteTokenKnown(ctx, hash)
+	if err != nil {
+		return toStatus(ctx, err)
+	}
+	if !known {
+		return status.Error(codes.Unauthenticated, "the site token is not this site's: use the token of the console's install command")
+	}
+	return nil
+}

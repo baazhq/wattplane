@@ -1,0 +1,168 @@
+package console
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/baazhq/wattplane/internal/mock"
+)
+
+// repoDays reads the traces of the repository's testdata, as the
+// simulator of the kind cluster lists them.
+func repoDays(t *testing.T) ([]day, map[string][]float64) {
+	t.Helper()
+	files, err := filepath.Glob("../../testdata/traces/*.csv")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("no traces: %v", err)
+	}
+	var days []day
+	rows := map[string][]float64{}
+	for _, f := range files {
+		content, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := mock.ParseTrace(strings.NewReader(string(content)), f); err != nil {
+			t.Fatal(err)
+		}
+		d, fractions, err := traceDay(filepath.Base(f), string(content))
+		if err != nil {
+			// A file with no "# region" line is not listed.
+			continue
+		}
+		days = append(days, d)
+		rows[d.File] = fractions
+	}
+	sortDays(days)
+	return days, rows
+}
+
+// kindFleet is the fleet of deploy/kind: two servers of 250 W, eight GPUs
+// from 100 to 350 W.
+func kindFleet() fleet {
+	return fleet{GPUs: 8, BaseMW: 500_000, GPUMinMW: 800_000, GPUMaxMW: 2_800_000, HighestLimitMW: 350_000}
+}
+
+// kindSite is the site of deploy/kind.
+func kindSite() simSite {
+	var s simSite
+	s.PVPeakW, s.RatedACW, s.Battery.CapacityWh, s.Battery.ReservePct, s.Battery.StartSoCPct = 10000, 5000, 32000, 10, 100
+	return s
+}
+
+func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
+	days, rows := repoDays(t)
+	var got []string
+	for _, d := range days {
+		got = append(got, d.Region+": "+d.File)
+	}
+	want := []string{
+		"Australia: aemo-solar-2019-09-07.csv",
+		"Australia: aemo-solar-2019-09-07-three-days.csv",
+		"Nordics: calculated-helsinki-2025-06-21.csv",
+		"Nordics: calculated-helsinki-2025-03-21.csv",
+		"Nordics: calculated-helsinki-2025-12-21.csv",
+		"Central Asia: calculated-tashkent-2025-06-21.csv",
+		"Central Asia: calculated-tashkent-2025-12-21.csv",
+		"Central Asia: calculated-almaty-2025-06-21.csv",
+		"Central Asia: calculated-almaty-2025-12-21.csv",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("the days in order:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	choose := func(file string) *choosePage {
+		t.Helper()
+		d := chooseDay(days, "", file)
+		view := &choosePage{}
+		fillChoose(view, days, planOf(sun{day: d, fractions: rows[d.File]}, kindFleet(), kindSite()), 144)
+		return view
+	}
+	view := choose("calculated-helsinki-2025-12-21.csv")
+	var regions []string
+	for _, r := range view.Regions {
+		regions = append(regions, r.Label)
+	}
+	if strings.Join(regions, ", ") != "Australia, Nordics, Central Asia" {
+		t.Errorf("regions %q", regions)
+	}
+	var lines []string
+	for _, d := range view.Days {
+		lines = append(lines, d.Name+" / "+d.Line+" / "+d.Tag)
+	}
+	if want := "Midsummer day / Helsinki, 21 June / Calculated|Spring day / Helsinki, 21 March / Calculated|Midwinter day / Helsinki, 21 December / Calculated"; strings.Join(lines, "|") != want {
+		t.Errorf("Nordics: %q", lines)
+	}
+	if view.Title != "Midwinter day, Helsinki" || view.Subtitle != "Calculated for a clear sky. A real day has clouds and gives less." {
+		t.Errorf("title %q, subtitle %q", view.Title, view.Subtitle)
+	}
+	if want := "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south, scaled to this site's 10 kW of panels. Not measured data."; view.Source != want {
+		t.Errorf("source %q\nwant   %q", view.Source, want)
+	}
+	// The site's 10 kW of panels make 14 kWh on the day; the fleet draws
+	// 1.3 kW at its lowest, 31 kWh a day.
+	if want := "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power, so the battery drains a little more each day."; view.Warning != want {
+		t.Errorf("warning %q", view.Warning)
+	}
+	if got := view.Tiles[1].Note + " | " + view.Tiles[2].Note; got != "Under 6 hours of daylight | About 2 hours around midday" {
+		t.Errorf("tiles %q", got)
+	}
+
+	view = choose("calculated-tashkent-2025-06-21.csv")
+	lines = nil
+	for _, d := range view.Days {
+		lines = append(lines, d.Line)
+	}
+	if want := "Tashkent, Uzbekistan, 21 June|Tashkent, Uzbekistan, 21 December|Almaty, Kazakhstan, 21 June|Almaty, Kazakhstan, 21 December"; strings.Join(lines, "|") != want {
+		t.Errorf("Central Asia: %q", lines)
+	}
+	if view.Title != "Summer day, Tashkent" {
+		t.Errorf("title %q", view.Title)
+	}
+
+	// Only the Helsinki midwinter day has too little sun for the kind
+	// site; every day can be started.
+	for _, d := range days {
+		v := choose(d.File)
+		if (v.Warning != "") != (d.File == "calculated-helsinki-2025-12-21.csv") {
+			t.Errorf("%s: warning %q", d.File, v.Warning)
+		}
+		if v.StartProblem != "" {
+			t.Errorf("%s: %q", d.File, v.StartProblem)
+		}
+		// Recorded days keep their date and step.
+		if d.Region == "Australia" && v.Title == "" {
+			t.Errorf("%s: no title", d.File)
+		}
+	}
+}
+
+func TestATashkentDayStoresItsOwnClockOnTheControllers(t *testing.T) {
+	days, rows := repoDays(t)
+	d := chooseDay(days, "", "calculated-tashkent-2025-06-21.csv")
+	pl := planOf(sun{day: d, fractions: rows[d.File]}, kindFleet(), kindSite())
+	if !pl.carries || pl.batteryUntil == "" {
+		t.Fatalf("the plan: %+v", pl.batteryUntil)
+	}
+	brisbane, err := time.LoadLocation("Australia/Brisbane")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Brisbane is five hours ahead of Tashkent.
+	at, _ := time.Parse("15:04", pl.batteryUntil)
+	want := at.Add(5 * time.Hour).Format("15:04")
+	if got := d.onClock(pl.batteryUntil, brisbane); got != want {
+		t.Errorf("battery_until %s on the day's clock is %s on the controller's, want %s", pl.batteryUntil, got, want)
+	}
+	// A trace on the controller's own clock is stored as it is.
+	aus := chooseDay(days, "", "aemo-solar-2019-09-07.csv")
+	if got := aus.onClock("07:30", brisbane); got != "07:30" {
+		t.Errorf("the recorded day's 07:30 is %s on the controller's clock", got)
+	}
+	if got := d.onClock("", brisbane); got != "" {
+		t.Errorf("no time is %q", got)
+	}
+}

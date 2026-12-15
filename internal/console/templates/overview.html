@@ -1,4 +1,124 @@
-{{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
+{{define "content"}}{{if .Result}}{{with .Result}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Headline}}</h1>
+        {{if .Line}}<p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">{{.Line}}</p>{{end}}
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
+        <div data-card="dark" data-exact="{{.Dark.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Time without power</div>
+            {{template "tag" .Dark}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Dark.Value}}</div>
+          <div aria-hidden="true" style="display: flex; gap: 2px; height: 28px; align-items: stretch">{{range .DarkBars}}<span style="flex: 1; border-radius: 2px; background: {{if .}}rgba(255,122,122,0.75){{else}}rgba(61,214,140,0.5){{end}}"></span>{{end}}</div>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Dark.Note}}</div>
+        </div>
+        <div data-card="energy" data-exact="{{.Energy.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Energy to the GPUs</div>
+            {{template "tag" .Energy}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Energy.Value}}</div>
+          <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 28px; overflow: visible">{{if .Energy.Spark}}<path d="{{.Energy.Spark}}" fill="none" stroke="#5B8CFF" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>{{end}}</svg>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Energy.Note}}</div>
+        </div>
+        {{if .HasFirm}}<div data-card="firm" data-exact="{{.Firm.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Energy to firm work</div>
+            {{template "tag" .Firm}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Firm.Value}}</div>
+          <div aria-hidden="true" style="display: flex; flex-direction: column; gap: 6px; height: 28px; justify-content: center">
+            <span style="display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.07)"><span style="display: block; width: {{.FirmShare}}%; height: 100%; border-radius: 4px; background: #5B8CFF"></span></span>
+            <span style="display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.07)"><span style="display: block; width: {{.FlexibleShare}}%; height: 100%; border-radius: 4px; background: #6B7587"></span></span>
+          </div>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Firm.Note}}</div>
+        </div>
+        {{end}}<div data-card="charge" data-exact="{{.Charge.Exact}}" data-at-utc="{{.Charge.At}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Lowest battery charge</div>
+            {{template "tag" .Charge}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Charge.Value}}</div>
+          <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 28px; overflow: visible"><line x1="0" y1="{{.ReserveY}}" x2="100" y2="{{.ReserveY}}" stroke="#8690A2" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>{{if .Charge.Spark}}<path d="{{.Charge.Spark}}" fill="none" stroke="#FFB938" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>{{end}}</svg>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Charge.Note}}</div>
+        </div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+        <div id="result-charts" data-points="{{.Hover}}" style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
+              <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
+              <div role="group" aria-label="What the chart shows" style="display: flex; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06)">
+                {{range $i, $c := .Charts}}<button type="button" data-chart="{{$c.Key}}" aria-pressed="{{if $i}}false{{else}}true{{end}}" style="min-height: 44px; padding: 0 14px; border: 0; border-radius: 7px; background: {{if $i}}transparent{{else}}#1D2532{{end}}; color: {{if $i}}#A3ACB9{{else}}#FFFFFF{{end}}; font-family: inherit; font-size: 13px; font-weight: {{if $i}}400{{else}}500{{end}}; cursor: pointer">{{$c.Name}}</button>
+                {{end}}
+              </div>
+            </div>
+            {{range $i, $c := .Charts}}<div data-legend="{{$c.Key}}"{{if $i}} hidden{{end}} style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: {{$c.Colour}}"></span>{{$c.Legend}}</div>
+              {{if $c.HasFlat}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #8690A2"></span>{{$c.FlatLegend}}</div>{{end}}
+            </div>
+            {{end}}
+          </div>
+          {{range $i, $c := .Charts}}<div data-panel="{{$c.Key}}" data-top="{{$c.Top}}" data-unit="{{$c.Unit}}" data-legend-name="{{$c.Legend}}" data-colour="{{$c.Colour}}"{{if $c.HasFlat}} data-flat-name="{{$c.FlatLegend}}" data-flat-value="{{$c.FlatValue}}"{{end}}{{if $i}} hidden{{end}} style="overflow-x: auto">
+            <div style="min-width: 520px; box-sizing: border-box; padding-top: 8px; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 10px">
+              <div aria-hidden="true" style="position: relative; height: 280px; font-size: 12px; color: #8690A2">
+                {{range $c.YLabels}}<span style="position: absolute; right: 0; top: {{.At}}%; transform: translateY(-50%)">{{.Text}}</span>
+                {{end}}
+              </div>
+              <div data-plot style="position: relative; height: 280px">
+                {{range $.Result.Nights}}<div aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: rgba(255,255,255,0.035)"></div>
+                {{end}}{{range $c.YLabels}}{{if lt .At 100.0}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid #1B2230"></div>
+                {{end}}{{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{$c.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
+                  <defs>
+                    <linearGradient id="fill-{{$c.Key}}" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="{{$c.Colour}}" stop-opacity="0.32"></stop>
+                      <stop offset="1" stop-color="{{$c.Colour}}" stop-opacity="0"></stop>
+                    </linearGradient>
+                  </defs>
+                  {{if $c.Area}}<path d="{{$c.Area}}" fill="url(#fill-{{$c.Key}})"></path>{{end}}
+                  <line x1="0" y1="240" x2="1000" y2="240" stroke="#2E3644" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+                  {{if $c.HasFlat}}<line x1="0" y1="{{$c.Flat}}" x2="1000" y2="{{$c.Flat}}" stroke="#8690A2" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"></line>{{end}}
+                  {{if $c.Line}}<path d="{{$c.Line}}" fill="none" stroke="{{$c.Colour}}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>{{end}}
+                </svg>
+                {{range $.Result.Nights}}<div style="position: absolute; left: calc({{.Left}}% + 8px); top: 8px; font-size: 12px; color: #8690A2">{{.Name}}</div>
+                {{end}}<div data-cursor aria-hidden="true" hidden style="position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid #4A5568"></div>
+                <div data-dot aria-hidden="true" hidden style="position: absolute; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: {{$c.Colour}}; box-shadow: 0 0 0 3px #0E131C"></div>
+                <div data-tip aria-hidden="true" hidden style="position: absolute; z-index: 1; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.12); background: #151C29; display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; white-space: nowrap; pointer-events: none"></div>
+              </div>
+              <div aria-hidden="true"></div>
+              {{if $.Result.Spread}}<div style="display: flex; justify-content: space-between; font-size: 12px; color: #8690A2">{{range $.Result.Axis}}<span>{{.Text}}</span>{{end}}</div>
+              {{else}}<div style="position: relative; height: 16px; font-size: 12px; color: #8690A2">{{range $.Result.Axis}}<span style="position: absolute; left: {{.At}}%">{{.Text}}</span>{{end}}</div>
+              {{end}}
+            </div>
+          </div>
+          {{end}}
+        </div>
+        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.WaysTitle}}</h2>
+          <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
+            <thead>
+              <tr>
+                <th scope="col" style="text-align: left; padding: 0 8px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Run</th>
+                <th scope="col" style="text-align: left; padding: 0 8px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Result</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">GPU energy</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Ways}}<tr>
+                <th scope="row" style="text-align: left; padding: 14px 8px 14px 0; font-weight: {{if .Strong}}600{{else}}500{{end}}; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Name}}{{if .Sub}}<div style="font-size: 12.5px; font-weight: 400; color: #8690A2">{{.Sub}}</div>{{end}}</th>
+                <td style="padding: 14px 8px 14px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; {{if .Bad}}background: rgba(255,122,122,0.14); color: #FF8F8F{{else}}background: rgba(61,214,140,0.13); color: #3DD68C{{end}}; white-space: nowrap">{{.Tag}}</span></td>
+                <td style="text-align: right; padding: 14px 0; {{if .Strong}}font-weight: 600; {{end}}font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Energy}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+          <div style="flex: 1 1 auto"></div>
+          {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
+        </div>
+      </div>
+      {{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Foot}}</p>{{end}}
+{{end}}{{else}}{{if .Problem}}      <p role="alert" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,122,122,0.35); background: rgba(255,122,122,0.08); color: #FF8F8F; font-size: 14px; line-height: 1.5">{{.Problem}}</p>
+{{end}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Overview</h1>
         <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">The result of the last replay shows up here.</p>
       </div>
@@ -15,4 +135,8 @@
         <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Energy to the GPUs</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Compared with one fixed power limit.</div></div>
         <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Power over the day</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">GPU power, battery and sun, hour by hour.</div></div>
       </div>
-{{end}}
+{{end}}{{end}}
+
+{{define "tag"}}{{if .Tag}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; {{if eq .TagKind "good"}}background: rgba(61,214,140,0.13); color: #3DD68C{{else if eq .TagKind "bad"}}background: rgba(255,122,122,0.14); color: #FF8F8F{{else if eq .TagKind "blue"}}background: rgba(91,140,255,0.15); color: #9DB8FF{{else}}background: rgba(255,255,255,0.08); color: #C9D0DB{{end}}">{{.Tag}}</span>{{end}}{{end}}
+
+{{define "scripts"}}{{if .Result}}<script src="/static/result.js"></script>{{end}}{{end}}

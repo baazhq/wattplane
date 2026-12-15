@@ -19,6 +19,7 @@ import (
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/inventorymanager"
 	"github.com/baazhq/wattplane/internal/inventorymanager/postgres/postgrestest"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 // _t0 is when every test's clock starts. Postgres keeps microseconds, so
@@ -52,7 +53,15 @@ type harness struct {
 	query   inventoryv1.QueryServiceClient
 	recs    inventoryv1.RecommendationServiceClient
 	sets    inventoryv1.SettingsServiceClient
+	runs    inventoryv1.RunServiceClient
+	sites   inventoryv1.SiteServiceClient
+	// dial makes another connection to the same server.
+	dial func(t *testing.T, opts ...grpc.DialOption) *grpc.ClientConn
 }
+
+// _agentToken is the token the harness's agent calls carry: the server's
+// Config.AgentToken.
+const _agentToken = "wp_test-agent-token"
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
@@ -60,8 +69,9 @@ func newHarness(t *testing.T) *harness {
 	store := postgrestest.Open(t)
 	clk := &clock{now: _t0}
 
-	srv := grpc.NewServer()
-	inventorymanager.New(store, inventorymanager.Config{Now: clk.Now}).Register(srv)
+	inv := inventorymanager.New(store, inventorymanager.Config{Now: clk.Now, AgentToken: _agentToken})
+	srv := grpc.NewServer(grpc.UnaryInterceptor(inv.Interceptor()))
+	inv.Register(srv)
 	lis := bufconn.Listen(1 << 20)
 	done := make(chan struct{})
 	go func() {
@@ -73,15 +83,22 @@ func newHarness(t *testing.T) *harness {
 		<-done
 	})
 
-	conn, err := grpc.NewClient("passthrough:///inventory",
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
-			return lis.DialContext(ctx)
-		}),
-		grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		t.Fatalf("dial: %v", err)
+	dial := func(t *testing.T, opts ...grpc.DialOption) *grpc.ClientConn {
+		t.Helper()
+		opts = append([]grpc.DialOption{
+			grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+				return lis.DialContext(ctx)
+			}),
+			grpc.WithTransportCredentials(insecure.NewCredentials()),
+		}, opts...)
+		conn, err := grpc.NewClient("passthrough:///inventory", opts...)
+		if err != nil {
+			t.Fatalf("dial: %v", err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
 	}
-	t.Cleanup(func() { _ = conn.Close() })
+	conn := dial(t, grpc.WithPerRPCCredentials(sitetoken.Credentials(_agentToken)))
 
 	return &harness{
 		clock:   clk,
@@ -90,6 +107,9 @@ func newHarness(t *testing.T) *harness {
 		query:   inventoryv1.NewQueryServiceClient(conn),
 		recs:    inventoryv1.NewRecommendationServiceClient(conn),
 		sets:    inventoryv1.NewSettingsServiceClient(conn),
+		runs:    inventoryv1.NewRunServiceClient(conn),
+		sites:   inventoryv1.NewSiteServiceClient(conn),
+		dial:    dial,
 	}
 }
 

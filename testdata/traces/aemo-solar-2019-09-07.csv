@@ -1,4 +1,8 @@
 # source: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0
+# name: Sunny day
+# region: Australia
+# place: Australia
+# kind: recorded
 # date: 2019-09-07
 # clock: +10:00
 # step_seconds: 4

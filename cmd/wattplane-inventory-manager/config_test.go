@@ -74,6 +74,16 @@ func TestDefaultsWithNoFile(t *testing.T) {
 	}
 }
 
+func TestAgentTokenComesFromTheEnvironment(t *testing.T) {
+	cfg, err := loadConfig(nil, env(map[string]string{_databaseURLEnv: "postgres://env", _agentTokenEnv: " wp_dev \n"}))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.agentToken != "wp_dev" {
+		t.Errorf("agent token %q, want wp_dev", cfg.agentToken)
+	}
+}
+
 func TestBadConfigIsTurnedDown(t *testing.T) {
 	db := map[string]string{_databaseURLEnv: "postgres://env"}
 	for name, tt := range map[string]struct {

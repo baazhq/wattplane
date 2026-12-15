@@ -13,7 +13,9 @@ wattplane is proprietary. It bundles or links the following third-party componen
 
 Solar trace: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. One day, divided by the series' peak.
 
-The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock.
+The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `testdata/traces/aemo-solar-2019-09-07-three-days.csv` holds the same rows, with lines that tell the console to replay them for three days, the second and third scaled down; its `# source` line carries the credit and says so. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock.
+
+Calculated clear-sky days: the seven files `testdata/traces/calculated-*.csv`, for Helsinki, Tashkent and Almaty, copied into the simulator's image. They were calculated with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause): sun position and clear-sky light by the Ineichen model on fixed panels. No pvlib code is in wattplane; each file's `# source` line says how it was made.
 
 ## Go modules linked into the binaries
 
@@ -26,10 +28,14 @@ The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulat
 
 ## Used on the development cluster only
 
-Not part of any wattplane binary or image. `deploy/kind/wattplane.yaml` pulls its published image to stand in for a server's BMC.
+Not part of any wattplane binary or image. `deploy/kind/wattplane.yaml` and `deploy/kind/node-agent-values.yaml` pull its published image to stand in for a server's BMC.
 
 | Component | License |
 |---|---|
 | [DMTF Redfish-Mockup-Server](https://github.com/DMTF/Redfish-Mockup-Server), image `dmtf/redfish-mockup-server:1.3.0`, with its `public-rackmount1` mockup | BSD-3-Clause |
+
+## Tools
+
+[Helm](https://helm.sh) 3 (Apache-2.0) installs the node agent's chart, `deploy/charts/node-agent`, and `make chart` packages it. Helm is not in any binary or image, and the chart has no dependencies: its templates are wattplane's own.
 
 Update this file whenever a dependency is added or removed. Do not copy code from AGPL or GPL projects.

@@ -66,6 +66,7 @@ make kind-up
 | [Settings](docs/settings.md) | Every setting, how it is stored and how to change it while everything runs |
 | [Run reports](docs/report.md) | Exporting a run to files, the numbers of a run and the HTML report |
 | [Node agent](docs/node-agent.md) | Discovery, reports, power limits, the fall to the safe limit, base power from the BMC and the config file |
+| [Node agent Helm chart](docs/node-agent-chart.md) | The chart the console's install command installs, its values, `make chart` and what publishing would take |
 | [Roadmap](docs/roadmap.md) | The order of work, one use case at a time |
 | [Development](docs/development.md) | Building, testing, linting, code layout and conventions |
 | [Mock inverter and query client](docs/mock-and-query.md) | Flags, HTTP routes and how SunSpec decoding works |

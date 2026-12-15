@@ -71,15 +71,24 @@ func run(args []string) (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 
-	srv, err := console.New(inventoryv1.NewQueryServiceClient(conn), console.Config{
-		Email:         cfg.SignIn.Email,
-		PasswordHash:  []byte(cfg.SignIn.PasswordHash),
-		SessionKey:    key,
-		SimulatorURL:  cfg.SimulatorURL,
-		ControllerURL: cfg.ControllerURL,
-		DocsURL:       cfg.DocsURL,
-		Timeout:       cfg.Timeout,
-		Logger:        logger,
+	srv, err := console.New(inventory{
+		QueryServiceClient:    inventoryv1.NewQueryServiceClient(conn),
+		SettingsServiceClient: inventoryv1.NewSettingsServiceClient(conn),
+		RunServiceClient:      inventoryv1.NewRunServiceClient(conn),
+		SiteServiceClient:     inventoryv1.NewSiteServiceClient(conn),
+	}, console.Config{
+		Email:          cfg.SignIn.Email,
+		PasswordHash:   []byte(cfg.SignIn.PasswordHash),
+		SessionKey:     key,
+		SimulatorURL:   cfg.SimulatorURL,
+		ControllerURL:  cfg.ControllerURL,
+		DocsURL:        cfg.DocsURL,
+		SimulatedGPUs:  cfg.SimulatedGPUs,
+		AgentChart:     cfg.AgentChart,
+		AgentInventory: cfg.AgentInventory,
+		TokenKey:       cfg.tokenKey,
+		Timeout:        cfg.Timeout,
+		Logger:         logger,
 	})
 	if err != nil {
 		return err
@@ -95,6 +104,10 @@ func run(args []string) (err error) {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	// The console itself follows a replay it started, with or without a
+	// browser open.
+	go srv.Watch(ctx)
 
 	failed := make(chan error, 1)
 	go func() {
@@ -113,6 +126,14 @@ func run(args []string) (err error) {
 		return err
 	}
 	return nil
+}
+
+// inventory is the inventory manager's services the console calls.
+type inventory struct {
+	inventoryv1.QueryServiceClient
+	inventoryv1.SettingsServiceClient
+	inventoryv1.RunServiceClient
+	inventoryv1.SiteServiceClient
 }
 
 // hashPassword reads one line, the password, and writes its bcrypt hash.

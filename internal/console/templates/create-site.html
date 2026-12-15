@@ -1,0 +1,62 @@
+{{define "create-site"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WattPlane Console: Create your site</title>
+<link href="/static/console.css" rel="stylesheet">
+</head>
+<body>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #0A0E15; color: #E9EDF3; font-size: 14px">
+  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 64px; box-sizing: border-box; padding: 10px 32px; border-bottom: 1px solid rgba(255,255,255,0.08)">
+    <div style="display: flex; align-items: center; gap: 10px">
+      <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; flex: none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#E9EDF3"></rect><path d="M5 14c2-7 5-7 7 0s5 7 7 0" fill="none" stroke="#0A0E15" stroke-width="2" stroke-linecap="round"></path></svg>
+      <div style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">WattPlane</div>
+    </div>
+    {{with .Steps}}{{template "steps" .}}{{end}}
+    <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px">Docs<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>
+  </div>
+  <div style="flex: 1 1 auto; box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: 44px 28px 56px; display: flex; flex-direction: column; gap: 24px">
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Create your site</h1>
+      <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">A site is one place where your GPUs run from the same power source. Name it, then tell WattPlane how big the power source is.</p>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+      <form method="post" action="/create-site" novalidate style="flex: 2 1 520px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 24px 24px 20px; gap: 22px">
+        <input type="hidden" name="token" value="{{.Token}}">
+        {{with .Form.Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: #FF8F8F">{{.}}</div>
+        {{end}}<div style="display: flex; flex-direction: column; gap: 7px; max-width: 420px">
+          <label for="site-name" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Site name</label>
+          {{template "site-input" (.Form.Input "site-name")}}
+          <div id="site-name-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Shown in the sidebar and at the top of every page.</div>
+          {{template "site-error" (.Form.Input "site-name")}}
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 16px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Solar panels and a battery. Four numbers describe it.</p>
+          </div>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" (.Form.Input "pv")}}<div id="pv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the panels make in full sun.</div>{{template "site-error" (.Form.Input "pv")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="inv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Inverter size, kW</label>{{template "site-input" (.Form.Input "inv")}}<div id="inv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most power the site can deliver at one time.</div>{{template "site-error" (.Form.Input "inv")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="batt" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery size, kWh</label>{{template "site-input" (.Form.Input "batt")}}<div id="batt-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">How much energy the battery holds when full.</div>{{template "site-error" (.Form.Input "batt")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="reserve" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery reserve, %</label>{{template "site-input" (.Form.Input "reserve")}}<div id="reserve-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Kept back in the battery and never used.</div>{{template "site-error" (.Form.Input "reserve")}}</div>
+          </div>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08)">
+          <div style="font-size: 13px; color: #8690A2">You can change all of this later in Settings.</div>
+          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; border: 0; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Create site</button>
+        </div>
+      </form>
+      <div style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
+        <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What a site is</h2>
+        <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"></path></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">One power source</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">The solar panels and battery your GPUs run from.</div></div></div>
+        <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><rect x="5" y="5" width="14" height="14" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">The GPU servers on it</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">You add them in the next step, with one command.</div></div></div>
+        <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"></path><circle cx="16" cy="7" r="2.5"></circle><circle cx="10" cy="17" r="2.5"></circle></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">One set of power limits</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">WattPlane sets each GPU's power from what this site has.</div></div></div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
+{{end}}

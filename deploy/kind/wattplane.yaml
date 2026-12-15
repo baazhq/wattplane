@@ -71,6 +71,19 @@ metadata:
 stringData:
   url: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
 ---
+# A token the inventory manager takes from agents besides the site's own:
+# on this cluster the agents start before anybody creates a site in the
+# console. Development only. A real cluster's agents carry the token of the
+# console's install command, and its inventory manager has no such token.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-agent-token
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+stringData:
+  token: kind-only-agent-token
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -108,6 +121,10 @@ spec:
           imagePullPolicy: Never
           command: [/usr/local/bin/wattplane-inventory-manager]
           args: [-config=/etc/wattplane/config/inventory-manager.yaml]
+          env:
+            - name: WATTPLANE_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-agent-token, key: token}
           ports:
             - containerPort: 9090
           readinessProbe:
@@ -468,12 +485,23 @@ data:
     controller_url: http://wattplane-controller.wattplane:8080
     # Where the "Docs" links lead. There is no docs site yet.
     docs_url: https://docs.wattplane.example/
+    # The GPUs of this cluster come from the fake GPU operator: the result
+    # of a replay says so.
+    simulated_gpus: true
+    # The install command of "Add your GPU servers": the node agent's chart
+    # and where the agents reach the inventory manager. Nothing is
+    # published, so the chart is the one in the repository, run from its
+    # root. On this cluster the node agents come with the manifest;
+    # hack/demo/check-agent-chart.sh runs the command in their place.
+    agent_chart: ./deploy/charts/node-agent
+    agent_inventory: wattplane-inventory-manager.wattplane:9090
     timeout: 3s
 ---
 # The console's one account, for this development cluster only: the email
 # below with the password "wattplane-dev". The hash is what
 # "wattplane-console -hash-password" prints for it. The session key signs
-# the cookies. A real site makes its own three values.
+# the cookies, and the token key makes the site's token. A real site makes
+# its own four values, and keeps its token key.
 apiVersion: v1
 kind: Secret
 metadata:
@@ -485,6 +513,7 @@ stringData:
   email: admin@example.com
   password-hash: $2a$10$foA0.XgRSdgcl6f0esM0U.Vva4xQAGxQRtLyTrZu9cOgmQ6BRYdRi
   session-key: kind-only-session-key-0123456789abcdef
+  token-key: kind-only-token-key-0123456789abcdefgh
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -516,6 +545,9 @@ spec:
             - name: WATTPLANE_CONSOLE_SESSION_KEY
               valueFrom:
                 secretKeyRef: {name: wattplane-console, key: session-key}
+            - name: WATTPLANE_CONSOLE_TOKEN_KEY
+              valueFrom:
+                secretKeyRef: {name: wattplane-console, key: token-key}
           ports:
             - containerPort: 8090
           readinessProbe:
@@ -686,6 +718,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            # The inventory manager's token for this cluster's agents.
+            - name: WATTPLANE_SITE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-agent-token, key: token}
             # Where nvml-mock keeps the GPUs' description and the limits
             # set on them, shared by every process on the node.
             - name: MOCK_NVML_CONFIG

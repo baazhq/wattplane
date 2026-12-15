@@ -2,12 +2,16 @@ package inventorymanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -38,6 +42,13 @@ const (
 	KeyControllerReserveMargin = "controller.reserve_margin"
 	KeyControllerReadyBy       = "controller.ready_by"
 	KeyControllerNightAllow    = "controller.night_allowance"
+	// The site: its name and the sizes of its power source. The console
+	// reads them, and sends the sizes to the simulator with every replay.
+	KeySiteName            = "site.name"
+	KeySitePVPeak          = "site.pv_peak"
+	KeySiteRatedAC         = "site.rated_ac"
+	KeySiteBatteryCapacity = "site.battery_capacity"
+	KeySiteBatteryReserve  = "site.battery_reserve"
 )
 
 // The words of the agent.limit_mode setting.
@@ -61,8 +72,11 @@ type settingDef struct {
 	// fromFlag is true if, with no stored value, each program uses its own
 	// start-up flag, of which def is the default.
 	fromFlag bool
-	// min and max bound the value. Empty means no bound.
+	// min and max bound the value. Empty means no bound. With above, the
+	// value must be above min, not at it. For a text setting max is the
+	// most characters.
 	min, max string
+	above    bool
 	choices  []string
 }
 
@@ -160,8 +174,37 @@ func settingDefs(cfg Config) []settingDef {
 				"A battery's charge reading is an estimate, and the plan does not count what the inverter and the battery lose: the margin keeps the plan clear of the reserve.",
 		},
 	}
+	defs = append(defs, siteDefs()...)
 	slices.SortFunc(defs, func(a, b settingDef) int { return compare(a.key, b.key) })
 	return defs
+}
+
+// siteDefs returns the settings of the site. None has a default: a site
+// has no name and no sizes until a person gives them.
+func siteDefs() []settingDef {
+	watts := inventoryv1.SettingKind_SETTING_KIND_WATTS
+	return []settingDef{
+		{
+			key: KeySiteName, kind: inventoryv1.SettingKind_SETTING_KIND_TEXT, max: "60",
+			desc: "The site's name, shown on every page of the console. With none stored the console asks for one after sign-in.",
+		},
+		{
+			key: KeySitePVPeak, kind: watts, min: "0", above: true,
+			desc: "The most the solar panels make in full sun, in watts. A replay scales its solar data to it.",
+		},
+		{
+			key: KeySiteRatedAC, kind: watts, min: "0", above: true,
+			desc: "The inverter's rating, in watts: the most power the site can deliver at one time.",
+		},
+		{
+			key: KeySiteBatteryCapacity, kind: inventoryv1.SettingKind_SETTING_KIND_WATT_HOURS, min: "0", above: true,
+			desc: "How much energy the battery holds when full, in watt-hours.",
+		},
+		{
+			key: KeySiteBatteryReserve, kind: inventoryv1.SettingKind_SETTING_KIND_PERCENT, min: "0", max: "50",
+			desc: "The share of the battery kept back and never used, in percent.",
+		},
+	}
 }
 
 func compare(a, b string) int {
@@ -196,8 +239,8 @@ func (d *settingDef) parse(value string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if lo := mustWatts(d.min); d.min != "" && mw < lo {
-			return "", fmt.Errorf("%s W is below the lowest value, %s W", formatWatts(mw), d.min)
+		if lo := mustWatts(d.min); d.min != "" && (mw < lo || d.above && mw == lo) {
+			return "", d.belowMin(formatWatts(mw)+" W", d.min+" W")
 		}
 		if hi := mustWatts(d.max); d.max != "" && mw > hi {
 			return "", fmt.Errorf("%s W is above the highest value, %s W", formatWatts(mw), d.max)
@@ -208,13 +251,27 @@ func (d *settingDef) parse(value string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if lo := mustPercent(d.min); d.min != "" && v < lo {
-			return "", fmt.Errorf("%s is below the lowest value, %s", formatPercent(v), d.min)
+		if lo := mustPercent(d.min); d.min != "" && (v < lo || d.above && v == lo) {
+			return "", d.belowMin(formatPercent(v), d.min)
 		}
 		if hi := mustPercent(d.max); d.max != "" && v > hi {
 			return "", fmt.Errorf("%s is above the highest value, %s", formatPercent(v), d.max)
 		}
 		return formatPercent(v), nil
+	case inventoryv1.SettingKind_SETTING_KIND_WATT_HOURS:
+		v, err := parseWattHours(value)
+		if err != nil {
+			return "", err
+		}
+		if lo := mustWattHours(d.min); d.min != "" && (v < lo || d.above && v == lo) {
+			return "", d.belowMin(formatPercent(v)+" Wh", d.min+" Wh")
+		}
+		if hi := mustWattHours(d.max); d.max != "" && v > hi {
+			return "", fmt.Errorf("%s Wh is above the highest value, %s Wh", formatPercent(v), d.max)
+		}
+		return formatPercent(v), nil
+	case inventoryv1.SettingKind_SETTING_KIND_TEXT:
+		return d.parseText(value)
 	case inventoryv1.SettingKind_SETTING_KIND_CHOICE:
 		if !slices.Contains(d.choices, value) {
 			return "", fmt.Errorf("%q is not one of %q", value, d.choices)
@@ -229,6 +286,56 @@ func (d *settingDef) parse(value string) (string, error) {
 	default:
 		return "", fmt.Errorf("setting of unknown kind %s", d.kind)
 	}
+}
+
+// belowMin is the error of a value under the setting's lowest, or at it
+// when the value must be above it.
+func (d *settingDef) belowMin(value, lowest string) error {
+	if d.above {
+		return fmt.Errorf("%s is not above %s", value, lowest)
+	}
+	return fmt.Errorf("%s is below the lowest value, %s", value, lowest)
+}
+
+// parseText checks words written for a text setting.
+func (d *settingDef) parseText(value string) (string, error) {
+	switch {
+	case value == "":
+		return "", errors.New("the value is empty")
+	case strings.TrimSpace(value) != value:
+		return "", errors.New("the value starts or ends with a space")
+	case strings.IndexFunc(value, unicode.IsControl) >= 0:
+		return "", errors.New("the value has a line break or another control character")
+	case !utf8.ValidString(value):
+		return "", errors.New("the value is not UTF-8 text")
+	}
+	if most, err := strconv.Atoi(d.max); err == nil && utf8.RuneCountInString(value) > most {
+		return "", fmt.Errorf("the value is longer than %d characters", most)
+	}
+	return value, nil
+}
+
+// _maxWattHours keeps an amount of energy to a size a battery can have.
+const _maxWattHours = 1e12
+
+// parseWattHours reads an amount of energy in watt-hours.
+func parseWattHours(value string) (float64, error) {
+	v, err := strconv.ParseFloat(value, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || math.Abs(v) > _maxWattHours {
+		return 0, fmt.Errorf("%q is not an amount of energy in watt-hours such as \"32000\"", value)
+	}
+	return v, nil
+}
+
+func mustWattHours(s string) float64 {
+	if s == "" {
+		return 0
+	}
+	v, err := parseWattHours(s)
+	if err != nil {
+		panic(fmt.Sprintf("inventorymanager: bad energy %q in a setting's definition", s))
+	}
+	return v
 }
 
 // _timeOfDay is how a SETTING_KIND_TIME_OF_DAY value is written: hours and
@@ -550,6 +657,7 @@ func (s *Server) describe(stored map[string]postgres.StoredSetting) []*inventory
 			DefaultFromFlag: d.fromFlag,
 			MinValue:        d.min,
 			MaxValue:        d.max,
+			MinExclusive:    d.above,
 			Choices:         d.choices,
 		}
 		if st, ok := stored[d.key]; ok {

@@ -1,0 +1,98 @@
+{{define "content"}}{{with .Choose}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Choose a day to replay</h1>
+        <p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Pick a region and a day. WattPlane runs the site's GPUs through that day's sun and shows what the site would have done.</p>
+        {{if .LastRun}}<p role="status" style="margin: 0; max-width: 92ch; font-size: 13px; line-height: 1.5; color: #8690A2">{{.LastRun}}</p>{{end}}
+      </div>
+      {{if .Problem}}<div role="alert" style="box-sizing: border-box; padding: 18px 22px; border: 1px solid rgba(255,143,143,0.4); border-radius: 12px; background: #0E131C; font-size: 15px; line-height: 1.55; color: #FF8F8F">{{.Problem}}</div>
+      {{else}}<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+          <form id="choose" method="get" action="/replay" style="margin: 0; box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Dataset</h2>
+            <input type="hidden" name="speed" value="{{.Speed}}">
+            {{if .Regions}}<div style="display: flex; flex-direction: column; gap: 8px">
+              <div style="font-size: 13px; color: #A3ACB9">Region</div>
+              <div role="group" aria-label="Region" style="display: flex; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06)">
+                {{range .Regions}}{{if .Chosen}}<a href="{{.URL}}" aria-current="true" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 7px; background: #1D2532; color: #FFFFFF; font-size: 13px; font-weight: 600">{{.Label}}</a>
+                {{else}}<a href="{{.URL}}" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 7px; color: #A3ACB9; font-size: 13px">{{.Label}}</a>
+                {{end}}{{end}}
+              </div>
+            </div>
+            {{end}}<div style="display: flex; flex-direction: column; gap: 8px">
+              {{range .Days}}<label style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; {{if .Chosen}}border: 1px solid #5B8CFF; background: rgba(91,140,255,0.09){{else}}border: 1px solid rgba(255,255,255,0.1){{end}}; cursor: pointer">
+                <input type="radio" name="day" value="{{.File}}"{{if .Chosen}} checked{{end}} style="margin: 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+                <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
+                  <span style="font-size: 14px; font-weight: 600">{{.Name}}</span>
+                  <span style="font-size: 12.5px; color: {{if .Chosen}}#A3ACB9{{else}}#8690A2{{end}}">{{.Line}}</span>
+                </span>
+                {{if .Tag}}<span style="font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #C9D0DB; white-space: nowrap">{{.Tag}}</span>{{end}}
+              </label>
+              {{end}}<a href="/replay/upload" style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px dashed rgba(255,255,255,0.24); color: #E9EDF3">
+                <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#A3ACB9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"></path></svg>
+                <span style="display: flex; flex-direction: column; gap: 2px">
+                  <span style="font-size: 14px; font-weight: 600">Bring your own data</span>
+                  <span style="font-size: 12.5px; color: #8690A2">Upload solar readings from your site</span>
+                </span>
+              </a>
+              <noscript><button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-family: inherit; font-size: 14px; cursor: pointer">Show this day</button></noscript>
+            </div>
+          </form>
+          <div style="box-sizing: border-box; padding: 20px 20px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Run settings</h2>
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <div id="speed-label" style="font-size: 13px; color: #A3ACB9">Speed: one day takes</div>
+              <form method="get" action="/replay" role="group" aria-labelledby="speed-label" style="margin: 0; display: flex; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06)">
+                <input type="hidden" name="day" value="{{.File}}">
+                {{range .Speeds}}{{if .Chosen}}<button type="submit" name="speed" value="{{.Value}}" aria-pressed="true" style="flex: 1; min-height: 44px; border: 0; border-radius: 7px; background: #1D2532; color: #FFFFFF; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer">{{.Label}}</button>
+                {{else}}<button type="submit" name="speed" value="{{.Value}}" aria-pressed="false" style="flex: 1; min-height: 44px; border: 0; border-radius: 7px; background: transparent; color: #A3ACB9; font-family: inherit; font-size: 13px; cursor: pointer">{{.Label}}</button>
+                {{end}}{{end}}
+              </form>
+            </div>
+            <div style="display: flex; flex-direction: column; font-size: 13.5px; border-bottom: 1px solid rgba(255,255,255,0.06)">
+              {{range .Rows}}<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,0.06)"><span style="color: #8690A2">{{.Label}}</span><span>{{.Value}}</span></div>
+              {{end}}
+            </div>
+            <form method="post" action="/replay/start" style="margin: 0; display: flex; flex-direction: column; gap: 8px">
+              <input type="hidden" name="token" value="{{$.Shell.Token}}">
+              <input type="hidden" name="day" value="{{.File}}">
+              <input type="hidden" name="speed" value="{{.Speed}}">
+              <button type="submit"{{if .StartProblem}} aria-describedby="start-problem"{{end}} style="display: flex; align-items: center; justify-content: center; min-height: 46px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Start replay</button>
+              {{if .StartProblem}}<div id="start-problem" role="alert" style="font-size: 12.5px; line-height: 1.5; color: #FF8F8F">{{.StartProblem}}</div>{{end}}
+            </form>
+            <div style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{.Comparison}}</div>
+          </div>
+        </div>
+        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px">
+            <div style="display: flex; flex-direction: column; gap: 5px">
+              <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.Title}}</h2>
+              <div style="font-size: 13px; line-height: 1.4; color: #8690A2">{{.Subtitle}}</div>
+            </div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: #FFB938"></span>Solar power</div>
+              {{if .DrawLegend}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #8690A2"></span>{{.DrawLegend}}</div>{{end}}
+            </div>
+          </div>
+          {{if .Warning}}<div role="status" style="display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08)">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#FFB938" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 1px"><path d="M12 4.5l8.5 14.5h-17z"></path><path d="M12 10.5v4M12 17h.01"></path></svg>
+            <div style="display: flex; flex-direction: column; gap: 4px">
+              <div style="font-weight: 600; color: #FFD27A">Too little sun for this site</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: #C9D0DB">{{.Warning}}</div>
+            </div>
+          </div>
+          {{end}}<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px">
+            {{range .Tiles}}<div style="box-sizing: border-box; padding: 14px 16px; border-radius: 10px; background: rgba(255,255,255,0.04); display: flex; flex-direction: column; gap: 6px">
+              <div style="font-size: 12.5px; color: #8690A2">{{.Label}}</div>
+              <div style="font-size: 22px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Value}}</div>
+              <div style="font-size: 12.5px; line-height: 1.45; color: #8690A2">{{.Note}}</div>
+            </div>
+            {{end}}
+          </div>
+          {{template "sun-chart" .Chart}}
+          {{if .Note}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.Note}}</p>{{end}}
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Source}}</p>
+      {{end}}
+{{end}}{{end}}
+
+{{define "scripts"}}<script src="/static/replay.js"></script>{{end}}

@@ -68,24 +68,19 @@ func (p *chartPoint) value(key string) (float64, bool) {
 // chartPoints returns the run's good readings with what the GPUs drew at
 // each, by class. A dark site delivers nothing to the GPUs.
 func chartPoints(run *Run, zone *time.Location) []chartPoint {
-	tl := newTimeline(run)
-	gpus := samplesByGPU(run)
+	tl := Timeline(run)
 	points := make([]chartPoint, len(tl))
 	for i, p := range tl {
 		cp := chartPoint{
-			T: p.site.UnixMilli(), Clock: p.site.In(zone).Format("15:04"),
-			PV: float64(p.r.PVMW) / 1000, Charge: p.r.MinSoCPct, Dark: p.dark,
+			T: p.SiteTime.UnixMilli(), Clock: p.SiteTime.In(zone).Format("15:04"),
+			PV: float64(p.Reading.PVMW) / 1000, Charge: p.Reading.MinSoCPct, Dark: p.Dark,
 		}
-		if p.r.BudgetMW != nil {
-			w := float64(*p.r.BudgetMW) / 1000
+		if p.Reading.BudgetMW != nil {
+			w := float64(*p.Reading.BudgetMW) / 1000
 			cp.Budget = &w
 		}
-		if !p.dark {
-			for _, samples := range gpus {
-				sm := sampleAt(samples, p.r.RecordedAt)
-				if sm == nil {
-					continue
-				}
+		if !p.Dark {
+			for _, sm := range p.GPUs {
 				w := float64(sm.PowerDrawMW) / 1000
 				switch sm.Class {
 				case "firm":

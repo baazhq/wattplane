@@ -122,8 +122,14 @@ code=$(sign_in "not-the-password")
 code=$(status GET /gpus)
 [[ "${code}" == "303" ]] || fail "GET /gpus after a wrong password: status ${code}, want 303"
 code=$(sign_in "${PASSWORD}")
-[[ "${code}" == "303" && "$(location)" == "/" ]] \
-  || fail "sign-in with the right password: status ${code} to \"$(location)\", want 303 to /"
+# Sign-in leads to the first step of the first visit not done yet, or to
+# Overview: check-console-setup.sh checks which.
+case "$(location)" in
+  /create-site | /gpus/add | /replay | /replay/run | /) ;;
+  *) code="${code} to $(location)" ;;
+esac
+[[ "${code}" == "303" ]] \
+  || fail "sign-in with the right password: status ${code} to \"$(location)\", want 303 to a step of the first visit or to /"
 code=$(status GET /gpus)
 [[ "${code}" == "200" ]] || fail "GET /gpus after signing in: status ${code}, want 200"
 SIGN_OUT_TOKEN=$(token)

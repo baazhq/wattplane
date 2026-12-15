@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// SiteService keeps the site's token, which every node agent sends with
+// each AgentService call. The console makes the token from a key of its own
+// and a nonce, so that it can show it again; the inventory manager keeps
+// only the nonce and the token's SHA-256.
+service SiteService {
+  // EnsureSiteToken stores the token given when the site has none yet, and
+  // returns the site's token either way: the one given, or the one stored
+  // before it.
+  rpc EnsureSiteToken(EnsureSiteTokenRequest) returns (EnsureSiteTokenResponse);
+}
+
+// SiteToken is what the inventory manager keeps of the site's token.
+message SiteToken {
+  // nonce is what the console made the token from, with its key.
+  string nonce = 1;
+  // token_hash is the SHA-256 of the token: 32 bytes.
+  bytes token_hash = 2;
+  google.protobuf.Timestamp created_at = 3;
+}
+
+message EnsureSiteTokenRequest {
+  // nonce is 1 to 64 characters.
+  string nonce = 1;
+  // token_hash is the SHA-256 of the token made from the nonce: 32 bytes.
+  bytes token_hash = 2;
+}
+
+message EnsureSiteTokenResponse {
+  SiteToken token = 1;
+  // created is true when the token given was stored, false when the site
+  // had one already.
+  bool created = 2;
+}

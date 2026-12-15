@@ -1,0 +1,5 @@
+The WattPlane node agent runs on every node with the label
+{{ range $k, $v := .Values.nodeSelector }}{{ $k }}={{ $v }} {{ end }}and reports to {{ .Values.inventory.address }}.
+Its servers show up in the console within a minute. If they do not:
+
+  kubectl -n {{ .Release.Namespace }} logs daemonset/{{ include "node-agent.fullname" . }} -c node-agent

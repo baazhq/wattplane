@@ -1,0 +1,549 @@
+package console
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+)
+
+// fakeInventory is the inventory manager as the console calls it, kept in
+// memory.
+type fakeInventory struct {
+	*fakeNodes
+	now func() time.Time
+
+	mu        sync.Mutex
+	nextID    int64
+	readings  []*inventoryv1.SupplyReading
+	samples   []*inventoryv1.GpuSampleRecord
+	decisions []*inventoryv1.Decision
+	power     []*inventoryv1.NodePowerRecord
+	// stored is the settings with a stored value, defaults those of the
+	// settings that have one.
+	stored   map[string]string
+	defaults map[string]string
+	// settingsErr fails UpdateSettings and runsErr every call on runs.
+	settingsErr error
+	runsErr     error
+	runs        []*inventoryv1.Run
+	// traces is the saved days, tracesErr fails every call on them, and
+	// gets counts the GetTrace calls.
+	traces    []*inventoryv1.SavedTrace
+	tracesErr error
+	gets      int
+	// siteToken is the site's token as stored, tokenErr fails every call
+	// on it, and ensures counts the EnsureSiteToken calls.
+	siteToken *inventoryv1.SiteToken
+	tokenErr  error
+	ensures   int
+}
+
+func newFakeInventory(nodes *fakeNodes, now func() time.Time) *fakeInventory {
+	return &fakeInventory{
+		fakeNodes: nodes, now: now, stored: map[string]string{},
+		defaults: map[string]string{_keyReserveMargin: "8"},
+	}
+}
+
+func (f *fakeInventory) id() int64 {
+	f.nextID++
+	return f.nextID
+}
+
+func between(at time.Time, start, end *timestamppb.Timestamp) bool {
+	return (start == nil || !at.Before(start.AsTime())) && (end == nil || at.Before(end.AsTime()))
+}
+
+func (f *fakeInventory) ListSupplyReadings(_ context.Context, in *inventoryv1.ListSupplyReadingsRequest, _ ...grpc.CallOption) (*inventoryv1.ListSupplyReadingsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &inventoryv1.ListSupplyReadingsResponse{}
+	for i := len(f.readings) - 1; i >= 0; i-- {
+		if between(f.readings[i].GetReadAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
+			resp.Readings = append(resp.Readings, f.readings[i])
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) ListDecisions(_ context.Context, in *inventoryv1.ListDecisionsRequest, _ ...grpc.CallOption) (*inventoryv1.ListDecisionsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &inventoryv1.ListDecisionsResponse{}
+	for i := len(f.decisions) - 1; i >= 0; i-- {
+		if between(f.decisions[i].GetDecidedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
+			resp.Decisions = append(resp.Decisions, f.decisions[i])
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) ListSamples(_ context.Context, in *inventoryv1.ListSamplesRequest, _ ...grpc.CallOption) (*inventoryv1.ListSamplesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &inventoryv1.ListSamplesResponse{}
+	for i := len(f.samples) - 1; i >= 0; i-- {
+		if between(f.samples[i].GetRecordedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
+			resp.Samples = append(resp.Samples, f.samples[i])
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) ListNodePower(_ context.Context, in *inventoryv1.ListNodePowerRequest, _ ...grpc.CallOption) (*inventoryv1.ListNodePowerResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	resp := &inventoryv1.ListNodePowerResponse{}
+	for i := len(f.power) - 1; i >= 0; i-- {
+		if between(f.power[i].GetRecordedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
+			resp.Readings = append(resp.Readings, f.power[i])
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) settingsLocked() []*inventoryv1.Setting {
+	keys := map[string]bool{}
+	for key := range f.stored {
+		keys[key] = true
+	}
+	for key := range f.defaults {
+		keys[key] = true
+	}
+	for _, key := range _runSettings {
+		keys[key] = true
+	}
+	var out []*inventoryv1.Setting
+	for key := range keys {
+		st := &inventoryv1.Setting{Key: key, Value: f.defaults[key], DefaultValue: f.defaults[key]}
+		if v, ok := f.stored[key]; ok {
+			st.Value, st.UpdatedAt = v, timestamppb.New(f.now())
+		}
+		out = append(out, st)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GetKey() < out[j].GetKey() })
+	return out
+}
+
+func (f *fakeInventory) ListSettings(context.Context, *inventoryv1.ListSettingsRequest, ...grpc.CallOption) (*inventoryv1.ListSettingsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &inventoryv1.ListSettingsResponse{Settings: f.settingsLocked()}, nil
+}
+
+func (f *fakeInventory) UpdateSettings(_ context.Context, in *inventoryv1.UpdateSettingsRequest, _ ...grpc.CallOption) (*inventoryv1.UpdateSettingsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.settingsErr != nil {
+		return nil, f.settingsErr
+	}
+	for _, c := range in.GetChanges() {
+		if c.GetValue() == "" {
+			delete(f.stored, c.GetKey())
+		} else {
+			f.stored[c.GetKey()] = c.GetValue()
+		}
+	}
+	return &inventoryv1.UpdateSettingsResponse{Settings: f.settingsLocked()}, nil
+}
+
+// storedSettings returns the stored settings as "key=value" words, in
+// order.
+func (f *fakeInventory) storedSettings() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []string
+	for key, value := range f.stored {
+		out = append(out, key+"="+value)
+	}
+	sort.Strings(out)
+	return strings.Join(out, " ")
+}
+
+func (f *fakeInventory) CreateRun(_ context.Context, in *inventoryv1.CreateRunRequest, _ ...grpc.CallOption) (*inventoryv1.CreateRunResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runsErr != nil {
+		return nil, f.runsErr
+	}
+	for _, r := range f.runs {
+		if r.GetOutcome() == inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING {
+			return nil, status.Error(codes.FailedPrecondition, "a run is going")
+		}
+	}
+	run := proto.Clone(in.GetRun()).(*inventoryv1.Run)
+	run.Id, run.StartedAt, run.Outcome = f.id(), timestamppb.New(f.now()), inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING
+	f.runs = append(f.runs, run)
+	return &inventoryv1.CreateRunResponse{Run: proto.Clone(run).(*inventoryv1.Run)}, nil
+}
+
+func (f *fakeInventory) UpdateRun(_ context.Context, in *inventoryv1.UpdateRunRequest, _ ...grpc.CallOption) (*inventoryv1.UpdateRunResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runsErr != nil {
+		return nil, f.runsErr
+	}
+	for _, run := range f.runs {
+		if run.GetId() != in.GetId() {
+			continue
+		}
+		if in.GetFirstSiteTime() != nil {
+			run.FirstSiteTime = in.GetFirstSiteTime()
+		}
+		if in.GetLastSiteTime() != nil {
+			run.LastSiteTime = in.GetLastSiteTime()
+		}
+		if o := in.GetOutcome(); o != inventoryv1.RunOutcome_RUN_OUTCOME_UNSPECIFIED {
+			if run.GetOutcome() == inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING && o != run.GetOutcome() {
+				run.EndedAt = timestamppb.New(f.now())
+			}
+			run.Outcome, run.Failure = o, in.GetFailure()
+		}
+		if in.GetNumbers() != nil {
+			run.Numbers = in.GetNumbers()
+		}
+		if in.GetFullPower() != nil {
+			run.FullPower = in.GetFullPower()
+		}
+		if in.GetBestFixed() != nil {
+			run.BestFixed = in.GetBestFixed()
+		}
+		return &inventoryv1.UpdateRunResponse{Run: proto.Clone(run).(*inventoryv1.Run)}, nil
+	}
+	return nil, status.Error(codes.NotFound, "no such run")
+}
+
+func (f *fakeInventory) ListRuns(_ context.Context, in *inventoryv1.ListRunsRequest, _ ...grpc.CallOption) (*inventoryv1.ListRunsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.runsErr != nil {
+		return nil, f.runsErr
+	}
+	resp := &inventoryv1.ListRunsResponse{}
+	for i := len(f.runs) - 1; i >= 0; i-- {
+		ok := len(in.GetOutcomes()) == 0
+		for _, o := range in.GetOutcomes() {
+			ok = ok || o == f.runs[i].GetOutcome()
+		}
+		if ok && (in.GetPageSize() == 0 || len(resp.GetRuns()) < int(in.GetPageSize())) {
+			resp.Runs = append(resp.Runs, proto.Clone(f.runs[i]).(*inventoryv1.Run))
+		}
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) SaveTrace(_ context.Context, in *inventoryv1.SaveTraceRequest, _ ...grpc.CallOption) (*inventoryv1.SaveTraceResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tracesErr != nil {
+		return nil, f.tracesErr
+	}
+	t := proto.Clone(in.GetTrace()).(*inventoryv1.SavedTrace)
+	t.Id, t.SavedAt, t.SizeBytes = f.id(), timestamppb.New(f.now()), int64(len(t.GetContent()))
+	f.traces = append(f.traces, t)
+	return &inventoryv1.SaveTraceResponse{Trace: &inventoryv1.SavedTrace{Id: t.Id, Name: t.Name, SavedAt: t.SavedAt, SizeBytes: t.SizeBytes}}, nil
+}
+
+func (f *fakeInventory) ListTraces(context.Context, *inventoryv1.ListTracesRequest, ...grpc.CallOption) (*inventoryv1.ListTracesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.tracesErr != nil {
+		return nil, f.tracesErr
+	}
+	resp := &inventoryv1.ListTracesResponse{}
+	for _, t := range f.traces {
+		resp.Traces = append(resp.Traces, &inventoryv1.SavedTrace{Id: t.Id, Name: t.Name, SavedAt: t.SavedAt, SizeBytes: t.SizeBytes})
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) GetTrace(_ context.Context, in *inventoryv1.GetTraceRequest, _ ...grpc.CallOption) (*inventoryv1.GetTraceResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gets++
+	if f.tracesErr != nil {
+		return nil, f.tracesErr
+	}
+	for _, t := range f.traces {
+		if t.GetId() == in.GetId() {
+			return &inventoryv1.GetTraceResponse{Trace: proto.Clone(t).(*inventoryv1.SavedTrace)}, nil
+		}
+	}
+	return nil, status.Error(codes.NotFound, "no such saved trace")
+}
+
+func (f *fakeInventory) EnsureSiteToken(_ context.Context, in *inventoryv1.EnsureSiteTokenRequest, _ ...grpc.CallOption) (*inventoryv1.EnsureSiteTokenResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.ensures++
+	if f.tokenErr != nil {
+		return nil, f.tokenErr
+	}
+	created := f.siteToken == nil
+	if created {
+		f.siteToken = &inventoryv1.SiteToken{Nonce: in.GetNonce(), TokenHash: in.GetTokenHash(), CreatedAt: timestamppb.New(f.now())}
+	}
+	return &inventoryv1.EnsureSiteTokenResponse{Token: proto.Clone(f.siteToken).(*inventoryv1.SiteToken), Created: created}, nil
+}
+
+// lastRun returns the newest run stored.
+func (f *fakeInventory) lastRun() *inventoryv1.Run {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.runs) == 0 {
+		return nil
+	}
+	return proto.Clone(f.runs[len(f.runs)-1]).(*inventoryv1.Run)
+}
+
+// tick is what one tick of the site controller and one report of each
+// agent leave in the inventory.
+type tick struct {
+	site      time.Time
+	pvW       float64
+	loadW     float64
+	chargePct float64
+	rule      string
+	nightNeed float64
+	dark      bool
+	// limitW is the limit of every GPU, or with firmW set that of the
+	// flexible ones.
+	limitW, firmW int64
+}
+
+// record stores a tick: a supply reading, and a sample of every GPU that
+// draws what its limit allows.
+func (f *fakeInventory) record(tk tick) {
+	nodes, _ := f.ListNodes(context.Background(), nil)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	now := timestamppb.New(f.now())
+	state := inventoryv1.BatteryState_BATTERY_STATE_DISCHARGING
+	if tk.dark {
+		state, tk.loadW = inventoryv1.BatteryState_BATTERY_STATE_EMPTY, 0
+	}
+	r := &inventoryv1.SupplyReading{
+		Id: f.id(), ReadAt: now, RecordedAt: now, SiteTime: timestamppb.New(tk.site),
+		PvMw: int64(tk.pvW * 1000), LoadMw: int64(tk.loadW * 1000), MinSocPct: tk.chargePct, BudgetRule: tk.rule,
+		Inverters: []*inventoryv1.InverterReading{{Inverter: "inv-1", BatteryState: state}},
+	}
+	if tk.nightNeed > 0 {
+		r.NightNeedWh = &tk.nightNeed
+	}
+	f.readings = append(f.readings, r)
+	for _, n := range nodes.GetNodes() {
+		for _, g := range n.GetGpus() {
+			limit := tk.limitW * 1000
+			if tk.firmW > 0 && g.GetSample().GetWorkloadClass() == inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM {
+				limit = tk.firmW * 1000
+			}
+			f.samples = append(f.samples, &inventoryv1.GpuSampleRecord{
+				Id: f.id(), NodeName: n.GetInfo().GetName(), GpuUuid: g.GetInfo().GetUuid(), SampledAt: now, RecordedAt: now,
+				PowerDrawMw: limit, EnforcedLimitMw: limit, WorkloadClass: g.GetSample().GetWorkloadClass(),
+			})
+		}
+	}
+}
+
+// The fake simulator's traces: a clear day whose sun follows half a sine
+// from 06:00 to 18:00, in 5-minute rows, and a run of two days of it.
+const (
+	_testDay     = "clear.csv"
+	_testRun     = "clear-two-days.csv"
+	_testStep    = 300
+	_testDate    = "2001-06-10"
+	_testClock   = "+03:00"
+	_testSource  = "Made for the tests"
+	_testRunHalf = 50
+)
+
+// testFraction is the test day's share of the solar peak at a time of
+// day in seconds.
+func testFraction(secs int) float64 {
+	if secs <= 6*3600 || secs >= 18*3600 {
+		return 0
+	}
+	return math.Sin(math.Pi * float64(secs-6*3600) / (12 * 3600))
+}
+
+// fakeSim is the simulator as the console calls it.
+type fakeSim struct {
+	mu sync.Mutex
+	// down makes every call fail.
+	down bool
+	// refuseReplay makes POST /replay fail.
+	refuseReplay bool
+	// replay is the body of the last POST /replay while its replay runs,
+	// nil while the scenarios are served.
+	replay         *simReplay
+	starts, stops  int
+	siteTime       time.Time
+	pvW, chargePct float64
+	// pvPeakW is the site's solar peak.
+	pvPeakW float64
+	// holds is the bodies of the POST /hold calls. holdDown makes the
+	// route fail, and noBest makes it find no best fixed limit.
+	holds            []simHold
+	holdDown, noBest bool
+}
+
+// The fake simulator's answers to POST /hold: what a given limit gives,
+// and the best fixed limit.
+const (
+	_holdFullDarkHours = 6.5
+	_holdFullWh        = 30000.0
+	_holdBestW         = 150.0
+	_holdBestWh        = 12000.0
+)
+
+func (f *fakeSim) set(change func(*fakeSim)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change(f)
+}
+
+func (f *fakeSim) get() fakeSim {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return fakeSim{replay: f.replay, starts: f.starts, stops: f.stops, holds: append([]simHold(nil), f.holds...)}
+}
+
+func (f *fakeSim) traces() []map[string]any {
+	fields := func(extra map[string]string) map[string]string {
+		out := map[string]string{
+			"source": _testSource, "date": _testDate, "clock": _testClock, "step_seconds": strconv.Itoa(_testStep),
+			"peak_mw": "50", "region": "North", "place": "the north", "kind": "recorded",
+		}
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+	var hours float64
+	for secs := 0; secs < _daySeconds; secs += _testStep {
+		hours += testFraction(secs) * _testStep / 3600
+	}
+	facts := map[string]any{
+		"full_output_hours": hours, "first_output_seconds": 6*3600 + _testStep, "last_output_seconds": 18 * 3600,
+		"highest_fraction": 1.0,
+	}
+	return []map[string]any{
+		{"name": "broken.csv", "error": "no header line"},
+		{"name": _testRun, "facts": facts, "fields": fields(map[string]string{
+			"name": "Clear day, then a dull day", "days": "2", "day_scale_pct": fmt.Sprintf("100, %d, 100", _testRunHalf), "kind": "scaled",
+		})},
+		{"name": _testDay, "facts": facts, "fields": fields(map[string]string{"name": "Clear day"})},
+		// No "# region" line: a test file, which the pages do not list.
+		{"name": "unlisted.csv", "facts": facts, "fields": map[string]string{
+			"source": _testSource, "date": _testDate, "clock": _testClock, "step_seconds": strconv.Itoa(_testStep), "peak_mw": "50",
+		}},
+	}
+}
+
+// handler serves the simulator's routes the console calls.
+func (f *fakeSim) handler() http.Handler {
+	mux := http.NewServeMux()
+	write := func(w http.ResponseWriter, v any) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(v)
+	}
+	mux.HandleFunc("GET /state", func(w http.ResponseWriter, _ *http.Request) {
+		if f.replay == nil {
+			write(w, map[string]any{"running": false, "scenario": "midday_surplus"})
+			return
+		}
+		write(w, map[string]any{
+			"running": true, "site_time": f.siteTime, "pv_available_w": f.pvW, "charge_pct": f.chargePct,
+			"speed": f.replay.Speed, "trace": map[string]string{"name": f.replay.name()},
+		})
+	})
+	mux.HandleFunc("GET /traces", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{"traces": f.traces()})
+	})
+	mux.HandleFunc("GET /traces/{name}/series", func(w http.ResponseWriter, r *http.Request) {
+		points, _ := strconv.Atoi(r.URL.Query().Get("points"))
+		if points != _daySeconds/_testStep {
+			http.Error(w, `{"error": "the fake gives a day at its rows only"}`, http.StatusBadRequest)
+			return
+		}
+		fractions := make([]float64, points)
+		for i := range fractions {
+			fractions[i] = testFraction(i * _testStep)
+		}
+		write(w, map[string]any{"name": r.PathValue("name"), "points": points, "fractions": fractions})
+	})
+	mux.HandleFunc("GET /site", func(w http.ResponseWriter, _ *http.Request) {
+		write(w, map[string]any{
+			"rated_ac_w": 5000, "pv_peak_w": f.pvPeakW,
+			"battery": map[string]any{"capacity_wh": 20000, "reserve_pct": 15, "start_soc_pct": 100, "restart_margin_pct": 5},
+		})
+	})
+	mux.HandleFunc("POST /replay", func(w http.ResponseWriter, r *http.Request) {
+		if f.refuseReplay {
+			http.Error(w, `{"error": "the trace could not be read"}`, http.StatusBadRequest)
+			return
+		}
+		var body simReplay
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.replay, f.starts = &body, f.starts+1
+		write(w, map[string]any{"running": true})
+	})
+	mux.HandleFunc("POST /hold", func(w http.ResponseWriter, r *http.Request) {
+		if f.holdDown {
+			http.Error(w, `{"error": "busy"}`, http.StatusServiceUnavailable)
+			return
+		}
+		var body simHold
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.holds = append(f.holds, body)
+		hours := 24 * body.Days
+		switch {
+		case body.LimitW != nil:
+			write(w, map[string]any{
+				"found": true, "limit_w": *body.LimitW, "best": false, "hours": hours,
+				"dark_hours": _holdFullDarkHours, "gpu_energy_wh": _holdFullWh, "lowest_charge_pct": 15,
+			})
+		case f.noBest:
+			write(w, map[string]any{"found": false, "best": true, "reason": "no fixed limit keeps the site up"})
+		default:
+			write(w, map[string]any{
+				"found": true, "limit_w": _holdBestW, "best": true, "hours": hours,
+				"dark_hours": 0, "gpu_energy_wh": _holdBestWh, "lowest_charge_pct": 24,
+			})
+		}
+	})
+	mux.HandleFunc("POST /replay/stop", func(w http.ResponseWriter, _ *http.Request) {
+		f.replay, f.stops = nil, f.stops+1
+		write(w, map[string]any{"running": false})
+	})
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.down {
+			http.Error(w, "down", http.StatusServiceUnavailable)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}

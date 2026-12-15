@@ -1,0 +1,357 @@
+#!/usr/bin/env bash
+# Checks the regions of the web console's Replay page on the cluster made
+# by hack/kind-up.sh, over HTTP the way a browser would:
+#
+#   1. the row of regions reads Australia, Nordics, Central Asia, and each
+#      region lists its days in the order of the frames, each with its tag;
+#   2. the Helsinki midwinter day shows "Too little sun for this site" and
+#      no other day does;
+#   3. every calculated day starts, runs and finishes from the page at
+#      speed 288, and the controller.battery_until it stores is the
+#      quarter hour after the day's sun first carries the fleet's full
+#      draw, on the day's own clock, as the controller's clock reads that
+#      moment.
+#
+# About 45 minutes. Needs docker, kind, kubectl, helm, curl and awk.
+# Brings the cluster up if it is not (hack/kind-up.sh), and wants the
+# simulator on its scenarios, as kind-up leaves it.
+set -euo pipefail
+
+cd "$(dirname "$0")/../.."
+
+CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
+PORT="${WATTPLANE_CONSOLE_CHECK_PORT:-18094}"
+BASE="http://127.0.0.1:${PORT}"
+# From deploy/kind/wattplane.yaml: the sign-in of the development cluster,
+# and the controller's site.time_zone as an offset (Australia/Brisbane has
+# no summer time).
+EMAIL="admin@example.com"
+PASSWORD="wattplane-dev"
+CONTROLLER_OFFSET_S=$(( 10 * 3600 ))
+SPEED=288
+# The fleet's full draw as a share of the site's 10 kW of panels: two
+# servers of 250 W and eight GPUs at 350 W.
+FULL_SHARE=0.33
+# From deploy/kind: the fleet, and what every server draws without its
+# GPUs.
+WANT_GPUS=8
+NODE_BASE_W=250
+BMC_POWER_URL="http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics"
+KEYS="'controller.hold_limit', 'controller.battery_until', 'controller.ready_by'"
+KCTL=(kubectl --context "kind-${CLUSTER}")
+PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
+SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
+# The regions, and each one's days in the order of the frames: file, name,
+# tag.
+REGIONS="Australia Nordics Central Asia"
+AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
+aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
+NORDICS="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
+calculated-helsinki-2025-03-21.csv|Spring day|Calculated
+calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
+CENTRAL_ASIA="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
+calculated-tashkent-2025-12-21.csv|Winter day|Calculated
+calculated-almaty-2025-06-21.csv|Summer day|Calculated
+calculated-almaty-2025-12-21.csv|Winter day|Calculated"
+TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
+
+WORK=$(mktemp -d)
+JAR="${WORK}/cookies"
+FORWARD_PID=""
+GOING=""
+
+cleanup() {
+  if [[ -n "${GOING}" ]]; then
+    stop_replay >/dev/null 2>&1 || true
+  fi
+  [[ -n "${FORWARD_PID}" ]] && kill "${FORWARD_PID}" 2>/dev/null || true
+  rm -rf "${WORK}"
+}
+trap cleanup EXIT
+
+sql() {
+  "${PSQL[@]}" -At -c "$1"
+}
+fail() {
+  echo "check-console-regions: FAILED: $1" >&2
+  echo "-- the runs the console kept:" >&2
+  "${PSQL[@]}" -c "SELECT id, trace, speed, days, outcome, failure, started_at, ended_at, first_site_time, last_site_time,
+    readings, dark_seconds, lowest_charge_pct, budget_readings, over_budget_readings FROM replay_runs ORDER BY id" >&2 || true
+  echo "-- the three settings:" >&2
+  settings >&2 || true
+  echo "-- the simulator:" >&2
+  "${KCTL[@]}" get --raw "${SIM}/state" >&2 || true
+  echo "-- the running page:" >&2
+  live >&2 || true
+  "${KCTL[@]}" -n wattplane logs deployment/wattplane-console --tail 30 >&2 || true
+  "${KCTL[@]}" -n wattplane logs deployment/wattplane-controller --tail 20 >&2 || true
+  exit 1
+}
+
+# forward starts the forwarded port, again if it has gone: a forward does
+# not always live for an hour.
+forward() {
+  curl -fsS "${BASE}/healthz" >/dev/null 2>&1 && return 0
+  [[ -n "${FORWARD_PID}" ]] && kill "${FORWARD_PID}" 2>/dev/null || true
+  "${KCTL[@]}" -n wattplane port-forward service/wattplane-console "${PORT}:8090" >"${WORK}/forward.log" 2>&1 &
+  FORWARD_PID=$!
+  for _ in $(seq 1 30); do
+    curl -fsS "${BASE}/healthz" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  cat "${WORK}/forward.log" >&2
+  fail "the console does not answer /healthz through the forwarded port"
+}
+# status METHOD PATH [curl arguments] prints the HTTP status of a request
+# made with the cookies of this check, and leaves the body in ${WORK}/body
+# and the headers in ${WORK}/headers.
+status() {
+  local method="$1" path="$2"
+  shift 2
+  forward
+  curl -sS -o "${WORK}/body" -D "${WORK}/headers" -w '%{http_code}' \
+    -b "${JAR}" -c "${JAR}" -X "${method}" "$@" "${BASE}${path}"
+}
+location() {
+  tr -d '\r' <"${WORK}/headers" | awk 'tolower($1) == "location:" {print $2}'
+}
+# token prints the token of the form on the page in ${WORK}/body.
+token() {
+  grep -o 'name="token" value="[^"]*"' "${WORK}/body" | head -1 | sed 's/.*value="//; s/"$//'
+}
+# text prints the page in ${WORK}/body as its words, on one line.
+text() {
+  sed 's/<[^>]*>/ /g' "${WORK}/body" | tr -s ' \n\r\t' ' '
+}
+# live prints the words of the running page's part that the page asks for
+# every 2 seconds, or nothing when no run is going.
+live() {
+  status GET /replay/run/live >/dev/null
+  text
+}
+# hours_done prints N of the page's "N of 24 hours replayed", or nothing.
+hours_done() {
+  live | sed -n 's/.* \([0-9][0-9]*\) of [0-9][0-9]* hours replayed.*/\1/p'
+}
+# settings prints the three settings as they are stored, one per line.
+settings() {
+  sql "SELECT key || '=' || value FROM settings WHERE key IN (${KEYS}) ORDER BY key"
+}
+setting() {
+  sql "SELECT value FROM settings WHERE key = '$1'"
+}
+# last_run COLUMN prints one column of the newest run.
+last_run() {
+  sql "SELECT $1 FROM replay_runs ORDER BY id DESC LIMIT 1"
+}
+sim_running() {
+  "${KCTL[@]}" get --raw "${SIM}/state" | sed -n 's/^ *"running": \([a-z]*\),\{0,1\}$/\1/p' | head -1
+}
+# start_replay FILE SPEED presses "Start replay" and prints the status.
+start_replay() {
+  status GET "/replay?day=$1&speed=$2" >/dev/null
+  status POST /replay/start --data-urlencode "token=$(token)" \
+    --data-urlencode "day=$1" --data-urlencode "speed=$2"
+}
+# stop_replay presses "Stop replay" and prints the status.
+stop_replay() {
+  status GET /replay/run >/dev/null
+  status POST /replay/stop --data-urlencode "token=$(token)"
+}
+# begin FILE SPEED starts a replay and checks that the running page opens
+# and a run is kept as running.
+begin() {
+  local code
+  code=$(start_replay "$1" "$2")
+  [[ "${code}" == "303" && "$(location)" == "/replay/run" ]] \
+    || fail "Start replay of $1 at speed $2: status ${code} to \"$(location)\", want 303 to /replay/run: $(text)"
+  GOING="yes"
+  [[ "$(last_run "trace || ' ' || speed || ' ' || outcome")" == "$1 $2 running" ]] \
+    || fail "the newest run is \"$(last_run "trace || ' ' || speed || ' ' || outcome")\", want \"$1 $2 running\""
+}
+# ended OUTCOME checks what every end of a run leaves: the run kept with
+# that outcome, no replay on the simulator, the three settings as they
+# were before the first run, and the Replay page open again.
+ended() {
+  local code
+  [[ "$(last_run outcome)" == "$1" ]] || fail "the run ended as \"$(last_run outcome)\" (\"$(last_run failure)\"), want $1"
+  GOING=""
+  [[ "$(last_run 'ended_at IS NOT NULL')" == "t" ]] || fail "the run that ended has no end time"
+  [[ "$(sim_running)" == "false" ]] || fail "the simulator is still replaying after the run ended"
+  [[ "$(settings)" == "${SETTINGS_BEFORE}" ]] \
+    || fail "the three settings after the run are \"$(settings | tr '\n' ' ')\", before the first run they were \"$(echo "${SETTINGS_BEFORE}" | tr '\n' ' ')\""
+  code=$(status GET /replay)
+  [[ "${code}" == "200" ]] || fail "GET /replay after the run ended: status ${code}, want 200"
+  code=$(status GET /replay/run/live)
+  [[ "${code}" == "204" ]] || fail "GET /replay/run/live after the run ended: status ${code}, want 204"
+}
+# stop_and_check presses "Stop replay" and checks the end.
+stop_and_check() {
+  local code
+  code=$(stop_replay)
+  [[ "${code}" == "303" && "$(location)" == "/replay" ]] \
+    || fail "Stop replay: status ${code} to \"$(location)\", want 303 to /replay"
+  ended stopped
+}
+# run_to_end FILE SPEED DAYS starts a replay and follows it on the page to
+# its end: the hours replayed never go back, and the run finishes within
+# its time at that speed and three minutes.
+run_to_end() {
+  local file="$1" speed="$2" days="$3" hours=$(( $3 * 24 )) seen=0 got="" waited=0
+  local limit=$(( $3 * 86400 / $2 + 180 ))
+  begin "${file}" "${speed}"
+  while [[ "$(last_run outcome)" == "running" ]]; do
+    (( waited < limit )) || fail "the run of ${file} at speed ${speed} is still going after ${limit} s"
+    got=$(hours_done)
+    if [[ -n "${got}" ]]; then
+      (( got >= seen )) || fail "the page went from ${seen} to ${got} hours replayed"
+      live | grep -q " of ${hours} hours replayed" || fail "the page does not count the run's ${hours} hours: $(live | cut -c1-200)"
+      seen="${got}"
+    fi
+    sleep 10
+    waited=$(( waited + 10 ))
+  done
+  ended finished
+  (( seen >= hours - 2 )) || fail "the page was last seen at ${seen} of ${hours} hours replayed: it did not follow the run to its end"
+  [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= ${hours} * 3600")" == "t" ]] \
+    || fail "the run holds $(last_run 'last_site_time - first_site_time') of site time, want ${hours} hours"
+  [[ "$(last_run 'readings > 0 AND budget_readings > 0')" == "t" ]] || fail "the finished run has no numbers"
+  echo "check-console-regions: ${file} at speed ${speed}: $(last_run "readings || ' readings, ' || round((gpu_energy_wh / 1000)::numeric, 1) || ' kWh to the GPUs, ' || dark_seconds || ' s dark, lowest charge ' || lowest_charge_pct || '%, ' || over_budget_readings || ' of ' || budget_readings || ' readings over budget'")"
+}
+
+# field NAME prints one field of an answer read on standard input.
+field() {
+  sed -n "s/^ *\"$1\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}\$/\1/p" | head -1
+}
+# wait_for WHAT SQL waits up to two minutes for SQL to give "t".
+wait_for() {
+  local got=""
+  for _ in $(seq 1 60); do
+    got=$(sql "$2" 2>/dev/null || true)
+    [[ "${got}" == t ]] && return 0
+    sleep 2
+  done
+  fail "$1"
+}
+# in_order TEXT... checks that the page in ${WORK}/body has each text,
+# each after the one before.
+in_order() {
+  local page rest="" want
+  page=$(text)
+  rest="${page}"
+  for want in "$@"; do
+    [[ "${rest}" == *"${want}"* ]] || fail "the page does not have \"${want}\" after what came before it: $(echo "${page}" | cut -c1-600)"
+    rest="${rest#*"${want}"}"
+  done
+}
+# battery_until_of FILE prints the controller.battery_until a run of a
+# day should store: the quarter hour at or after the first row whose sun
+# carries the fleet's full draw, or after the highest sun when none does,
+# on the day's clock, moved to the controller's clock.
+battery_until_of() {
+  awk -F, -v share="${FULL_SHARE}" -v ctl="${CONTROLLER_OFFSET_S}" '
+    /^# clock:/ { c = $0; sub(/^# clock: */, "", c); sign = substr(c, 1, 1) == "-" ? -1 : 1
+                  split(substr(c, 2), hm, ":"); offset = sign * (hm[1] * 3600 + hm[2] * 60) }
+    /^[0-9]/ { if (first == "" && $2 + 0 >= share) first = $1; if ($2 + 0 > best) { best = $2 + 0; at = $1 } }
+    END {
+      s = (first == "" ? at : first) + 0
+      s = int((s + 899) / 900) * 900 + ctl - offset
+      s = (s % 86400 + 86400) % 86400
+      printf "%02d:%02d\n", s / 3600, (s % 3600) / 60
+    }' "testdata/traces/$1"
+}
+
+echo "== The cluster"
+if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
+  || ! "${KCTL[@]}" -n wattplane get deployment wattplane-console >/dev/null 2>&1; then
+  hack/kind-up.sh
+fi
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
+"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null
+
+echo "== The workloads: four firm pods and four flexible ones, one GPU each"
+"${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
+"${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
+  || fail "the demo pods are not all running"
+
+echo "== Every server's BMC reports ${NODE_BASE_W} W"
+for pod in $("${KCTL[@]}" -n wattplane get pods -l app=wattplane-node-agent -o name); do
+  "${KCTL[@]}" -n wattplane exec "${pod}" -c redfish-mock -- \
+    curl -fsS -o /dev/null -X PATCH -H 'Content-Type: application/json' \
+    -d "{\"PowerWatts\": {\"Reading\": ${NODE_BASE_W}}}" "${BMC_POWER_URL}" \
+    || fail "could not set the mock BMC of ${pod}"
+done
+wait_for "the nodes' base power is not ${NODE_BASE_W} W" \
+  "SELECT count(*) = 2 AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
+wait_for "the GPUs are not all busy, four firm and four flexible" \
+  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = 4
+     AND count(*) FILTER (WHERE workload_class = 2) = 4 AND bool_and(utilization_pct = 100)
+   FROM gpus WHERE removed_at IS NULL AND sampled_at > now() - interval '10 seconds'"
+
+forward
+[[ "$(sim_running)" == "false" ]] || fail "the simulator is replaying before the check starts"
+[[ "$(sql "SELECT count(*) FROM replay_runs WHERE outcome = 'running'")" == "0" ]] || fail "a run is going before the check starts"
+SETTINGS_BEFORE=$(settings)
+[[ "$("${KCTL[@]}" get --raw "${SIM}/site" | field pv_peak_w)" == "10000" ]] || fail "the simulator's solar peak is not 10 kW"
+[[ -z "$(setting site.pv_peak)" ]] || fail "site.pv_peak is stored as $(setting site.pv_peak): the site's peak is not the simulator's"
+
+status GET /sign-in >/dev/null
+code=$(status POST /sign-in --data-urlencode "token=$(token)" \
+  --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
+[[ "${code}" == "303" ]] || fail "sign-in: status ${code}, want 303"
+
+echo "== Check: the regions and their days, in the order of the frames"
+for region in Australia Nordics "Central Asia"; do
+  case "${region}" in
+    Australia) days="${AUSTRALIA}" ;;
+    Nordics) days="${NORDICS}" ;;
+    *) days="${CENTRAL_ASIA}" ;;
+  esac
+  code=$(status GET "/replay?region=${region// /+}")
+  [[ "${code}" == "200" ]] || fail "GET /replay of ${region}: status ${code}, want 200"
+  in_order "Region" Australia Nordics "Central Asia"
+  grep -qE "aria-current=\"true\"[^>]*>${region}<" "${WORK}/body" || fail "${region} is not the region chosen on its own page"
+  args=()
+  while IFS='|' read -r file name tag; do
+    grep -qF "value=\"${file}\"" "${WORK}/body" || fail "${region} does not list ${file}"
+    args+=("${name}" "${tag}")
+  done <<<"${days}"
+  in_order "${args[@]}" "Bring your own data"
+  echo "check-console-regions: OK: ${region}: $(echo "${days}" | cut -d'|' -f2 | paste -sd, -)"
+done
+
+echo "== Check: only the Helsinki midwinter day has too little sun"
+for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
+  code=$(status GET "/replay?day=${file}")
+  [[ "${code}" == "200" ]] || fail "GET /replay of ${file}: status ${code}, want 200"
+  if [[ "${file}" == "${TOO_LITTLE}" ]]; then
+    in_order "Too little sun for this site" "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power"
+    in_order "Calculated for a clear sky. A real day has clouds and gives less." \
+      "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south"
+  elif text | grep -qF "Too little sun"; then
+    fail "${file} says there is too little sun"
+  fi
+done
+echo "check-console-regions: OK: the warning on ${TOO_LITTLE} only"
+
+echo "== Check: every calculated day starts, runs and finishes, on its own clock"
+for file in $(printf '%s\n%s\n' "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
+  want=$(battery_until_of "${file}")
+  begin "${file}" "${SPEED}"
+  [[ "$(setting controller.battery_until)" == "${want}" ]] \
+    || fail "${file}: controller.battery_until is \"$(setting controller.battery_until)\" during the run, want ${want}"
+  limit=$(( 86400 / SPEED + 180 ))
+  waited=0
+  while [[ "$(last_run outcome)" == "running" ]]; do
+    (( waited < limit )) || fail "the run of ${file} is still going after ${limit} s"
+    sleep 10
+    waited=$(( waited + 10 ))
+  done
+  ended finished
+  [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= 24 * 3600")" == "t" ]] \
+    || fail "${file}: the run holds $(last_run 'last_site_time - first_site_time') of site time, want 24 hours"
+  echo "check-console-regions: OK: ${file}: battery_until ${want} on the controller's clock; $(last_run "round((gpu_energy_wh / 1000)::numeric, 1) || ' kWh to the GPUs, ' || dark_seconds || ' s dark, lowest charge ' || lowest_charge_pct || '%'")"
+done
+
+echo "check-console-regions: OK"

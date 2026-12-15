@@ -1,4 +1,6 @@
-// Reloads the numbers of the GPUs page every 5 seconds.
+// Reloads the part of a page marked id="live" every 5 seconds, from the
+// address in its data-src: the numbers of the GPUs page, the servers of
+// "Add your GPU servers".
 (function () {
   "use strict";
   var live = document.getElementById("live");

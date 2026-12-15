@@ -4,13 +4,21 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/baazhq/wattplane/internal/configfile"
 	"github.com/baazhq/wattplane/internal/inventorymanager"
 )
 
-const _databaseURLEnv = "WATTPLANE_DATABASE_URL"
+const (
+	_databaseURLEnv = "WATTPLANE_DATABASE_URL"
+	// _agentTokenEnv is a token AgentService takes besides the site's own,
+	// for a cluster whose agents start before a site exists, such as the
+	// kind cluster. It comes from a Secret, so the config file has no key
+	// for it.
+	_agentTokenEnv = "WATTPLANE_AGENT_TOKEN" //nolint:gosec // the name of a variable, not a token
+)
 
 // config is everything the inventory manager is told at start-up: the file
 // named by -config, with any flag given on the command line put over it.
@@ -25,6 +33,9 @@ type config struct {
 	ReportInterval time.Duration `yaml:"report_interval"`
 	NodeStaleAfter time.Duration `yaml:"node_stale_after"`
 	LimitsValidFor time.Duration `yaml:"limits_valid_for"`
+
+	// agentToken is $WATTPLANE_AGENT_TOKEN; empty when it is not set.
+	agentToken string
 }
 
 type databaseConfig struct {
@@ -102,6 +113,9 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 		cfg.Database.url = url
 	default:
 		cfg.Database.url, _ = getenv(_databaseURLEnv)
+	}
+	if token, ok := getenv(_agentTokenEnv); ok {
+		cfg.agentToken = strings.TrimSpace(token)
 	}
 	if cfg.Database.url == "" {
 		return config{}, errors.New("no database: set database.url_file in the config file, $" + _databaseURLEnv + " or -database-url")

@@ -364,6 +364,12 @@ enum SettingKind {
   // A percentage, or a number of points of charge, as a decimal number
   // such as "10" or "2.5".
   SETTING_KIND_PERCENT = 5;
+  // Words, such as a name: at most Setting.max_value characters, with no
+  // line breaks, and no spaces at either end.
+  SETTING_KIND_TEXT = 6;
+  // An amount of energy in watt-hours, as a decimal number such as
+  // "32000".
+  SETTING_KIND_WATT_HOURS = 7;
 }
 
 // Setting is one setting of the site as the inventory manager holds it: the
@@ -384,9 +390,13 @@ message Setting {
   // True if, with no stored value, each program uses its own start-up flag.
   // False if the inventory manager applies default_value itself.
   bool default_from_flag = 6;
-  // The lowest and highest value accepted. Empty if there is no bound.
+  // The lowest and highest value accepted. Empty if there is no bound. For
+  // a SETTING_KIND_TEXT setting, max_value is the most characters.
   string min_value = 7;
   string max_value = 8;
+  // True if a value must be above min_value: min_value itself is not
+  // accepted.
+  bool min_exclusive = 11;
   // The values accepted for a SETTING_KIND_CHOICE setting.
   repeated string choices = 9;
   // When the stored value was last changed. Unset if none is stored.

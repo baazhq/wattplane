@@ -390,6 +390,12 @@ const (
 	// A percentage, or a number of points of charge, as a decimal number
 	// such as "10" or "2.5".
 	SettingKind_SETTING_KIND_PERCENT SettingKind = 5
+	// Words, such as a name: at most Setting.max_value characters, with no
+	// line breaks, and no spaces at either end.
+	SettingKind_SETTING_KIND_TEXT SettingKind = 6
+	// An amount of energy in watt-hours, as a decimal number such as
+	// "32000".
+	SettingKind_SETTING_KIND_WATT_HOURS SettingKind = 7
 )
 
 // Enum value maps for SettingKind.
@@ -401,6 +407,8 @@ var (
 		3: "SETTING_KIND_CHOICE",
 		4: "SETTING_KIND_TIME_OF_DAY",
 		5: "SETTING_KIND_PERCENT",
+		6: "SETTING_KIND_TEXT",
+		7: "SETTING_KIND_WATT_HOURS",
 	}
 	SettingKind_value = map[string]int32{
 		"SETTING_KIND_UNSPECIFIED": 0,
@@ -409,6 +417,8 @@ var (
 		"SETTING_KIND_CHOICE":      3,
 		"SETTING_KIND_TIME_OF_DAY": 4,
 		"SETTING_KIND_PERCENT":     5,
+		"SETTING_KIND_TEXT":        6,
+		"SETTING_KIND_WATT_HOURS":  7,
 	}
 )
 
@@ -2015,9 +2025,13 @@ type Setting struct {
 	// True if, with no stored value, each program uses its own start-up flag.
 	// False if the inventory manager applies default_value itself.
 	DefaultFromFlag bool `protobuf:"varint,6,opt,name=default_from_flag,json=defaultFromFlag,proto3" json:"default_from_flag,omitempty"`
-	// The lowest and highest value accepted. Empty if there is no bound.
+	// The lowest and highest value accepted. Empty if there is no bound. For
+	// a SETTING_KIND_TEXT setting, max_value is the most characters.
 	MinValue string `protobuf:"bytes,7,opt,name=min_value,json=minValue,proto3" json:"min_value,omitempty"`
 	MaxValue string `protobuf:"bytes,8,opt,name=max_value,json=maxValue,proto3" json:"max_value,omitempty"`
+	// True if a value must be above min_value: min_value itself is not
+	// accepted.
+	MinExclusive bool `protobuf:"varint,11,opt,name=min_exclusive,json=minExclusive,proto3" json:"min_exclusive,omitempty"`
 	// The values accepted for a SETTING_KIND_CHOICE setting.
 	Choices []string `protobuf:"bytes,9,rep,name=choices,proto3" json:"choices,omitempty"`
 	// When the stored value was last changed. Unset if none is stored.
@@ -2110,6 +2124,13 @@ func (x *Setting) GetMaxValue() string {
 		return x.MaxValue
 	}
 	return ""
+}
+
+func (x *Setting) GetMinExclusive() bool {
+	if x != nil {
+		return x.MinExclusive
+	}
+	return false
 }
 
 func (x *Setting) GetChoices() []string {
@@ -2559,7 +2580,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x06status\x18\n" +
 	" \x01(\x0e2,.wattplane.inventory.v1.RecommendationStatusR\x06status\x12;\n" +
 	"\vresolved_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"resolvedAt\"\xec\x02\n" +
+	"resolvedAt\"\x91\x03\n" +
 	"\aSetting\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x127\n" +
 	"\x04kind\x18\x02 \x01(\x0e2#.wattplane.inventory.v1.SettingKindR\x04kind\x12 \n" +
@@ -2568,7 +2589,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\rdefault_value\x18\x05 \x01(\tR\fdefaultValue\x12*\n" +
 	"\x11default_from_flag\x18\x06 \x01(\bR\x0fdefaultFromFlag\x12\x1b\n" +
 	"\tmin_value\x18\a \x01(\tR\bminValue\x12\x1b\n" +
-	"\tmax_value\x18\b \x01(\tR\bmaxValue\x12\x18\n" +
+	"\tmax_value\x18\b \x01(\tR\bmaxValue\x12#\n" +
+	"\rmin_exclusive\x18\v \x01(\bR\fminExclusive\x12\x18\n" +
 	"\achoices\x18\t \x03(\tR\achoices\x129\n" +
 	"\n" +
 	"updated_at\x18\n" +
@@ -2634,14 +2656,16 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x1dRECOMMENDATION_STATUS_APPLIED\x10\x02\x12#\n" +
 	"\x1fRECOMMENDATION_STATUS_DISMISSED\x10\x03\x12$\n" +
 	" RECOMMENDATION_STATUS_SUPERSEDED\x10\x04\x12!\n" +
-	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\xaf\x01\n" +
+	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\xe3\x01\n" +
 	"\vSettingKind\x12\x1c\n" +
 	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SETTING_KIND_DURATION\x10\x01\x12\x16\n" +
 	"\x12SETTING_KIND_WATTS\x10\x02\x12\x17\n" +
 	"\x13SETTING_KIND_CHOICE\x10\x03\x12\x1c\n" +
 	"\x18SETTING_KIND_TIME_OF_DAY\x10\x04\x12\x18\n" +
-	"\x14SETTING_KIND_PERCENT\x10\x05BDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x14SETTING_KIND_PERCENT\x10\x05\x12\x15\n" +
+	"\x11SETTING_KIND_TEXT\x10\x06\x12\x1b\n" +
+	"\x17SETTING_KIND_WATT_HOURS\x10\aBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_types_proto_rawDescOnce sync.Once

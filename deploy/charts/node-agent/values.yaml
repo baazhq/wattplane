@@ -1,0 +1,94 @@
+# The WattPlane node agent. The console's install command sets the first
+# two values; docs/node-agent-chart.md describes every one.
+
+inventory:
+  # host:port of the site's inventory manager, as the agents reach it.
+  # Required. The connection is not encrypted yet.
+  address: ""
+
+site:
+  # The site's token, from the console's install command. Required unless
+  # existingSecret is set.
+  token: ""
+  # The name of a Secret in the release's namespace that holds the token
+  # under the key "token", made by you. The chart then makes none.
+  existingSecret: ""
+
+# The name WattPlane knows this cluster by. Each server is known by this
+# name and its node name, so two clusters of one site need two names.
+cluster: default
+
+image:
+  # Where the image is pulled from. Nothing is published yet: see
+  # docs/node-agent-chart.md.
+  repository: wattplane
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Every other key of the agent's config file, as docs/node-agent.md
+# describes them. What is here is for GPU servers run by the NVIDIA GPU
+# operator: limits are set through NVML, and each GPU is read from the DCGM
+# exporter on its node.
+config:
+  limit_mode: autonomous
+  nvml:
+    enabled: true
+  dcgm:
+    namespace: gpu-operator
+    selector: app=nvidia-dcgm-exporter
+    port: 9400
+  # The power of everything on a server that is not a GPU: a fixed number
+  # of watts, or read from the server's BMC over Redfish, such as
+  #   base_power:
+  #     source: redfish
+  #     static_watts: 300
+  #     redfish:
+  #       address: ${NODE_NAME}-bmc.example.internal
+  # with the BMC's account in redfish.existingSecret.
+  base_power:
+    source: static
+    static_watts: 0
+
+redfish:
+  # The name of a Secret in the release's namespace with the BMC account
+  # under the keys "username" and "password". Empty: the BMC asks for none.
+  existingSecret: ""
+
+# The GPU operator puts this label on every node it runs a DCGM exporter
+# on.
+nodeSelector:
+  nvidia.com/gpu.deploy.dcgm-exporter: "true"
+
+tolerations:
+  - key: nvidia.com/gpu
+    operator: Exists
+    effect: NoSchedule
+
+# Setting a power limit needs root.
+securityContext:
+  runAsUser: 0
+  runAsNonRoot: false
+
+# With the NVIDIA container runtime these give the agent the driver's NVML
+# library.
+extraEnv:
+  - name: NVIDIA_VISIBLE_DEVICES
+    value: all
+  - name: NVIDIA_DRIVER_CAPABILITIES
+    value: utility
+
+# A runtime class for the pods, such as "nvidia" where the NVIDIA runtime
+# is not the node's default.
+runtimeClassName: ""
+
+resources: {}
+podAnnotations: {}
+extraVolumes: []
+extraVolumeMounts: []
+# Containers that run beside the agent in each pod.
+extraContainers: []
+
+# Names of what the chart makes. Empty: the release's name.
+fullnameOverride: ""

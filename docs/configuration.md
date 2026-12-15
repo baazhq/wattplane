@@ -5,7 +5,7 @@ Every wattplane program is configured the same way, in three layers. This is the
 | Layer | Holds | Where it lives | Changed by |
 |---|---|---|---|
 | **Config file** | What the program connects to, where it runs, and what each setting starts with | One YAML file per program, named by `-config`. In a cluster, a ConfigMap of its own | A deploy. The program reads it once, at start |
-| **Secrets** | Passwords: the database URL, the BMC's account, the console's account | A Kubernetes Secret, mounted as a file or handed over as an environment variable | A deploy |
+| **Secrets** | Passwords and tokens: the database URL, the BMC's account, the console's account and keys, the site's token | A Kubernetes Secret, mounted as a file or handed over as an environment variable | A deploy |
 | **Settings** | Timings, the limit mode, the safe limit, the margin | Postgres, behind the inventory manager's `SettingsService` | A person, while everything runs. See [Settings](settings.md) |
 
 A stored setting wins over the config file for as long as it is stored. Removing it brings the file's value back.
@@ -15,7 +15,7 @@ A stored setting wins over the config file for as long as it is stored. Removing
 - **One file per program**, with every input in it. A deployment passes `-config` and nothing else.
 - **A key the program does not know is an error at start.** A misspelt key is never silently ignored.
 - **Durations** are written like `2s`, `500ms` or `1m30s`. **Power** is in watts, in a key that ends in `_watts`.
-- **Secrets come from a Secret.** A password reaches a program as an environment variable or a mounted file, filled from a Kubernetes Secret, so the ConfigMap holds none. The database URL has `database.url_file` and `$WATTPLANE_DATABASE_URL`; the BMC account has `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD`. The console's account has `$WATTPLANE_CONSOLE_EMAIL`, `$WATTPLANE_CONSOLE_PASSWORD_HASH` and `$WATTPLANE_CONSOLE_SESSION_KEY`. The BMC's `username` and `password` keys exist for running by hand.
+- **Secrets come from a Secret.** A password reaches a program as an environment variable or a mounted file, filled from a Kubernetes Secret, so the ConfigMap holds none. The database URL has `database.url_file` and `$WATTPLANE_DATABASE_URL`; the BMC account has `$WATTPLANE_REDFISH_USERNAME` and `$WATTPLANE_REDFISH_PASSWORD`. The console's account has `$WATTPLANE_CONSOLE_EMAIL`, `$WATTPLANE_CONSOLE_PASSWORD_HASH` and `$WATTPLANE_CONSOLE_SESSION_KEY`, and its token key `$WATTPLANE_CONSOLE_TOKEN_KEY`. The node agent's site token is `$WATTPLANE_SITE_TOKEN`, and the inventory manager's extra agent token `$WATTPLANE_AGENT_TOKEN`. The BMC's `username` and `password` keys exist for running by hand.
 - **A key left out has its default.** An empty file is valid.
 - **Flags still work, for running a program by hand.** A flag given on the command line wins over the file. A flag that is not given does not.
 
@@ -45,6 +45,8 @@ limits_valid_for: 15s
 | `report_interval` | `2s` | How often agents are told to report | `-report-interval` | `agent.report_interval` |
 | `node_stale_after` | `5s` | How long after its last report a node counts as stale | `-stale-after` | `inventory.node_stale_after` |
 | `limits_valid_for` | `15s` | How long limits stay in force after the site controller's last tick | `-limits-valid-for` | `inventory.limits_valid_for` |
+
+Every `AgentService` call must carry the site's token, which the console makes ([console.md](console.md#the-install-command)). `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
 
 ## Site controller
 
@@ -95,6 +97,7 @@ night_allowance_pct: 0
 |---|---|---|---|---|
 | `inventory` | `localhost:9090` | Address of the inventory manager | `-inventory` | no |
 | `cluster` | `$WATTPLANE_CLUSTER` | Name of the Kubernetes cluster the node is in. Required | `-cluster` | no |
+| none | `$WATTPLANE_SITE_TOKEN` | The site's token, sent with every call to the inventory manager. Required. It comes from a Secret, so it has no key in the file | none | no |
 | `node_name` | `$NODE_NAME` | Kubernetes node name. Left out in a DaemonSet, which sets `$NODE_NAME` per pod | `-node-name` | no |
 | `kube_api` | the cluster the pod runs in | Address of the Kubernetes API | `-kube-api` | no |
 | `limit_mode` | `recommend` | `recommend` logs each wanted limit, `autonomous` sets it | `-limit-mode` | `agent.limit_mode` |
@@ -207,11 +210,16 @@ timeout: 3s
 | `simulator_url` | `http://localhost:8020` | HTTP address of the simulator. The console asks it whether a replay is running | `-simulator-url` | no |
 | `controller_url` | `http://localhost:8080` | HTTP address of the site controller. The console asks its `/healthz` | `-controller-url` | no |
 | `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
+| `simulated_gpus` | `false` | Whether the site's GPUs are simulated ones, as on the kind cluster. The result of a replay then says "This run used simulated GPUs." | `-simulated-gpus` | no |
+| `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" and Settings show, such as `oci://registry.example/wattplane/node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
+| `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
 | `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
 | `sign_in.password_hash` | `$WATTPLANE_CONSOLE_PASSWORD_HASH` | The bcrypt hash of the account's password, as `wattplane-console -hash-password` prints it. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
 
 `$WATTPLANE_CONSOLE_SESSION_KEY`, from the same Secret, signs the session cookies. It has no key in the file. [console.md](console.md#sign-in) says what each of the three does.
+
+`$WATTPLANE_CONSOLE_TOKEN_KEY`, from the same Secret, makes the site's token. It is required, at least 32 characters, and must not change: the agents run with the token it made. [console.md](console.md#the-install-command) says how.
 
 ## Settings with no config key
 

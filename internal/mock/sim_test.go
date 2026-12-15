@@ -231,6 +231,12 @@ func TestSimReplayOfContentAndOtherSizes(t *testing.T) {
 		t.Errorf("a replay of content: %d %+v", code, st)
 	}
 
+	// Content with a name is shown by that name.
+	code = ts.call(http.MethodPost, "/replay", map[string]any{"trace_content": b.String(), "trace_name": "saved:7"}, &st)
+	if code != http.StatusOK || st.Trace.Name != "saved:7" {
+		t.Errorf("a replay of named content: %d, name %q, want saved:7", code, st.Trace.Name)
+	}
+
 	// Other sizes in place of the configured ones: an array of 4 kW gives
 	// 2,000 W, and a reserve of 100% cannot be.
 	code = ts.call(http.MethodPost, "/replay", map[string]any{
@@ -283,9 +289,6 @@ func TestSimTracesSeriesAndSite(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if name == _recordedDay {
-			raw = append([]byte("# region: Somewhere\n# name: A day\n"), raw...)
-		}
 		if err := os.WriteFile(filepath.Join(dir, name), raw, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -322,7 +325,7 @@ func TestSimTracesSeriesAndSite(t *testing.T) {
 		t.Errorf("the broken file: %+v, want an error and nothing else", b)
 	}
 	day := list.Traces[0]
-	if day.Fields["region"] != "Somewhere" || day.Fields["name"] != "A day" || day.Fields["date"] != "2019-09-07" ||
+	if day.Fields["region"] != "Australia" || day.Fields["name"] != "Sunny day" || day.Fields["kind"] != "recorded" || day.Fields["date"] != "2019-09-07" ||
 		day.Fields["clock"] != "+10:00" || day.Fields["step_seconds"] != "4" || day.Fields["peak_mw"] != "116.200" ||
 		!strings.Contains(day.Fields["source"], "CC BY 4.0") {
 		t.Errorf("the recorded day's fields: %v", day.Fields)

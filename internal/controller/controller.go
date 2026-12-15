@@ -462,6 +462,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"raise_cooldown":     cfg.DecisionOptions.RaiseCooldown.String(),
 		"safe_limit_mw":      cfg.DecisionOptions.SafeLimitMW,
 		"reserve_margin_pct": cfg.ReserveMarginPct,
+		"site_time_zone":     cfg.SiteZone.String(),
 	}
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()

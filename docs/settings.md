@@ -27,10 +27,19 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.night_allowance` | the controller's `night_allowance_pct` (0) | Extra energy counted for the night, in percent from 0 to 50, for what is lost between the batteries and the servers. Used with `controller.ready_by` |
 | `controller.reserve_margin` | the controller's `reserve_margin_pct` (0) | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it paces them. See [the reserve margin](#the-reserve-margin) |
 | `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
+| `site.name` | none | The site's name, from 1 to 60 characters on one line. See [the site](#the-site) |
+| `site.pv_peak` | none | The most the solar panels make in full sun, in watts, above 0 |
+| `site.rated_ac` | none | The inverter's rating, in watts, above 0: the most power the site can deliver at one time |
+| `site.battery_capacity` | none | What the battery holds when full, in watt-hours, above 0 |
+| `site.battery_reserve` | none | The share of the battery kept back and never used, in percent from 0 to 50 |
 
-Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`.
+Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`. An energy is watt-hours as a number, like `32000`. A name is text with no line break and no space at either end.
 
 The defaults named above are keys of each program's config file; see [Configuration](configuration.md).
+
+## The site
+
+The five `site.` settings are the site as the web console shows it: its name and the sizes of its power source. The console stores them from "Create your site" and Settings, and sends the four sizes with every replay and every calculated fixed limit it asks the simulator for ([console.md](console.md#the-first-visit)). No other program reads them: the controller reads the sizes from the inverters, as it would at a real site. None has a default; with no name stored the console asks for one after sign-in, and with no size stored the simulator's configured one is used.
 
 ## Pacing the battery
 

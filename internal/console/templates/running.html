@@ -1,0 +1,145 @@
+{{define "content"}}      <div id="running" data-src="/replay/run/live" data-after="/replay/run" style="display: contents">
+      <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px">
+        <div data-live="head" style="flex: 1 1 420px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+{{template "head" .Run}}
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+          <form method="post" action="/replay/stop" style="margin: 0">
+            <input type="hidden" name="token" value="{{.Shell.Token}}">
+            <button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-family: inherit; font-size: 14px; cursor: pointer">Stop replay</button>
+          </form>
+        </div>
+      </div>
+      <div data-live="body" style="display: contents">
+{{template "body" .Run}}
+      </div>
+      </div>
+{{end}}
+
+{{define "scripts"}}<script src="/static/running.js"></script>{{end}}
+
+{{define "live"}}<div data-live="head">{{template "head" .Run}}</div><div data-live="body">{{template "body" .Run}}</div>{{end}}
+
+{{define "head"}}          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+            <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Replay running</h1>
+            {{if .SiteTime}}<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(91,140,255,0.15); color: #9DB8FF"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #5B8CFF"></span>Site time {{.SiteTime}}</span>{{end}}
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Progress}}" aria-label="Replay progress" style="height: 8px; border-radius: 4px; background: rgba(255,255,255,0.08)"><div style="width: {{.Progress}}%; height: 100%; border-radius: 4px; background: #5B8CFF"></div></div>
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 24px; font-size: 13px; color: #A3ACB9"><span>{{.HoursDone}} of {{.HoursTotal}} hours replayed</span><span>{{if .Ending}}{{.Ending}}{{else}}{{.Left}}{{end}}</span></div>
+          </div>
+{{end}}
+
+{{define "body"}}      <div style="box-sizing: border-box; padding: 18px 22px; border: 1px solid rgba(91,140,255,0.35); border-radius: 12px; background: rgba(91,140,255,0.07); display: flex; flex-direction: column; gap: 6px">
+        <div style="font-size: 13px; font-weight: 600; color: #9DB8FF">What WattPlane is doing now</div>
+        <p style="margin: 0; max-width: 92ch; font-size: 15px; line-height: 1.55">{{.Doing}}</p>
+      </div>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
+        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">Sun now</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Sun}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.SunNote}}</div>
+        </div>
+        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">Battery</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Battery}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.BatteryNote}}</div>
+        </div>
+        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">GPU power</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.GPUPower}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.GPUPowerNote}}</div>
+        </div>
+        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">Time without power</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Dark}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.DarkNote}}</div>
+        </div>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
+        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPU power</h2>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: #5B8CFF"></span>So far</div>
+            </div>
+          </div>
+          {{with .Chart}}<div style="overflow-x: auto">
+            <div style="min-width: 520px; box-sizing: border-box; padding-top: 8px; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 10px">
+              <div aria-hidden="true" style="position: relative; height: 260px; font-size: 12px; color: #8690A2">
+                {{range .YLabels}}<span style="position: absolute; right: 0; top: {{.At}}%; transform: translateY(-50%)">{{.Text}}</span>
+                {{end}}
+              </div>
+              <div style="position: relative; height: 260px">
+                {{range .Nights}}<div aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: rgba(255,255,255,0.035)"></div>
+                {{end}}{{range .YLabels}}{{if lt .At 100.0}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid #1B2230"></div>
+                {{end}}{{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
+                  <defs>
+                    <linearGradient id="power-fill" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#5B8CFF" stop-opacity="0.32"></stop>
+                      <stop offset="1" stop-color="#5B8CFF" stop-opacity="0"></stop>
+                    </linearGradient>
+                  </defs>
+                  {{if .Area}}<path d="{{.Area}}" fill="url(#power-fill) #16223F"></path>
+                  {{end}}<line x1="0" y1="240" x2="1000" y2="240" stroke="#2E3644" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+                  {{if .Line}}<path d="{{.Line}}" fill="none" stroke="#5B8CFF" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+                  {{end}}{{if .HasNow}}<line x1="{{.NowX}}" y1="0" x2="{{.NowX}}" y2="240" stroke="#E9EDF3" stroke-opacity="0.5" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+                  {{end}}
+                </svg>
+                {{range .Nights}}<div style="position: absolute; left: calc({{.Left}}% + 10px); top: 8px; font-size: 12px; color: #8690A2">Night</div>
+                {{end}}{{if .HasNow}}<div aria-hidden="true" style="position: absolute; left: {{.NowLeft}}%; top: {{.NowTop}}%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; background: #5B8CFF; box-shadow: 0 0 0 3px #0E131C"></div>
+                {{if .LabelRight}}<div style="position: absolute; right: calc({{.NowRight}}% + 10px); top: 26px; font-size: 12px; font-weight: 600; color: #E9EDF3; white-space: nowrap">{{.NowLabel}}</div>
+                {{else}}<div style="position: absolute; left: calc({{.NowLeft}}% + 10px); top: 26px; font-size: 12px; font-weight: 600; color: #E9EDF3; white-space: nowrap">{{.NowLabel}}</div>
+                {{end}}{{end}}
+              </div>
+              <div aria-hidden="true"></div>
+              {{if .Spread}}<div style="display: flex; justify-content: space-between; font-size: 12px; color: #8690A2">{{range .Axis}}<span>{{.Text}}</span>{{end}}</div>
+              {{else}}<div style="position: relative; height: 16px; font-size: 12px; color: #8690A2">{{range .Axis}}<span style="position: absolute; left: {{.At}}%">{{.Text}}</span>{{end}}</div>
+              {{end}}
+            </div>
+          </div>
+          {{end}}
+        </div>
+        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What has happened</h2>
+          {{range .Moments}}<div style="display: flex; gap: 14px">
+            <div style="flex: none; width: 44px; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums">{{.Time}}{{if .Day}}<div style="font-size: 12px; font-weight: 400; color: #8690A2; white-space: nowrap">{{.Day}}</div>{{end}}</div>
+            <div style="display: flex; flex-direction: column; gap: 3px">
+              <div style="font-weight: 600">{{.Title}}</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.Text}}</div>
+            </div>
+          </div>
+          {{else}}<div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Nothing yet.</div>
+          {{end}}
+        </div>
+      </div>
+      <div style="box-sizing: border-box; padding: 20px 22px 8px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Each GPU right now</h2>
+          {{if .FleetProblem}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A3ACB9"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #FF8F8F"></span>{{.FleetProblem}}</div>
+          {{else}}<div style="font-size: 13px; color: #A3ACB9">Firm work keeps its power first. Flexible work slows first.</div>
+          {{end}}
+        </div>
+        <div style="overflow-x: auto">
+          <table class="ends-card" style="width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px">
+            <thead>
+              <tr>
+                <th scope="col" style="width: 22%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">GPU</th>
+                <th scope="col" style="width: 22%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Work</th>
+                <th scope="col" style="width: 16%; text-align: right; padding: 0 20px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Limit now</th>
+                <th scope="col" style="text-align: left; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Share of full power</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .GPUs}}<tr>
+                <th scope="row" style="text-align: left; padding: 11px 12px 11px 0; font-weight: 500; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Name}}</th>
+                <td style="padding: 11px 12px 11px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Firm}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(91,140,255,0.15); color: #9DB8FF">Firm</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #C9D0DB">Flexible</span>{{end}}</td>
+                <td style="text-align: right; padding: 11px 20px 11px 0; font-weight: 600; font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Limit}}</td>
+                <td style="padding: 11px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.07)"><span style="display: block; width: {{.Share}}%; height: 100%; border-radius: 4px; background: {{if .Firm}}#5B8CFF{{else}}#6B7587{{end}}"></span></span></td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </div>
+{{end}}

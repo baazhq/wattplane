@@ -181,7 +181,11 @@ Without `-simulate-power`, an exporter that reports no power draw is an error, n
 
 ## Running it
 
-In a cluster the agent runs as a DaemonSet with a service account that may `get` nodes and `list` pods in the GPU operator's namespace. See `deploy/kind/wattplane.yaml`.
+In a cluster the agent runs as a DaemonSet with a service account that may `get` nodes and `list` pods in the GPU operator's namespace. The Helm chart `deploy/charts/node-agent` makes all of it, from the console's install command ([node-agent-chart.md](node-agent-chart.md)); `deploy/kind/wattplane.yaml` has the same without Helm.
+
+### The site's token
+
+Every call to the inventory manager carries the site's token, from `$WATTPLANE_SITE_TOKEN`; the agent does not start without one. The inventory manager refuses a call without the site's token as `UNAUTHENTICATED`, and the agent logs it and tries again, as for any registration that does not go through. The token comes from a Secret, so it has no key in the config file and no flag. [console.md](console.md#the-install-command) says where it comes from.
 
 ### The config file
 

@@ -1,12 +1,16 @@
 # Runs wattplane on a kind cluster with the fake GPU operator and checks
 # that every fake GPU reaches Postgres. Then makes the GPUs busy with the
 # demo workloads and checks that each one's draw follows its limit, signs in
-# to the web console and checks its GPUs page against the pods, starts and
+# to the web console and checks its GPUs page against the pods, goes
+# through the console's first visit (create site, add servers, one replay
+# on a battery changed in Settings), starts and
 # stops a replay over the mock inverter's HTTP routes, and
 # switches the mock inverter to replaying a day and checks its clock, its
 # battery and the controller's readings of it, and replays a night of a
 # recorded day with the battery paced until the morning, and once more with every GPU held at one
-# limit until the site goes dark.
+# limit until the site goes dark. Last, runs the console's install command
+# in place of the manifest's node agents, and once more with a wrong token.
+# A job of its own runs replays from the console's Replay page.
 name: kind
 
 on:
@@ -27,10 +31,12 @@ jobs:
       - run: hack/kind-up.sh
       - run: hack/demo/check-workloads.sh
       - run: hack/demo/check-console.sh
+      - run: hack/demo/check-console-setup.sh
       - run: hack/demo/check-replay-api.sh
       - run: hack/demo/check-replay.sh
       - run: hack/demo/check-pacing.sh
       - run: hack/demo/check-hold.sh
+      - run: hack/demo/check-agent-chart.sh
 
   # make demo on a fresh cluster: the recorded day replayed three times, the
   # three reports checked against each other, and the HTML report kept with
@@ -63,3 +69,28 @@ jobs:
           name: demo-days-report
           path: out/demo-days/
           if-no-files-found: ignore
+
+  # make console-replay on a fresh cluster: replays started and stopped
+  # from the console's Replay page, the recorded day at each of the page's
+  # three speeds, and the three-day run. A little over an hour after the
+  # cluster is up. Then make console-upload: the recorded day brought as a
+  # file of readings, about 15 minutes more.
+  console-replay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - run: make console-replay
+      - run: make console-upload
+
+  # make console-regions on a fresh cluster: the Replay page's regions in
+  # the order of the frames, the warning of the Helsinki midwinter day,
+  # and each of the seven calculated days replayed to its end at speed 288
+  # with its times on the controller's clock. About 45 minutes after the
+  # cluster is up.
+  console-regions:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+      - run: make console-regions

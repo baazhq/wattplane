@@ -48,6 +48,7 @@ func run() error {
 		ReportInterval: c.ReportInterval,
 		StaleAfter:     c.NodeStaleAfter,
 		LimitsValidFor: c.LimitsValidFor,
+		AgentToken:     c.agentToken,
 	}
 	if err := cfg.Check(); err != nil {
 		return err
@@ -76,8 +77,12 @@ func run() error {
 		return fmt.Errorf("listen on %s: %w", c.Listen, err)
 	}
 
-	srv := grpc.NewServer()
-	inventorymanager.New(store, cfg).Register(srv)
+	inv := inventorymanager.New(store, cfg)
+	srv := grpc.NewServer(grpc.UnaryInterceptor(inv.Interceptor()))
+	inv.Register(srv)
+	if c.agentToken != "" {
+		log.Printf("agents may also use the token of $%s", _agentTokenEnv)
+	}
 	healthSrv := health.NewServer()
 	healthpb.RegisterHealthServer(srv, healthSrv)
 

@@ -172,11 +172,22 @@ func printSettings(out io.Writer, settings []*inventoryv1.Setting) error {
 
 func rangeOf(s *inventoryv1.Setting) string {
 	unit := ""
-	if s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_WATTS {
+	switch s.GetKind() {
+	case inventoryv1.SettingKind_SETTING_KIND_WATTS:
 		unit = " W"
-	}
-	if s.GetKind() == inventoryv1.SettingKind_SETTING_KIND_PERCENT {
+	case inventoryv1.SettingKind_SETTING_KIND_PERCENT:
 		unit = " %"
+	case inventoryv1.SettingKind_SETTING_KIND_WATT_HOURS:
+		unit = " Wh"
+	case inventoryv1.SettingKind_SETTING_KIND_TEXT:
+		if s.GetMaxValue() != "" {
+			return "up to " + s.GetMaxValue() + " characters"
+		}
+		return ""
+	}
+	from := "from "
+	if s.GetMinExclusive() {
+		from = "above "
 	}
 	switch {
 	case len(s.GetChoices()) > 0:
@@ -184,7 +195,7 @@ func rangeOf(s *inventoryv1.Setting) string {
 	case s.GetMinValue() != "" && s.GetMaxValue() != "":
 		return s.GetMinValue() + " to " + s.GetMaxValue() + unit
 	case s.GetMinValue() != "":
-		return "from " + s.GetMinValue() + unit
+		return from + s.GetMinValue() + unit
 	case s.GetMaxValue() != "":
 		return "up to " + s.GetMaxValue() + unit
 	default:

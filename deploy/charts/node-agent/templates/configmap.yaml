@@ -1,0 +1,17 @@
+# Everything the agent is told, in one file. docs/node-agent.md describes
+# each key. node_name is not set: it is $NODE_NAME, the node each pod runs
+# on.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "node-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "node-agent.labels" . | nindent 4 }}
+data:
+  node-agent.yaml: |
+    inventory: {{ required "inventory.address: the inventory manager's host:port, from the console's install command" .Values.inventory.address | quote }}
+    cluster: {{ required "cluster: a name for this cluster" .Values.cluster | quote }}
+    {{- with .Values.config }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}

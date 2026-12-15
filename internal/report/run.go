@@ -73,6 +73,9 @@ type Reading struct {
 	BatteryShareMW *int64
 	BudgetMW       *int64
 	BudgetRule     string
+	// NightNeedWh is the energy the batteries should hold for the night
+	// the plan was looking at: nil where the plan had no such night.
+	NightNeedWh *float64
 	// BatteryStates is each inverter's battery state, by name.
 	BatteryStates []string
 }
@@ -167,6 +170,12 @@ type fields struct {
 	err  error
 }
 
+// has reports whether the file has the column.
+func (f *fields) has(name string) bool {
+	_, ok := f.cols[name]
+	return ok
+}
+
 func (f *fields) text(name string) string {
 	i, ok := f.cols[name]
 	if !ok || i >= len(f.row) {
@@ -243,23 +252,32 @@ var _readings = table[Reading]{
 	header: []string{
 		"id", "read_at", "recorded_at", "site_time", "error", "available_now_mw", "pv_mw", "battery_mw", "load_mw",
 		"rated_ac_mw", "max_discharge_mw", "min_soc_pct", "max_reserve_pct", "usable_wh", "battery_share_mw",
-		"budget_mw", "budget_rule", "inverter_battery_states",
+		"budget_mw", "budget_rule", "inverter_battery_states", "night_need_wh",
 	},
 	row: func(r *Reading) []string {
-		usable := ""
+		usable, need := "", ""
 		if r.UsableWh != nil {
 			usable = floatText(*r.UsableWh)
+		}
+		if r.NightNeedWh != nil {
+			need = floatText(*r.NightNeedWh)
 		}
 		return []string{
 			intText(r.ID), timeText(r.ReadAt), timeText(r.RecordedAt), timeText(r.SiteTime), r.Error,
 			intText(r.AvailableNowMW), intText(r.PVMW), intText(r.BatteryMW), intText(r.LoadMW), intText(r.RatedACMW),
 			intText(r.MaxDischargeMW), floatText(r.MinSoCPct), floatText(r.MaxReservePct), usable,
-			optInt(r.BatteryShareMW), optInt(r.BudgetMW), r.BudgetRule, strings.Join(r.BatteryStates, " "),
+			optInt(r.BatteryShareMW), optInt(r.BudgetMW), r.BudgetRule, strings.Join(r.BatteryStates, " "), need,
 		}
 	},
 	parse: func(f *fields) Reading {
+		var need *float64
+		// An export made before the column was added has none.
+		if f.has("night_need_wh") {
+			need = f.optFloat("night_need_wh")
+		}
 		return Reading{
-			ID: f.int("id"), ReadAt: f.time("read_at"), RecordedAt: f.time("recorded_at"), SiteTime: f.time("site_time"),
+			NightNeedWh: need,
+			ID:          f.int("id"), ReadAt: f.time("read_at"), RecordedAt: f.time("recorded_at"), SiteTime: f.time("site_time"),
 			Error: f.text("error"), AvailableNowMW: f.int("available_now_mw"), PVMW: f.int("pv_mw"),
 			BatteryMW: f.int("battery_mw"), LoadMW: f.int("load_mw"), RatedACMW: f.int("rated_ac_mw"),
 			MaxDischargeMW: f.int("max_discharge_mw"), MinSoCPct: f.float("min_soc_pct"),

@@ -31,9 +31,16 @@ func writeFile(t *testing.T, content string) string {
 	return path
 }
 
+// _tokenKey is the token key every test's environment has, unless it
+// sets one of its own.
+var _tokenKey = strings.Repeat("t", 32)
+
 func env(values map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := values[name]
+		if !ok && name == _tokenKeyEnv {
+			return _tokenKey, true
+		}
 		return v, ok
 	}
 }
@@ -44,6 +51,9 @@ inventory: inventory.wattplane:9090
 simulator_url: http://sim.wattplane:8020
 controller_url: http://controller.wattplane:8080
 docs_url: https://docs.example/console/
+simulated_gpus: true
+agent_chart: oci://registry.example/wattplane/node-agent
+agent_inventory: inventory.example.com:9090
 timeout: 5s
 `
 
@@ -60,13 +70,17 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	want := config{
 		Listen: ":9191", Inventory: "inventory.wattplane:9090",
 		SimulatorURL: "http://sim.wattplane:8020", ControllerURL: "http://controller.wattplane:8080",
-		DocsURL: "https://docs.example/console/", Timeout: 5 * time.Second,
+		DocsURL: "https://docs.example/console/", SimulatedGPUs: true, Timeout: 5 * time.Second,
+		AgentChart: "oci://registry.example/wattplane/node-agent", AgentInventory: "inventory.example.com:9090",
 		SignIn: signInConfig{Email: "operator@example.com", PasswordHash: hash},
 	}
 	if string(cfg.sessionKey) != key {
 		t.Errorf("session key %q, want the environment's", cfg.sessionKey)
 	}
-	cfg.sessionKey = nil
+	if string(cfg.tokenKey) != _tokenKey {
+		t.Errorf("token key %q, want the environment's", cfg.tokenKey)
+	}
+	cfg.sessionKey, cfg.tokenKey = nil, nil
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config:\n%+v\nwant:\n%+v", cfg, want)
 	}
@@ -81,9 +95,12 @@ func TestDefaultsFlagsAndTheSignInKeys(t *testing.T) {
 	}
 	def := defaults()
 	def.SignIn = signInConfig{Email: "operator@example.com", PasswordHash: hash}
+	// The agents reach the inventory manager where the console does.
+	def.AgentInventory = def.Inventory
 	if cfg.sessionKey != nil {
 		t.Errorf("session key %q with none in the environment", cfg.sessionKey)
 	}
+	cfg.tokenKey = nil
 	if !reflect.DeepEqual(cfg, def) {
 		t.Errorf("config:\n%+v\nwant the defaults:\n%+v", cfg, def)
 	}
@@ -93,14 +110,17 @@ func TestDefaultsFlagsAndTheSignInKeys(t *testing.T) {
 	path := writeFile(t, _fullFile+"sign_in:\n  email: file@example.com\n  password_hash: "+hash+"\n")
 	cfg, err = loadConfig([]string{
 		"-config", path, "-listen", ":7070", "-inventory", "other:9090", "-simulator-url", "http://other:1",
-		"-controller-url", "http://other:2", "-docs-url", "https://other.example/", "-timeout", "1s",
+		"-controller-url", "http://other:2", "-docs-url", "https://other.example/", "-simulated-gpus=false", "-timeout", "1s",
+		"-agent-chart", "./deploy/charts/node-agent", "-agent-inventory", "10.0.0.9:9090",
 	}, env(map[string]string{_emailEnv: "env@example.com", _passwordHashEnv: "not used"}))
 	if err != nil {
 		t.Fatal(err)
 	}
+	cfg.tokenKey = nil
 	want := config{
 		Listen: ":7070", Inventory: "other:9090", SimulatorURL: "http://other:1", ControllerURL: "http://other:2",
 		DocsURL: "https://other.example/", Timeout: time.Second,
+		AgentChart: "./deploy/charts/node-agent", AgentInventory: "10.0.0.9:9090",
 		SignIn: signInConfig{Email: "file@example.com", PasswordHash: hash},
 	}
 	if !reflect.DeepEqual(cfg, want) {
@@ -132,6 +152,9 @@ func TestBadInputIsRefused(t *testing.T) {
 		"no password hash":                   {env: map[string]string{_emailEnv: "operator@example.com"}, want: "sign_in.password_hash"},
 		"a password, not a hash":             {env: with(_passwordHashEnv, "a password for the tests"), want: "not a bcrypt hash"},
 		"a short session key":                {env: with(_sessionKeyEnv, "short"), want: _sessionKeyEnv},
+		"no token key":                       {env: with(_tokenKeyEnv, ""), want: _tokenKeyEnv},
+		"a short token key":                  {env: with(_tokenKeyEnv, "short"), want: _tokenKeyEnv},
+		"a chart with a space":               {file: "agent_chart: 'oci://x/y; rm'\n", env: account, want: "agent_chart"},
 		"no timeout":                         {file: "timeout: 0s\n", env: account, want: "timeout"},
 		"no listen address":                  {file: "listen: ''\n", env: account, want: "listen"},
 		"a simulator address with no scheme": {file: "simulator_url: sim.wattplane:8020\n", env: account, want: "simulator_url"},

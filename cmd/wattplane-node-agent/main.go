@@ -11,7 +11,10 @@
 // value or is worked out from the power the server's BMC reports over
 // Redfish.
 //
-// Everything the agent is told comes from the YAML file named by -config. A
+// Every call to the inventory manager carries the site's token, from
+// $WATTPLANE_SITE_TOKEN.
+//
+// Everything else the agent is told comes from the YAML file named by -config. A
 // flag given on the command line wins over the file. The limit mode and the
 // intervals are what the agent starts with: a value stored in the inventory
 // manager's settings takes its place, with no restart.
@@ -38,6 +41,7 @@ import (
 	"github.com/baazhq/wattplane/internal/gpu/nvml"
 	"github.com/baazhq/wattplane/internal/kube"
 	"github.com/baazhq/wattplane/internal/nodeagent"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 // _version is reported to the inventory manager as the agent version.
@@ -108,8 +112,11 @@ func run() error {
 		return err
 	}
 
-	// Unencrypted for now; mutual TLS comes before any real site.
-	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// Unencrypted for now, the site's token too; TLS comes before any
+	// real site.
+	conn, err := grpc.NewClient(cfg.Inventory,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(sitetoken.Credentials(cfg.siteToken)))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
 	}

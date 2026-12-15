@@ -10,9 +10,16 @@ import (
 	"github.com/baazhq/wattplane/internal/bmc/redfish"
 )
 
+// _token is the site token every test's environment has, unless it sets
+// one of its own.
+const _token = "wp_test-token"
+
 func env(vars map[string]string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		v, ok := vars[name]
+		if !ok && name == _siteTokenEnv {
+			return _token, true
+		}
 		return v, ok
 	}
 }
@@ -81,6 +88,7 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 			StaticWatts: 180.5,
 			Redfish:     redfishConfig{Address: "gpu-07-bmc.mgmt.example", Username: "monitor", Password: "s3cret"},
 		},
+		siteToken: _token,
 	}
 	if cfg != want {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
@@ -93,7 +101,7 @@ func TestDefaultsWithNoFile(t *testing.T) {
 		t.Fatalf("load: %v", err)
 	}
 	want := defaults()
-	want.Cluster, want.NodeName = "c1", "n1"
+	want.Cluster, want.NodeName, want.siteToken = "c1", "n1", _token
 	if cfg != want {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
 	}
@@ -133,6 +141,7 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		{"not YAML", "cluster: [\n", "config file", base},
 		{"no cluster", "node_name: n1\n", "no cluster name", map[string]string{}},
 		{"no node name", "cluster: c1\n", "no node name", map[string]string{}},
+		{"no site token", "", "no site token", map[string]string{"NODE_NAME": "n1", "WATTPLANE_CLUSTER": "c1", _siteTokenEnv: " "}},
 		{"bad duration", "rediscover_interval: soon\n", "into time.Duration", base},
 		{"zero interval", "rediscover_interval: 0s\n", "must be positive", base},
 		{"zero retry", "register_retry: 0s\n", "must be positive", base},

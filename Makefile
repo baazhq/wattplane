@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager kind-up kind-down console demo demo-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -38,6 +38,13 @@ controller: build
 inventory-manager: build
 	bin/wattplane-inventory-manager
 
+# Needs helm. Checks the node agent's Helm chart and packages it as
+# out/chart/node-agent-<version>.tgz. Nothing is published: see
+# docs/node-agent-chart.md for what publishing takes.
+chart:
+	helm lint deploy/charts/node-agent --set inventory.address=inventory.example:9090 --set site.token=wp_lint
+	helm package deploy/charts/node-agent --destination out/chart
+
 # Needs docker, kind, kubectl and helm. Runs wattplane on a local cluster
 # with fake GPUs and a mock inverter, and checks one use case end to end.
 # See docs/demo.md.
@@ -52,6 +59,27 @@ kind-down:
 # docs/console.md.
 console:
 	hack/console.sh
+
+# Runs replays from the web console's Replay page on the kind cluster and
+# checks each: stopped ones, the recorded day at the three speeds, and the
+# three-day run. A little over an hour. Brings the cluster up if it is
+# not. See docs/console.md.
+console-replay:
+	hack/demo/check-console-replay.sh
+
+# Brings a file of solar readings made from the recorded day to the
+# console's "Bring your own data" page, saves it and replays it, and
+# checks that a file breaking each rule is refused. About 15 minutes.
+# Brings the cluster up if it is not. See docs/console.md.
+console-upload:
+	hack/demo/check-console-upload.sh
+
+# Checks the regions of the console's Replay page on the kind cluster:
+# their order, the warning of a day with too little sun, and every
+# calculated day replayed to its end on its own clock. About 45 minutes.
+# Brings the cluster up if it is not. See docs/console.md.
+console-regions:
+	hack/demo/check-console-regions.sh
 
 # The demo: one recorded day of sun, replayed three times on the kind
 # cluster, and a report that compares the runs in out/demo/report.html. A

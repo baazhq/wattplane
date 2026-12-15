@@ -1,6 +1,7 @@
 // Package inventorymanager implements the inventory manager's gRPC API: the
-// AgentService, ControlService, QueryService, RecommendationService and
-// SettingsService of wattplane.inventory.v1.
+// AgentService, ControlService, QueryService, RecommendationService,
+// RunService, SettingsService and SiteService of wattplane.inventory.v1.
+// Every AgentService call must carry the site's token: see Interceptor.
 //
 // The server checks each request, applies the settings that depend on time
 // (node staleness, how long limits stay valid) and leaves the SQL to the
@@ -20,6 +21,7 @@ import (
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/inventorymanager/postgres"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 // Defaults of the settings, as the design document lists them.
@@ -55,23 +57,31 @@ type Config struct {
 	// from the recommended one and still count as the same limit. Zero
 	// means the default; negative means they must be equal.
 	RecommendationToleranceMw int64
+	// AgentToken is a token AgentService takes besides the site's own,
+	// for a cluster whose agents start before a site exists, such as the
+	// kind cluster. Empty: only the site's token.
+	AgentToken string
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 }
 
-// Server implements the five inventory services on one database.
+// Server implements the seven inventory services on one database.
 type Server struct {
 	inventoryv1.UnimplementedAgentServiceServer
 	inventoryv1.UnimplementedControlServiceServer
 	inventoryv1.UnimplementedQueryServiceServer
 	inventoryv1.UnimplementedRecommendationServiceServer
+	inventoryv1.UnimplementedRunServiceServer
 	inventoryv1.UnimplementedSettingsServiceServer
+	inventoryv1.UnimplementedSiteServiceServer
 
 	store *postgres.Store
 	cfg   Config
 	// defs describes every setting; cache holds the ones in force.
 	defs  []settingDef
 	cache settingsCache
+	// agentTokenHash is the SHA-256 of Config.AgentToken; nil without one.
+	agentTokenHash []byte
 }
 
 var (
@@ -80,7 +90,9 @@ var (
 	_ inventoryv1.QueryServiceServer   = (*Server)(nil)
 
 	_ inventoryv1.RecommendationServiceServer = (*Server)(nil)
+	_ inventoryv1.RunServiceServer            = (*Server)(nil)
 	_ inventoryv1.SettingsServiceServer       = (*Server)(nil)
+	_ inventoryv1.SiteServiceServer           = (*Server)(nil)
 )
 
 func (c Config) withDefaults() Config {
@@ -108,16 +120,23 @@ func (c Config) withDefaults() Config {
 // New returns a server that reads and writes store.
 func New(store *postgres.Store, cfg Config) *Server {
 	cfg = cfg.withDefaults()
-	return &Server{store: store, cfg: cfg, defs: settingDefs(cfg)}
+	srv := &Server{store: store, cfg: cfg, defs: settingDefs(cfg)}
+	if cfg.AgentToken != "" {
+		srv.agentTokenHash = sitetoken.Hash(cfg.AgentToken)
+	}
+	return srv
 }
 
-// Register adds the five services to a gRPC server.
+// Register adds the seven services to a gRPC server. The server must be
+// made with Interceptor, or AgentService takes calls without a token.
 func (s *Server) Register(r grpc.ServiceRegistrar) {
 	inventoryv1.RegisterAgentServiceServer(r, s)
 	inventoryv1.RegisterControlServiceServer(r, s)
 	inventoryv1.RegisterQueryServiceServer(r, s)
 	inventoryv1.RegisterRecommendationServiceServer(r, s)
+	inventoryv1.RegisterRunServiceServer(r, s)
 	inventoryv1.RegisterSettingsServiceServer(r, s)
+	inventoryv1.RegisterSiteServiceServer(r, s)
 }
 
 // RegisterNode implements AgentService.
@@ -394,6 +413,13 @@ func toStatus(ctx context.Context, err error) error {
 	var resolved *postgres.ResolvedError
 	if errors.As(err, &resolved) {
 		return status.Error(codes.FailedPrecondition, resolved.Error())
+	}
+	var ended *postgres.RunEndedError
+	if errors.As(err, &ended) {
+		return status.Error(codes.FailedPrecondition, ended.Error())
+	}
+	if errors.Is(err, postgres.ErrRunGoing) {
+		return status.Error(codes.FailedPrecondition, err.Error())
 	}
 	// A call the client gave up on fails in the store with a context
 	// error; report it as that, not as a fault of the inventory manager.

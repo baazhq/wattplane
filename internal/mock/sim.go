@@ -426,6 +426,8 @@ type playRequest struct {
 	// TraceContent the content of a trace file. One of the two is given.
 	Trace        string `json:"trace"`
 	TraceContent string `json:"trace_content"`
+	// TraceName is the name GET /state gives a trace sent as content.
+	TraceName string `json:"trace_name"`
 	// Speed is how many seconds of site time pass in one second. Left
 	// out: the configured speed.
 	Speed *float64 `json:"speed"`
@@ -452,6 +454,9 @@ func (s *Sim) config(p playRequest) (ReplayConfig, error) {
 		cfg.Trace, err = s.traceByName(p.Trace)
 	case p.TraceContent != "":
 		cfg.Trace, err = ParseTrace(strings.NewReader(p.TraceContent), "trace_content")
+		if err == nil {
+			cfg.Trace.Name = p.TraceName
+		}
 	default:
 		return ReplayConfig{}, errors.New("trace: the file name of a trace is required, or its content in trace_content")
 	}

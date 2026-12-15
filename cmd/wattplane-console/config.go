@@ -11,6 +11,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/baazhq/wattplane/internal/configfile"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 const (
@@ -20,6 +21,10 @@ const (
 	_emailEnv        = "WATTPLANE_CONSOLE_EMAIL"
 	_passwordHashEnv = "WATTPLANE_CONSOLE_PASSWORD_HASH" //nolint:gosec // the name of a variable, not a password
 	_sessionKeyEnv   = "WATTPLANE_CONSOLE_SESSION_KEY"
+	// The key the site's token is made with. Agents that run with the
+	// token need the console to keep it: a new key makes a token the
+	// inventory manager does not know.
+	_tokenKeyEnv = "WATTPLANE_CONSOLE_TOKEN_KEY"
 
 	// The shortest session key taken.
 	_minSessionKey = 32
@@ -39,12 +44,24 @@ type config struct {
 	ControllerURL string `yaml:"controller_url"`
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string `yaml:"docs_url"`
+	// SimulatedGPUs says that the site's GPUs are simulated ones. The
+	// result of a replay then says so.
+	SimulatedGPUs bool `yaml:"simulated_gpus"`
+	// AgentChart is the address of the node agent's Helm chart in the
+	// install command the pages show for adding GPU servers, such as
+	// oci://registry.example/wattplane/node-agent.
+	AgentChart string `yaml:"agent_chart"`
+	// AgentInventory is the inventory manager's host:port as the agents
+	// reach it, in the install command. Empty: Inventory.
+	AgentInventory string `yaml:"agent_inventory"`
 	// Timeout bounds one call to another program.
 	Timeout time.Duration `yaml:"timeout"`
 	SignIn  signInConfig  `yaml:"sign_in"`
 
 	// sessionKey signs the cookies. Empty means a key made at start-up.
 	sessionKey []byte
+	// tokenKey makes the site's token: $WATTPLANE_CONSOLE_TOKEN_KEY.
+	tokenKey []byte
 }
 
 type signInConfig struct {
@@ -82,6 +99,9 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.StringVar(&f.SimulatorURL, "simulator-url", def.SimulatorURL, "HTTP address of the simulator")
 	fs.StringVar(&f.ControllerURL, "controller-url", def.ControllerURL, "HTTP address of the site controller")
 	fs.StringVar(&f.DocsURL, "docs-url", def.DocsURL, "where the Docs links lead")
+	fs.BoolVar(&f.SimulatedGPUs, "simulated-gpus", def.SimulatedGPUs, "the site's GPUs are simulated ones: a replay's result says so")
+	fs.StringVar(&f.AgentChart, "agent-chart", def.AgentChart, "address of the node agent's Helm chart in the install command the pages show")
+	fs.StringVar(&f.AgentInventory, "agent-inventory", def.AgentInventory, "the inventory manager's host:port as the agents reach it, in the install command (default: -inventory)")
 	fs.DurationVar(&f.Timeout, "timeout", def.Timeout, "longest wait for an answer from another program")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -104,6 +124,12 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.ControllerURL = f.ControllerURL
 		case "docs-url":
 			cfg.DocsURL = f.DocsURL
+		case "simulated-gpus":
+			cfg.SimulatedGPUs = f.SimulatedGPUs
+		case "agent-chart":
+			cfg.AgentChart = f.AgentChart
+		case "agent-inventory":
+			cfg.AgentInventory = f.AgentInventory
 		case "timeout":
 			cfg.Timeout = f.Timeout
 		}
@@ -115,10 +141,18 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	if cfg.SignIn.PasswordHash == "" {
 		cfg.SignIn.PasswordHash, _ = getenv(_passwordHashEnv)
 	}
+	cfg.AgentChart = strings.TrimSpace(cfg.AgentChart)
+	cfg.AgentInventory = strings.TrimSpace(cfg.AgentInventory)
+	if cfg.AgentInventory == "" {
+		cfg.AgentInventory = cfg.Inventory
+	}
 	cfg.SignIn.Email = strings.TrimSpace(cfg.SignIn.Email)
 	cfg.SignIn.PasswordHash = strings.TrimSpace(cfg.SignIn.PasswordHash)
 	if key, ok := getenv(_sessionKeyEnv); ok && key != "" {
 		cfg.sessionKey = []byte(key)
+	}
+	if key, ok := getenv(_tokenKeyEnv); ok {
+		cfg.tokenKey = []byte(strings.TrimSpace(key))
 	}
 
 	switch {
@@ -136,6 +170,10 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 		return config{}, fmt.Errorf("sign_in.password_hash: a bcrypt hash is required, here or in $%s", _passwordHashEnv)
 	case cfg.sessionKey != nil && len(cfg.sessionKey) < _minSessionKey:
 		return config{}, fmt.Errorf("$%s: must be at least %d characters", _sessionKeyEnv, _minSessionKey)
+	case len(cfg.tokenKey) < sitetoken.MinKeyLen:
+		return config{}, fmt.Errorf("$%s: a key of at least %d characters is required, and must stay the same: the site's token is made with it", _tokenKeyEnv, sitetoken.MinKeyLen)
+	case strings.ContainsAny(cfg.AgentChart+cfg.AgentInventory, " \t\n'\"\\$`;&|"):
+		return config{}, errors.New("agent_chart and agent_inventory: an address without spaces or shell characters")
 	}
 	if _, err := bcrypt.Cost([]byte(cfg.SignIn.PasswordHash)); err != nil {
 		return config{}, errors.New("sign_in.password_hash: not a bcrypt hash; wattplane-console -hash-password makes one")

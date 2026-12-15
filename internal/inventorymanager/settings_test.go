@@ -66,6 +66,11 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"gpu.safe_limit":                 "0",
 		"inventory.limits_valid_for":     "15s",
 		"inventory.node_stale_after":     "5s",
+		"site.battery_capacity":          "",
+		"site.battery_reserve":           "",
+		"site.name":                      "",
+		"site.pv_peak":                   "",
+		"site.rated_ac":                  "",
 	}
 	if len(resp.GetSettings()) != len(want) {
 		t.Fatalf("got %d settings, want %d", len(resp.GetSettings()), len(want))
@@ -86,9 +91,9 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 			t.Errorf("%s: no description or kind", s.GetKey())
 		}
 		// The inventory manager applies its own three and the safe limit,
-		// and battery_until, ready_by and hold_limit have no flag; agents and the controller keep
+		// and battery_until, ready_by, hold_limit and the site's have no flag; agents and the controller keep
 		// their flags for the rest.
-		own := strings.HasPrefix(s.GetKey(), "inventory.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit" ||
+		own := strings.HasPrefix(s.GetKey(), "inventory.") || strings.HasPrefix(s.GetKey(), "site.") || s.GetKey() == "agent.report_interval" || s.GetKey() == "gpu.safe_limit" ||
 			s.GetKey() == "controller.battery_until" || s.GetKey() == "controller.hold_limit" || s.GetKey() == "controller.ready_by"
 		if s.GetDefaultFromFlag() == own {
 			t.Errorf("%s: default_from_flag = %v", s.GetKey(), s.GetDefaultFromFlag())
@@ -483,5 +488,55 @@ func TestNightAllowanceIsAPercentageTheControllerIsSent(t *testing.T) {
 	h.update(t, "controller.night_allowance", "")
 	if got := h.snapshot(t).GetSettings().NightAllowancePct; got != nil {
 		t.Errorf("night_allowance_pct after it was removed: %v", *got)
+	}
+}
+
+func TestSiteNameAndSizesAreStoredAsGiven(t *testing.T) {
+	h := newHarness(t)
+	after := byKey(h.update(t,
+		"site.name", "North yard, rack 2", "site.pv_peak", "10000", "site.rated_ac", "5000",
+		"site.battery_capacity", "32000.5", "site.battery_reserve", "0"))
+	want := map[string]struct {
+		value string
+		kind  inventoryv1.SettingKind
+	}{
+		"site.name":             {"North yard, rack 2", inventoryv1.SettingKind_SETTING_KIND_TEXT},
+		"site.pv_peak":          {"10000", inventoryv1.SettingKind_SETTING_KIND_WATTS},
+		"site.rated_ac":         {"5000", inventoryv1.SettingKind_SETTING_KIND_WATTS},
+		"site.battery_capacity": {"32000.5", inventoryv1.SettingKind_SETTING_KIND_WATT_HOURS},
+		"site.battery_reserve":  {"0", inventoryv1.SettingKind_SETTING_KIND_PERCENT},
+	}
+	for key, w := range want {
+		if s := after[key]; s.GetValue() != w.value || s.GetKind() != w.kind || s.GetDefaultFromFlag() {
+			t.Errorf("%s: stored %v, want %q of kind %s", key, s, w.value, w.kind)
+		}
+	}
+	if s := after["site.pv_peak"]; s.GetMinValue() != "0" || !s.GetMinExclusive() {
+		t.Errorf("site.pv_peak: range %q exclusive %v, want above 0", s.GetMinValue(), s.GetMinExclusive())
+	}
+	if s := after["site.battery_reserve"]; s.GetMaxValue() != "50" || s.GetMinExclusive() {
+		t.Errorf("site.battery_reserve: range %q to %q exclusive %v, want 0 to 50", s.GetMinValue(), s.GetMaxValue(), s.GetMinExclusive())
+	}
+
+	for name, tc := range map[string]struct{ key, value, want string }{
+		"no sun":            {"site.pv_peak", "0", "not above 0 W"},
+		"no inverter":       {"site.rated_ac", "-1", "not above 0 W"},
+		"no battery":        {"site.battery_capacity", "0", "not above 0 Wh"},
+		"battery in words":  {"site.battery_capacity", "big", "not an amount of energy"},
+		"reserve too high":  {"site.battery_reserve", "50.5", "above the highest"},
+		"reserve negative":  {"site.battery_reserve", "-1", "below the lowest"},
+		"name with a space": {"site.name", " North", "starts or ends with a space"},
+		"name on two lines": {"site.name", "North\nSouth", "control character"},
+		"name too long":     {"site.name", strings.Repeat("é", 61), "longer than 60 characters"},
+	} {
+		_, err := h.sets.UpdateSettings(context.Background(), changes(tc.key, tc.value))
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), tc.want) {
+			t.Errorf("%s: got %v, want InvalidArgument with %q", name, err, tc.want)
+		}
+	}
+	// Sixty characters is the most, counted as characters, not bytes.
+	h.update(t, "site.name", strings.Repeat("é", 60))
+	if got := byKey(h.update(t, "site.name", ""))["site.name"].GetValue(); got != "" {
+		t.Errorf("site.name after it was removed: %q", got)
 	}
 }

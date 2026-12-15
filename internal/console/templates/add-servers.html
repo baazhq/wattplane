@@ -1,0 +1,88 @@
+{{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Add your GPU servers</h1>
+        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Run one command on your Kubernetes cluster. It puts a small agent on every GPU server, and the servers show up here within a minute.</p>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+          <div style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+              <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Install command</h2>
+              {{template "copy" .}}
+            </div>
+            {{template "install" .}}
+          </div>
+          <div id="live" data-src="/gpus/add/live" style="display: contents">
+{{template "live" .}}
+          </div>
+        </div>
+        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What the agent does</h2>
+          <div style="display: flex; gap: 12px; align-items: flex-start">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
+            <div style="display: flex; flex-direction: column; gap: 3px">
+              <div style="font-weight: 600">Finds the GPUs</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">It reports each GPU's model and the lowest and highest power it can run at.</div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 12px; align-items: flex-start">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><path d="M4 19V10M10 19V5M16 19v-7M21 19H3"></path></svg>
+            <div style="display: flex; flex-direction: column; gap: 3px">
+              <div style="font-weight: 600">Reports what each GPU is doing</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Power drawn, and whether the work on it is firm or flexible.</div>
+            </div>
+          </div>
+          <div style="display: flex; gap: 12px; align-items: flex-start">
+            <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"></path><circle cx="16" cy="7" r="2.5"></circle><circle cx="10" cy="17" r="2.5"></circle></svg>
+            <div style="display: flex; flex-direction: column; gap: 3px">
+              <div style="font-weight: 600">Sets the power limit</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">When WattPlane sends a new limit, the agent applies it to the GPU.</div>
+            </div>
+          </div>
+          <div style="padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 13.5px; line-height: 1.5; color: #A3ACB9"><span style="color: #E9EDF3; font-weight: 600">It never stops or moves your work.</span> It only changes how much power a GPU may draw.</div>
+          <div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9"><span style="color: #E9EDF3; font-weight: 600">Firm or flexible?</span> Label a pod <span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; color: #D6DCE6">wattplane.baaz.dev/class: firm</span> to keep its power first. Anything without the label counts as flexible.</div>
+        </div>
+      </div>
+{{end}}
+
+{{define "scripts"}}<script src="/static/live.js"></script><script src="/static/copy.js"></script>{{end}}
+
+{{define "live"}}          <div style="box-sizing: border-box; padding: 20px 22px 8px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+              <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Servers found</h2>
+              {{if .Servers.Error}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A3ACB9"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #FF8F8F"></span>{{.Servers.Error}}</div>
+              {{else}}<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A3ACB9"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #5B8CFF"></span>Listening for more servers</div>
+              {{end}}
+            </div>
+            <div style="overflow-x: auto">
+              <table class="ends-card" style="width: 100%; min-width: 480px; border-collapse: collapse; font-size: 14px">
+                <thead>
+                  <tr>
+                    <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Server</th>
+                    <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">GPUs</th>
+                    <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Power per GPU</th>
+                    <th scope="col" style="text-align: right; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {{range .Servers.Rows}}<tr>
+                    <th scope="row" style="text-align: left; padding: 14px 12px 14px 0; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Name}}</th>
+                    <td style="padding: 14px 12px 14px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.GPUs}}</td>
+                    <td style="padding: 14px 12px 14px 0; color: #A3ACB9; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Range}}</td>
+                    <td style="text-align: right; padding: 14px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Reporting}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(61,214,140,0.13); color: #3DD68C; white-space: nowrap">Reporting</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(255,185,56,0.13); color: #FFB938; white-space: nowrap">Not reporting</span>{{end}}</td>
+                  </tr>
+                  {{else}}<tr>
+                    <td colspan="4" style="padding: 14px 0; color: #A3ACB9; border-bottom: 1px solid rgba(255,255,255,0.06)"><span style="display: inline-flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #5B8CFF"></span>Waiting for the first server</span></td>
+                  </tr>
+                  {{end}}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+            {{if .Servers.Ready}}<div style="font-size: 14px; color: #A3ACB9"><span style="color: #E9EDF3; font-weight: 600">{{.Servers.Ready}}</span> {{.Servers.ReadyVerb}} ready.</div>
+            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600">Continue to data</a>
+            {{else}}<div style="font-size: 14px; color: #A3ACB9">Continue once the first server reports.</div>
+            <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue to data</span>
+            {{end}}
+          </div>
+{{end}}

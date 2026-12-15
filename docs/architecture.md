@@ -40,7 +40,7 @@ flowchart TB
 |---|---|---|---|
 | `wattplane-sim` | Deployment (development only) | Mock inverter. Serves SunSpec registers for one of 8 scenarios over Modbus TCP | Built |
 | `wattplane-controller` (site controller) | Deployment, one per site | Reads 1..n inverters and aggregates the supply. Every tick it stores the reading in the inventory manager, reads every node and GPU from it, and stores a limit decision per GPU | Built |
-| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; sets limits through NVML, or only recommends them. See [Node agent](node-agent.md) |
+| `wattplane-node-agent` | DaemonSet, one per GPU node | Discovers the node's GPUs, reports inventory and live readings, applies limits | Built; reads the DCGM exporter; sets limits through NVML, or only recommends them. Every call carries the site's token. Installed by a Helm chart, [Node agent Helm chart](node-agent-chart.md). See [Node agent](node-agent.md) |
 | `wattplane-inventory-manager` | Deployment | Owns the Postgres schema and migrations. Every other service reads and writes inventory through its gRPC API | Built; the node agent and the controller call it. It also stores the [settings](settings.md) |
 | `wattplane-console` | Deployment | The web console: sign-in, the overview and the GPUs page. Reads the fleet from the inventory manager, and asks the controller and the simulator how they are | First pages built. See [Web console](console.md) |
 | Postgres | StatefulSet | Stores nodes, GPUs, supply readings and decisions | Planned |
@@ -123,8 +123,10 @@ internal/kube/                the small Kubernetes API client the agent uses
 internal/nodeagent/           the node agent's loop: discover, register, report, limit
 internal/mock/                mock inverter data loader and Modbus server
 internal/console/             the console's pages, sign-in, templates and static files
+internal/sitetoken/           the site's token: made by the console, sent by the agent, checked by the inventory manager
 testdata/                     mock inverter scenarios, DCGM exporter pages
 deploy/kind/, hack/           the local kind cluster and its setup script
+deploy/charts/node-agent/     the node agent's Helm chart, for a real cluster
 ```
 
 The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. The store is `inventory.Client`, a gRPC client of the inventory manager. There is no other implementation: tests run the loop on a real inventory manager and Postgres.

@@ -1,0 +1,11 @@
+apiVersion: v2
+name: node-agent
+description: >-
+  The WattPlane node agent on every GPU server of a Kubernetes cluster: it
+  reports each GPU to the site's inventory manager and sets the power
+  limit WattPlane wants for it.
+type: application
+# make chart packages this version. See docs/node-agent-chart.md.
+version: 0.1.0
+# The image tag the agents run unless image.tag says otherwise.
+appVersion: "dev"

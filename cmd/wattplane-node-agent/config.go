@@ -22,6 +22,9 @@ const (
 	// variables. The config file's username and password win over them.
 	_redfishUserEnv     = "WATTPLANE_REDFISH_USERNAME"
 	_redfishPasswordEnv = "WATTPLANE_REDFISH_PASSWORD" //nolint:gosec // the name of a variable, not a password
+	// The site's token, which the inventory manager asks of every call.
+	// It comes from a Secret, so the config file has no key for it.
+	_siteTokenEnv = "WATTPLANE_SITE_TOKEN" //nolint:gosec // the name of a variable, not a token
 )
 
 // The words of base_power.source.
@@ -47,6 +50,9 @@ type config struct {
 	DCGM               dcgmConfig    `yaml:"dcgm"`
 	NVML               nvmlConfig    `yaml:"nvml"`
 	BasePower          basePower     `yaml:"base_power"`
+
+	// siteToken is $WATTPLANE_SITE_TOKEN.
+	siteToken string
 }
 
 type dcgmConfig struct {
@@ -195,6 +201,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	if cfg.NodeName == "" {
 		cfg.NodeName, _ = getenv(_nodeNameEnv)
 	}
+	token, _ := getenv(_siteTokenEnv)
+	cfg.siteToken = strings.TrimSpace(token)
 	if err := cfg.check(); err != nil {
 		return config{}, err
 	}
@@ -222,6 +230,8 @@ func (c *config) check() error {
 		return errors.New("no cluster name: set cluster in the config file, -cluster or $" + _clusterEnv)
 	case c.NodeName == "":
 		return errors.New("no node name: set node_name in the config file, -node-name or $" + _nodeNameEnv)
+	case c.siteToken == "":
+		return errors.New("no site token: set $" + _siteTokenEnv + " to the token of the console's install command")
 	case c.RediscoverInterval <= 0:
 		return fmt.Errorf("rediscover_interval %s: must be positive", c.RediscoverInterval)
 	case c.RegisterRetry <= 0:

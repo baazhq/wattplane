@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -83,13 +84,31 @@ type testConsole struct {
 	t     *testing.T
 	url   string
 	nodes *fakeNodes
+	inv   *fakeInventory
+	sim   *fakeSim
+	srv   *Server
 	clock *testClock
-	// controllerUp and replaying are what the fake controller and the
-	// fake simulator answer.
+	// others is the address of the fake simulator and the fake
+	// controller.
+	others string
+	// controllerUp is what the fake controller answers, and marginPct
+	// the reserve margin its /status gives: nil for a controller that
+	// gives none.
 	mu           sync.Mutex
 	controllerUp bool
-	replaying    bool
+	marginPct    *float64
+	// zone is the site_time_zone the controller's /status gives.
+	zone string
+	// tokenKey is the key the next console started makes the site's
+	// token with.
+	tokenKey string
 }
+
+// _testTokenKey is the token key of the test consoles.
+const _testTokenKey = "the test consoles' token key, of 32 bytes or more"
+
+// _testChart is the chart address of the test consoles' install command.
+const _testChart = "oci://registry.example/wattplane/node-agent"
 
 type testClock struct {
 	mu  sync.Mutex
@@ -112,9 +131,12 @@ func newTestConsole(t *testing.T) *testConsole {
 	t.Helper()
 	tc := &testConsole{
 		t: t, nodes: &fakeNodes{nodes: testNodes()}, controllerUp: true,
+		// The zone of the test day's clock, +03:00 all year.
+		zone: "Etc/GMT-3",
 		// The real time at the start: the test browsers' cookie jars
 		// drop a cookie that has expired by the real clock.
-		clock: &testClock{now: time.Now().Truncate(time.Second)},
+		clock:    &testClock{now: time.Now().Truncate(time.Second)},
+		tokenKey: _testTokenKey,
 	}
 	others := http.NewServeMux()
 	others.HandleFunc("GET /controller/healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -124,37 +146,63 @@ func newTestConsole(t *testing.T) *testConsole {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 	})
-	others.HandleFunc("GET /sim/state", func(w http.ResponseWriter, _ *http.Request) {
+	others.HandleFunc("GET /controller/status", func(w http.ResponseWriter, _ *http.Request) {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
-		// What the simulator's GET /state says, with a replay or not.
-		_, _ = fmt.Fprintf(w, `{"running": %v}`, tc.replaying)
+		if !tc.controllerUp {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		settings := map[string]any{"poll_interval": "2s", "site_time_zone": tc.zone}
+		if tc.marginPct != nil {
+			settings["reserve_margin_pct"] = *tc.marginPct
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings})
 	})
+	tc.sim = &fakeSim{pvPeakW: 8000}
+	others.Handle("/sim/", http.StripPrefix("/sim", tc.sim.handler()))
 	otherSrv := httptest.NewServer(others)
 	t.Cleanup(otherSrv.Close)
 
+	tc.others = otherSrv.URL
+	tc.inv = newFakeInventory(tc.nodes, tc.clock.Now)
+	tc.start()
+	return tc
+}
+
+// start starts a console on the test's inventory, simulator and
+// controller: the first one, or one more after a restart.
+func (tc *testConsole) start() {
+	tc.t.Helper()
 	hash, err := bcrypt.GenerateFromPassword([]byte(_testPassword), bcrypt.MinCost)
 	if err != nil {
-		t.Fatal(err)
+		tc.t.Fatal(err)
 	}
-	srv, err := New(tc.nodes, Config{
+	srv, err := New(tc.inv, Config{
 		Email: _testEmail, PasswordHash: hash, SessionKey: []byte(strings.Repeat("k", 32)),
-		SimulatorURL: otherSrv.URL + "/sim", ControllerURL: otherSrv.URL + "/controller/",
-		DocsURL: "https://docs.example/", Now: tc.clock.Now, Logger: log.New(io.Discard, "", 0),
+		SimulatorURL: tc.others + "/sim", ControllerURL: tc.others + "/controller/",
+		DocsURL: "https://docs.example/", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
+		TokenKey: []byte(tc.tokenKey),
+		Now:      tc.clock.Now, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
-		t.Fatal(err)
+		tc.t.Fatal(err)
 	}
 	httpSrv := httptest.NewServer(srv.Handler())
-	t.Cleanup(httpSrv.Close)
-	tc.url = httpSrv.URL
-	return tc
+	tc.t.Cleanup(httpSrv.Close)
+	tc.srv, tc.url = srv, httpSrv.URL
 }
 
 func (tc *testConsole) set(controllerUp, replaying bool) {
 	tc.mu.Lock()
-	defer tc.mu.Unlock()
-	tc.controllerUp, tc.replaying = controllerUp, replaying
+	tc.controllerUp = controllerUp
+	tc.mu.Unlock()
+	tc.sim.set(func(f *fakeSim) {
+		f.replay = nil
+		if replaying {
+			f.replay = &simReplay{simPlay: simPlay{Trace: "started-by-hand.csv"}}
+		}
+	})
 }
 
 // browser is one browser: it keeps cookies and does not follow redirects,
@@ -241,7 +289,8 @@ func (b *browser) signIn(email, password string) answer {
 func (tc *testConsole) signedIn() *browser {
 	tc.t.Helper()
 	b := tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther || a.location != "/" {
+	// Sign-in leads to the first step not done yet, or to Overview.
+	if a := b.signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther || a.location == "" || a.location == "/sign-in" {
 		tc.t.Fatalf("sign-in: status %d to %q", a.status, a.location)
 	}
 	return b
@@ -276,7 +325,7 @@ func TestNewRefusesABadAccount(t *testing.T) {
 		"a password, no hash": {Email: _testEmail, PasswordHash: []byte(_testPassword), SessionKey: key},
 		"a short key":         {Email: _testEmail, PasswordHash: hash, SessionKey: key[:31]},
 	} {
-		if _, err := New(&fakeNodes{}, cfg); err == nil {
+		if _, err := New(newFakeInventory(&fakeNodes{}, time.Now), cfg); err == nil {
 			t.Errorf("%s: New took it", name)
 		}
 	}
@@ -288,7 +337,7 @@ func TestNewRefusesABadAccount(t *testing.T) {
 func TestPagesNeedASession(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.browser()
-	for _, path := range []string{"/", "/gpus", "/gpus/live", "/replay", "/settings", "/no-such-page"} {
+	for _, path := range []string{"/", "/gpus", "/gpus/live", "/replay", "/settings", "/create-site", "/gpus/add", "/gpus/add/live", "/no-such-page"} {
 		if a := b.get(path); a.status != http.StatusSeeOther || a.location != "/sign-in" {
 			t.Errorf("GET %s without a session: status %d to %q, want 303 to /sign-in", path, a.status, a.location)
 		}
@@ -303,7 +352,8 @@ func TestPagesNeedASession(t *testing.T) {
 	}
 	for path, contentType := range map[string]string{
 		"/static/console.css":                    "text/css",
-		"/static/gpus.js":                        "text/javascript",
+		"/static/live.js":                        "text/javascript",
+		"/static/copy.js":                        "text/javascript",
 		"/static/fonts/Geist-Variable.woff2":     "font/woff2",
 		"/static/fonts/GeistMono-Variable.woff2": "font/woff2",
 		"/static/fonts/OFL.txt":                  "text/plain",
@@ -346,9 +396,10 @@ func TestSignIn(t *testing.T) {
 		}
 	}
 
-	// The right one, with the email in other letters and spaces.
+	// The right one, with the email in other letters and spaces. The
+	// site has no name yet: sign-in leads to "Create your site".
 	a := b.signIn("  Operator@Example.com ", _testPassword)
-	if a.status != http.StatusSeeOther || a.location != "/" {
+	if a.status != http.StatusSeeOther || a.location != "/create-site" {
 		t.Fatalf("the right password: status %d to %q", a.status, a.location)
 	}
 	var cookie *http.Cookie
@@ -615,10 +666,10 @@ func TestGPUsPage(t *testing.T) {
 		"Both reporting", "Test GPU, 120 to 400 W", "Keep their power first", "Slow down first",
 		"No replay running. Every GPU is at full power.",
 		"wattplane.baaz.dev/class: firm", "Read more in the docs",
-		`<script src="/static/gpus.js"></script>`, `data-src="/gpus/live"`,
+		`<script src="/static/live.js"></script>`, `data-src="/gpus/live"`,
 		`scope="col"`, `scope="row"`, `scope="rowgroup"`)
-	// Step 5 builds the page the frame's "Add servers" leads to.
-	wantWithout(t, "gpus", a.body, "Add servers")
+	// "Add servers" leads to the install command.
+	wantContains(t, "gpus", a.body, `<a href="/gpus/add" style=`, "Add servers")
 
 	// The part that reloads holds the same numbers and no shell.
 	live := b.get("/gpus/live")

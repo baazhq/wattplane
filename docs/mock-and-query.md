@@ -35,7 +35,7 @@ The simulator has more routes, for [replaying a day](#the-replay-over-http). All
 
 `wattplane-sim` can play one day of a solar trace forward in place of the scenarios. It starts on a replay when the `replay:` block of its [config file](configuration.md#replaying-a-day) names a trace, and it starts or stops one while it runs when it is told to [over HTTP](#the-replay-over-http). The scenarios are frozen moments with registers worked out ahead of time; a replay has a battery that fills and drains and a load that is what the fleet really draws, and builds its registers from the state of the moment on every read.
 
-**The trace file.** Lines starting with `#` come first and carry `source`, `date`, `clock` (the offset from UTC, such as `+10:00`), `step_seconds` and `peak_mw`. Other `#` lines are kept and given out by `GET /traces`. Then a header line `t_seconds,pv_fraction` and one row per step, from midnight to the end of the day. `t_seconds` counts from midnight of `date` on the trace's clock. `pv_fraction` is the array's output as a fraction of its rating, from 0 to 1. `testdata/traces/sample-day.csv` is a made-up day at a 4-second step: a half sine wave from 06:10 to 18:20 that peaks at 0.95, with two dips to half the curve, from 13:10 to 13:25 and from 14:40 to 14:50.
+**The trace file.** Lines starting with `#` come first and carry `source`, `date`, `clock` (the offset from UTC, such as `+10:00`), `step_seconds` and `peak_mw`. Other `#` lines are kept and given out by `GET /traces`. The console reads eight of them: `name` and `place` (what the page calls the day and where it was recorded or calculated for), `region` (a trace without it is not listed), `kind` (`recorded`, `scaled` or `calculated`), for a calculated day `latitude` (degrees, north above zero) and `panel_tilt_degrees`, and for a run of several days `days` and `day_scale_pct` (each day's share of the sun in percent, separated by commas, with one more for the morning after the last day). Then a header line `t_seconds,pv_fraction` and one row per step, from midnight to the end of the day. `t_seconds` counts from midnight of `date` on the trace's clock. `pv_fraction` is the array's output as a fraction of its rating, from 0 to 1. `testdata/traces/sample-day.csv` is a made-up day at a 4-second step: a half sine wave from 06:10 to 18:20 that peaks at 0.95, with two dips to half the curve, from 13:10 to 13:25 and from 14:40 to 14:50.
 
 **The model.** It steps every 250 ms of real time. Each step covers 250 ms × `speed` of site time.
 
@@ -119,6 +119,7 @@ These routes are served in both modes, beside the scenario routes. Answers are J
 |---|---|
 | `trace` | The file name of a trace of the trace directory. A name, never a path |
 | `trace_content` | In place of `trace`: the content of a trace file |
+| `trace_name` | With `trace_content`: the name `GET /state` gives it. Left out, the name is empty |
 | `speed`, `start` | Left out, the `speed` and `start` of the config file's `replay:` block |
 | `day_scale_pct` | The [day scales](#several-days). Left out, every day is as recorded |
 | `site` | The four sizes to use in place of the configured ones: `rated_ac_w`, `pv_peak_w`, `battery.capacity_wh` and `battery.reserve_pct`. One left out keeps the configured size. Every other number of the site, the losses among them, is always the configured one |
@@ -142,6 +143,8 @@ On the kind cluster the deployment starts on `sim.yaml` of the ConfigMap `wattpl
 The scenarios do not implement `Tms`, so with them the site controller stores no `site_time`.
 
 ### The real day
+
+The seven `testdata/traces/calculated-*.csv` files are calculated clear-sky days, one row a minute, for Helsinki (21 March, 21 June, 21 December), Tashkent and Almaty (21 June and 21 December), each on its own clock (`+02:00` or `+03:00` for Helsinki, `+05:00` for the other two). Their `# source` line says how they were made: sun position and clear-sky light from pvlib (Ineichen model), fixed panels tilted as `panel_tilt_degrees` and facing south, light on the panel divided by 1,000 W/m² and capped at 1. They are not measured data: a real day has clouds and gives less.
 
 `testdata/traces/aemo-solar-2019-09-07.csv` is one day of a real solar plant, 7 September 2019: AEMO's 4-second solar generation, from the "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. The plant is not named. Each reading is divided by the 99.9th percentile of the whole series, 116.2 MW; a negative value is 0 and a value above the peak is 1. On the kind cluster its replay config is `demo-day.yaml` of the ConfigMap `wattplane-sim`. The simulator multiplies each fraction by the site's `pv_peak_w`, 10,000 W there, so a row of 0.50 is 5,000 W of sun.
 

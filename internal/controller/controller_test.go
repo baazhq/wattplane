@@ -348,6 +348,10 @@ func TestControllerStaleSupplyFallbackAndRecovery(t *testing.T) {
 	if nodes := status["cluster"].(map[string]any)["nodes"].([]any); len(nodes) != 2 {
 		t.Fatalf("/status shows %d nodes, want the 2 of the inventory", len(nodes))
 	}
+	// A controller started with no zone keeps the site's clock in UTC.
+	if zone := status["settings"].(map[string]any)["site_time_zone"]; zone != "UTC" {
+		t.Fatalf("/status site_time_zone = %v, want UTC", zone)
+	}
 }
 
 func TestControllerFollowsTheSettingsWithoutARestart(t *testing.T) {

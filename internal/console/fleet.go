@@ -2,6 +2,7 @@ package console
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -22,6 +23,32 @@ type fleet struct {
 	// Kind describes the GPUs when they are all of one model and range,
 	// such as "NVIDIA L40S, 100 to 350 W". Empty when they differ.
 	Kind string
+	// BaseMW is every node's base power. GPUMinMW and GPUMaxMW are the
+	// sums of the GPUs' lowest and highest limits, GPULimitMW that of the
+	// limits they enforce and GPUDrawMW what they draw.
+	BaseMW, GPUMinMW, GPUMaxMW, GPULimitMW, GPUDrawMW int64
+	// HighestLimitMW is the highest limit any GPU takes.
+	HighestLimitMW int64
+}
+
+// FullDrawMW is what the fleet draws with every GPU at its highest limit:
+// every node's base power plus those limits.
+func (f fleet) FullDrawMW() int64 { return f.BaseMW + f.GPUMaxMW }
+
+// LowestDrawMW is what the fleet draws with every GPU at its lowest
+// limit.
+func (f fleet) LowestDrawMW() int64 { return f.BaseMW + f.GPUMinMW }
+
+// AllAtFull reports whether every GPU enforces its highest limit.
+func (f fleet) AllAtFull() bool { return f.GPUs > 0 && f.BelowFull == 0 }
+
+// each returns every GPU with the name of its server.
+func (f fleet) each() []gpu {
+	var out []gpu
+	for _, s := range f.Servers {
+		out = append(out, s.GPUs...)
+	}
+	return out
 }
 
 // server is one node with its GPUs.
@@ -43,6 +70,26 @@ type gpu struct {
 	// Limit is the enforced limit, such as "350 W". Empty before the
 	// first sample.
 	Limit string
+	// Server is the name of the GPU's node.
+	Server string
+	// UUID identifies the GPU in the inventory, and Model is its model.
+	UUID, Model string
+	// MinMW and MaxMW are the GPU's range of limits, LimitMW the limit it
+	// enforces. HasSample is false before the first sample.
+	MinMW, MaxMW, LimitMW int64
+	HasSample             bool
+	// Lowest is the lowest limit the GPU enforced in the last finished
+	// replay, such as "100 W". Empty when no replay has finished, or the
+	// GPU was not part of it.
+	Lowest string
+}
+
+// SharePct is the enforced limit as a share of the highest, in percent.
+func (g gpu) SharePct() float64 {
+	if g.MaxMW <= 0 {
+		return 0
+	}
+	return math.Round(float64(g.LimitMW)/float64(g.MaxMW)*1000) / 10
 }
 
 // newFleet builds the pages' view of nodes, in the order ListNodes gives
@@ -58,6 +105,7 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 		if s.Reporting {
 			f.Reporting++
 		}
+		f.BaseMW += n.GetInfo().GetBasePowerMw()
 		gpus := append([]*inventoryv1.Gpu(nil), n.GetGpus()...)
 		sort.SliceStable(gpus, func(i, j int) bool { return gpus[i].GetInfo().GetIndex() < gpus[j].GetInfo().GetIndex() })
 		serverKinds := map[string]bool{}
@@ -66,13 +114,22 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 				continue
 			}
 			info, sample := g.GetInfo(), g.GetSample()
-			row := gpu{Index: info.GetIndex()}
+			row := gpu{
+				Index: info.GetIndex(), Server: s.Name, UUID: info.GetUuid(), Model: info.GetModel(),
+				MinMW: info.GetMinLimitMw(), MaxMW: info.GetMaxLimitMw(),
+			}
+			f.GPUMinMW += row.MinMW
+			f.GPUMaxMW += row.MaxMW
+			f.HighestLimitMW = max(f.HighestLimitMW, row.MaxMW)
 			if sample.GetPodName() != "" {
 				row.Work = sample.GetPodNamespace() + "/" + sample.GetPodName()
 				row.Firm = sample.GetWorkloadClass() == inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM
 			}
 			if sample != nil {
 				row.Limit = watts(sample.GetEnforcedLimitMw())
+				row.LimitMW, row.HasSample = sample.GetEnforcedLimitMw(), true
+				f.GPULimitMW += row.LimitMW
+				f.GPUDrawMW += sample.GetPowerDrawMw()
 				if sample.GetEnforcedLimitMw() < info.GetMaxLimitMw() {
 					f.BelowFull++
 				}

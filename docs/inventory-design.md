@@ -11,7 +11,7 @@ The inventory manager is the only service that connects to Postgres. Every other
 
 ## Who calls what
 
-The API is five services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later.
+The API is seven services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later. Today one thing is enforced: every `AgentService` call must carry the site's token, as the gRPC metadata `authorization: Bearer <token>`, or it fails with `UNAUTHENTICATED` ([console.md](console.md#the-install-command)).
 
 | Service | Caller | Method | What it does |
 |---|---|---|---|
@@ -29,6 +29,13 @@ The API is five services, split by caller. A caller gets only the methods it nee
 | | | `DismissRecommendation` | Marks a pending recommendation as dismissed |
 | `SettingsService` | console backend, `wattplane-ctl` | `ListSettings` | Every setting with its stored value, default, range and description |
 | | | `UpdateSettings` | Stores or removes values, all or nothing |
+| `RunService` | console backend | `CreateRun` | Keeps a replay the console starts. Refused while another is going |
+| | | `UpdateRun` | Stores a run's first and latest site time, when it ends how it ended and its numbers, and after that the two fixed limits it is compared with. A run that has ended cannot be set going again |
+| | | `ListRuns` | The runs, newest first, paged, or only the one that is going |
+| | | `SaveTrace` | Keeps a day of sun a person brought, as the content of a trace file of at most 3 MiB |
+| | | `ListTraces` | The saved days, oldest first, without their content |
+| | | `GetTrace` | One saved day with its content |
+| `SiteService` | console backend | `EnsureSiteToken` | Stores the nonce and SHA-256 of the site's token when the site has none, and returns the site's either way |
 
 ## Tables
 
@@ -209,6 +216,7 @@ Statuses change when the node next reports, so a stale node's pending recommenda
 | `ReportSamples` response (`limits`, `limits_valid_for`), `control_state` | When the agent applies limits |
 | `NodeInfo.limit_mode`, `RecommendationService`, `recommendations` | When the agent has a recommend mode; shown by the console |
 | `SettingsService`, `settings`, `AgentSettings`, `ControllerSettings` | Settings changed while everything runs; edited in the console |
+| `SiteService`, `site_tokens`, the token check on `AgentService` | The console's install command |
 
 ## Left out on purpose
 
@@ -243,7 +251,7 @@ export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane
 bin/wattplane-inventory-manager -listen :9090
 ```
 
-At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are keys of its [config file](configuration.md#inventory-manager). The standard gRPC health service is registered alongside the five services.
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are keys of its [config file](configuration.md#inventory-manager). The standard gRPC health service is registered alongside the seven services.
 
 ## How this was checked
 
