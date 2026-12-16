@@ -31,6 +31,41 @@ func recordedRun(extra string) string {
 	return b.String()
 }
 
+// Recorded data comes first in a region, then data worked out from
+// weather records, then calculated and scaled days.
+func TestDaysAreListedByKind(t *testing.T) {
+	days := []day{
+		{File: "calculated", Region: "North", Kind: "calculated", Days: 1, FullHours: 9},
+		{File: "scaled", Region: "North", Kind: "scaled", Days: 3, FullHours: 8},
+		{File: "weather", Region: "North", Kind: "weather", Days: 1, FullHours: 3, Latitude: 50},
+		{File: "recorded", Region: "North", Kind: "recorded", Days: 1, FullHours: 2, Latitude: 60},
+	}
+	sortDays(days)
+	var got []string
+	for _, d := range days {
+		got = append(got, d.File)
+	}
+	if want := "recorded weather calculated scaled"; strings.Join(got, " ") != want {
+		t.Errorf("order %q, want %q", strings.Join(got, " "), want)
+	}
+}
+
+func TestSourceURLTakesAPlainHTTPSAddressOnly(t *testing.T) {
+	for raw, want := range map[string]string{
+		"https://doi.org/10.5281/zenodo.4656027": "https://doi.org/10.5281/zenodo.4656027",
+		" https://example.org/data ":             "https://example.org/data",
+		"http://example.org/data":                "",
+		"javascript:alert(1)":                    "",
+		"https://user:secret@example.org/":       "",
+		"example.org/data":                       "",
+		"":                                       "",
+	} {
+		if got := sourceURL(raw); got != want {
+			t.Errorf("sourceURL(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
 func TestARecordingOfSeveralDaysShowsEachDaysOwnSun(t *testing.T) {
 	d, fractions, err := traceDay("two-days-recorded.csv", recordedRun(""))
 	if err != nil {

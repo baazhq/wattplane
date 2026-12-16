@@ -363,13 +363,15 @@ func (f *fakeInventory) record(tk tick) {
 // The fake simulator's traces: a clear day whose sun follows half a sine
 // from 06:00 to 18:00, in 5-minute rows, and a run of two days of it.
 const (
-	_testDay     = "clear.csv"
-	_testRun     = "clear-two-days.csv"
-	_testStep    = 300
-	_testDate    = "2001-06-10"
-	_testClock   = "+03:00"
-	_testSource  = "Made for the tests"
-	_testRunHalf = 50
+	_testDay    = "clear.csv"
+	_testRun    = "clear-two-days.csv"
+	_testStep   = 300
+	_testDate   = "2001-06-10"
+	_testClock  = "+03:00"
+	_testSource = "Made for the tests"
+	// _testSourceURL is the page the one-day test trace says it is from.
+	_testSourceURL = "https://example.org/dataset"
+	_testRunHalf   = 50
 )
 
 // testFraction is the test day's share of the solar peak at a time of
@@ -447,7 +449,7 @@ func (f *fakeSim) traces() []map[string]any {
 		{"name": _testRun, "facts": facts, "fields": fields(map[string]string{
 			"name": "Clear day, then a dull day", "days": "2", "day_scale_pct": fmt.Sprintf("100, %d, 100", _testRunHalf), "kind": "scaled",
 		})},
-		{"name": _testDay, "facts": facts, "fields": fields(map[string]string{"name": "Clear day"})},
+		{"name": _testDay, "facts": facts, "fields": fields(map[string]string{"name": "Clear day", "source_url": _testSourceURL})},
 		// No "# region" line: a test file, which the pages do not list.
 		{"name": "unlisted.csv", "facts": facts, "fields": map[string]string{
 			"source": _testSource, "date": _testDate, "clock": _testClock, "step_seconds": strconv.Itoa(_testStep), "peak_mw": "50",

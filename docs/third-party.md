@@ -15,6 +15,26 @@ Solar trace: AEMO 4-second solar generation, from "Solar Power Dataset (4 Second
 
 The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `testdata/traces/aemo-solar-2019-09-07-three-days.csv` holds the same rows, with lines that tell the console to replay them for three days, the second and third scaled down; its `# source` line carries the credit and says so. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock. The eight files `testdata/traces/aemo-solar-*-days-recorded.csv` are runs of 2, 3, 5 and 7 days cut from the same recording, one row a minute, each the mean of that minute's readings; each carries the credit in its `# source` line and the dataset's page in `# source_url`.
 
+Every trace file of `testdata/traces` that the console lists:
+
+| File | Place | Dates | Kind | Source | Licence |
+|---|---|---|---|---|---|
+| `aemo-solar-2019-09-07.csv` | Australia, plant not named | 7 September 2019 | recorded | [Solar Power Dataset (4 Seconds Observations)](https://doi.org/10.5281/zenodo.4656027), AEMO, published by Monash University on Zenodo | CC BY 4.0 |
+| `aemo-solar-2019-08-18-2-days-recorded.csv` | Australia, plant not named | 18 to 20 August 2019 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-04-25-2-days-recorded.csv` | Australia, plant not named | 25 to 27 April 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-03-18-3-days-recorded.csv` | Australia, plant not named | 18 to 21 March 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-04-24-3-days-recorded.csv` | Australia, plant not named | 24 to 27 April 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2019-08-20-5-days-recorded.csv` | Australia, plant not named | 20 to 25 August 2019 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-04-22-5-days-recorded.csv` | Australia, plant not named | 22 to 27 April 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-03-16-7-days-recorded.csv` | Australia, plant not named | 16 to 23 March 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2020-04-20-7-days-recorded.csv` | Australia, plant not named | 20 to 27 April 2020 | recorded | the same | CC BY 4.0 |
+| `aemo-solar-2019-09-07-three-days.csv` | Australia, plant not named | 7 September 2019, replayed for three days | scaled | the same; days 2 and 3 are the recording at 54% and 45% | CC BY 4.0 |
+| `calculated-helsinki-2025-03-21.csv`, `-06-21.csv`, `-12-21.csv` | Helsinki, Finland | 21 March, 21 June and 21 December 2025 | calculated | Clear-sky day calculated with pvlib 0.16.1; not measured data | No data licence: our own calculation |
+| `calculated-tashkent-2025-06-21.csv`, `-12-21.csv` | Tashkent, Uzbekistan | 21 June and 21 December 2025 | calculated | the same | the same |
+| `calculated-almaty-2025-06-21.csv`, `-12-21.csv` | Almaty, Kazakhstan | 21 June and 21 December 2025 | calculated | the same | the same |
+
+The dates of the 2020 runs may be a day or two off: see [mock-and-query.md](mock-and-query.md#the-real-day). `sample-day.csv` is a made-up day for the tests and is not listed by the console.
+
 Calculated clear-sky days: the seven files `testdata/traces/calculated-*.csv`, for Helsinki, Tashkent and Almaty, copied into the simulator's image. They were calculated with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause): sun position and clear-sky light by the Ineichen model on fixed panels. No pvlib code is in wattplane; each file's `# source` line says how it was made.
 
 ## Go modules linked into the binaries

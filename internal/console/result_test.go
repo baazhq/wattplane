@@ -94,6 +94,8 @@ func TestOverviewShowsTheLastFinishedRun(t *testing.T) {
 		"Full power delivers the most energy and loses the site for 6.5 hours. WattPlane keeps the site up and still delivers 84% more than the best fixed limit.",
 		// The last line.
 		"The two fixed limits are calculated for the same day, not run on the GPUs. Solar data: Made for the tests.",
+		// The link to the dataset the day was made from.
+		`<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Original dataset</a>",
 		`<script src="/static/result.js"></script>`,
 	)
 	saysNot(t, page.body, "No replay yet", "Last run", "simulated GPUs", "Went dark")

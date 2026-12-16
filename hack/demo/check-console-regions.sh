@@ -4,6 +4,8 @@
 #
 #   1. the row of regions reads Australia, Nordics, Central Asia, and each
 #      region lists its days in the order of the frames, each with its tag;
+#      a day made from a public dataset links to the dataset's page, and
+#      a calculated day has no such link;
 #   2. the Helsinki midwinter day and the dullest recorded runs show "Too
 #      little sun for this site" and no other day does;
 #   3. every calculated day starts, runs and finishes from the page at
@@ -41,11 +43,10 @@ KEYS="'controller.hold_limit', 'controller.battery_until', 'controller.ready_by'
 KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
-# The regions, and each one's days in the order of the frames: file, name,
-# tag.
+# The regions, and each one's days in the order of the list: recorded
+# data first, then calculated and scaled days. File, name, tag.
 REGIONS="Australia Nordics Central Asia"
 AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
-aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days
 aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|2 days
 aemo-solar-2020-04-25-2-days-recorded.csv|The two dullest days|2 days
 aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|3 days
@@ -53,7 +54,8 @@ aemo-solar-2020-04-24-3-days-recorded.csv|The three dullest days|3 days
 aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|5 days
 aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|5 days
 aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|7 days
-aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|7 days"
+aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|7 days
+aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
 NORDICS="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
 calculated-helsinki-2025-03-21.csv|Spring day|Calculated
 calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
@@ -64,6 +66,8 @@ calculated-almaty-2025-12-21.csv|Winter day|Calculated"
 # The days with too little sun for the site: the calculated midwinter day,
 # and the recorded runs whose days give less than the GPUs' lowest draw.
 TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
+# The page of the dataset the Australian days were made from.
+AEMO_URL="https://doi.org/10.5281/zenodo.4656027"
 TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv"
 
 WORK=$(mktemp -d)
@@ -336,6 +340,14 @@ echo "== Check: only the Helsinki midwinter day and the dullest recorded runs ha
 for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
   code=$(status GET "/replay?day=${file}")
   [[ "${code}" == "200" ]] || fail "GET /replay of ${file}: status ${code}, want 200"
+  # The link to the dataset a day was made from.
+  case "${file}" in
+    aemo-solar-*)
+      grep -qF "<a href=\"${AEMO_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
+        || fail "${file} does not link to ${AEMO_URL}" ;;
+    *)
+      ! grep -qF "Original dataset" "${WORK}/body" || fail "${file} links to a dataset, and has none" ;;
+  esac
   if [[ "${file}" == "${TOO_LITTLE}" ]]; then
     in_order "Too little sun for this site" "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power"
     in_order "Calculated for a clear sky. A real day has clouds and gives less." \

@@ -128,6 +128,10 @@ func TestReplayPageShowsTheChosenDay(t *testing.T) {
 	// One region: no row of regions. A file with no region or that could
 	// not be read is not listed. A person can bring a day of their own.
 	saysNot(t, page.body, `aria-label="Region"`, "unlisted.csv", "broken.csv", "Your data")
+	// The run of two days names no dataset page, so it has no link; the
+	// one day does.
+	saysNot(t, page.body, "Original dataset")
+	says(t, b.get("/replay?day="+_testDay).body, `<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Original dataset</a>")
 	says(t, page.body, `href="/replay/upload"`, "Bring your own data", "Upload solar readings from your site")
 
 	// The clear day at the fastest speed.

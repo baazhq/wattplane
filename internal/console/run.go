@@ -787,7 +787,9 @@ func (s *Server) days(ctx context.Context) ([]day, error) {
 var _regionOrder = []string{"Australia", "Nordics", "Central Asia"}
 
 // sortDays puts the days in the order the Replay page lists them: by
-// region; in a region, the place nearest the equator first, then the
+// region; in a region, recorded data first, then data worked out from
+// weather records, then calculated and scaled days; of one kind, the
+// place nearest the equator first, then the
 // sunniest day first, then a day before the runs of several days made
 // from it. Recordings of several days come after a place's days: the
 // shorter run first, and of two as long the sunnier.
@@ -806,6 +808,8 @@ func sortDays(days []day) {
 		switch {
 		case rank[a.Region] != rank[b.Region]:
 			return rank[a.Region] < rank[b.Region]
+		case a.kindRank() != b.kindRank():
+			return a.kindRank() < b.kindRank()
 		case math.Abs(a.Latitude) != math.Abs(b.Latitude):
 			return math.Abs(a.Latitude) < math.Abs(b.Latitude)
 		case a.recorded() != b.recorded():

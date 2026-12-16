@@ -221,6 +221,9 @@ type resultPage struct {
 	// Compare is the paragraph under the table, Foot the last line of
 	// the page.
 	Compare, Foot string
+	// SourceURL is the page of the dataset the run's trace was made
+	// from, which the last line links to. Empty for a trace with none.
+	SourceURL string
 }
 
 // resultCard is one of the four numbers at the top.
@@ -634,6 +637,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	}
 	if res.hasSun && d.Source != "" {
 		foot = append(foot, "Solar data: "+sentence(d.Source))
+		view.SourceURL = d.SourceURL
 	}
 	view.Foot = strings.Join(foot, " ")
 	return view

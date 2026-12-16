@@ -3,6 +3,7 @@ package console
 import (
 	"fmt"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -31,6 +32,10 @@ type day struct {
 	// "# place" and "# kind" lines.
 	Name, Region, Place, Kind string
 	Source                    string
+	// SourceURL is the "# source_url" line: the page of the dataset the
+	// trace was made from. Empty for a trace with none, or with one that
+	// is no https address.
+	SourceURL string
 	// Latitude is the "# latitude" line in degrees, north above zero, and
 	// HasLatitude whether the trace has one. Tilt is the
 	// "# panel_tilt_degrees" line as written.
@@ -95,6 +100,7 @@ func newDay(t simTrace) (day, bool, error) {
 	if d.Name == "" {
 		d.Name = t.Name
 	}
+	d.SourceURL = sourceURL(f["source_url"])
 	if raw := f["latitude"]; raw != "" {
 		lat, err := strconv.ParseFloat(raw, 64)
 		if err != nil || !(lat >= -90 && lat <= 90) {
@@ -161,6 +167,28 @@ func (d day) peak(n int) float64 { return d.of(n).Highest * d.Scale(n) }
 
 // lastDate is the date a run of the trace ends on: Days after its first.
 func (d day) lastDate() time.Time { return d.Date.AddDate(0, 0, d.Days) }
+
+// sourceURL returns a "# source_url" line if it is a plain https address,
+// and nothing otherwise: the pages link to it.
+func sourceURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
+}
+
+// The order of the kinds of data in a region's list: measured data
+// first, then output worked out from weather records, then the rest.
+func (d day) kindRank() int {
+	switch d.Kind {
+	case "recorded":
+		return 0
+	case "weather":
+		return 1
+	}
+	return 2
+}
 
 // calculated reports whether the day was calculated, not recorded.
 func (d day) calculated() bool { return d.Kind == "calculated" }

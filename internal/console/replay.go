@@ -51,7 +51,10 @@ type choosePage struct {
 	Tiles      []tile
 	Chart      sunChart
 	// Note is the line under the chart and Source the page's last line.
+	// SourceURL is the page of the dataset the day was made from, which
+	// the last line links to. Empty for a day with none.
 	Note, Source string
+	SourceURL    string
 }
 
 // choice is one of a row of choices.
@@ -352,6 +355,7 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 		view.Note = dayNote(pl)
 	}
 	view.Source = fmt.Sprintf("Solar data: %s Scaled so that the plant's peak is %s.", sentence(d.Source), kw(site.PVPeakW))
+	view.SourceURL = d.SourceURL
 	if d.calculated() && d.HasLatitude {
 		view.Source = fmt.Sprintf("Solar data: calculated for %s (%s) on %s. Clear sky, %sscaled to this site's %s of panels. Not measured data.",
 			d.City(), latitude(d.Latitude), d.Date.Format("2 January"), panels(d), kw(site.PVPeakW))

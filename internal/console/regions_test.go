@@ -61,7 +61,6 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	}
 	want := []string{
 		"Australia: aemo-solar-2019-09-07.csv",
-		"Australia: aemo-solar-2019-09-07-three-days.csv",
 		"Australia: aemo-solar-2019-08-18-2-days-recorded.csv",
 		"Australia: aemo-solar-2020-04-25-2-days-recorded.csv",
 		"Australia: aemo-solar-2020-03-18-3-days-recorded.csv",
@@ -70,6 +69,7 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Australia: aemo-solar-2020-04-22-5-days-recorded.csv",
 		"Australia: aemo-solar-2020-03-16-7-days-recorded.csv",
 		"Australia: aemo-solar-2020-04-20-7-days-recorded.csv",
+		"Australia: aemo-solar-2019-09-07-three-days.csv",
 		"Nordics: calculated-helsinki-2025-06-21.csv",
 		"Nordics: calculated-helsinki-2025-03-21.csv",
 		"Nordics: calculated-helsinki-2025-12-21.csv",
@@ -129,6 +129,19 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	}
 	if view.Title != "Summer day, Tashkent" {
 		t.Errorf("title %q", view.Title)
+	}
+
+	// A day made from a public dataset links to the dataset's page; a
+	// calculated day has none.
+	for _, d := range days {
+		v := choose(d.File)
+		want := ""
+		if strings.HasPrefix(d.File, "aemo-solar-") {
+			want = "https://doi.org/10.5281/zenodo.4656027"
+		}
+		if v.SourceURL != want {
+			t.Errorf("%s: source link %q, want %q", d.File, v.SourceURL, want)
+		}
 	}
 
 	// The Helsinki midwinter day and the two dullest short Australian runs

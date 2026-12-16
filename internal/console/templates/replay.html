@@ -91,7 +91,7 @@
           {{if .Note}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.Note}}</p>{{end}}
         </div>
       </div>
-      <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Source}}</p>
+      <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Source}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>
       {{end}}
 {{end}}{{end}}
 

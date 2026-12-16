@@ -116,7 +116,7 @@
           {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
         </div>
       </div>
-      {{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Foot}}</p>{{end}}
+      {{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Foot}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>{{end}}
 {{end}}{{else}}{{if .Problem}}      <p role="alert" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,122,122,0.35); background: rgba(255,122,122,0.08); color: #FF8F8F; font-size: 14px; line-height: 1.5">{{.Problem}}</p>
 {{end}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Overview</h1>

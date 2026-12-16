@@ -669,8 +669,8 @@ func convert(out io.Writer, s *series, date, dir string) error {
 	}
 
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "# source: %s\n# date: %s\n# clock: %s\n# step_seconds: %d\n# peak_mw: %.3f\nt_seconds,pv_fraction\n",
-		_source, d.date, _clock, _stepSeconds, s.peakMW)
+	fmt.Fprintf(&b, "# source: %s\n# source_url: %s\n# date: %s\n# clock: %s\n# step_seconds: %d\n# peak_mw: %.3f\nt_seconds,pv_fraction\n",
+		_source, _sourceURL, d.date, _clock, _stepSeconds, s.peakMW)
 	for i, v := range d.fractions {
 		fmt.Fprintf(&b, "%d,%.4f\n", i*_stepSeconds, v)
 	}
