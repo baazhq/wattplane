@@ -35,6 +35,8 @@ type simTrace struct {
 	Error  string            `json:"error"`
 	Fields map[string]string `json:"fields"`
 	Facts  *simFacts         `json:"facts"`
+	// Days is the facts of each day of the trace, in order.
+	Days []simFacts `json:"days"`
 }
 
 // simFacts is a day's facts as GET /traces gives them.

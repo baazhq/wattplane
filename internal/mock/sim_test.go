@@ -619,3 +619,42 @@ func TestHoldOnAHandWorkedDay(t *testing.T) {
 		}
 	}
 }
+
+// A recording of several days is listed with the facts of each of its
+// days, and its series runs over all of them.
+func TestSimListsEachDayOfARecordingOfSeveralDays(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "three-days.csv"), []byte(daysTrace(6, "# days: 2\n")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	site := testSite(100)
+	ts := newTestSim(t, &site, dir)
+
+	var list struct {
+		Traces []struct {
+			Facts struct {
+				Highest float64 `json:"highest_fraction"`
+			} `json:"facts"`
+			Days []struct {
+				FullOutputHours float64 `json:"full_output_hours"`
+				Highest         float64 `json:"highest_fraction"`
+			} `json:"days"`
+		} `json:"traces"`
+	}
+	if code := ts.call(http.MethodGet, "/traces", nil, &list); code != http.StatusOK || len(list.Traces) != 1 {
+		t.Fatalf("GET /traces: %d, %+v", code, list)
+	}
+	tr := list.Traces[0]
+	if len(tr.Days) != 3 || tr.Days[2].Highest != 0.03 || math.Abs(tr.Days[2].FullOutputHours-0.36) > 1e-9 || tr.Facts.Highest != 0.01 {
+		t.Errorf("the trace: %+v, want three days, day 3 at 0.03, and day 1 under facts", tr)
+	}
+
+	var series struct {
+		Fractions []float64 `json:"fractions"`
+		Seconds   float64   `json:"seconds_per_point"`
+	}
+	if code := ts.call(http.MethodGet, "/traces/three-days.csv/series?points=6", nil, &series); code != http.StatusOK ||
+		series.Seconds != 43200 || len(series.Fractions) != 6 || series.Fractions[4] != 0.03 {
+		t.Errorf("series: %d, %+v, want six parts of twelve hours with day 3's morning at 0.03", code, series)
+	}
+}

@@ -291,7 +291,21 @@ type traceInfo struct {
 	Error string `json:"error,omitempty"`
 	// Fields is every "# key: value" line of the file.
 	Fields map[string]string `json:"fields,omitempty"`
-	Facts  *traceFacts       `json:"facts,omitempty"`
+	// Facts is the facts of the trace's first day, and Days the facts of
+	// each of its days in order: one for most traces, N + 1 for a
+	// recording of a run of N days.
+	Facts *traceFacts   `json:"facts,omitempty"`
+	Days  []*traceFacts `json:"days,omitempty"`
+}
+
+// newTraceFacts writes a day's facts as GET /traces gives them.
+func newTraceFacts(f DayFacts) *traceFacts {
+	out := &traceFacts{FullOutputHours: f.FullOutputHours, HighestFraction: f.HighestFraction}
+	if f.HasOutput {
+		out.FirstOutput, out.LastOutput = clockTime(f.FirstOutput), clockTime(f.LastOutput)
+		out.FirstOutputSeconds, out.LastOutputSeconds = &f.FirstOutput, &f.LastOutput
+	}
+	return out
 }
 
 // traceFacts is a day's facts as GET /traces gives them. The times are on
@@ -333,13 +347,11 @@ func (s *Sim) handleTraces(w http.ResponseWriter, _ *http.Request) {
 		if err != nil {
 			info.Error = err.Error()
 		} else {
-			f := t.Facts()
 			info.Fields = t.Fields
-			info.Facts = &traceFacts{FullOutputHours: f.FullOutputHours, HighestFraction: f.HighestFraction}
-			if f.HasOutput {
-				info.Facts.FirstOutput, info.Facts.LastOutput = clockTime(f.FirstOutput), clockTime(f.LastOutput)
-				info.Facts.FirstOutputSeconds, info.Facts.LastOutputSeconds = &f.FirstOutput, &f.LastOutput
+			for n := 1; n <= t.Days(); n++ {
+				info.Days = append(info.Days, newTraceFacts(t.FactsOf(n)))
 			}
+			info.Facts = info.Days[0]
 		}
 		out = append(out, info)
 	}
@@ -392,7 +404,7 @@ func (s *Sim) handleSeries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"name": t.Name, "points": points, "seconds_per_point": float64(_secondsPerDay) / float64(points),
+		"name": t.Name, "points": points, "seconds_per_point": float64(t.Days()*_secondsPerDay) / float64(points),
 		"fractions": roundAll(series, 5),
 	})
 }

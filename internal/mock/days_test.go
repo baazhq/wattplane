@@ -2,8 +2,10 @@ package mock_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -149,5 +151,64 @@ func TestBestHoldOverSeveralDays(t *testing.T) {
 	}
 	if _, err := mock.BestHold(cfg, fleet, 0, 0); err == nil {
 		t.Error("0 days: no error")
+	}
+}
+
+// A recording of several days plays each day from that day's own rows.
+func TestReplayPlaysEachDaysOwnRows(t *testing.T) {
+	// Three days of hourly rows: day n has its sun at noon, n/10.
+	var b strings.Builder
+	b.WriteString("# source: a test\n# days: 2\n# date: 2000-03-20\n# clock: +10:00\n# step_seconds: 3600\n# peak_mw: 1\nt_seconds,pv_fraction\n")
+	for h := range 72 {
+		v := 0.0
+		if h%24 == 12 {
+			v = float64(h/24+1) / 10
+		}
+		fmt.Fprintf(&b, "%d,%g\n", h*3600, v)
+	}
+	trace, err := mock.ParseTrace(strings.NewReader(b.String()), "three days")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := testSite(20)
+	s.Battery.CapacityWh = 1e6
+	s.Battery.MaxChargeW = 20000
+	cfg := mock.ReplayConfig{Trace: trace, Speed: 4 * 3600, Loop: true, Site: s, Unit: 1}
+	r, err := mock.NewReplay(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var noon [4]float64
+	for d := range noon {
+		for h := range 24 {
+			r.Step()
+			if h == 12 {
+				noon[d] = r.State().PVAvailableW
+			}
+		}
+	}
+	// Day 3's sun is day 3's rows, and the day after the last is day 1's.
+	for d, want := range []float64{1000, 2000, 3000, 1000} {
+		if !near(noon[d], want) {
+			t.Errorf("noon of day %d: %v W, want %v W", d+1, noon[d], want)
+		}
+	}
+
+	// Such a recording cannot also be scaled.
+	cfg.DayScalePct = []float64{100, 50}
+	if _, err := mock.NewReplay(cfg); err == nil || !strings.Contains(err.Error(), "cannot also be scaled") {
+		t.Errorf("scaled recording of several days: got %v", err)
+	}
+
+	// Without Loop the replay ends with the trace's last day.
+	cfg.DayScalePct, cfg.Loop = nil, false
+	if r, err = mock.NewReplay(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for range 80 {
+		r.Step()
+	}
+	if got := r.State().SiteSeconds; got != 3*86400 {
+		t.Errorf("the replay ended at %v s, want the end of day 3", got)
 	}
 }

@@ -45,6 +45,10 @@ type day struct {
 	// plays as recorded.
 	Days   int
 	Scales []float64
+	// Each is the facts of each day of rows the trace holds: one for a
+	// trace of a single day, and Days + 1 for a recording of several
+	// days, whose run plays each day's own rows.
+	Each []dayFacts
 	// FullHours is the day's output as hours at full output. First and
 	// Last are the first and the last time with output, in seconds since
 	// midnight; HasOutput is false for a day with none. Highest is the
@@ -53,6 +57,27 @@ type day struct {
 	First, Last int
 	HasOutput   bool
 	Highest     float64
+}
+
+// dayFacts is what one day of a trace's rows holds.
+type dayFacts struct {
+	// FullHours is the day's output as hours at full output and Highest
+	// its highest fraction of the solar peak.
+	FullHours, Highest float64
+	// First and Last are the first and the last time with output, in
+	// seconds since that day's midnight; HasOutput is false for a day
+	// with none.
+	First, Last int
+	HasOutput   bool
+}
+
+// newDayFacts reads a day's facts as the simulator gives them.
+func newDayFacts(f simFacts) dayFacts {
+	out := dayFacts{FullHours: f.FullOutputHours, Highest: f.HighestFraction}
+	if f.FirstOutputSeconds != nil && f.LastOutputSeconds != nil {
+		out.First, out.Last, out.HasOutput = *f.FirstOutputSeconds, *f.LastOutputSeconds, true
+	}
+	return out
 }
 
 // newDay reads a trace of the simulator's list. It returns false for a
@@ -99,11 +124,43 @@ func newDay(t simTrace) (day, bool, error) {
 			d.Scales = append(d.Scales, pct)
 		}
 	}
-	if t.Facts.FirstOutputSeconds != nil && t.Facts.LastOutputSeconds != nil {
-		d.First, d.Last, d.HasOutput = *t.Facts.FirstOutputSeconds, *t.Facts.LastOutputSeconds, true
+	first := newDayFacts(*t.Facts)
+	d.First, d.Last, d.HasOutput = first.First, first.Last, first.HasOutput
+	d.Each = []dayFacts{first}
+	if len(t.Days) > 1 {
+		// A recording of several days: a run of N days has N + 1 days of
+		// rows, and is not scaled.
+		if len(t.Days) != d.Days+1 || len(d.Scales) > 0 {
+			return day{}, false, fmt.Errorf("trace %s: %d days of rows: want \"# days: %d\" and no \"# day_scale_pct\"", t.Name, len(t.Days), len(t.Days)-1)
+		}
+		d.Each = d.Each[:0]
+		for _, f := range t.Days {
+			d.Each = append(d.Each, newDayFacts(f))
+		}
 	}
 	return d, true, nil
 }
+
+// recorded reports whether the trace holds the rows of every day of its
+// run, rather than one day that a run repeats.
+func (d day) recorded() bool { return len(d.Each) > 1 }
+
+// of is the facts of the n-th day of a run, from 1: that day's own rows
+// for a recording of several days, and the trace's one day for any other.
+// Days outside the trace use its nearest day.
+func (d day) of(n int) dayFacts {
+	if len(d.Each) == 0 {
+		return dayFacts{FullHours: d.FullHours, Highest: d.Highest, First: d.First, Last: d.Last, HasOutput: d.HasOutput}
+	}
+	return d.Each[min(max(n, 1), len(d.Each))-1]
+}
+
+// peak is the highest share of the solar peak the sun gives on the n-th
+// day of a run, with that day's scale.
+func (d day) peak(n int) float64 { return d.of(n).Highest * d.Scale(n) }
+
+// lastDate is the date a run of the trace ends on: Days after its first.
+func (d day) lastDate() time.Time { return d.Date.AddDate(0, 0, d.Days) }
 
 // calculated reports whether the day was calculated, not recorded.
 func (d day) calculated() bool { return d.Kind == "calculated" }
@@ -115,8 +172,8 @@ func (d day) City() string {
 	return strings.TrimSpace(city)
 }
 
-// Rows is the number of rows of the trace.
-func (d day) Rows() int { return _daySeconds / d.StepSeconds }
+// Rows is the number of rows of the trace, over all its days.
+func (d day) Rows() int { return max(len(d.Each), 1) * _daySeconds / d.StepSeconds }
 
 // Zone is the trace's clock.
 func (d day) Zone() *time.Location { return d.Date.Location() }
@@ -136,10 +193,49 @@ func (d day) DayOf(site time.Time) int {
 	return int(math.Floor(site.Sub(d.Date).Hours()/24)) + 1
 }
 
-// Night reports whether a time of day, in seconds since midnight, is
-// outside the trace's hours with output.
-func (d day) Night(secs int) bool {
-	return !d.HasOutput || secs < d.First || secs >= d.Last
+// Night reports whether a site time is outside the hours with output of
+// the day of the run it falls in.
+func (d day) Night(site time.Time) bool {
+	f, secs := d.of(d.DayOf(site)), d.secondsOfDay(site)
+	return !f.HasOutput || secs < f.First || secs >= f.Last
+}
+
+// nights returns the nights between two site times, each from one day's
+// last output to the first output of the next day that has any, cut to
+// the two times. A run whose days have no output has no nights to show.
+func (d day) nights(from, to time.Time) [][2]time.Time {
+	var out [][2]time.Time
+	for n := d.DayOf(from) - 1; ; n++ {
+		midnight := d.Date.AddDate(0, 0, n-1)
+		if !midnight.Before(to) {
+			break
+		}
+		today := d.of(n)
+		if !today.HasOutput {
+			continue
+		}
+		start, end := midnight.Add(time.Duration(today.Last)*time.Second), to
+		for m := n + 1; ; m++ {
+			morning := d.Date.AddDate(0, 0, m-1)
+			if !morning.Before(to) {
+				break
+			}
+			if next := d.of(m); next.HasOutput {
+				end = morning.Add(time.Duration(next.First) * time.Second)
+				break
+			}
+		}
+		if start.Before(from) {
+			start = from
+		}
+		if end.After(to) {
+			end = to
+		}
+		if end.After(start) {
+			out = append(out, [2]time.Time{start, end})
+		}
+	}
+	return out
 }
 
 // secondsOfDay is a site time's time of day on the trace's clock, in
@@ -149,7 +245,8 @@ func (d day) secondsOfDay(site time.Time) int {
 	return t.Hour()*3600 + t.Minute()*60 + t.Second()
 }
 
-// sun is a trace's day at the resolution of its rows.
+// sun is a trace's rows: its day, or each of the days of a recording of
+// several, one after the other.
 type sun struct {
 	day       day
 	fractions []float64
@@ -161,16 +258,30 @@ func (s sun) At(site time.Time) float64 {
 	if len(s.fractions) == 0 {
 		return 0
 	}
+	if s.day.recorded() {
+		// Each day from its own rows; past the last, from the first again,
+		// as the simulator plays it.
+		n := len(s.fractions)
+		i := int(math.Floor(site.Sub(s.day.Date).Seconds() / float64(s.day.StepSeconds)))
+		return s.fractions[((i%n)+n)%n]
+	}
 	i := s.day.secondsOfDay(site) * len(s.fractions) / _daySeconds
 	return s.fractions[min(i, len(s.fractions)-1)] * s.day.Scale(s.day.DayOf(site))
 }
 
-// Carries returns the first and the last time of the recorded day, in
+// first is the rows of the trace's first day: the day the settings of a
+// run are worked out from.
+func (s sun) first() []float64 {
+	return s.fractions[:len(s.fractions)/max(len(s.day.Each), 1)]
+}
+
+// Carries returns the first and the last time of the trace's first day, in
 // seconds since midnight, at which the sun gives at least share of the
 // solar peak. ok is false for a day that never does.
 func (s sun) Carries(share float64) (first, last int, ok bool) {
-	step := _daySeconds / max(len(s.fractions), 1)
-	for i, v := range s.fractions {
+	rows := s.first()
+	step := _daySeconds / max(len(rows), 1)
+	for i, v := range rows {
 		if v < share {
 			continue
 		}
@@ -182,27 +293,30 @@ func (s sun) Carries(share float64) (first, last int, ok bool) {
 	return first, last, ok
 }
 
-// Highest is the time of the recorded day's highest sun, in seconds since
-// midnight: the first row with the largest share.
+// Highest is the time of the highest sun of the trace's first day, in
+// seconds since midnight: the first row with the largest share.
 func (s sun) Highest() int {
+	rows := s.first()
 	best := 0
-	for i, v := range s.fractions {
-		if v > s.fractions[best] {
+	for i, v := range rows {
+		if v > rows[best] {
 			best = i
 		}
 	}
-	return best * _daySeconds / max(len(s.fractions), 1)
+	return best * _daySeconds / max(len(rows), 1)
 }
 
 // Mean is the sun's share of the solar peak averaged over a stretch of
-// the recorded day, in seconds since midnight. A stretch past midnight
-// reads the day again.
+// the trace, in seconds since midnight of its first day. A stretch past
+// the end of the trace reads it from the start again: the same day for a
+// trace of one day, and the next day's own rows for a recording of
+// several.
 func (s sun) Mean(from, to float64) float64 {
 	n := len(s.fractions)
 	if n == 0 {
 		return 0
 	}
-	step := float64(_daySeconds) / float64(n)
+	step := float64(max(len(s.day.Each), 1)*_daySeconds) / float64(n)
 	lo, hi := int(math.Floor(from/step)), int(math.Ceil(to/step))
 	if hi <= lo {
 		hi = lo + 1

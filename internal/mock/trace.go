@@ -12,19 +12,31 @@ import (
 	"time"
 )
 
-// _secondsPerDay is the length of the day a trace covers.
+// _secondsPerDay is the length of one day of a trace.
 const _secondsPerDay = 86400
+
+// _maxTraceDays is the most whole days of rows a trace file holds: a run of
+// 31 days and the day it ends in.
+const _maxTraceDays = 32
 
 // _traceHeader is the line between a trace's "#" lines and its rows.
 const _traceHeader = "t_seconds,pv_fraction"
 
-// Trace is one day of a solar array's output, read from a trace file.
+// Trace is one day of a solar array's output, or several whole days in a
+// row, read from a trace file.
 //
 // The file starts with lines "# key: value" that carry source, date, clock,
 // step_seconds and peak_mw. Then comes the header line
 // "t_seconds,pv_fraction" and one row per step. t_seconds counts from
 // midnight of date on the trace's clock; pv_fraction is the array's output
 // as a fraction of its rating, from 0 to 1.
+//
+// The rows cover K whole days, K from 1 to 32. A file of one day may carry
+// "# day_scale_pct", which a run of several days scales that day by. A file
+// of several days is a recording of those days: it carries "# days: N", the
+// length of the run it is for, and holds N + 1 days of rows, since a run
+// starts in the afternoon of day 1 and ends in the afternoon of day N + 1.
+// It cannot also be scaled.
 type Trace struct {
 	// Name is the name of the file the trace was read from, without its
 	// directory. Empty for a trace that was not read from a file.
@@ -34,7 +46,7 @@ type Trace struct {
 	Fields map[string]string
 	// Source says where the day is from.
 	Source string
-	// Date is the day, as YYYY-MM-DD.
+	// Date is the day, or the first of the days, as YYYY-MM-DD.
 	Date string
 	// Clock is the trace's clock as an offset from UTC, such as "+10:00".
 	Clock string
@@ -45,12 +57,13 @@ type Trace struct {
 
 	// midnight is the start of Date on the trace's clock.
 	midnight time.Time
-	// fractions has one value per step, from midnight.
+	// fractions has one value per step, from midnight of Date, for every
+	// day of the trace.
 	fractions []float64
 }
 
-// LoadTrace reads and checks a trace file. The rows must cover the day from
-// midnight, one every step_seconds.
+// LoadTrace reads and checks a trace file. The rows must cover whole days
+// from midnight, one every step_seconds.
 func LoadTrace(path string) (*Trace, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -116,10 +129,31 @@ func ParseTrace(r io.Reader, what string) (*Trace, error) {
 	if !inRows {
 		return nil, fmt.Errorf("%s: no header line %q", path, _traceHeader)
 	}
-	if got := len(t.fractions) * t.StepSeconds; got != _secondsPerDay {
-		return nil, fmt.Errorf("%s: the rows cover %d seconds, want one day of %d", path, got, _secondsPerDay)
+	if err := t.checkDays(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	return t, nil
+}
+
+// checkDays checks that the rows cover whole days, and that a trace of
+// several days says how long its run is and is not scaled.
+func (t *Trace) checkDays() error {
+	got := len(t.fractions) * t.StepSeconds
+	if got == 0 || got%_secondsPerDay != 0 || got/_secondsPerDay > _maxTraceDays {
+		return fmt.Errorf("the rows cover %d seconds, want whole days of %d seconds each, from 1 to %d days", got, _secondsPerDay, _maxTraceDays)
+	}
+	k := got / _secondsPerDay
+	if k == 1 {
+		return nil
+	}
+	if t.Fields["day_scale_pct"] != "" {
+		return fmt.Errorf("the rows cover %d days and the file has \"# day_scale_pct\": a recording of several days cannot also be scaled", k)
+	}
+	raw := t.Fields["days"]
+	if n, err := strconv.Atoi(raw); err != nil || n != k-1 {
+		return fmt.Errorf("the rows cover %d days, so the file must have \"# days: %d\", and has %q: a run of N days needs N + 1 days of rows", k, k-1, raw)
+	}
+	return nil
 }
 
 // setFields takes the trace's "#" lines.
@@ -149,14 +183,20 @@ func (t *Trace) setFields(fields map[string]string) error {
 	return nil
 }
 
-// Midnight is the start of the trace's day, on the trace's clock.
+// Midnight is the start of the trace's first day, on the trace's clock.
 func (t *Trace) Midnight() time.Time {
 	return t.midnight
 }
 
+// Days is the number of whole days the trace's rows cover.
+func (t *Trace) Days() int {
+	return len(t.fractions) * t.StepSeconds / _secondsPerDay
+}
+
 // MeanFraction is the mean pv_fraction from from to to, both in seconds
-// since midnight. A time past the end of the day is read from the start of
-// the trace again, so the same day repeats.
+// since midnight of the trace's first day. Each day is read from its own
+// rows. A time past the end of the trace is read from its start again, so
+// a trace of one day repeats that day.
 func (t *Trace) MeanFraction(from, to float64) float64 {
 	if to <= from {
 		return t.at(from)
@@ -181,7 +221,8 @@ func (t *Trace) at(secs float64) float64 {
 	return t.fractions[i]
 }
 
-// Rows is the number of rows of the trace: one per step of its day.
+// Rows is the number of rows of the trace: one per step of each of its
+// days.
 func (t *Trace) Rows() int {
 	return len(t.fractions)
 }
@@ -200,11 +241,22 @@ type DayFacts struct {
 	HighestFraction float64
 }
 
-// Facts works the day's facts out.
+// Facts works out the facts of the trace's first day: the only day of most
+// traces.
 func (t *Trace) Facts() DayFacts {
+	return t.FactsOf(1)
+}
+
+// FactsOf works out the facts of one day of the trace, from 1 to Days.
+// Its times are in seconds since that day's midnight.
+func (t *Trace) FactsOf(day int) DayFacts {
 	var f DayFacts
+	if day < 1 || day > t.Days() {
+		return f
+	}
+	perDay := _secondsPerDay / t.StepSeconds
 	var sum float64
-	for i, v := range t.fractions {
+	for i, v := range t.fractions[(day-1)*perDay : day*perDay] {
 		sum += v
 		f.HighestFraction = math.Max(f.HighestFraction, v)
 		if v > 0 {
@@ -218,14 +270,15 @@ func (t *Trace) Facts() DayFacts {
 	return f
 }
 
-// Series is the day's fractions averaged into points equal parts, from
-// midnight. points is from 1 to the number of rows.
+// Series is the fractions of all the trace's days averaged into points
+// equal parts, from midnight of the first day. points is from 1 to the
+// number of rows.
 func (t *Trace) Series(points int) ([]float64, error) {
 	if points < 1 || points > len(t.fractions) {
 		return nil, fmt.Errorf("points %d: must be from 1 to %d, the trace's number of rows", points, len(t.fractions))
 	}
 	out := make([]float64, points)
-	part := float64(_secondsPerDay) / float64(points)
+	part := float64(t.Days()*_secondsPerDay) / float64(points)
 	for i := range out {
 		out[i] = t.MeanFraction(float64(i)*part, float64(i+1)*part)
 	}

@@ -249,7 +249,15 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 	// Too little sun: the day's solar energy is less than what the fleet
 	// draws in a day at its lowest.
 	sunWh, lowestWh := d.FullHours*site.PVPeakW, float64(f.LowestDrawMW())/1000*24
-	if f.GPUs > 0 && sunWh < lowestWh {
+	if d.recorded() {
+		// The mean of the run's days.
+		sunWh = d.meanFullHours() * site.PVPeakW
+	}
+	switch {
+	case f.GPUs > 0 && sunWh < lowestWh && d.recorded():
+		view.Warning = fmt.Sprintf("Over these days the panels make about %s kWh a day. The GPUs need %s kWh a day at their lowest power, so the battery drains a little more each day.",
+			trim(math.Round(sunWh/1000), 0), trim(math.Round(lowestWh/1000), 0))
+	case f.GPUs > 0 && sunWh < lowestWh:
 		view.Warning = fmt.Sprintf("On this day the panels make about %s kWh. The GPUs need %s kWh a day at their lowest power, so the battery drains a little more each day.",
 			trim(math.Round(sunWh/1000), 0), trim(math.Round(lowestWh/1000), 0))
 	}
@@ -267,7 +275,11 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 		view.Title = d.Name + ", " + d.City()
 		view.Subtitle = "Calculated for a clear sky. A real day has clouds and gives less."
 	}
-	if several {
+	switch {
+	case several && d.recorded():
+		view.Title = d.Name
+		view.Subtitle = fmt.Sprintf("%s recorded days, from %s to %s.", upperFirst(word(d.Days)), d.Date.Format("2 January 2006"), d.lastDate().Format("2 January 2006"))
+	case several:
 		view.Title = d.Name
 		view.Subtitle = fmt.Sprintf("The recorded sunny day, replayed over %s days.", word(d.Days))
 		if names, shares := d.scaledDays(); len(names) > 0 {
@@ -278,7 +290,17 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 		view.DrawLegend = fmt.Sprintf("Full power for %s, %s", plural(f.GPUs, "GPU", "GPUs"), kw(fullW))
 	}
 
-	if several {
+	switch {
+	case several && d.recorded():
+		view.Tiles = append(view.Tiles, tile{"Runs for", plural(d.Days, "day", "days"),
+			fmt.Sprintf("%s on day 1 to %s on day %d", _replayStart, _replayStart, d.Days+1)})
+		// Each day's own sun, worked out from its rows.
+		for n := 1; n <= d.Days; n++ {
+			view.Tiles = append(view.Tiles, tile{fmt.Sprintf("Day %d", n),
+				trim(d.of(n).FullHours, 1) + " full-sun hours",
+				fmt.Sprintf("%s at its peak", kw(d.peak(n)*site.PVPeakW))})
+		}
+	case several:
 		view.Tiles = append(view.Tiles, tile{"Runs for", plural(d.Days, "day", "days"),
 			fmt.Sprintf("%s on day 1 to %s on day %d", _replayStart, _replayStart, d.Days+1)})
 		for n := 2; n <= d.Days; n++ {
@@ -286,12 +308,31 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 				fmt.Sprintf("%s%% of the sun", trim(d.Scale(n)*100, 0)),
 				fmt.Sprintf("%s at its peak", kw(d.Highest*d.Scale(n)*site.PVPeakW))})
 		}
-	} else {
+	default:
 		view.Tiles = dayTiles(pl)
 	}
 
 	view.Chart = newSunChart(pl)
 	switch {
+	case several && d.recorded():
+		// The days whose sun never reaches the fleet's full draw.
+		var short []string
+		for n := 1; n <= d.Days; n++ {
+			if d.peak(n)*site.PVPeakW < fullW {
+				short = append(short, strconv.Itoa(n))
+			}
+		}
+		switch {
+		case f.GPUs == 0:
+		case len(short) == 0:
+			view.Note = "The sun passes the dashed line on every day of the run."
+		case len(short) == d.Days:
+			view.Note = "The sun never reaches the dashed line on these days. It cannot run every GPU at full power."
+		case len(short) == 1:
+			view.Note = fmt.Sprintf("Day %s does not reach the dashed line. Its sun cannot run every GPU at full power.", short[0])
+		default:
+			view.Note = fmt.Sprintf("Days %s do not reach the dashed line. Their sun cannot run every GPU at full power.", list(short))
+		}
 	case several:
 		names, _ := d.scaledDays()
 		pass := len(names) > 0
@@ -434,7 +475,7 @@ func newSunChart(pl plan) sunChart {
 		}
 		var peaks []string
 		for n := 1; n <= d.Days; n++ {
-			peaks = append(peaks, fmt.Sprintf("day %d peaks at %s kilowatts", n, trim(d.Highest*d.Scale(n)*peakW/1000, 1)))
+			peaks = append(peaks, fmt.Sprintf("day %d peaks at %s kilowatts", n, trim(d.peak(n)*peakW/1000, 1)))
 		}
 		c.Description = fmt.Sprintf("Solar power over the %s days of the run, from %s on day 1 to %s on day %d: %s.%s",
 			word(d.Days), _replayStart, _replayStart, d.Days+1, list(peaks), drawn)
@@ -463,6 +504,9 @@ func (d day) listLine(places bool) string {
 		}
 		return place + ", " + d.Date.Format("2 January")
 	}
+	if d.recorded() {
+		return fmt.Sprintf("%s to %s, %s full-sun hours a day", d.Date.Format("2 Jan"), d.lastDate().Format("2 Jan 2006"), trim(d.meanFullHours(), 1))
+	}
 	if d.Days > 1 {
 		if names, shares := d.scaledDays(); len(names) > 0 {
 			return fmt.Sprintf("%s %s of the sun", daysHave(names), list(shares))
@@ -481,6 +525,24 @@ func (d day) tag() string {
 		return ""
 	}
 	return strings.ToUpper(d.Kind[:1]) + d.Kind[1:]
+}
+
+// meanFullHours is the mean full-sun hours of the days of a run, from
+// each day's own rows.
+func (d day) meanFullHours() float64 {
+	var sum float64
+	for n := 1; n <= d.Days; n++ {
+		sum += d.of(n).FullHours
+	}
+	return sum / float64(max(d.Days, 1))
+}
+
+// upperFirst writes a word with a capital first letter.
+func upperFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 // scaledDays returns the days of a run that are not at 100% of the sun,

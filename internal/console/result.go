@@ -552,25 +552,11 @@ func newResultPage(res *result, simulated bool) *resultPage {
 
 	// The nights, each from one day's last output to the next day's
 	// first, and the axis.
-	if res.hasSun && d.HasOutput && len(res.points) > 0 {
-		for day := d.DayOf(origin) - 1; ; day++ {
-			midnight := d.Date.AddDate(0, 0, day-1)
-			from := midnight.Add(time.Duration(d.Last) * time.Second)
-			to := midnight.AddDate(0, 0, 1).Add(time.Duration(d.First) * time.Second)
-			if !from.Before(end) {
-				break
-			}
-			if from.Before(origin) {
-				from = origin
-			}
-			if to.After(end) {
-				to = end
-			}
-			if to.After(from) {
-				n := night{band: band{Left: round2(at(from) * 100), Width: round2((at(to) - at(from)) * 100)}}
-				n.Name = fmt.Sprintf("Night %d", len(view.Nights)+1)
-				view.Nights = append(view.Nights, n)
-			}
+	if res.hasSun && len(res.points) > 0 {
+		for _, span := range d.nights(origin, end) {
+			n := night{band: band{Left: round2(at(span[0]) * 100), Width: round2((at(span[1]) - at(span[0])) * 100)}}
+			n.Name = fmt.Sprintf("Night %d", len(view.Nights)+1)
+			view.Nights = append(view.Nights, n)
 		}
 		if len(view.Nights) == 1 {
 			view.Nights[0].Name = "Night"

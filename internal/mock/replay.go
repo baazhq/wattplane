@@ -46,20 +46,23 @@ type ReplayConfig struct {
 	Speed float64
 	// Start is the time of day, on the trace's clock, the replay starts at.
 	Start time.Duration
-	// Loop starts the trace again at midnight; the site time keeps
-	// counting up. Without it the replay stops at midnight.
+	// Loop starts the trace again when its rows end; the site time keeps
+	// counting up. Without it the replay stops at the end of the trace.
 	Loop bool
 	// DayScalePct scales the trace's fractions day by day, in percent from
 	// 0 to 100. Day 1 is the day, on the trace's clock, in which the
 	// replay starts; the n-th number scales day n, and days past the end
 	// of the list use the last number. Empty plays every day as recorded.
+	// A trace of several days plays each day's own rows and cannot be
+	// scaled.
 	DayScalePct []float64
 	Site        Site
 	// Unit is the Modbus unit ID answered.
 	Unit uint8
 }
 
-// Replay plays one day of a solar trace forward as a mock hybrid inverter:
+// Replay plays a solar trace forward as a mock hybrid inverter, each day
+// from that day's own rows:
 // a battery that fills and drains, and a load that the caller keeps up to
 // date with SetLoad. Its SunSpec registers are built from the state of the
 // moment on every read.
@@ -91,6 +94,9 @@ func NewReplay(cfg ReplayConfig) (*Replay, error) {
 		return nil, errors.New("replay: speed: must be above zero")
 	case cfg.Start < 0 || cfg.Start >= 24*time.Hour:
 		return nil, errors.New("replay: start: must be a time of day")
+	}
+	if cfg.Trace.Days() > 1 && len(cfg.DayScalePct) > 0 {
+		return nil, errors.New("replay: day_scale_pct: a recording of several days cannot also be scaled")
 	}
 	for i, pct := range cfg.DayScalePct {
 		if !(pct >= 0 && pct <= 100) {
@@ -200,8 +206,8 @@ func (r *Replay) Step() {
 	seconds := _replayTick.Seconds() * r.cfg.Speed
 	from := r.state.SiteSeconds
 	if !r.cfg.Loop {
-		// The replay ends with the trace's day.
-		seconds = math.Min(seconds, _secondsPerDay-from)
+		// The replay ends with the trace's last day.
+		seconds = math.Min(seconds, float64(r.cfg.Trace.Days()*_secondsPerDay)-from)
 		if seconds <= 0 {
 			return
 		}

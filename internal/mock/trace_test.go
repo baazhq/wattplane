@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -77,8 +78,8 @@ func TestLoadTraceTurnsDownABadFile(t *testing.T) {
 	const head = "# source: a test\n# date: 2000-03-20\n# clock: +10:00\n# step_seconds: 43200\n# peak_mw: 1\n"
 	for name, tc := range map[string]struct{ content, want string }{
 		"no header line":    {head + "0,0\n43200,0\n", "header line"},
-		"no rows":           {head + "t_seconds,pv_fraction\n", "one day"},
-		"half a day":        {head + "t_seconds,pv_fraction\n0,0.5\n", "one day"},
+		"no rows":           {head + "t_seconds,pv_fraction\n", "whole days"},
+		"half a day":        {head + "t_seconds,pv_fraction\n0,0.5\n", "whole days"},
 		"a gap":             {head + "t_seconds,pv_fraction\n0,0.5\n50000,0.5\n", "rows must run from midnight"},
 		"above 1":           {head + "t_seconds,pv_fraction\n0,1.5\n43200,0\n", "between 0 and 1"},
 		"negative":          {head + "t_seconds,pv_fraction\n0,-0.1\n43200,0\n", "between 0 and 1"},
@@ -106,5 +107,80 @@ func TestLoadTraceTurnsDownABadFile(t *testing.T) {
 	}
 	if _, err := mock.LoadTrace(path); err != nil {
 		t.Errorf("good file: %v", err)
+	}
+}
+
+// daysTrace writes a trace of whole and half days, one row every twelve
+// hours: the two rows of day n are n/100 and 0. extra is more "#" lines.
+func daysTrace(halfDays int, extra string) string {
+	var b strings.Builder
+	b.WriteString("# source: a test\n# date: 2000-03-20\n# clock: +10:00\n# step_seconds: 43200\n# peak_mw: 1\n" + extra + "t_seconds,pv_fraction\n")
+	for i := range halfDays {
+		v := 0.0
+		if i%2 == 0 {
+			v = float64(i/2+1) / 100
+		}
+		b.WriteString(strconv.Itoa(i*43200) + "," + strconv.FormatFloat(v, 'g', -1, 64) + "\n")
+	}
+	return b.String()
+}
+
+func TestTraceOfSeveralWholeDays(t *testing.T) {
+	// Three whole days of rows are a run of two days.
+	trace, err := mock.ParseTrace(strings.NewReader(daysTrace(6, "# days: 2\n")), "three days")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if trace.Days() != 3 || trace.Rows() != 6 {
+		t.Fatalf("days %d and rows %d, want 3 and 6", trace.Days(), trace.Rows())
+	}
+	for day := 1; day <= 3; day++ {
+		f := trace.FactsOf(day)
+		// One row of twelve hours at day/100.
+		if want := float64(day) / 100 * 12; math.Abs(f.FullOutputHours-want) > 1e-9 || f.HighestFraction != float64(day)/100 ||
+			!f.HasOutput || f.FirstOutput != 0 || f.LastOutput != 43200 {
+			t.Errorf("day %d: %+v, want %v full hours from 0 to 43200 s", day, f, want)
+		}
+	}
+	if got, want := trace.Facts(), trace.FactsOf(1); got != want {
+		t.Errorf("Facts() = %+v, want day 1's %+v", got, want)
+	}
+	// Each day is read from its own rows; past the last, from the first.
+	for day, want := range []float64{0.01, 0.02, 0.03, 0.01} {
+		from := float64(day * 86400)
+		if got := trace.MeanFraction(from, from+43200); got != want {
+			t.Errorf("morning of day %d: %v, want %v", day+1, got, want)
+		}
+	}
+	series, err := trace.Series(3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []float64{0.005, 0.01, 0.015} {
+		if math.Abs(series[i]-want) > 1e-12 {
+			t.Errorf("Series(3)[%d] = %v, want %v: one part for each day", i, series[i], want)
+		}
+	}
+
+	for name, tc := range map[string]struct{ content, want string }{
+		"two and a half days":     {daysTrace(5, "# days: 2\n"), "whole days"},
+		"several days and scaled": {daysTrace(6, "# days: 2\n# day_scale_pct: 100, 50, 100\n"), "a recording of several days cannot also be scaled"},
+		"no days line":            {daysTrace(6, ""), "# days: 2"},
+		"days is not rows less 1": {daysTrace(6, "# days: 3\n"), "N + 1 days of rows"},
+		"more than 32 days":       {daysTrace(66, "# days: 32\n"), "from 1 to 32 days"},
+	} {
+		if _, err := mock.ParseTrace(strings.NewReader(tc.content), name); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want an error that says %q", name, err, tc.want)
+		}
+	}
+
+	// 32 days of rows, a run of 31, is the most.
+	if _, err := mock.ParseTrace(strings.NewReader(daysTrace(64, "# days: 31\n")), "32 days"); err != nil {
+		t.Errorf("32 days: %v", err)
+	}
+	// A file of one day may still be scaled over a run of several days.
+	one, err := mock.ParseTrace(strings.NewReader(daysTrace(2, "# days: 3\n# day_scale_pct: 100, 54, 45, 100\n")), "one day")
+	if err != nil || one.Days() != 1 {
+		t.Errorf("one day with day_scale_pct: %v", err)
 	}
 }

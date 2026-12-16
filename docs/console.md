@@ -82,6 +82,8 @@ For the chosen day the page shows, all from the simulator's `GET /traces`, `GET 
 
 A trace with a `# days` line runs for that many days, each at its level of the `# day_scale_pct` line. Its chart shows the hours the run replays, from its start, with a line at each midnight.
 
+A trace whose rows cover several days is a recording of its run: N + 1 days of rows for `# days: N`. Its page reads "N recorded days, from <date> to <date>" under its name, the chart draws every day's own rows, and each day of the run has a tile with that day's own full-sun hours and peak, worked out from its rows. In the list it shows its dates and the mean full-sun hours of its days. The warning for too little sun compares the mean of its days. The run's `controller.battery_until` and `controller.ready_by` are still worked out from day 1 alone, and do not change by day. The nights that the running page and the result shade run from each day's own last output to the next day's first.
+
 **Start replay** does this, in order:
 
 1. Refuses if a run is going: one replay at a time. A replay that something else left running on the simulator is stopped first.

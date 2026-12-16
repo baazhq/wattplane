@@ -81,13 +81,17 @@ func traceDay(file, content string) (day, []float64, error) {
 	if err != nil {
 		return day{}, nil, err
 	}
-	f := t.Facts()
-	facts := &simFacts{FullOutputHours: f.FullOutputHours, HighestFraction: f.HighestFraction}
-	if f.HasOutput {
-		first, last := f.FirstOutput, f.LastOutput
-		facts.FirstOutputSeconds, facts.LastOutputSeconds = &first, &last
+	var each []simFacts
+	for n := 1; n <= t.Days(); n++ {
+		f := t.FactsOf(n)
+		facts := simFacts{FullOutputHours: f.FullOutputHours, HighestFraction: f.HighestFraction}
+		if f.HasOutput {
+			first, last := f.FirstOutput, f.LastOutput
+			facts.FirstOutputSeconds, facts.LastOutputSeconds = &first, &last
+		}
+		each = append(each, facts)
 	}
-	d, ok, err := newDay(simTrace{Name: file, Fields: t.Fields, Facts: facts})
+	d, ok, err := newDay(simTrace{Name: file, Fields: t.Fields, Facts: &each[0], Days: each})
 	switch {
 	case err != nil:
 		return day{}, nil, err

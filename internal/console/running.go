@@ -224,13 +224,17 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	if lr.stateOK {
 		view.Sun = kw(lr.state.PVAvailableW)
 		view.Battery = trim(lr.state.ChargePct, 0) + "%"
-		secs := d.secondsOfDay(lr.state.SiteTime)
-		switch {
-		case !d.HasOutput:
-		case d.Night(secs):
-			view.SunNote = "Back at " + clock(d.First)
-		default:
-			view.SunNote = "Until " + clock(d.Last)
+		// The sun of the day the site is in, and after its sunset the
+		// next day's.
+		today := d.DayOf(lr.state.SiteTime)
+		secs, f := d.secondsOfDay(lr.state.SiteTime), d.of(today)
+		switch next := d.of(today + 1); {
+		case f.HasOutput && secs < f.First:
+			view.SunNote = "Back at " + clock(f.First)
+		case f.HasOutput && secs < f.Last:
+			view.SunNote = "Until " + clock(f.Last)
+		case next.HasOutput:
+			view.SunNote = "Back at " + clock(next.First)
 		}
 	}
 	if started {
@@ -430,7 +434,7 @@ func moments(lr *liveRun, f fleet) []moment {
 		saving              bool
 	)
 	for i, p := range lr.points {
-		night := d.Night(d.secondsOfDay(p.SiteTime))
+		night := d.Night(p.SiteTime)
 		sunW := lr.sunW(p.SiteTime)
 		charge := trim(p.Reading.MinSoCPct, 0)
 		switch {
@@ -524,26 +528,8 @@ func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerCha
 	end := origin.Add(time.Duration(hours * float64(time.Hour)))
 	at := func(t time.Time) float64 { return t.Sub(origin).Hours() / hours }
 
-	if d.HasOutput {
-		// Each night runs from one day's last output to the next day's
-		// first.
-		for day := d.DayOf(origin) - 1; ; day++ {
-			midnight := d.Date.AddDate(0, 0, day-1)
-			from := midnight.Add(time.Duration(d.Last) * time.Second)
-			to := midnight.AddDate(0, 0, 1).Add(time.Duration(d.First) * time.Second)
-			if !from.Before(end) {
-				break
-			}
-			if from.Before(origin) {
-				from = origin
-			}
-			if to.After(end) {
-				to = end
-			}
-			if to.After(from) {
-				c.Nights = append(c.Nights, band{Left: round2(at(from) * 100), Width: round2((at(to) - at(from)) * 100)})
-			}
-		}
+	for _, n := range d.nights(origin, end) {
+		c.Nights = append(c.Nights, band{Left: round2(at(n[0]) * 100), Width: round2((at(n[1]) - at(n[0])) * 100)})
 	}
 	if lr.run.GetDays() > 1 {
 		c.Axis = []axisLabel{{Text: fmt.Sprintf("Day %d", d.DayOf(origin))}}
