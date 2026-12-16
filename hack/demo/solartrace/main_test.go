@@ -2,9 +2,14 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/baazhq/wattplane/internal/mock"
 )
 
 // flatDay is a day at zero until 06:00, at level until 18:00 and at zero
@@ -199,5 +204,141 @@ func TestParseTSFRefusesWhatItDoesNotExpect(t *testing.T) {
 		if _, err := parseTSF(strings.NewReader(text)); err == nil {
 			t.Errorf("%s: got no error", name)
 		}
+	}
+}
+
+// levels writes a .tsf file of whole days with no hole, each at its level
+// from 06:00 to 18:00. A level below zero is a day at 100 with ten minutes
+// at zero from 12:00.
+func levels(days ...int) string {
+	var b strings.Builder
+	b.WriteString("# A test.\n@relation Solar_Power\n@attribute series_name string\n@attribute start_timestamp date\n" +
+		"@frequency 4_seconds\n@missing false\n@equallength true\n@data\nT1:2019-08-01 00-00-03:")
+	for d, level := range days {
+		for at := 0; at < _perDay; at++ {
+			v := 0
+			if at >= 6*900 && at < 18*900 {
+				v = level
+				if level < 0 {
+					v = 100
+					if at >= 12*900 && at < 12*900+150 {
+						v = 0
+					}
+				}
+			}
+			if d > 0 || at > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "%d", v)
+		}
+	}
+	// A last night, so that the last day's output ends.
+	b.WriteString(strings.Repeat(",0", _night+1) + "\n")
+	return b.String()
+}
+
+func TestWindowsNamesTheTypicalAndTheDullestRun(t *testing.T) {
+	// Days 1 to 9 of August. Day 6 has a flat zero stretch in daylight, so
+	// no run holds it. Full hours: a level of 100 for twelve hours is 12.
+	s, err := parseTSF(strings.NewReader(levels(100, 50, 100, 25, 50, -1, 100, 75, 100)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := s.dataset()
+	if len(r.days) != 9 || r.days[5].unfit == "" || r.days[4].unfit != "" || !r.days[0].joined {
+		t.Fatalf("days: %+v", r.days)
+	}
+	var out strings.Builder
+	if err := listWindows(&out, r, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Runs of 2 days are 3 days of rows: from 1 August (mean 10), 2 August
+	// (7), 3 August (7) and 7 August (11). The median of the means is 8.5.
+	for _, want := range []string{
+		"2019-08-01            10.00        6.00\n",
+		"2019-08-02             7.00        3.00\n",
+		"2019-08-03             7.00        3.00\n",
+		"2019-08-07            11.00        9.00\n",
+		"typical: 2019-08-01 (mean 10.00 full hours, lowest day 6.00), the mean nearest the median of the 4 runs",
+		"dullest: 2019-08-02 (mean 7.00 full hours, lowest day 3.00), the lowest mean",
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("windows -days 2 does not say %q:\n%s", want, out.String())
+		}
+	}
+	if strings.Contains(out.String(), "2019-08-04 ") || strings.Contains(out.String(), "2019-08-06 ") {
+		t.Errorf("a run holds the day with a flat zero stretch:\n%s", out.String())
+	}
+	if err := listWindows(&out, r, 5, ""); err == nil {
+		t.Error("windows -days 5: got no error, though no six fit days follow one another")
+	}
+}
+
+func TestConvertARunOfSeveralDays(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "recording.tsf")
+	if err := os.WriteFile(path, []byte(levels(100, 50, 100, 25, 50, -1, 100, 75, 100)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := parseTSF(strings.NewReader(levels(100, 50, 100, 25, 50, -1, 100, 75, 100)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out strings.Builder
+	if err := convertRun(&out, s.dataset(), "2019-08-02", 2, "Two test days", dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "aemo-solar-2019-08-02-2-days-recorded.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, rows, _ := strings.Cut(string(raw), "t_seconds,pv_fraction\n")
+	wantHead := "# source: " + _source + "\n# source_url: https://doi.org/10.5281/zenodo.4656027\n# name: Two test days\n# region: Australia\n# place: Australia\n" +
+		"# kind: recorded\n# days: 2\n# date: 2019-08-02\n# clock: +10:00\n# step_seconds: 60\n# peak_mw: 100.000\n"
+	if head != wantHead {
+		t.Errorf("the file's \"#\" lines:\n%s\nwant\n%s", head, wantHead)
+	}
+	lines := strings.Split(strings.TrimSpace(rows), "\n")
+	if len(lines) != 3*1440 {
+		t.Fatalf("%d rows, want three days of one a minute", len(lines))
+	}
+	// Noon of each day: 2, 3 and 4 August at 50, 100 and 25 of 100.
+	for day, want := range []string{"0.5000", "1.0000", "0.2500"} {
+		at := day*1440 + 12*60
+		if got := lines[at]; got != fmt.Sprintf("%d,%s", at*60, want) {
+			t.Errorf("row %d is %q, want %d,%s", at, got, at*60, want)
+		}
+	}
+	// The simulator reads the file as a recording of a run of two days.
+	trace, err := mock.LoadTrace(filepath.Join(dir, "aemo-solar-2019-08-02-2-days-recorded.csv"))
+	if err != nil || trace.Days() != 3 {
+		t.Fatalf("the simulator reads the file as %v, %v", trace, err)
+	}
+
+	// A run cannot hold the day with a flat zero stretch, or run past the
+	// end of the recording.
+	for _, tc := range []struct {
+		date string
+		days int
+		want string
+	}{{"2019-08-05", 2, "flat zero"}, {"2019-08-08", 2, "ends on"}, {"2019-09-01", 2, "no whole day"}} {
+		if err := convertRun(&out, s.dataset(), tc.date, tc.days, "", dir); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("convert -date %s -days %d: got %v, want an error that says %q", tc.date, tc.days, err, tc.want)
+		}
+	}
+}
+
+// A minute's row is the mean of its fifteen readings.
+func TestARunsRowIsTheMeanOfItsMinute(t *testing.T) {
+	text := levels(100, 100)
+	// The first reading of 06:00 on day 1 is 40, not 100.
+	i := strings.Index(text, ",100")
+	text = text[:i] + ",40" + text[i+4:]
+	s, err := parseTSF(strings.NewReader(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.dataset().days[0].fractions[6*60], (14*1.0+0.4)/15; math.Abs(got-want) > 1e-12 {
+		t.Errorf("06:00 is %v, want %v", got, want)
 	}
 }

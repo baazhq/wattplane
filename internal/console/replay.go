@@ -505,7 +505,11 @@ func (d day) listLine(places bool) string {
 		return place + ", " + d.Date.Format("2 January")
 	}
 	if d.recorded() {
-		return fmt.Sprintf("%s to %s, %s full-sun hours a day", d.Date.Format("2 Jan"), d.lastDate().Format("2 Jan 2006"), trim(d.meanFullHours(), 1))
+		from := d.Date.Format("2 Jan")
+		if d.Date.Month() == d.lastDate().Month() {
+			from = d.Date.Format("2")
+		}
+		return fmt.Sprintf("%s to %s, %s full-sun hours a day", from, d.lastDate().Format("2 Jan 2006"), trim(d.meanFullHours(), 1))
 	}
 	if d.Days > 1 {
 		if names, shares := d.scaledDays(); len(names) > 0 {

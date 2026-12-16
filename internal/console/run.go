@@ -789,7 +789,8 @@ var _regionOrder = []string{"Australia", "Nordics", "Central Asia"}
 // sortDays puts the days in the order the Replay page lists them: by
 // region; in a region, the place nearest the equator first, then the
 // sunniest day first, then a day before the runs of several days made
-// from it.
+// from it. Recordings of several days come after a place's days: the
+// shorter run first, and of two as long the sunnier.
 func sortDays(days []day) {
 	rank := map[string]int{}
 	for i, region := range _regionOrder {
@@ -807,6 +808,12 @@ func sortDays(days []day) {
 			return rank[a.Region] < rank[b.Region]
 		case math.Abs(a.Latitude) != math.Abs(b.Latitude):
 			return math.Abs(a.Latitude) < math.Abs(b.Latitude)
+		case a.recorded() != b.recorded():
+			return b.recorded()
+		case a.recorded() && a.Days != b.Days:
+			return a.Days < b.Days
+		case a.recorded():
+			return a.meanFullHours() > b.meanFullHours()
 		case a.FullHours != b.FullHours:
 			return a.FullHours > b.FullHours
 		}

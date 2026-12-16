@@ -62,6 +62,14 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	want := []string{
 		"Australia: aemo-solar-2019-09-07.csv",
 		"Australia: aemo-solar-2019-09-07-three-days.csv",
+		"Australia: aemo-solar-2019-08-18-2-days-recorded.csv",
+		"Australia: aemo-solar-2020-04-25-2-days-recorded.csv",
+		"Australia: aemo-solar-2020-03-18-3-days-recorded.csv",
+		"Australia: aemo-solar-2020-04-24-3-days-recorded.csv",
+		"Australia: aemo-solar-2019-08-20-5-days-recorded.csv",
+		"Australia: aemo-solar-2020-04-22-5-days-recorded.csv",
+		"Australia: aemo-solar-2020-03-16-7-days-recorded.csv",
+		"Australia: aemo-solar-2020-04-20-7-days-recorded.csv",
 		"Nordics: calculated-helsinki-2025-06-21.csv",
 		"Nordics: calculated-helsinki-2025-03-21.csv",
 		"Nordics: calculated-helsinki-2025-12-21.csv",
@@ -123,11 +131,16 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		t.Errorf("title %q", view.Title)
 	}
 
-	// Only the Helsinki midwinter day has too little sun for the kind
-	// site; every day can be started.
+	// The Helsinki midwinter day and the two dullest short Australian runs
+	// have too little sun for the kind site; every day can be started.
+	tooLittle := map[string]bool{
+		"calculated-helsinki-2025-12-21.csv":        true,
+		"aemo-solar-2020-04-25-2-days-recorded.csv": true,
+		"aemo-solar-2020-04-24-3-days-recorded.csv": true,
+	}
 	for _, d := range days {
 		v := choose(d.File)
-		if (v.Warning != "") != (d.File == "calculated-helsinki-2025-12-21.csv") {
+		if (v.Warning != "") != tooLittle[d.File] {
 			t.Errorf("%s: warning %q", d.File, v.Warning)
 		}
 		if v.StartProblem != "" {

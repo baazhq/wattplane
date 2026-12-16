@@ -11,9 +11,9 @@ wattplane is proprietary. It bundles or links the following third-party componen
 
 ## Data
 
-Solar trace: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. One day, divided by the series' peak.
+Solar trace: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. One day, and runs of several days, divided by the series' peak.
 
-The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `testdata/traces/aemo-solar-2019-09-07-three-days.csv` holds the same rows, with lines that tell the console to replay them for three days, the second and third scaled down; its `# source` line carries the credit and says so. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock.
+The file is `testdata/traces/aemo-solar-2019-09-07.csv`, copied into the simulator's image. `testdata/traces/aemo-solar-2019-09-07-three-days.csv` holds the same rows, with lines that tell the console to replay them for three days, the second and third scaled down; its `# source` line carries the credit and says so. `hack/demo/solartrace` made it from the dataset; [mock-and-query.md](mock-and-query.md#the-real-day) says how, and what was changed: the day's clock. The eight files `testdata/traces/aemo-solar-*-days-recorded.csv` are runs of 2, 3, 5 and 7 days cut from the same recording, one row a minute, each the mean of that minute's readings; each carries the credit in its `# source` line and the dataset's page in `# source_url`.
 
 Calculated clear-sky days: the seven files `testdata/traces/calculated-*.csv`, for Helsinki, Tashkent and Almaty, copied into the simulator's image. They were calculated with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause): sun position and clear-sky light by the Ineichen model on fixed panels. No pvlib code is in wattplane; each file's `# source` line says how it was made.
 

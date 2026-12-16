@@ -167,6 +167,28 @@ So `solartrace` cuts the series into days at its nights, and places each day's c
 
 Only that one hole lies before September 2019. Later months come after more holes, some of which may hide whole days, so their dates may be off by a day or two; `list` prints them, and the pick leaves them out.
 
+**Runs of several real days.** The recording goes on for eleven months, so runs of several days are cut from it as they were recorded, with no scaling.
+
+```sh
+go run ./hack/demo/solartrace windows -days 3                                             # every run of 3 days, and two picks
+go run ./hack/demo/solartrace convert -date 2020-03-18 -days 3 -name "Three typical days" # writes the run
+```
+
+`windows -days N` prints every start date from which the recording has N + 1 whole days in a row that can make a run of N days: none of them has a flat zero stretch in daylight, and no hole of the recording lies between them. For each it prints the mean full hours of those days and the lowest day. Then it names two picks by rule: the **typical** run, whose mean is nearest the median of all the runs' means, and the **dullest**, whose mean is the lowest. Of two alike the earlier is taken.
+
+`convert -date D -days N` writes `testdata/traces/aemo-solar-<D>-<N>-days-recorded.csv`: N + 1 days of rows, one a minute, each the mean of that minute's fifteen readings, with `# kind: recorded`, `# days: N`, `# region: Australia`, the same `# source`, `# clock` and `peak_mw` as the one day, and `# source_url`, the dataset's page. `-name` is the file's `# name` line. Each day of a run keeps its own clock placed by the sun, as above.
+
+Eight such files are in `testdata/traces`, the typical and the dullest run for 2, 3, 5 and 7 days:
+
+| Run | Typical | Mean full hours | Dullest | Mean full hours | Its lowest day |
+|---|---|---|---|---|---|
+| 2 days | from 18 August 2019 | 7.11 | from 25 April 2020 | 1.58 | 1.40 |
+| 3 days | from 18 March 2020 | 7.22 | from 24 April 2020 | 2.60 | 1.40 |
+| 5 days | from 20 August 2019 | 7.27 | from 22 April 2020 | 3.43 | 1.40 |
+| 7 days | from 16 March 2020 | 7.24 | from 20 April 2020 | 3.77 | 1.40 |
+
+The means are over all N + 1 days of rows. The four dullest runs end on the same three dull days, 25 to 27 April 2020. The runs of 2020 come after seven holes of the recording, so their dates are counted from its start and may be a day or two off; their `# source` line says so. The two runs of August 2019 lie before those holes.
+
 ### The best fixed limit
 
 ```sh

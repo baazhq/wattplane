@@ -4,8 +4,8 @@
 #
 #   1. the row of regions reads Australia, Nordics, Central Asia, and each
 #      region lists its days in the order of the frames, each with its tag;
-#   2. the Helsinki midwinter day shows "Too little sun for this site" and
-#      no other day does;
+#   2. the Helsinki midwinter day and the dullest recorded runs show "Too
+#      little sun for this site" and no other day does;
 #   3. every calculated day starts, runs and finishes from the page at
 #      speed 288, and the controller.battery_until it stores is the
 #      quarter hour after the day's sun first carries the fleet's full
@@ -45,7 +45,15 @@ SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 # tag.
 REGIONS="Australia Nordics Central Asia"
 AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
-aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
+aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days
+aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|2 days
+aemo-solar-2020-04-25-2-days-recorded.csv|The two dullest days|2 days
+aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|3 days
+aemo-solar-2020-04-24-3-days-recorded.csv|The three dullest days|3 days
+aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|5 days
+aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|5 days
+aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|7 days
+aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|7 days"
 NORDICS="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
 calculated-helsinki-2025-03-21.csv|Spring day|Calculated
 calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
@@ -53,7 +61,10 @@ CENTRAL_ASIA="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
 calculated-tashkent-2025-12-21.csv|Winter day|Calculated
 calculated-almaty-2025-06-21.csv|Summer day|Calculated
 calculated-almaty-2025-12-21.csv|Winter day|Calculated"
+# The days with too little sun for the site: the calculated midwinter day,
+# and the recorded runs whose days give less than the GPUs' lowest draw.
 TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
+TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv"
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -321,7 +332,7 @@ for region in Australia Nordics "Central Asia"; do
   echo "check-console-regions: OK: ${region}: $(echo "${days}" | cut -d'|' -f2 | paste -sd, -)"
 done
 
-echo "== Check: only the Helsinki midwinter day has too little sun"
+echo "== Check: only the Helsinki midwinter day and the dullest recorded runs have too little sun"
 for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
   code=$(status GET "/replay?day=${file}")
   [[ "${code}" == "200" ]] || fail "GET /replay of ${file}: status ${code}, want 200"
@@ -329,11 +340,13 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     in_order "Too little sun for this site" "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power"
     in_order "Calculated for a clear sky. A real day has clouds and gives less." \
       "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south"
+  elif [[ " ${TOO_LITTLE_RUNS} " == *" ${file} "* ]]; then
+    in_order "recorded days, from" "Too little sun for this site" "Over these days the panels make about"
   elif text | grep -qF "Too little sun"; then
     fail "${file} says there is too little sun"
   fi
 done
-echo "check-console-regions: OK: the warning on ${TOO_LITTLE} only"
+echo "check-console-regions: OK: the warning on ${TOO_LITTLE} and ${TOO_LITTLE_RUNS} only"
 
 echo "== Check: every calculated day starts, runs and finishes, on its own clock"
 for file in $(printf '%s\n%s\n' "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do

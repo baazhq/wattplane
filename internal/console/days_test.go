@@ -81,7 +81,7 @@ func TestARecordingOfSeveralDaysShowsEachDaysOwnSun(t *testing.T) {
 	if want := "Runs for: 2 days, 14:00 on day 1 to 14:00 on day 3|Day 1: 12 full-sun hours, 10 kW at its peak|Day 2: 4 full-sun hours, 5 kW at its peak"; strings.Join(tiles, "|") != want {
 		t.Errorf("tiles %q\nwant  %q", strings.Join(tiles, "|"), want)
 	}
-	if want := "7 Sep to 9 Sep 2019, 8 full-sun hours a day"; view.Days[0].Line != want {
+	if want := "7 to 9 Sep 2019, 8 full-sun hours a day"; view.Days[0].Line != want {
 		t.Errorf("list line %q, want %q", view.Days[0].Line, want)
 	}
 	// The chart draws all the rows: day 2's noon is at half the height

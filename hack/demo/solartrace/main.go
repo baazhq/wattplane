@@ -1,5 +1,5 @@
-// Command solartrace turns one day of a public recording of a solar plant
-// into a trace file the simulator replays.
+// Command solartrace turns one day of a public recording of a solar plant,
+// or several days in a row, into a trace file the simulator replays.
 //
 // The recording is AEMO's 4-second solar generation, as published in the
 // "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo,
@@ -8,10 +8,19 @@
 //
 //	go run ./hack/demo/solartrace list
 //	go run ./hack/demo/solartrace convert -date 2019-09-07
+//	go run ./hack/demo/solartrace windows -days 3
+//	go run ./hack/demo/solartrace convert -date 2019-09-07 -days 3
 //
 // list prints one line per day and names the day the demo uses. convert
-// writes testdata/traces/aemo-solar-<date>.csv. Both download the dataset
+// writes testdata/traces/aemo-solar-<date>.csv. All download the dataset
 // unless -zip names a copy, and check its MD5 either way.
+//
+// windows -days N prints every start date from which the recording has
+// N + 1 whole days in a row fit for a run of N days, with the mean full
+// hours of those days and the lowest, and names the typical run and the
+// dullest. convert with -days N writes such a run as
+// testdata/traces/aemo-solar-<date>-<N>-days-recorded.csv: N + 1 days of
+// rows, one a minute, each the mean of that minute's fifteen readings.
 //
 // It uses the standard library only.
 package main
@@ -44,6 +53,8 @@ const (
 	// simulator's /state.
 	_source = `AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", ` +
 		`Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0`
+	// _sourceURL is the dataset's page.
+	_sourceURL = "https://doi.org/10.5281/zenodo.4656027"
 	// _clock is the clock the recording's times are taken on.
 	_clock = "+10:00"
 )
@@ -87,12 +98,14 @@ func main() {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: solartrace list [-zip FILE] | convert -date YYYY-MM-DD [-zip FILE] [-out DIR]")
+		return errors.New("usage: solartrace list [-zip FILE] | windows -days N [-zip FILE] | convert -date YYYY-MM-DD [-days N] [-name NAME] [-zip FILE] [-out DIR]")
 	}
 	fs := flag.NewFlagSet("solartrace "+args[0], flag.ContinueOnError)
 	zipPath := fs.String("zip", "", "a copy of the dataset's zip file; downloaded if empty")
 	date := fs.String("date", "", "convert: the day to write, as YYYY-MM-DD on the recording's clock")
 	outDir := fs.String("out", "testdata/traces", "convert: the directory the trace file is written to")
+	days := fs.Int("days", 0, "windows and convert: the length of the run in days; the trace file holds one day more")
+	name := fs.String("name", "", "convert -days: the trace file's \"# name\" line, what the console calls the run")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -112,9 +125,24 @@ func run(args []string, out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		return convert(out, s, *date, *outDir)
+		if *days == 0 {
+			return convert(out, s, *date, *outDir)
+		}
+		if err := checkRunDays(*days); err != nil {
+			return err
+		}
+		return convertRun(out, s.dataset(), *date, *days, *name, *outDir)
+	case "windows":
+		if err := checkRunDays(*days); err != nil {
+			return err
+		}
+		s, err := load(*zipPath)
+		if err != nil {
+			return err
+		}
+		return listWindows(out, s.dataset(), *days, "")
 	}
-	return fmt.Errorf("unknown command %q: want list or convert", args[0])
+	return fmt.Errorf("unknown command %q: want list, windows or convert", args[0])
 }
 
 // series is the whole recording.
@@ -429,6 +457,50 @@ func (s *series) days() []day {
 		out = append(out, d)
 	}
 	return out
+}
+
+// The recording's first two holes lie in its first three days and can be
+// measured against the days on the clock before them. Days after a later
+// hole are counted one for each stretch of output from the start, which is
+// right only if no hole is longer than a day.
+const (
+	_measuredHoles = 2
+	_dateCaveat    = "The recording has holes, and this far into it the dates are counted from its start: they may be a day or two off"
+)
+
+// _minuteSteps is the readings of one minute.
+const _minuteSteps = 60 / _stepSeconds
+
+// dataset is the series as whole days of one row a minute, each the mean
+// of that minute's fifteen readings. A day with a flat zero stretch in
+// daylight is not fit for a run. A day is joined to the next when no hole
+// of the recording lies between them.
+func (s *series) dataset() *dataset {
+	r := &dataset{
+		file: "aemo-solar", kind: "recorded", source: _source, sourceURL: _sourceURL,
+		region: "Australia", place: "Australia", clock: _clock, stepSeconds: 60, peakMW: s.peakMW,
+	}
+	days := s.days()
+	for i, d := range days {
+		w := wholeDay{date: d.date, fullHours: d.fullHours, fractions: make([]float64, _perDay/_minuteSteps)}
+		for m := range w.fractions {
+			var sum float64
+			for _, v := range d.fractions[m*_minuteSteps : (m+1)*_minuteSteps] {
+				sum += v
+			}
+			w.fractions[m] = sum / _minuteSteps
+		}
+		if d.flatZero {
+			w.unfit = "a flat zero stretch in daylight"
+		}
+		if d.holes > _measuredHoles {
+			w.caveat = _dateCaveat
+			w.note = fmt.Sprintf("after %d holes: the date may be a day or two off", d.holes)
+		}
+		w.joined = i+1 < len(days) && days[i+1].holes == d.holes && nextDate(d.date, days[i+1].date)
+		r.days = append(r.days, w)
+	}
+	return r
 }
 
 func (d *day) measure() {
