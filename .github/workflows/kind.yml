@@ -1,6 +1,7 @@
 # Runs wattplane on a kind cluster with the fake GPU operator and checks
 # that every fake GPU reaches Postgres. Then makes the GPUs busy with the
-# demo workloads and checks that each one's draw follows its limit, signs in
+# demo workloads and checks that each one's draw follows its limit, changes
+# the use of a running pod and checks that its GPU reports it, signs in
 # to the web console and checks its GPUs page against the pods, goes
 # through the console's first visit (create site, add servers, one replay
 # on a battery changed in Settings), starts and
@@ -30,6 +31,7 @@ jobs:
       # ubuntu-latest has docker, kind, kubectl and helm installed.
       - run: hack/kind-up.sh
       - run: hack/demo/check-workloads.sh
+      - run: hack/demo/usage.sh check
       - run: hack/demo/check-console.sh
       - run: hack/demo/check-console-setup.sh
       - run: hack/demo/check-replay-api.sh
