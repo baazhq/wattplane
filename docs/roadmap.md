@@ -23,6 +23,8 @@ Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake 
 
 **Where we are:** steps 0, 1 and 2 are built, and `make kind-up` checks them on a local cluster ([demo](demo.md)). Step 3 is next; its parts mostly exist, since every decision is already stored with its supply reading and can be listed by GPU and time.
 
+**Built ahead of its milestone, on the simulated site:** 1.5, power moved to busy GPUs. The report lists energy and idle time by workload ([report.md](report.md#energy-by-workload)), and with `controller.idle_release` on a GPU that does no work gives the power held for it to GPUs that do ([settings.md](settings.md#idle-gpus)). `make demo-usage` runs it on the local cluster ([demo.md](demo.md#idle-gpus-give-up-their-power)). An idle GPU's own energy does not go down: it draws its idle power whatever its limit, and the gain is the power handed to working GPUs. Still to come for 1.5: real GPUs. Switching idle GPUs or servers off, lower clock speeds, packing work onto fewer GPUs and heat are not part of it.
+
 ### Step 0 in detail
 
 1. Housekeeping: docs, lint, code conventions.
@@ -38,6 +40,6 @@ Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake 
 |---|---|
 | 2 Pilot site | A reader for the pilot site's inverters, real GPUs, 1.2 spare solar, 2.3 capping for heat, 3.3 savings checked by a meter, the limit helper |
 | 3 Fleet | Fleet view across sites, 3.1 energy per job and tenant, 2.1 jobs saved and nodes drained, 2.4 replicas moved on power loss |
-| 4 Efficiency and health | 1.3 allowed slowdown per workload, 3.1 energy per token, 1.5 power moved to busy GPUs, 4.1 to 4.5 health checks |
+| 4 Efficiency and health | 1.3 allowed slowdown per workload, 3.1 energy per token, 1.5 power moved to busy GPUs on real GPUs, 4.1 to 4.5 health checks |
 
 No milestone is dated.

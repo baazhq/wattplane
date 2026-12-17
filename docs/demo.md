@@ -300,6 +300,48 @@ It fails if one of these does not hold:
 
 Both times are the recorded day's, at 100%: a site's settings are made for a clear day. The reports are written to `out/demo-days/`.
 
+### Idle GPUs give up their power
+
+The demos above keep every GPU busy, so they cannot show what a GPU that does no work costs the others. `make demo-usage` can:
+
+```sh
+make demo-usage    # a little over an hour; brings the cluster up first if it is not
+```
+
+It runs the mixed workloads, `deploy/kind/demo-workloads-mixed.yaml`, in place of the all-busy ones:
+
+| Pod | Class | Works |
+|---|---|---|
+| `llm-server-1`, `llm-server-2` | firm | 08:00 to 22:00 at the site |
+| `embeddings` | firm | always |
+| `reserved` | firm | never |
+| `finetune-1`, `finetune-2` | flexible | always |
+| `notebook` | flexible | 10:00 to 12:00 at the site |
+| none: the eighth GPU has no pod | | |
+
+`hack/demo/usage.sh` follows the site time of the simulator's `/state` and sets each pod's `run.ai/simulated-gpu-utilization` to 100 or 0 as its hours come and go. By its source (v0.2.1), the fake GPU operator picks a changed annotation up on the running pod within seconds, with no restart; `hack/demo/usage.sh check` proves that on a cluster, and the `kind` workflow runs it.
+
+Then it replays three recorded days, "Three typical days" (`aemo-solar-2020-03-18-3-days-recorded.csv`), from 14:00, twice. Each run is 72 site hours, 30 minutes.
+
+| Run | Setting | What it shows |
+|---|---|---|
+| `off` | `controller.idle_release=off` | Power is shared by class alone: `reserved` and the empty GPU keep a firm and a flexible share they never use |
+| `on` | `controller.idle_release=on` | A GPU that has done no work for 30 site minutes goes to 100 W, and working GPUs get the power it held ([settings.md](settings.md#idle-gpus)) |
+
+Everything else is the same in both: `controller.battery_until=07:30`, `controller.ready_by=14:30`, and `controller.idle_after=12.5s`, which is 30 site minutes at this speed.
+
+It writes `out/demo-usage/usage.txt`, which sets the two runs side by side: the energy to working GPUs, which is all GPU energy less what GPUs drew while idle; the idle GPU-hours and the workloads they belong to; the hours without power; the readings over budget; and the longest wake. The two full reports and `report.html` are beside it. It fails if one of these does not hold:
+
+- neither run has a reading over its budget;
+- `off` releases no GPU, and `on` does;
+- in `on`, the GPU of `reserved` and the GPU with no pod enforce 100 W from ten seconds after their release to the end of the run;
+- working GPUs got more energy in `on` than in `off`. No number is asked of the gain;
+- `reserved` is listed with about 72 idle GPU-hours, less the hours the site was dark.
+
+At the end it removes the settings, stops the replay and runs the all-busy workloads again.
+
+**What this run may claim.** An idle GPU draws its idle power whatever its limit, 35 W for these simulated GPUs, so the idle GPUs' energy is the same in both runs. Releasing them saves no energy. The gain is that the power the site held for them goes to GPUs that work: more work from the same site power. Do not compare either run with a fixed limit: that comparison takes every GPU to work all the time.
+
 ### What the demo may claim
 
 - The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).

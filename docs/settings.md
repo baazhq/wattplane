@@ -172,6 +172,8 @@ Nothing else changes. A supply that cannot be seen still sends every GPU to its 
 
 In recommend mode the agents set no limit, so a released GPU's lower limit is never in force and the raises that wait for it are not recommended until a person applies it.
 
+The console's GPUs page shows each GPU's use and whether it is working, idle or released, a replay's log says when a GPU is released and when it wakes, and the Replay page has a switch that stores `controller.idle_release` for one run ([console.md](console.md#replaying-a-day)). `make demo-usage` runs the same three days with the setting off and on and sets the two side by side ([demo.md](demo.md#idle-gpus-give-up-their-power)).
+
 `controller.idle_after` counts on the controller's clock, and a replay plays a day in minutes. So for a replay the console stores `controller.idle_after` as 30 minutes of site time at the replay's speed (12.5 s when a day takes 10 minutes), never less than two controller ticks, and puts back what was stored when the run ends or is stopped.
 
 ## Holding one limit

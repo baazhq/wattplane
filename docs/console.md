@@ -29,7 +29,7 @@ That account is for the kind cluster only. `hack/demo/check-console.sh` signs in
 | `/` | Overview: the result of the last replay that ran to its end. Until one has, it says that there is none yet |
 | `/create-site` | Create your site: the site's name and the four sizes of its power source. Only while the site has no name; after that it opens Settings |
 | `/gpus/add` | Add your GPU servers: the install command and the servers found. The table reloads every 5 seconds |
-| `/gpus` | Every server and GPU the inventory manager lists: the GPU's model and range of limits, the pod on it as `namespace/name`, the pod's class and the limit the GPU enforces now. The numbers reload every 5 seconds |
+| `/gpus` | Every server and GPU the inventory manager lists: the GPU's model and range of limits, the pod on it as `namespace/name`, the pod's class, how much of the GPU is in use, whether it is working or idle, and the limit the GPU enforces now. The numbers reload every 5 seconds |
 | `/replay` | Choose a day to replay, and start it. While a replay runs it opens `/replay/run` |
 | `/replay/upload` | Bring your own data: upload a file of solar readings, see what the console found in it, and save it to replay |
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens the Overview |
@@ -42,6 +42,9 @@ On the GPUs page:
 - A GPU with no pod reads "No work" and counts as flexible. A pod without the label `wattplane.baaz.dev/class: firm` is flexible too.
 - The line above the table reads "No replay running. Every GPU is at full power." only when both are true. Otherwise it says how many GPUs enforce a limit below their highest. A replay is running when the simulator's `GET /state` says so, whoever started it.
 - A server whose agent has stopped reporting stays in the table, marked "not reporting".
+- "Use now" is the use of the GPU's latest sample, in percent.
+- "State" is "Working", or "Idle" with how long: "Idle for 35 min". Which GPUs are idle and since when comes from the site controller's `GET /status` (`idle_gpus`), so it follows `controller.idle_below`. While a replay runs the time is site time: the real time at the replay's speed. A time under a minute is left out. If the controller does not answer, a GPU whose use is below 5% reads "Idle" with no time.
+- A GPU whose power was released ([settings.md](settings.md#idle-gpus)) has the tag "Released" beside its limit.
 - "Lowest in the last replay" is the lowest limit the GPU enforced in the last replay that ran to its end, from the GPU samples stored during it. It shows a dash until one has, and for a GPU that was not part of it.
 
 The GPUs page has "Add servers" in its top bar, which opens `/gpus/add`.
@@ -90,16 +93,19 @@ A trace with a `# days` line runs for that many days, each at its level of the `
 
 A trace whose rows cover several days is a recording of its run: N + 1 days of rows for `# days: N`. Its page reads "N recorded days, from <date> to <date>" under its name, the chart draws every day's own rows, and each day of the run has a tile with that day's own full-sun hours and peak, worked out from its rows. In the list it shows its dates and the mean full-sun hours of its days. The warning for too little sun compares the mean of its days. The run's `controller.battery_until` and `controller.ready_by` are still worked out from day 1 alone, and do not change by day. The nights that the running page and the result shade run from each day's own last output to the next day's first.
 
+**Release power from idle GPUs.** The switch above "Start replay" decides `controller.idle_release` for the run: on stores `on`, off stores `off`, whatever is stored. It opens as the setting is stored. The console does not choose the workloads: what runs on the GPUs is what the cluster runs. On kind, `hack/demo/usage.sh mixed` applies the mixed workloads and `hack/demo/usage.sh` changes their use through the site's day ([demo.md](demo.md#idle-gpus-give-up-their-power)).
+
 **Start replay** does this, in order:
 
 1. Refuses if a run is going: one replay at a time. A replay that something else left running on the simulator is stopped first.
-2. Keeps a run: the trace, the speed, the site's sizes, the three settings as they are stored now and as the run stores them.
+2. Keeps a run: the trace, the speed, the site's sizes, and the settings it changes as they are stored now and as the run stores them: `controller.battery_until`, `controller.ready_by`, `controller.hold_limit`, `controller.idle_release` and `controller.idle_after`.
 3. Stores `controller.hold_limit` as empty, `controller.battery_until` as the quarter hour at or after the trace first reaches the fleet's full draw, and `controller.ready_by` by the rule of [settings.md](settings.md#ready-for-the-night). Both times come from the trace at 100%, also when later days are scaled: a site's settings are made for a clear day. For the recorded day on the kind cluster they are 07:30 and 14:30. A day that never reaches the fleet's full draw stores `battery_until` as the quarter hour at or after its highest sun and no `ready_by`; so does a day whose rule gives a `ready_by` less than an hour after `battery_until`. Then the day rule stays off.
-4. Starts the simulator's replay at 14:00 with full batteries, as the demo does.
+4. Stores `controller.idle_release` as the switch says, and `controller.idle_after` as 30 minutes of site time at the run's speed, never less than two controller ticks ([settings.md](settings.md#idle-gpus)).
+5. Starts the simulator's replay at 14:00 with full batteries, as the demo does.
 
 **The times are stored on the controller's clock.** The two times are worked out on the trace's own clock, its `# clock` line, and the controller reads them on its `site.time_zone`, which its `GET /status` gives. The console stores the time of day the same moment has on the controller's clock: 08:00 of a Tashkent day (`+05:00`) is stored as 13:00 for a controller on `Australia/Brisbane`. This was the smaller of the two changes the brief offered; the other was a stored time-zone setting. If the controller does not answer, the run does not start. `hack/demo/check-console-regions.sh` (`make console-regions`, the workflow's job `console-regions`, about 55 minutes) checks the regions and their order, which days have the warning, that the week under snow says so, and replays a run of three days on each clock other than Australia's to its end at speed 288: `fmi-helsinki-2017-06-22-3-days-recorded.csv` (`+02:00`), `pvgis-tashkent-2023-06-15-3-days-weather.csv` (`+05:00`) and `pvgis-almaty-2023-06-02-3-days-weather.csv` (`+06:00`), with the `battery_until` each stores worked out again from the first day of its file and its clock.
 
-**The console watches the run itself**, every 2 seconds, so a closed browser changes nothing. A run finishes when the site time of its readings has moved 24 hours for each of its days since its first reading. Then, and on "Stop replay", and when the simulator has not answered for 30 seconds or says it is no longer replaying, the console ends the simulator's replay, stores the three settings as they were stored before the run, and keeps how the run ended: finished, stopped or failed, with its numbers. If one of those calls fails it tries again at the next look. A console that restarts picks its running run up again, and reads the run's rows again from the inventory manager.
+**The console watches the run itself**, every 2 seconds, so a closed browser changes nothing. A run finishes when the site time of its readings has moved 24 hours for each of its days since its first reading. Then, and on "Stop replay", and when the simulator has not answered for 30 seconds or says it is no longer replaying, the console ends the simulator's replay, stores the run's settings as they were stored before the run, and keeps how the run ended: finished, stopped or failed, with its numbers. If one of those calls fails it tries again at the next look. A console that restarts picks its running run up again, and reads the run's rows again from the inventory manager.
 
 The run's numbers are worked out by the code that writes the demo's report (`internal/report`), from the same rows: the supply readings, the decisions and the GPU samples stored between the run's start and its end.
 
@@ -107,6 +113,7 @@ On the running page:
 
 - "What WattPlane is doing now" is picked from the latest reading: the site is dark; the controller is saving for the night; the sun covers the whole load; the sun covers part of it; or it is night. One more text covers the minutes in which the sun already carries the whole load and the GPUs are still on their way up.
 - "What has happened" lists the run's moments, newest first, each with its site time. "The sun could no longer carry the load" is listed once for each time the sun goes from carrying the fleet's full draw to less.
+- "What has happened" also has a line each time a GPU is released and each time a released GPU wakes, from the controller's decisions with the reasons `idle_release` and `idle_wake`: "reserved has done no work for 30 minutes. Its GPU's limit is down to 100 W, and the power it held went to working GPUs." and "reserved is working again. Its GPU's limit is back up to 225 W." A GPU with no pod is named by its number and server. A GPU that was already at its lowest limit when it was released gets no line, because no decision was made for it.
 - The sun at a reading is the trace's, on the site's solar peak. What the inverters report is what the site took, which is less than the sun gives when the batteries are full.
 - The charge "the night needs" is the reading's night need as a share of the batteries' capacity, plus the reserve and the controller's reserve margin. The margin is the one the controller's `GET /status` gives, so a margin set in its config file counts.
 - "Battery" is "Holding steady" when the charge moved less than half a point an hour over the last 30 site minutes and is not full.
@@ -155,6 +162,10 @@ On the page:
 | The chart | "GPU power" with a dashed line at the best fixed limit times the number of GPUs; "Battery", the charge, with a dashed line at the reserve; "Sun", the trace on the site's solar peak with each day's scale. Every night is shaded. Moving the pointer shows the nearest reading |
 | "The same day, three ways" | The run, the best fixed limit and full power. "calculated" marks the two that come from the site model |
 | The last line | That the fixed limits are calculated; "This run used simulated GPUs." when `simulated_gpus` of the console's config file is true, as on kind; and the trace's `# source` |
+
+**Where the energy went.** Under the other cards, a run whose samples name pods has one more: the workloads of [the report](report.md#energy-by-workload), largest energy first, each with its class, its energy as a bar against the largest, its share, the hours it held a GPU and the hours it was idle. "No workload" is the GPUs with no pod. Above the list is one figure, "Idle GPU-hours". There are no prices.
+
+**A run with idle GPUs is not compared with a fixed limit.** `POST /hold` takes every GPU to work all the time, at its limit. So when a run had idle GPU-hours, from 0.05, the least the figure shows as more than none, the Overview leaves out "Best fixed limit", "Full power", the percentage on "Energy to the GPUs" and the dashed line, and says: "The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown." The card also says what the idle GPUs drew, and that a lower limit saves no energy on an idle GPU: the gain of releasing it is the power handed to working GPUs.
 
 Each card carries the number as `wattplane-ctl report` prints it in a `data-exact` attribute, which is what `hack/demo/check-console-replay.sh` compares.
 
