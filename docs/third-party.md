@@ -44,9 +44,6 @@ Every trace file of `testdata/traces` that the console lists:
 | `pvgis-almaty-2023-12-04-3-days-weather.csv` | Almaty, Kazakhstan | 4 to 7 December 2023 | weather | the same | the same |
 | `pvgis-almaty-2023-12-09-7-days-weather.csv` | Almaty, Kazakhstan | 9 to 16 December 2023 | weather | the same | the same |
 | `pvgis-astana-2023-12-18-7-days-weather.csv` | Astana, Kazakhstan | 18 to 25 December 2023 | weather | the same | the same |
-| `calculated-helsinki-2025-03-21.csv`, `-06-21.csv`, `-12-21.csv` | Helsinki, Finland | 21 March, 21 June and 21 December 2025 | calculated | Clear-sky day calculated with pvlib 0.16.1; not measured data | No data licence: our own calculation |
-| `calculated-tashkent-2025-06-21.csv`, `-12-21.csv` | Tashkent, Uzbekistan | 21 June and 21 December 2025 | calculated | the same | the same |
-| `calculated-almaty-2025-06-21.csv`, `-12-21.csv` | Almaty, Kazakhstan | 21 June and 21 December 2025 | calculated | the same | the same |
 
 The dates of the 2020 runs may be a day or two off: see [mock-and-query.md](mock-and-query.md#the-real-day). `sample-day.csv` is a made-up day for the tests and is not listed by the console.
 
@@ -54,7 +51,7 @@ Measured output from Helsinki: the six files `testdata/traces/fmi-helsinki-*-day
 
 Runs worked out from weather records: the nine files `testdata/traces/pvgis-*-days-weather.csv`, for Tashkent, Almaty and Astana, copied into the simulator's image, and `hack/demo/solartrace/testdata/pvgis-tashkent-2023.json.gz`, one answer of PVGIS as it came, for the reader's tests. PVGIS prints its terms under its own reports: "PVGIS © European Union, 2001-2026. Reproduction is authorised, provided the source is acknowledged, save where otherwise stated." Each trace carries the source and that credit in its `# source` line and PVGIS's page in `# source_url`. What was changed: the hours are moved from UTC to the place's clock, and each is divided by the year's peak; [mock-and-query.md](mock-and-query.md#runs-worked-out-from-weather-records-central-asia) says how.
 
-Calculated clear-sky days: the seven files `testdata/traces/calculated-*.csv`, for Helsinki, Tashkent and Almaty, copied into the simulator's image. They were calculated with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause): sun position and clear-sky light by the Ineichen model on fixed panels. No pvlib code is in wattplane; each file's `# source` line says how it was made.
+Calculated clear-sky days are not shipped any more: every region has runs made from real data. The seven `testdata/traces/calculated-*.csv` files, made with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause), are gone from the repository and from the simulator's image. One of them, Helsinki's 21 December at a row every 15 minutes, is kept as `internal/console/testdata/calculated-helsinki-2025-12-21.csv` for the test that a file of the kind `calculated` is still read. It is our own calculation, with no data licence; no pvlib code is in wattplane.
 
 ## Go modules linked into the binaries
 

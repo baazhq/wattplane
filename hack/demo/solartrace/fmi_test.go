@@ -174,7 +174,7 @@ func TestFMISnowIsKeptAndGapsAndBadDataAreNot(t *testing.T) {
 	}
 	var got []string
 	for _, day := range d.days {
-		got = append(got, fmt.Sprintf("%s %.2f %q %q", day.date, day.fullHours, day.unfit, day.note))
+		got = append(got, fmt.Sprintf("%s %.2f %q %q", day.date, day.fullHours, day.unfit, day.said()))
 	}
 	want := []string{
 		`2020-02-01 8.00 "" ""`,
@@ -186,10 +186,44 @@ func TestFMISnowIsKeptAndGapsAndBadDataAreNot(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("days:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// The run of one day from 1 February holds the snow day, and says so.
+	// The run of one day from 1 February holds the snow day, and says so:
+	// in what it prints, and in the trace file's "# note" line.
 	var out strings.Builder
-	if err := convertRun(&out, d, "2020-02-01", 1, "", t.TempDir()); err != nil || !strings.Contains(out.String(), "2020-02-02   0.00 full hours  snow on the modules (vis_SnoP 4)") {
+	dir := t.TempDir()
+	if err := convertRun(&out, d, "2020-02-01", 1, "", dir); err != nil || !strings.Contains(out.String(), "2020-02-02   0.00 full hours  snow on the modules (vis_SnoP 4)") {
 		t.Errorf("convert: %v\n%s", err, out.String())
+	}
+	file, err := os.ReadFile(filepath.Join(dir, "fmi-helsinki-2020-02-01-1-days-recorded.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "# days: 1\n# note: snow on the modules on 2 February\n# latitude:"; !strings.Contains(string(file), want) {
+		t.Errorf("the trace file does not have %q:\n%s", want, firstLines(string(file), 12))
+	}
+}
+
+// firstLines is the first n lines of text.
+func firstLines(text string, n int) string {
+	lines := strings.SplitN(text, "\n", n+1)
+	return strings.Join(lines[:min(n, len(lines))], "\n")
+}
+
+func TestRunNoteNamesTheDaysOfEachNote(t *testing.T) {
+	day := func(date, note string) wholeDay { return wholeDay{date: date, note: note, detail: "more"} }
+	for _, c := range []struct {
+		days []wholeDay
+		want string
+	}{
+		{[]wholeDay{day("2020-02-01", ""), day("2020-02-02", "")}, ""},
+		{[]wholeDay{day("2020-02-01", "snow"), day("2020-02-02", "snow")}, "snow on every day"},
+		{[]wholeDay{day("2020-02-01", "snow")}, "snow on 1 February"},
+		{[]wholeDay{day("2020-02-01", "snow"), day("2020-02-02", ""), day("2020-02-03", "snow"), day("2020-02-04", "snow")}, "snow on 1, 3 and 4 February"},
+		{[]wholeDay{day("2020-01-31", "snow"), day("2020-02-01", "snow"), day("2020-02-02", "")}, "snow on 31 January and 1 February"},
+		{[]wholeDay{day("2020-02-01", "snow"), day("2020-02-02", "fog"), day("2020-02-03", "snow")}, "snow on 1 and 3 February; fog on 2 February"},
+	} {
+		if got := runNote(c.days); got != c.want {
+			t.Errorf("runNote = %q, want %q", got, c.want)
+		}
 	}
 }
 

@@ -75,8 +75,9 @@ console-upload:
 	hack/demo/check-console-upload.sh
 
 # Checks the regions of the console's Replay page on the kind cluster:
-# their order, the warning of a day with too little sun, and every
-# calculated day replayed to its end on its own clock. About 45 minutes.
+# their order, the warning of a run with too little sun, and a run of
+# three days on each clock other than Australia's replayed to its end on
+# its own clock. About 55 minutes.
 # Brings the cluster up if it is not. See docs/console.md.
 console-regions:
 	hack/demo/check-console-regions.sh

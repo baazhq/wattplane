@@ -44,9 +44,11 @@ type wholeDay struct {
 	// unfit says why the day cannot be part of a run, such as a stretch
 	// at zero in daylight. Empty for a day that can.
 	unfit string
-	// note is something to print about the day, such as snow on the
-	// panels.
-	note string
+	// note is something to say about the day, such as "snow on the
+	// modules". list and convert print it, and the trace file of a run
+	// with the day carries it in its "# note" line. detail is more that
+	// is only printed with it, such as the mark the recording gives.
+	note, detail string
 	// caveat is a sentence the trace file of a run from this day adds to
 	// its "# source" line. Empty for most days.
 	caveat string
@@ -147,7 +149,7 @@ func listDays(out io.Writer, r *dataset, month string) error {
 			continue
 		}
 		var notes []string
-		for _, n := range []string{d.unfit, d.note} {
+		for _, n := range []string{d.unfit, d.said()} {
 			if n != "" {
 				notes = append(notes, n)
 			}
@@ -216,6 +218,9 @@ func convertRun(out io.Writer, r *dataset, date string, days int, name, dir stri
 		fmt.Fprintf(&b, "# source_url: %s\n", r.sourceURL)
 	}
 	fmt.Fprintf(&b, "# name: %s\n# region: %s\n# place: %s\n# kind: %s\n# days: %d\n", name, r.region, r.place, r.kind, days)
+	if note := runNote(r.days[first : first+days+1]); note != "" {
+		fmt.Fprintf(&b, "# note: %s\n", note)
+	}
 	for _, line := range r.lines {
 		fmt.Fprintf(&b, "# %s\n", line)
 	}
@@ -237,11 +242,77 @@ func convertRun(out io.Writer, r *dataset, date string, days int, name, dir stri
 	for _, d := range r.days[first : first+days+1] {
 		note := ""
 		if d.note != "" {
-			note = "  " + d.note
+			note = "  " + d.said()
 		}
 		p("  %s  %5.2f full hours%s\n", d.date, d.fullHours, note)
 	}
 	return nil
+}
+
+// said is the day's note as list and convert print it: with its detail.
+func (d wholeDay) said() string {
+	if d.note == "" || d.detail == "" {
+		return d.note
+	}
+	return d.note + " (" + d.detail + ")"
+}
+
+// runNote is the "# note" line of a trace file with these days: what the
+// days' notes say and of which days, such as "snow on the modules on
+// every day" or "snow on the modules on 7 and 9 December". Days with the
+// same note are named together, and notes are separated by "; ". Empty
+// when no day has a note.
+func runNote(days []wholeDay) string {
+	var notes []string
+	dates := make(map[string][]string)
+	for _, d := range days {
+		if d.note == "" {
+			continue
+		}
+		if _, ok := dates[d.note]; !ok {
+			notes = append(notes, d.note)
+		}
+		dates[d.note] = append(dates[d.note], d.date)
+	}
+	var parts []string
+	for _, note := range notes {
+		when := "every day"
+		if len(dates[note]) < len(days) || len(days) == 1 {
+			when = datesText(dates[note])
+		}
+		parts = append(parts, note+" on "+when)
+	}
+	return strings.Join(parts, "; ")
+}
+
+// datesText writes dates given as YYYY-MM-DD the way a sentence names
+// them: "7 December", "7 and 9 December", or "30 November and 1 December"
+// when they are not of one month.
+func datesText(dates []string) string {
+	var days, full []string
+	oneMonth := true
+	for _, raw := range dates {
+		t, err := time.Parse("2006-01-02", raw)
+		if err != nil {
+			return strings.Join(dates, ", ")
+		}
+		days = append(days, t.Format("2"))
+		full = append(full, t.Format("2 January"))
+		oneMonth = oneMonth && raw[:7] == dates[0][:7]
+	}
+	if !oneMonth {
+		return andList(full)
+	}
+	return andList(days) + strings.TrimPrefix(full[0], days[0])
+}
+
+// andList joins words as a sentence lists them: "a", "a and b", "a, b
+// and c".
+func andList(words []string) string {
+	if len(words) < 2 {
+		return strings.Join(words, "")
+	}
+	return strings.Join(words[:len(words)-1], ", ") + " and " + words[len(words)-1]
 }
 
 // peakText writes a peak in megawatts: three decimals for a plant's, and

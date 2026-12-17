@@ -295,6 +295,10 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 			view.Subtitle += fmt.Sprintf(" %s scaled down to %s of its sun.", daysAre(names), list(shares))
 		}
 	}
+	if d.Note != "" {
+		// What the trace says of its days, such as snow on the modules.
+		view.Subtitle += " " + sentence(upperFirst(d.Note))
+	}
 	if f.GPUs > 0 {
 		view.DrawLegend = fmt.Sprintf("Full power for %s, %s", plural(f.GPUs, "GPU", "GPUs"), kw(fullW))
 	}

@@ -76,9 +76,6 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Nordics: fmi-helsinki-2016-06-16-7-days-recorded.csv",
 		"Nordics: fmi-helsinki-2016-12-19-7-days-recorded.csv",
 		"Nordics: fmi-helsinki-2018-03-06-7-days-recorded.csv",
-		"Nordics: calculated-helsinki-2025-06-21.csv",
-		"Nordics: calculated-helsinki-2025-03-21.csv",
-		"Nordics: calculated-helsinki-2025-12-21.csv",
 		"Central Asia: pvgis-tashkent-2023-06-15-3-days-weather.csv",
 		"Central Asia: pvgis-tashkent-2023-12-11-3-days-weather.csv",
 		"Central Asia: pvgis-tashkent-2023-06-18-7-days-weather.csv",
@@ -88,10 +85,6 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Central Asia: pvgis-almaty-2023-06-07-7-days-weather.csv",
 		"Central Asia: pvgis-almaty-2023-12-09-7-days-weather.csv",
 		"Central Asia: pvgis-astana-2023-12-18-7-days-weather.csv",
-		"Central Asia: calculated-tashkent-2025-06-21.csv",
-		"Central Asia: calculated-tashkent-2025-12-21.csv",
-		"Central Asia: calculated-almaty-2025-06-21.csv",
-		"Central Asia: calculated-almaty-2025-12-21.csv",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("the days in order:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -104,7 +97,7 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		fillChoose(view, days, planOf(sun{day: d, fractions: rows[d.File]}, kindFleet(), kindSite()), 144)
 		return view
 	}
-	view := choose("calculated-helsinki-2025-12-21.csv")
+	view := choose("fmi-helsinki-2018-03-06-7-days-recorded.csv")
 	var regions []string
 	for _, r := range view.Regions {
 		regions = append(regions, r.Label)
@@ -121,34 +114,30 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Three typical December days / 7 to 10 Dec 2017, 0.06 full-sun hours a day / Recorded|" +
 		"The seven dullest June days / 16 to 23 Jun 2016, 4 full-sun hours a day / Recorded|" +
 		"Seven typical December days / 19 to 26 Dec 2016, 0.04 full-sun hours a day / Recorded|" +
-		"The seven dullest March days / 6 to 13 Mar 2018, 0.01 full-sun hours a day / Recorded|" +
-		"Midsummer day / Helsinki, 21 June / Calculated|Spring day / Helsinki, 21 March / Calculated|Midwinter day / Helsinki, 21 December / Calculated"; strings.Join(lines, "|") != want {
+		"Seven March days under snow / 6 to 13 Mar 2018, 0.01 full-sun hours a day / Recorded"; strings.Join(lines, "|") != want {
 		t.Errorf("Nordics: %q", lines)
 	}
-	if view.Title != "Midwinter day, Helsinki" || view.Subtitle != "Calculated for a clear sky. A real day has clouds and gives less." {
-		t.Errorf("title %q, subtitle %q", view.Title, view.Subtitle)
+	// The week under snow is named for what it is, and the page says why
+	// it has almost no output: the trace file's "# note" line.
+	if want := "Seven March days under snow"; view.Title != want {
+		t.Errorf("title %q", view.Title)
 	}
-	if want := "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south, scaled to this site's 10 kW of panels. Not measured data."; view.Source != want {
-		t.Errorf("source %q\nwant   %q", view.Source, want)
+	if want := "Seven recorded days, from 6 March 2018 to 13 March 2018. Snow on the modules on every day."; view.Subtitle != want {
+		t.Errorf("subtitle %q", view.Subtitle)
 	}
-	// The site's 10 kW of panels make 14 kWh on the day; the fleet draws
-	// 1.3 kW at its lowest, 31 kWh a day.
-	if want := "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power, so the battery drains a little more each day."; view.Warning != want {
-		t.Errorf("warning %q", view.Warning)
+	if want := "Three recorded days, from 7 December 2017 to 10 December 2017. Snow on the modules on 7 December."; choose("fmi-helsinki-2017-12-07-3-days-recorded.csv").Subtitle != want {
+		t.Errorf("subtitle %q", choose("fmi-helsinki-2017-12-07-3-days-recorded.csv").Subtitle)
 	}
-	if got := view.Tiles[1].Note + " | " + view.Tiles[2].Note; got != "Under 6 hours of daylight | About 2 hours around midday" {
-		t.Errorf("tiles %q", got)
+	// A run with no note says nothing more.
+	if want := "Three recorded days, from 22 June 2017 to 25 June 2017."; choose("fmi-helsinki-2017-06-22-3-days-recorded.csv").Subtitle != want {
+		t.Errorf("subtitle %q", choose("fmi-helsinki-2017-06-22-3-days-recorded.csv").Subtitle)
 	}
 
-	view = choose("calculated-tashkent-2025-06-21.csv")
-	lines = nil
-	for _, d := range view.Days {
-		lines = append(lines, d.Line)
-	}
-	// Weather-based runs come before the calculated days, each with its
+	// Central Asia: runs worked out from weather records, each with its
 	// city and its tag.
+	view = choose("pvgis-tashkent-2023-06-15-3-days-weather.csv")
 	var weather []string
-	for _, d := range view.Days[:9] {
+	for _, d := range view.Days {
 		weather = append(weather, d.Name+" / "+d.Line+" / "+d.Tag)
 	}
 	if want := "Three typical June days / Tashkent, 15 to 18 Jun 2023, 6.1 full-sun hours a day / From weather records|" +
@@ -161,13 +150,6 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"The seven dullest December days / Almaty, 9 to 16 Dec 2023, 3.4 full-sun hours a day / From weather records|" +
 		"The seven dullest December days / Astana, 18 to 25 Dec 2023, 1.2 full-sun hours a day / From weather records"; strings.Join(weather, "|") != want {
 		t.Errorf("Central Asia, from weather records: %q", weather)
-	}
-	lines = lines[9:]
-	if want := "Tashkent, Uzbekistan, 21 June|Tashkent, Uzbekistan, 21 December|Almaty, Kazakhstan, 21 June|Almaty, Kazakhstan, 21 December"; strings.Join(lines, "|") != want {
-		t.Errorf("Central Asia: %q", lines)
-	}
-	if view.Title != "Summer day, Tashkent" {
-		t.Errorf("title %q", view.Title)
 	}
 
 	// A run worked out by PVGIS says so, and says it is not a recording.
@@ -186,8 +168,7 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		t.Errorf("day 4 %q", got)
 	}
 
-	// A day made from public data links to its page; a
-	// calculated day has none.
+	// Every day is made from public data, and links to its page.
 	for _, d := range days {
 		v := choose(d.File)
 		want := ""
@@ -204,10 +185,9 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		}
 	}
 
-	// The Helsinki midwinter day and the two dullest short Australian runs
-	// have too little sun for the kind site; every day can be started.
+	// The two dullest short Australian runs and the runs below have too
+	// little sun for the kind site; every day can be started.
 	tooLittle := map[string]bool{
-		"calculated-helsinki-2025-12-21.csv":        true,
 		"aemo-solar-2020-04-25-2-days-recorded.csv": true,
 		"aemo-solar-2020-04-24-3-days-recorded.csv": true,
 		// Helsinki's measured March and December runs.
@@ -236,9 +216,57 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	}
 }
 
-func TestATashkentDayStoresItsOwnClockOnTheControllers(t *testing.T) {
+// A calculated clear-sky day is no longer shipped, but a file of the kind
+// "calculated" is still read: someone may bring one. The test's own file
+// is Helsinki's midwinter day, a row every 15 minutes.
+func TestACalculatedDayIsStillRead(t *testing.T) {
+	content, err := os.ReadFile("testdata/calculated-helsinki-2025-12-21.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mock.ParseTrace(strings.NewReader(string(content)), "calculated-helsinki-2025-12-21.csv"); err != nil {
+		t.Fatal(err)
+	}
+	d, fractions, err := traceDay("calculated-helsinki-2025-12-21.csv", string(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.calculated() {
+		t.Fatalf("kind %q", d.Kind)
+	}
+	// It is listed after the recorded runs of its region.
+	days, _ := repoDays(t)
+	days = append(days, d)
+	sortDays(days)
+	view := &choosePage{}
+	fillChoose(view, days, planOf(sun{day: d, fractions: fractions}, kindFleet(), kindSite()), 144)
+	last := view.Days[len(view.Days)-1]
+	if got := last.Name + " / " + last.Line + " / " + last.Tag; len(view.Days) != 7 || got != "Midwinter day / Helsinki, 21 December / Calculated" {
+		t.Errorf("%d days, the last %q", len(view.Days), got)
+	}
+	if view.Title != "Midwinter day, Helsinki" || view.Subtitle != "Calculated for a clear sky. A real day has clouds and gives less." {
+		t.Errorf("title %q, subtitle %q", view.Title, view.Subtitle)
+	}
+	if want := "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south, scaled to this site's 10 kW of panels. Not measured data."; view.Source != want {
+		t.Errorf("source %q\nwant   %q", view.Source, want)
+	}
+	if view.SourceURL != "" {
+		t.Errorf("source link %q, want none", view.SourceURL)
+	}
+	// The site's 10 kW of panels make 14 kWh on the day; the fleet draws
+	// 1.3 kW at its lowest, 31 kWh a day.
+	if want := "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power, so the battery drains a little more each day."; view.Warning != want {
+		t.Errorf("warning %q", view.Warning)
+	}
+	if got := view.Tiles[1].Note + " | " + view.Tiles[2].Note; got != "Under 6 hours of daylight | About 2 hours around midday" {
+		t.Errorf("tiles %q", got)
+	}
+}
+
+// A run on a clock other than the controller's: Tashkent, +05:00.
+func TestATashkentRunStoresItsOwnClockOnTheControllers(t *testing.T) {
 	days, rows := repoDays(t)
-	d := chooseDay(days, "", "calculated-tashkent-2025-06-21.csv")
+	d := chooseDay(days, "", "pvgis-tashkent-2023-06-15-3-days-weather.csv")
 	pl := planOf(sun{day: d, fractions: rows[d.File]}, kindFleet(), kindSite())
 	if !pl.carries || pl.batteryUntil == "" {
 		t.Fatalf("the plan: %+v", pl.batteryUntil)

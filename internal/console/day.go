@@ -36,6 +36,10 @@ type day struct {
 	// trace was made from. Empty for a trace with none, or with one that
 	// is no https address.
 	SourceURL string
+	// Note is the "# note" line: something to know about the trace's
+	// days that its rows do not say, such as "snow on the modules on
+	// every day". Empty for most traces.
+	Note string
 	// Latitude is the "# latitude" line in degrees, north above zero, and
 	// HasLatitude whether the trace has one. Tilt is the
 	// "# panel_tilt_degrees" line as written.
@@ -101,6 +105,7 @@ func newDay(t simTrace) (day, bool, error) {
 		d.Name = t.Name
 	}
 	d.SourceURL = sourceURL(f["source_url"])
+	d.Note = strings.TrimSpace(f["note"])
 	if raw := f["latitude"]; raw != "" {
 		lat, err := strconv.ParseFloat(raw, 64)
 		if err != nil || !(lat >= -90 && lat <= 90) {

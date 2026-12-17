@@ -1,2 +1,4 @@
 bin/
 out/
+# Programs built at the top of the repo, as "go build ./cmd/..." leaves them.
+/wattplane-*

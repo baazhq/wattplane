@@ -242,7 +242,7 @@ func fmiDataset(start time.Time, rows []fmiMinute) (*dataset, error) {
 			day.unfit = fmt.Sprintf("%d minutes of daylight in a row with no reading", longest)
 		}
 		if snow >= _fmiSnow {
-			day.note = fmt.Sprintf("snow on the modules (vis_SnoP %d)", snow)
+			day.note, day.detail = "snow on the modules", fmt.Sprintf("vis_SnoP %d", snow)
 		}
 		d.days = append(d.days, day)
 	}

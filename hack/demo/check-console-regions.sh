@@ -4,18 +4,19 @@
 #
 #   1. the row of regions reads Australia, Nordics, Central Asia, and each
 #      region lists its days in the order of the frames, each with its tag;
-#      a day made from a public dataset, or worked out by PVGIS from
-#      weather records, links to its page, and a calculated day has no
-#      such link;
-#   2. the Helsinki midwinter day and the dullest runs show "Too little
-#      sun for this site" and no other day does;
-#   3. every calculated day starts, runs and finishes from the page at
-#      speed 288, and the controller.battery_until it stores is the
-#      quarter hour after the day's sun first carries the fleet's full
-#      draw, on the day's own clock, as the controller's clock reads that
-#      moment.
+#      every day is made from a public dataset, or worked out by PVGIS
+#      from weather records, and links to its page;
+#   2. the runs with too little sun show "Too little sun for this site"
+#      and no other day does, and the Helsinki week under snow says that
+#      it is;
+#   3. a run of three days on each clock other than Australia's, Helsinki
+#      (+02:00), Tashkent (+05:00) and Almaty (+06:00), starts, runs and
+#      finishes from the page at speed 288, and the
+#      controller.battery_until it stores is the quarter hour after the
+#      sun of its first day first carries the fleet's full draw, on the
+#      run's own clock, as the controller's clock reads that moment.
 #
-# About 45 minutes. Needs docker, kind, kubectl, helm, curl and awk.
+# About 55 minutes. Needs docker, kind, kubectl, helm, curl and awk.
 # Brings the cluster up if it is not (hack/kind-up.sh), and wants the
 # simulator on its scenarios, as kind-up leaves it.
 set -euo pipefail
@@ -45,8 +46,8 @@ KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 # The regions, and each one's days in the order of the list: recorded
-# data first, then runs worked out from weather records, then calculated
-# and scaled days. File, name, tag.
+# data first, then runs worked out from weather records, then scaled
+# days. File, name, tag.
 REGIONS="Australia Nordics Central Asia"
 AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
 aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|Recorded
@@ -58,18 +59,13 @@ aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|Recorded
 aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|Recorded
 aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|Recorded
 aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
-NORDICS_RECORDED="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|Recorded
+NORDICS="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|Recorded
 fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|Recorded
 fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|Recorded
 fmi-helsinki-2016-06-16-7-days-recorded.csv|The seven dullest June days|Recorded
 fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|Recorded
-fmi-helsinki-2018-03-06-7-days-recorded.csv|The seven dullest March days|Recorded"
-NORDICS_CALCULATED="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
-calculated-helsinki-2025-03-21.csv|Spring day|Calculated
-calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
-NORDICS="${NORDICS_RECORDED}
-${NORDICS_CALCULATED}"
-CENTRAL_ASIA_WEATHER="pvgis-tashkent-2023-06-15-3-days-weather.csv|Three typical June days|From weather records
+fmi-helsinki-2018-03-06-7-days-recorded.csv|Seven March days under snow|Recorded"
+CENTRAL_ASIA="pvgis-tashkent-2023-06-15-3-days-weather.csv|Three typical June days|From weather records
 pvgis-tashkent-2023-12-11-3-days-weather.csv|Three typical December days|From weather records
 pvgis-tashkent-2023-06-18-7-days-weather.csv|The seven dullest June days|From weather records
 pvgis-tashkent-2023-12-08-7-days-weather.csv|The seven dullest December days|From weather records
@@ -78,15 +74,6 @@ pvgis-almaty-2023-12-04-3-days-weather.csv|Three typical December days|From weat
 pvgis-almaty-2023-06-07-7-days-weather.csv|The seven dullest June days|From weather records
 pvgis-almaty-2023-12-09-7-days-weather.csv|The seven dullest December days|From weather records
 pvgis-astana-2023-12-18-7-days-weather.csv|The seven dullest December days|From weather records"
-CENTRAL_ASIA_CALCULATED="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
-calculated-tashkent-2025-12-21.csv|Winter day|Calculated
-calculated-almaty-2025-06-21.csv|Summer day|Calculated
-calculated-almaty-2025-12-21.csv|Winter day|Calculated"
-CENTRAL_ASIA="${CENTRAL_ASIA_WEATHER}
-${CENTRAL_ASIA_CALCULATED}"
-# The days with too little sun for the site: the calculated midwinter day,
-# and the recorded runs whose days give less than the GPUs' lowest draw.
-TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
 # The page of the dataset the Australian days were made from.
 AEMO_URL="https://doi.org/10.5281/zenodo.4656027"
 # The page of the dataset the measured Helsinki runs were made from.
@@ -95,11 +82,22 @@ FMI_URL="https://fmi.b2share.csc.fi/records/238fk-zyw57"
 # records link to, and what the page says of such a run.
 PVGIS_URL="https://re.jrc.ec.europa.eu/pvg_tools/en/#HR"
 WEATHER_NOTE="Hourly output worked out by PVGIS from satellite and weather records for these dates. Not a recording of a plant."
+# The runs with too little sun for the site: their days give less than
+# the GPUs' lowest draw.
 TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv
   fmi-helsinki-2019-03-01-3-days-recorded.csv fmi-helsinki-2018-03-06-7-days-recorded.csv
   fmi-helsinki-2017-12-07-3-days-recorded.csv fmi-helsinki-2016-12-19-7-days-recorded.csv
   pvgis-tashkent-2023-12-11-3-days-weather.csv pvgis-tashkent-2023-12-08-7-days-weather.csv
   pvgis-astana-2023-12-18-7-days-weather.csv"
+# The Helsinki week with almost no output, and what its page says of it:
+# the "# note" line of its trace file.
+SNOW_RUN="fmi-helsinki-2018-03-06-7-days-recorded.csv"
+SNOW_NOTE="Seven recorded days, from 6 March 2018 to 13 March 2018. Snow on the modules on every day."
+# A run of three days on each clock other than Australia's: Helsinki
+# (+02:00), Tashkent (+05:00) and Almaty (+06:00).
+CLOCK_RUNS="fmi-helsinki-2017-06-22-3-days-recorded.csv pvgis-tashkent-2023-06-15-3-days-weather.csv
+  pvgis-almaty-2023-06-02-3-days-weather.csv"
+CLOCK_DAYS=3
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -291,14 +289,15 @@ in_order() {
   done
 }
 # battery_until_of FILE prints the controller.battery_until a run of a
-# day should store: the quarter hour at or after the first row whose sun
-# carries the fleet's full draw, or after the highest sun when none does,
-# on the day's clock, moved to the controller's clock.
+# trace should store: the quarter hour at or after the first row of its
+# first day whose sun carries the fleet's full draw, or after that day's
+# highest sun when none does, on the trace's clock, moved to the
+# controller's clock.
 battery_until_of() {
   awk -F, -v share="${FULL_SHARE}" -v ctl="${CONTROLLER_OFFSET_S}" '
     /^# clock:/ { c = $0; sub(/^# clock: */, "", c); sign = substr(c, 1, 1) == "-" ? -1 : 1
                   split(substr(c, 2), hm, ":"); offset = sign * (hm[1] * 3600 + hm[2] * 60) }
-    /^[0-9]/ { if (first == "" && $2 + 0 >= share) first = $1; if ($2 + 0 > best) { best = $2 + 0; at = $1 } }
+    /^[0-9]/ && $1 + 0 < 86400 { if (first == "" && $2 + 0 >= share) first = $1; if ($2 + 0 > best) { best = $2 + 0; at = $1 } }
     END {
       s = (first == "" ? at : first) + 0
       s = int((s + 899) / 900) * 900 + ctl - offset
@@ -367,7 +366,7 @@ for region in Australia Nordics "Central Asia"; do
   echo "check-console-regions: OK: ${region}: $(echo "${days}" | cut -d'|' -f2 | paste -sd, -)"
 done
 
-echo "== Check: only the Helsinki midwinter day and the dullest recorded runs have too little sun"
+echo "== Check: only the dullest runs have too little sun, and the week under snow says that it is"
 for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
   code=$(status GET "/replay?day=${file}")
   [[ "${code}" == "200" ]] || fail "GET /replay of ${file}: status ${code}, want 200"
@@ -386,27 +385,28 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
       text | grep -qF "PVGIS 5.3 hourly data, PVGIS-ERA5. PVGIS © European Union" \
         || fail "${file} does not name PVGIS as its source" ;;
     *)
-      ! grep -qF "Original dataset" "${WORK}/body" || fail "${file} links to a dataset, and has none" ;;
+      fail "${file} is listed, and is made from none of the three datasets" ;;
   esac
-  if [[ "${file}" == "${TOO_LITTLE}" ]]; then
-    in_order "Too little sun for this site" "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power"
-    in_order "Calculated for a clear sky. A real day has clouds and gives less." \
-      "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south"
-  elif [[ " $(echo ${TOO_LITTLE_RUNS}) " == *" ${file} "* ]]; then
+  if [[ "${file}" == "${SNOW_RUN}" ]]; then
+    in_order "Seven March days under snow" "${SNOW_NOTE}"
+  elif text | grep -qF "Snow on the modules on every day"; then
+    fail "${file} says it was under snow on every day"
+  fi
+  if [[ " $(echo ${TOO_LITTLE_RUNS}) " == *" ${file} "* ]]; then
     in_order "days, from" "Too little sun for this site" "Over these days the panels make about"
   elif text | grep -qF "Too little sun"; then
     fail "${file} says there is too little sun"
   fi
 done
-echo "check-console-regions: OK: the warning on ${TOO_LITTLE} and $(echo ${TOO_LITTLE_RUNS}) only"
+echo "check-console-regions: OK: the warning on $(echo ${TOO_LITTLE_RUNS}) only, and the snow on ${SNOW_RUN}"
 
-echo "== Check: every calculated day starts, runs and finishes, on its own clock"
-for file in $(printf '%s\n%s\n' "${NORDICS_CALCULATED}" "${CENTRAL_ASIA_CALCULATED}" | cut -d'|' -f1); do
+echo "== Check: a run of ${CLOCK_DAYS} days on each other clock starts, runs and finishes, on its own clock"
+for file in ${CLOCK_RUNS}; do
   want=$(battery_until_of "${file}")
   begin "${file}" "${SPEED}"
   [[ "$(setting controller.battery_until)" == "${want}" ]] \
     || fail "${file}: controller.battery_until is \"$(setting controller.battery_until)\" during the run, want ${want}"
-  limit=$(( 86400 / SPEED + 180 ))
+  limit=$(( CLOCK_DAYS * 86400 / SPEED + 180 ))
   waited=0
   while [[ "$(last_run outcome)" == "running" ]]; do
     (( waited < limit )) || fail "the run of ${file} is still going after ${limit} s"
@@ -414,8 +414,8 @@ for file in $(printf '%s\n%s\n' "${NORDICS_CALCULATED}" "${CENTRAL_ASIA_CALCULAT
     waited=$(( waited + 10 ))
   done
   ended finished
-  [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= 24 * 3600")" == "t" ]] \
-    || fail "${file}: the run holds $(last_run 'last_site_time - first_site_time') of site time, want 24 hours"
+  [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= ${CLOCK_DAYS} * 24 * 3600")" == "t" ]] \
+    || fail "${file}: the run holds $(last_run 'last_site_time - first_site_time') of site time, want $(( CLOCK_DAYS * 24 )) hours"
   echo "check-console-regions: OK: ${file}: battery_until ${want} on the controller's clock; $(last_run "round((gpu_energy_wh / 1000)::numeric, 1) || ' kWh to the GPUs, ' || dark_seconds || ' s dark, lowest charge ' || lowest_charge_pct || '%'")"
 done
 
