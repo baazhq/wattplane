@@ -54,7 +54,7 @@ func testGPU(index int32, pod string, class inventoryv1.WorkloadClass, enforcedW
 			Uuid: fmt.Sprintf("GPU-%s-%d", pod, index), Index: index, Model: "Test GPU",
 			MinLimitMw: 120_000, MaxLimitMw: 400_000,
 		},
-		Sample: &inventoryv1.GpuSample{EnforcedLimitMw: enforcedW * 1000},
+		Sample: &inventoryv1.GpuSample{EnforcedLimitMw: enforcedW * 1000, UtilizationPct: 100},
 	}
 	if pod != "" {
 		g.Sample.PodNamespace, g.Sample.PodName, g.Sample.WorkloadClass = "jobs", pod, class
@@ -99,6 +99,8 @@ type testConsole struct {
 	marginPct    *float64
 	// zone is the site_time_zone the controller's /status gives.
 	zone string
+	// idle is the idle_gpus the controller's /status gives.
+	idle []map[string]any
 	// tokenKey is the key the next console started makes the site's
 	// token with.
 	tokenKey string
@@ -153,11 +155,11 @@ func newTestConsole(t *testing.T) *testConsole {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		settings := map[string]any{"poll_interval": "2s", "site_time_zone": tc.zone}
+		settings := map[string]any{"poll_interval": "2s", "site_time_zone": tc.zone, "idle_below_pct": 5.0}
 		if tc.marginPct != nil {
 			settings["reserve_margin_pct"] = *tc.marginPct
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings})
+		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings, "idle_gpus": tc.idle})
 	})
 	tc.sim = &fakeSim{pvPeakW: 8000}
 	others.Handle("/sim/", http.StripPrefix("/sim", tc.sim.handler()))
@@ -649,20 +651,20 @@ func TestGPUsPage(t *testing.T) {
 	}
 	got := rows(a.body)
 	want := []string{
-		"GPU Work running Class Limit now Lowest in the last replay",
+		"GPU Work running Class Use now State Limit now Lowest in the last replay",
 		"rack-a 2 × Test GPU, 120 to 400 W each",
-		"GPU 0 jobs/serve-1 Firm 400 W –",
-		"GPU 1 jobs/batch-1 Flexible 400 W –",
+		"GPU 0 jobs/serve-1 Firm 100% Working 400 W –",
+		"GPU 1 jobs/batch-1 Flexible 100% Working 400 W –",
 		"rack-b 2 × Test GPU, 120 to 400 W each",
-		"GPU 0 jobs/serve-2 Firm 400 W –",
+		"GPU 0 jobs/serve-2 Firm 100% Working 400 W –",
 		// No pod: no work, and flexible whatever class the sample names.
-		"GPU 1 No work Flexible 400 W –",
+		"GPU 1 No work Flexible 100% Working 400 W –",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	wantContains(t, "gpus", a.body,
-		"Every GPU on this site, the work running on it, and the power limit WattPlane has set.",
+		"Every GPU on this site, the work running on it, how much of it is in use, and the power limit WattPlane has set.",
 		"Both reporting", "Test GPU, 120 to 400 W", "Keep their power first", "Slow down first",
 		"No replay running. Every GPU is at full power.",
 		"wattplane.baaz.dev/class: firm", "Read more in the docs",
@@ -718,7 +720,7 @@ func TestGPUsPageFollowsTheInventory(t *testing.T) {
 	nodes[0].Gpus[0].Sample.WorkloadClass = inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM
 	tc.nodes.set(nodes, nil)
 	got := rows(b.get("/gpus/live").body)
-	if got[3] != "GPU 1 jobs/batch-1 Firm 400 W –" {
+	if got[3] != "GPU 1 jobs/batch-1 Firm 100% Working 400 W –" {
 		t.Errorf("after the label changed: %q", got[3])
 	}
 
@@ -735,8 +737,8 @@ func TestGPUsPageFollowsTheInventory(t *testing.T) {
 	got = rows(body)
 	want := []string{
 		"rack-b 2 GPUs, not reporting",
-		"GPU 0 jobs/serve-2 Firm 400 W –",
-		"GPU 1 No work Flexible – –",
+		"GPU 0 jobs/serve-2 Firm 100% Working 400 W –",
+		"GPU 1 No work Flexible – – – –",
 	}
 	if strings.Join(got[4:], "\n") != strings.Join(want, "\n") {
 		t.Errorf("rows of the second server:\n%s\nwant:\n%s", strings.Join(got[4:], "\n"), strings.Join(want, "\n"))

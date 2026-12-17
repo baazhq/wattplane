@@ -508,7 +508,59 @@ func (s *Server) gpusView(ctx context.Context) gpusView {
 			}
 		}
 	}
-	return gpusView{fleet: f, AtRest: f.BelowFull == 0 && s.live() == nil && !s.replayRunning(ctx)}
+	lr := s.live()
+	s.markIdle(ctx, &f, lr)
+	return gpusView{fleet: f, AtRest: f.BelowFull == 0 && lr == nil && !s.replayRunning(ctx)}
+}
+
+// markIdle sets which of f's GPUs are idle, for how long, and which have
+// been released, from what the site controller's GET /status says. The
+// time is site time while a replay is going: the real time at the
+// replay's speed. When the controller does not answer, the GPUs keep what
+// newFleet worked out from their use alone.
+func (s *Server) markIdle(ctx context.Context, f *fleet, lr *liveRun) {
+	var st struct {
+		Settings struct {
+			IdleBelowPct *float64 `json:"idle_below_pct"`
+		} `json:"settings"`
+		IdleGPUs []struct {
+			UUID      string    `json:"uuid"`
+			IdleSince time.Time `json:"idle_since"`
+			Released  bool      `json:"released"`
+		} `json:"idle_gpus"`
+	}
+	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.IdleBelowPct == nil {
+		return
+	}
+	speed := 1.0
+	if lr != nil && lr.run.GetSpeed() > 0 {
+		speed = lr.run.GetSpeed()
+	}
+	type idle struct {
+		since    time.Time
+		released bool
+	}
+	idleGPUs := map[string]idle{}
+	for _, g := range st.IdleGPUs {
+		idleGPUs[g.UUID] = idle{since: g.IdleSince, released: g.Released}
+	}
+	now := s.cfg.Now()
+	for i := range f.Servers {
+		for j := range f.Servers[i].GPUs {
+			g := &f.Servers[i].GPUs[j]
+			if !g.HasSample {
+				continue
+			}
+			g.Idle, g.IdleFor, g.Released = false, "", false
+			if is, ok := idleGPUs[g.UUID]; ok {
+				g.Idle, g.Released = true, is.released
+				if hours := now.Sub(is.since).Hours() * speed; !is.since.IsZero() && hours >= 1.0/60 {
+					g.IdleFor = duration(hours)
+				}
+			}
+		}
+	}
 }
 
 // fleet reads the nodes and their GPUs from the inventory manager.

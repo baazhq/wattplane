@@ -44,6 +44,9 @@ type choosePage struct {
 	Warning string
 	// Comparison is the line under "Start replay".
 	Comparison string
+	// IdleRelease is how the switch "Release power from idle GPUs"
+	// stands when the page opens: as controller.idle_release is stored.
+	IdleRelease bool
 
 	Title, Subtitle string
 	// DrawLegend names the dashed line.
@@ -153,6 +156,11 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 		return
 	}
 	fillChoose(view, days, pl, parseSpeed(speed))
+	view.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
+	if r.Method == http.MethodPost {
+		// A start that failed: the switch as the form had it.
+		view.IdleRelease = r.PostFormValue("idle_release") == _on
+	}
 	if problem != "" {
 		view.StartProblem = problem
 	}
@@ -697,7 +705,7 @@ func (s *Server) lastRun(r *http.Request) (*inventoryv1.Run, error) {
 
 func (s *Server) handleReplayStart(w http.ResponseWriter, r *http.Request, sess session) {
 	file, speed := r.PostFormValue("day"), r.PostFormValue("speed")
-	err := s.start(r.Context(), file, parseSpeed(speed))
+	err := s.start(r.Context(), file, parseSpeed(speed), r.PostFormValue("idle_release") == _on)
 	var shown *startError
 	switch {
 	case err == nil:

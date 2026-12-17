@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/report"
 )
 
 // fleet is what the pages show of the nodes and GPUs the inventory manager
@@ -82,6 +83,33 @@ type gpu struct {
 	// replay, such as "100 W". Empty when no replay has finished, or the
 	// GPU was not part of it.
 	Lowest string
+	// UsePct is how much of the GPU is in use, and Use the same as the
+	// page shows it, such as "72%". Use is empty before the first sample.
+	UsePct float64
+	Use    string
+	// Idle is true when the GPU does no work, and IdleFor is for how
+	// long, such as "35 min". IdleFor is empty when the site controller
+	// did not say.
+	Idle    bool
+	IdleFor string
+	// Released is true when the site controller took the idle GPU's
+	// limit down and gave the power it held to working GPUs.
+	Released bool
+}
+
+// State is what the GPUs table says the GPU is doing: "Working", "Idle"
+// or "Idle for 35 min". Empty before the first sample.
+func (g gpu) State() string {
+	switch {
+	case !g.HasSample:
+		return ""
+	case !g.Idle:
+		return "Working"
+	case g.IdleFor == "":
+		return "Idle"
+	default:
+		return "Idle for " + g.IdleFor
+	}
 }
 
 // SharePct is the enforced limit as a share of the highest, in percent.
@@ -128,6 +156,9 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 			if sample != nil {
 				row.Limit = watts(sample.GetEnforcedLimitMw())
 				row.LimitMW, row.HasSample = sample.GetEnforcedLimitMw(), true
+				row.UsePct = sample.GetUtilizationPct()
+				row.Use = fmt.Sprintf("%.0f%%", row.UsePct)
+				row.Idle = row.UsePct < report.DefaultIdleBelowPct
 				f.GPULimitMW += row.LimitMW
 				f.GPUDrawMW += sample.GetPowerDrawMw()
 				if sample.GetEnforcedLimitMw() < info.GetMaxLimitMw() {

@@ -224,6 +224,68 @@ type resultPage struct {
 	// SourceURL is the page of the dataset the run's trace was made
 	// from, which the last line links to. Empty for a trace with none.
 	SourceURL string
+
+	// HadIdle is true when the run had idle GPUs. The fixed limits are
+	// worked out for GPUs that work all the time, so the comparison with
+	// them is then left out and NoCompare says so in its place.
+	HadIdle   bool
+	NoCompare string
+	// Workloads is the card "Where the energy went": each workload's
+	// energy, largest first. IdleGPUHours is the figure above the list
+	// and IdleNote the line under it.
+	Workloads    []workloadRow
+	IdleGPUHours string
+	IdleNote     string
+}
+
+// workloadRow is one workload of "Where the energy went".
+type workloadRow struct {
+	// Name is the pod as "namespace/name", or "No workload" for the GPUs
+	// with none. Class is "Firm", "Flexible" or empty.
+	Name, Class string
+	Firm        bool
+	// Energy is the energy its GPUs drew, such as "12.4 kWh", Share that
+	// as a share of all GPU energy and Bar the same against the largest
+	// workload's, in percent.
+	Energy, Share string
+	Bar           float64
+	// Held and Idle are the GPU-hours it held a GPU and of those the
+	// ones it did no work in, such as "71.8 h".
+	Held, Idle string
+}
+
+// _noCompare is said in place of the comparison with the fixed limits.
+const _noCompare = "The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown."
+
+// _idleShown is the idle GPU-hours from which a run counts as one with
+// idle GPUs: the least the page's figure shows as more than none.
+const _idleShown = 0.05
+
+// workloadRows makes the rows of "Where the energy went".
+func workloadRows(sum report.Summary) []workloadRow {
+	var most float64
+	for _, w := range sum.Workloads {
+		most = math.Max(most, w.EnergyKWh)
+	}
+	var rows []workloadRow
+	for _, w := range sum.Workloads {
+		row := workloadRow{
+			Name: w.Name(), Energy: kwh(w.EnergyKWh * 1000), Share: fmt.Sprintf("%.0f%%", w.SharePct),
+			Held: trim(w.HeldHours, 1) + " h", Idle: trim(w.IdleHours, 1) + " h",
+		}
+		if w.Pod == "" {
+			row.Name = "No workload"
+		} else if w.Class == _classFirm {
+			row.Class, row.Firm = "Firm", true
+		} else {
+			row.Class = "Flexible"
+		}
+		if most > 0 {
+			row.Bar = round1(w.EnergyKWh / most * 100)
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }
 
 // resultCard is one of the four numbers at the top.
@@ -372,6 +434,18 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		WaysTitle:  "The same " + daysWord(days) + ", three ways",
 	}
 	full, best := run.GetFullPower(), run.GetBestFixed()
+	view.Workloads = workloadRows(sum)
+	view.IdleGPUHours = trim(sum.IdleGPUHours, 1) + " h"
+	view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%.", trim(sum.IdleBelowPct, 1))
+	if sum.IdleGPUHours >= _idleShown {
+		// The fixed limits are worked out for GPUs that work all the
+		// time: nothing of them is shown beside a run with idle GPUs.
+		view.HadIdle, view.NoCompare = true, _noCompare
+		full, best = nil, nil
+		view.WaysTitle = "Against a fixed limit"
+		view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%. The GPUs drew %s while idle: an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU. The gain is that the power it held goes to working GPUs.",
+			trim(sum.IdleBelowPct, 1), kwh(sum.IdleEnergyKWh*1000))
+	}
 	hasFull, hasBest := full.GetFound(), best.GetFound()
 	gpuWh := sum.GPUEnergyKWh * 1000
 
@@ -456,6 +530,8 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.Energy.Note = fmt.Sprintf("Against %s with the best fixed limit.", kwh(best.GetGpuEnergyWh()))
 	case best != nil:
 		view.Energy.Note = "No fixed limit keeps this site up, so there is none to compare with."
+	case view.HadIdle:
+		view.Energy.Note = "Not compared with a fixed limit: this run had idle GPUs."
 	default:
 		view.Energy.Note = "The comparison with a fixed limit is not worked out yet."
 	}
@@ -609,9 +685,11 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		}
 		return "Stayed up", false
 	}
-	w := way{Name: "WattPlane", Energy: kwh(gpuWh), Strong: true}
-	w.Tag, w.Bad = stayed(sum.DarkHours)
-	view.Ways = append(view.Ways, w)
+	if !view.HadIdle {
+		w := way{Name: "WattPlane", Energy: kwh(gpuWh), Strong: true}
+		w.Tag, w.Bad = stayed(sum.DarkHours)
+		view.Ways = append(view.Ways, w)
+	}
 	switch {
 	case hasBest:
 		w := way{Name: "Best fixed limit", Sub: fmt.Sprintf("%s W per GPU, calculated", trim(best.GetLimitW(), 0)), Energy: kwh(best.GetGpuEnergyWh())}

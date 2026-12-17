@@ -95,7 +95,8 @@
         </div>
         <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.WaysTitle}}</h2>
-          <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
+{{if .NoCompare}}          <p style="margin: 0; font-size: 14px; line-height: 1.55; color: #A3ACB9">{{.NoCompare}}</p>
+{{else}}          <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
             <thead>
               <tr>
                 <th scope="col" style="text-align: left; padding: 0 8px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Run</th>
@@ -113,10 +114,42 @@
             </tbody>
           </table>
           <div style="flex: 1 1 auto"></div>
-          {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
+{{end}}          {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
         </div>
       </div>
-      {{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Foot}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>{{end}}
+      {{if .Workloads}}<div style="box-sizing: border-box; padding: 20px 22px 10px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Where the energy went</h2>
+          <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 13px; color: #8690A2">Idle GPU-hours</span><span data-idle-gpu-hours style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">{{.IdleGPUHours}}</span></div>
+        </div>
+        <p style="margin: 0; max-width: 92ch; font-size: 13px; line-height: 1.5; color: #8690A2">{{.IdleNote}}</p>
+        <div style="overflow-x: auto">
+          <table class="ends-card" style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px">
+            <thead>
+              <tr>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Work</th>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Class</th>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; width: 34%; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Energy</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Share</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Held a GPU</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Idle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Workloads}}<tr>
+                <th scope="row" style="text-align: left; padding: 12px 12px 12px 0; font-weight: 500; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Class}}<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; color: #D6DCE6">{{.Name}}</span>{{else}}<span style="color: #8690A2">{{.Name}}</span>{{end}}</th>
+                <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Firm}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: rgba(91,140,255,0.15); color: #9DB8FF">Firm</span>{{else if .Class}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: rgba(255,255,255,0.08); color: #C9D0DB">Flexible</span>{{else}}<span style="color: #8690A2">–</span>{{end}}</td>
+                <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid rgba(255,255,255,0.06)"><div style="display: flex; align-items: center; gap: 12px"><div aria-hidden="true" style="flex: 1 1 auto; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.06)"><div style="width: {{.Bar}}%; height: 8px; border-radius: 4px; background: #5B8CFF"></div></div><span style="flex: none; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap">{{.Energy}}</span></div></td>
+                <td style="text-align: right; padding: 12px 0 12px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Share}}</td>
+                <td style="text-align: right; padding: 12px 0 12px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Held}}</td>
+                <td style="text-align: right; padding: 12px 0 12px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{.Idle}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {{end}}{{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Foot}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>{{end}}
 {{end}}{{else}}{{if .Problem}}      <p role="alert" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,122,122,0.35); background: rgba(255,122,122,0.08); color: #FF8F8F; font-size: 14px; line-height: 1.5">{{.Problem}}</p>
 {{end}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Overview</h1>

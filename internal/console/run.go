@@ -33,6 +33,10 @@ const (
 // replay lets it give up its power.
 const _idleAfterSite = 30 * time.Minute
 
+// _on and _off are the values of controller.idle_release; _on is also
+// what the Replay page's switch posts.
+const _on, _off = "on", "off"
+
 // _defaultPoll is the controller's tick when the settings name none.
 const _defaultPoll = 2 * time.Second
 
@@ -605,8 +609,9 @@ type startError struct{ text string }
 func (e *startError) Error() string { return e.text }
 
 // start starts a replay of a day at a speed: it keeps the run, stores the
-// run's settings and starts the simulator's replay.
-func (s *Server) start(ctx context.Context, file string, speed float64) error {
+// run's settings and starts the simulator's replay. idleRelease is the
+// Replay page's switch: whether idle GPUs give up their power in the run.
+func (s *Server) start(ctx context.Context, file string, speed float64, idleRelease bool) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if err := s.resume(ctx); err != nil {
@@ -649,12 +654,17 @@ func (s *Server) start(ctx context.Context, file string, speed float64) error {
 	if err != nil {
 		return fmt.Errorf("list settings: %w", err)
 	}
+	release := _off
+	if idleRelease {
+		release = _on
+	}
 	during := []*inventoryv1.SettingChange{
 		{Key: _keyBatteryUntil, Value: d.onClock(p.batteryUntil, zone)},
 		{Key: _keyHoldLimit},
-		// Whether idle GPUs give up their power is left as it is stored.
-		// How long they must be idle first is put on the replay's clock.
+		// How long a GPU must be idle before it gives up its power is put
+		// on the replay's clock.
 		{Key: _keyIdleAfter, Value: idleAfter(speed, poll).String()},
+		{Key: _keyIdleRelease, Value: release},
 		{Key: _keyReadyBy, Value: d.onClock(p.readyBy, zone)},
 	}
 	// A replay left running by something else would give the run readings

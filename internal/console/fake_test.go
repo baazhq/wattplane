@@ -355,6 +355,8 @@ func (f *fakeInventory) record(tk tick) {
 			f.samples = append(f.samples, &inventoryv1.GpuSampleRecord{
 				Id: f.id(), NodeName: n.GetInfo().GetName(), GpuUuid: g.GetInfo().GetUuid(), SampledAt: now, RecordedAt: now,
 				PowerDrawMw: limit, EnforcedLimitMw: limit, WorkloadClass: g.GetSample().GetWorkloadClass(),
+				UtilizationPct: g.GetSample().GetUtilizationPct(),
+				PodNamespace:   g.GetSample().GetPodNamespace(), PodName: g.GetSample().GetPodName(),
 			})
 		}
 	}

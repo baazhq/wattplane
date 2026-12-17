@@ -1,6 +1,6 @@
 {{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">GPUs</h1>
-        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Every GPU on this site, the work running on it, and the power limit WattPlane has set.</p>
+        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Every GPU on this site, the work running on it, how much of it is in use, and the power limit WattPlane has set.</p>
       </div>
       <div id="live" data-src="/gpus/live" style="display: contents">
 {{template "live" .}}
@@ -16,7 +16,7 @@
         <div style="flex: 1 1 180px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 6px"><div style="font-size: 13px; color: #8690A2">Flexible</div><div style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Fleet.Flexible}}</div><div style="font-size: 13px; line-height: 1.4; color: #A3ACB9">Slow down first</div></div>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
-        <div style="flex: 2 1 600px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 20px 22px 10px; gap: 6px">
+        <div style="flex: 2 1 760px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 20px 22px 10px; gap: 6px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPUs on this site</h2>
             {{if .Fleet.Error}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #A3ACB9"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #FF8F8F"></span>{{.Fleet.Error}}</div>
@@ -25,32 +25,36 @@
             {{end}}
           </div>
           <div style="overflow-x: auto">
-            <table class="ends-card" style="width: 100%; min-width: 620px; border-collapse: collapse; font-size: 14px">
+            <table class="ends-card" style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px">
               <thead>
                 <tr>
                   <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">GPU</th>
                   <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">Work running</th>
                   <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">Class</th>
+                  <th scope="col" style="text-align: right; padding: 0 12px 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">Use now</th>
+                  <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">State</th>
                   <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">Limit now</th>
                   <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08); padding-top: 12px">Lowest in the last replay</th>
                 </tr>
               </thead>
               {{range $i, $s := .Fleet.Servers}}
                 <tbody>
-                  <tr><th colspan="5" scope="rowgroup" {{if $i}}style="text-align: left; padding: 22px 0 9px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.08)"{{else}}style="text-align: left; padding: 18px 0 9px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.08)"{{end}}>{{$s.Name}}<span style="margin-left: 10px; font-weight: 400; color: #8690A2">{{$s.Kind}}{{if not $s.Reporting}}, not reporting{{end}}</span></th></tr>
+                  <tr><th colspan="7" scope="rowgroup" {{if $i}}style="text-align: left; padding: 22px 0 9px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.08)"{{else}}style="text-align: left; padding: 18px 0 9px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid rgba(255,255,255,0.08)"{{end}}>{{$s.Name}}<span style="margin-left: 10px; font-weight: 400; color: #8690A2">{{$s.Kind}}{{if not $s.Reporting}}, not reporting{{end}}</span></th></tr>
                   {{range $s.GPUs}}
                   <tr>
                     <th scope="row" style="text-align: left; padding: 12px 12px 12px 0; font-weight: 500; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">GPU {{.Index}}</th>
                     <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Work}}<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; color: #D6DCE6">{{.Work}}</span>{{else}}<span style="color: #8690A2">No work</span>{{end}}</td>
                     <td style="padding: 12px 12px 12px 0; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Firm}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: rgba(91,140,255,0.15); color: #9DB8FF">Firm</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: rgba(255,255,255,0.08); color: #C9D0DB">Flexible</span>{{end}}</td>
-                    <td style="text-align: right; padding: 12px 0 12px 12px; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Limit}}{{.Limit}}{{else}}<span style="color: #8690A2">–</span>{{end}}</td>
+                    <td style="text-align: right; padding: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Use}}{{.Use}}{{else}}<span style="color: #8690A2">–</span>{{end}}</td>
+                    <td style="padding: 12px 12px 12px 0; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if not .State}}<span style="color: #8690A2">–</span>{{else if .Idle}}<span style="color: #A3ACB9">{{.State}}</span>{{else}}{{.State}}{{end}}</td>
+                    <td style="text-align: right; padding: 12px 0 12px 12px; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Released}}<span style="margin-right: 8px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: rgba(255,185,56,0.14); color: #FFCB6B">Released</span>{{end}}{{if .Limit}}{{.Limit}}{{else}}<span style="color: #8690A2">–</span>{{end}}</td>
                     <td style="text-align: right; padding: 12px 0 12px 12px; white-space: nowrap; border-bottom: 1px solid rgba(255,255,255,0.06)">{{if .Lowest}}{{.Lowest}}{{else}}<span style="color: #8690A2">–</span>{{end}}</td>
                   </tr>
                   {{end}}
                 </tbody>
               {{else}}
                 <tbody>
-                  <tr><td colspan="5" style="padding: 18px 0 14px; color: #A3ACB9">No server is reporting yet.</td></tr>
+                  <tr><td colspan="7" style="padding: 18px 0 14px; color: #A3ACB9">No server is reporting yet.</td></tr>
                 </tbody>
               {{end}}
             </table>

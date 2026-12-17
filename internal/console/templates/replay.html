@@ -55,6 +55,10 @@
               <input type="hidden" name="token" value="{{$.Shell.Token}}">
               <input type="hidden" name="day" value="{{.File}}">
               <input type="hidden" name="speed" value="{{.Speed}}">
+              <label style="display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0 6px; cursor: pointer">
+                <input type="checkbox" role="switch" name="idle_release" value="on"{{if .IdleRelease}} checked{{end}} aria-describedby="idle-release-note" style="margin: 2px 0 0; width: 18px; height: 18px; accent-color: #5B8CFF; flex: none">
+                <span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 500">Release power from idle GPUs</span><span id="idle-release-note" style="font-size: 12.5px; line-height: 1.5; color: #8690A2">A GPU that does no work for 30 minutes goes to its lowest limit, and working GPUs get the power it held. Its own energy does not go down.</span></span>
+              </label>
               <button type="submit"{{if .StartProblem}} aria-describedby="start-problem"{{end}} style="display: flex; align-items: center; justify-content: center; min-height: 46px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Start replay</button>
               {{if .StartProblem}}<div id="start-problem" role="alert" style="font-size: 12.5px; line-height: 1.5; color: #FF8F8F">{{.StartProblem}}</div>{{end}}
             </form>

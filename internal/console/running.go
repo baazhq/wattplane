@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/decision"
 	"github.com/baazhq/wattplane/internal/report"
 )
 
@@ -64,6 +66,8 @@ type moment struct {
 	// several, such as "Day 2". Empty for a run of one day.
 	Time, Day   string
 	Title, Text string
+	// at is the site time itself, which orders the lines.
+	at time.Time
 }
 
 // powerChart is the chart of GPU power since the start of the run.
@@ -416,7 +420,7 @@ func moments(lr *liveRun, f fleet) []moment {
 
 	var out []moment
 	add := func(p report.Point, title, text string) {
-		m := moment{Time: p.SiteTime.In(d.Zone()).Format("15:04"), Title: title, Text: text}
+		m := moment{Time: p.SiteTime.In(d.Zone()).Format("15:04"), Title: title, Text: text, at: p.SiteTime}
 		if lr.run.GetDays() > 1 {
 			m.Day = fmt.Sprintf("Day %d", d.DayOf(p.SiteTime))
 		}
@@ -482,6 +486,10 @@ func moments(lr *liveRun, f fleet) []moment {
 		}
 		prevNight, prevDark = night, p.Dark
 	}
+	for _, im := range idleMoments(lr, f) {
+		add(im.point, im.title, im.text)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
@@ -586,4 +594,91 @@ func round2(v float64) float64 { return math.Round(v*100) / 100 }
 // outcomeText names an outcome in the console's log.
 func outcomeText(o inventoryv1.RunOutcome) string {
 	return strings.ToLower(strings.TrimPrefix(o.String(), "RUN_OUTCOME_"))
+}
+
+// idleMoment is a line of "What has happened" about an idle GPU, at the
+// reading that caused it.
+type idleMoment struct {
+	point       report.Point
+	title, text string
+}
+
+// idleMoments are the lines for the GPUs the site controller released and
+// woke: its decisions with the reasons idle_release and idle_wake. A GPU
+// gets one line each time it is released and one each time it wakes,
+// however many decisions either took.
+func idleMoments(lr *liveRun, f fleet) []idleMoment {
+	if lr.data == nil {
+		return nil
+	}
+	points := map[int64]report.Point{}
+	for _, p := range lr.points {
+		points[p.Reading.ID] = p
+	}
+	rows := map[string]gpu{}
+	for _, g := range f.each() {
+		rows[g.UUID] = g
+	}
+	after := idleAfterText(lr)
+	last := map[string]string{}
+	var out []idleMoment
+	for _, d := range lr.data.Decisions {
+		if d.Reason != decision.ReasonIdleRelease && d.Reason != decision.ReasonIdleWake {
+			continue
+		}
+		p, ok := points[d.ReadingID]
+		if !ok || last[d.GPU] == d.Reason {
+			continue
+		}
+		last[d.GPU] = d.Reason
+		pod := ""
+		for _, sm := range p.GPUs {
+			if sm.GPU == d.GPU {
+				pod = sm.PodName
+			}
+		}
+		its, name := "Its GPU's limit", pod
+		if pod == "" {
+			its, name = "Its limit", "A GPU"
+			if g, ok := rows[d.GPU]; ok {
+				name = fmt.Sprintf("GPU %d on %s", g.Index, g.Server)
+			}
+		}
+		switch {
+		case d.Reason == decision.ReasonIdleWake:
+			out = append(out, idleMoment{p, "A released GPU went back to work",
+				fmt.Sprintf("%s is working again. %s is back up to %s.", name, its, watts(d.NewLimitMW))})
+		case pod == "":
+			out = append(out, idleMoment{p, "An idle GPU was released",
+				fmt.Sprintf("%s has no work. %s is down to %s, and the power it held went to working GPUs.", name, its, watts(d.NewLimitMW))})
+		case after == "":
+			out = append(out, idleMoment{p, "An idle GPU was released",
+				fmt.Sprintf("%s has done no work. %s is down to %s, and the power it held went to working GPUs.", name, its, watts(d.NewLimitMW))})
+		default:
+			out = append(out, idleMoment{p, "An idle GPU was released",
+				fmt.Sprintf("%s has done no work for %s. %s is down to %s, and the power it held went to working GPUs.", name, after, its, watts(d.NewLimitMW))})
+		}
+	}
+	return out
+}
+
+// idleAfterText is the site time a GPU is idle before it is released in
+// the run, such as "30 minutes": the run's controller.idle_after at its
+// speed. Empty when the run stored none.
+func idleAfterText(lr *liveRun) string {
+	after, err := time.ParseDuration(lr.setting(_keyIdleAfter))
+	if err != nil || after <= 0 || lr.run.GetSpeed() <= 0 {
+		return ""
+	}
+	minutes := int(math.Round(after.Minutes() * lr.run.GetSpeed()))
+	switch {
+	case minutes < 1:
+		return ""
+	case minutes == 1:
+		return "1 minute"
+	case minutes < 120:
+		return fmt.Sprintf("%d minutes", minutes)
+	default:
+		return duration(float64(minutes) / 60)
+	}
 }
