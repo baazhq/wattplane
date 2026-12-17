@@ -24,7 +24,33 @@ const (
 	_keyBatteryUntil  = "controller.battery_until"
 	_keyReadyBy       = "controller.ready_by"
 	_keyReserveMargin = "controller.reserve_margin"
+	_keyIdleRelease   = "controller.idle_release"
+	_keyIdleAfter     = "controller.idle_after"
+	_keyPollInterval  = "controller.poll_interval"
 )
+
+// _idleAfterSite is how long a GPU must be idle, in site time, before a
+// replay lets it give up its power.
+const _idleAfterSite = 30 * time.Minute
+
+// _defaultPoll is the controller's tick when the settings name none.
+const _defaultPoll = 2 * time.Second
+
+// idleAfter returns controller.idle_after for a replay at speed. The
+// setting counts on the controller's own clock and a replay plays a day in
+// minutes, so it is _idleAfterSite of site time at the replay's speed, and
+// never less than two ticks of the controller, poll apart: a GPU is seen
+// idle at least twice before it is released.
+func idleAfter(speed float64, poll time.Duration) time.Duration {
+	if poll <= 0 {
+		poll = _defaultPoll
+	}
+	after := 2 * poll
+	if speed > 0 {
+		after = max(after, time.Duration(float64(_idleAfterSite)/speed))
+	}
+	return after.Round(100 * time.Millisecond)
+}
 
 // The workload classes as a run's samples name them. A GPU with no class
 // counts as flexible.
@@ -33,8 +59,9 @@ const (
 	_classFlexible = "flexible"
 )
 
-// _runSettings are the settings a run changes.
-var _runSettings = []string{_keyBatteryUntil, _keyHoldLimit, _keyReadyBy}
+// _runSettings are the settings a run changes, and puts back when it ends
+// or is stopped.
+var _runSettings = []string{_keyBatteryUntil, _keyHoldLimit, _keyIdleAfter, _keyIdleRelease, _keyReadyBy}
 
 const (
 	// _replayStart is the time of day every run starts at, as the demo
@@ -618,14 +645,17 @@ func (s *Server) start(ctx context.Context, file string, speed float64) error {
 		return &startError{"The site controller is not answering, so the times the run stores cannot be put on its clock. Try again in a moment."}
 	}
 
+	before, poll, err := s.storedSettings(ctx)
+	if err != nil {
+		return fmt.Errorf("list settings: %w", err)
+	}
 	during := []*inventoryv1.SettingChange{
 		{Key: _keyBatteryUntil, Value: d.onClock(p.batteryUntil, zone)},
 		{Key: _keyHoldLimit},
+		// Whether idle GPUs give up their power is left as it is stored.
+		// How long they must be idle first is put on the replay's clock.
+		{Key: _keyIdleAfter, Value: idleAfter(speed, poll).String()},
 		{Key: _keyReadyBy, Value: d.onClock(p.readyBy, zone)},
-	}
-	before, err := s.storedSettings(ctx)
-	if err != nil {
-		return fmt.Errorf("list settings: %w", err)
 	}
 	// A replay left running by something else would give the run readings
 	// of another day.
@@ -709,11 +739,20 @@ func (s *Server) stop(ctx context.Context) error {
 }
 
 // storedSettings returns the values stored for the settings a run
-// changes: empty for one with none stored.
-func (s *Server) storedSettings(ctx context.Context) ([]*inventoryv1.SettingChange, error) {
+// changes: empty for one with none stored. poll is the controller's tick
+// as the settings give it: the stored value, or the default.
+func (s *Server) storedSettings(ctx context.Context) (stored []*inventoryv1.SettingChange, poll time.Duration, err error) {
 	settings, err := s.settings(ctx)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	if st := settings[_keyPollInterval]; st != nil {
+		text := st.GetValue()
+		if text == "" {
+			text = st.GetDefaultValue()
+		}
+		// One that does not read counts as none: idleAfter has its own.
+		poll, _ = time.ParseDuration(text)
 	}
 	var out []*inventoryv1.SettingChange
 	for _, key := range _runSettings {
@@ -724,7 +763,7 @@ func (s *Server) storedSettings(ctx context.Context) ([]*inventoryv1.SettingChan
 		}
 		out = append(out, c)
 	}
-	return out, nil
+	return out, poll, nil
 }
 
 // settings returns every setting by its key.

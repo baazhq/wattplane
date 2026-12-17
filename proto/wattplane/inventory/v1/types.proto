@@ -463,4 +463,12 @@ message ControllerSettings {
   // Extra energy counted for the night, in percent. Unset means none is
   // stored: the controller keeps the value it was started with.
   optional double night_allowance_pct = 12;
+  // Whether idle GPUs give up their power. Unset means none is stored: the
+  // controller keeps the value it was started with.
+  optional bool idle_release = 13;
+  // The use, in percent, below which a GPU is idle. Unset as above.
+  optional double idle_below_pct = 14;
+  // How long a GPU must stay idle before it gives up its power. Unset as
+  // above.
+  google.protobuf.Duration idle_after = 15;
 }

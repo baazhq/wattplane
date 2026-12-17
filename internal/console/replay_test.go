@@ -173,7 +173,7 @@ func TestStartReplayRunsToItsEnd(t *testing.T) {
 	// The hold is gone, and the two times are the day's: the quarter hour
 	// after the sun first reaches the fleet's 2,000 W, and two hours
 	// before it last does.
-	if got, want := tc.inv.storedSettings(), "controller.battery_until=07:00 controller.ready_by=15:00"; got != want {
+	if got, want := tc.inv.storedSettings(), "controller.battery_until=07:00 controller.idle_after=25s controller.ready_by=15:00"; got != want {
 		t.Errorf("settings during the run = %q, want %q", got, want)
 	}
 	sim := tc.sim.get()
@@ -489,7 +489,7 @@ func TestADayThatNeverCarriesTheFleetStillReplays(t *testing.T) {
 	if got := b.startReplay(_testDay, "144"); got.status != http.StatusSeeOther {
 		t.Fatalf("Start replay = %d: %s", got.status, got.body)
 	}
-	if got, want := tc.inv.storedSettings(), "controller.battery_until=12:00"; got != want {
+	if got, want := tc.inv.storedSettings(), "controller.battery_until=12:00 controller.idle_after=12.5s"; got != want {
 		t.Errorf("settings during the run = %q, want %q", got, want)
 	}
 
@@ -507,7 +507,7 @@ func TestStartStoresTheTimesOnTheControllersClock(t *testing.T) {
 	if got := b.startReplay(_testDay, "144"); got.status != http.StatusSeeOther {
 		t.Fatalf("Start replay = %d", got.status)
 	}
-	if got, want := tc.inv.storedSettings(), "controller.battery_until=09:30 controller.ready_by=17:30"; got != want {
+	if got, want := tc.inv.storedSettings(), "controller.battery_until=09:30 controller.idle_after=12.5s controller.ready_by=17:30"; got != want {
 		t.Errorf("settings during the run = %q, want %q: 07:00 and 15:00 of the day's clock", got, want)
 	}
 }
@@ -765,5 +765,56 @@ func TestWatchStopsWithItsContext(t *testing.T) {
 	}
 	if !errors.Is(ctx.Err(), context.Canceled) {
 		t.Fatal(ctx.Err())
+	}
+}
+
+// A replay stores controller.idle_after as 30 minutes of site time at its
+// speed, on the controller's own clock, and never less than two ticks.
+func TestIdleAfterIsThirtySiteMinutesAtTheReplaysSpeed(t *testing.T) {
+	for _, tc := range []struct {
+		speed float64
+		poll  time.Duration
+		want  time.Duration
+	}{
+		{72, 2 * time.Second, 25 * time.Second},
+		{144, 2 * time.Second, 12500 * time.Millisecond},
+		{288, 2 * time.Second, 6300 * time.Millisecond},
+		// Two ticks are the least.
+		{720, 2 * time.Second, 4 * time.Second},
+		{288, 5 * time.Second, 10 * time.Second},
+		// No tick in the settings: the controller's default of 2 s.
+		{3600, 0, 4 * time.Second},
+		// Real time.
+		{1, 2 * time.Second, 30 * time.Minute},
+	} {
+		if got := idleAfter(tc.speed, tc.poll); got != tc.want {
+			t.Errorf("idle_after at speed %v with a tick of %s = %s, want %s", tc.speed, tc.poll, got, tc.want)
+		}
+	}
+}
+
+// What a run stores for idle GPUs is put back when it ends: a value stored
+// before is stored again, and one that was not stored is removed.
+func TestARunPutsTheIdleSettingsBack(t *testing.T) {
+	tc, b := newReplayConsole(t)
+	tc.inv.stored[_keyIdleRelease] = "on"
+	if got := b.startReplay(_testDay, "144"); got.status != http.StatusSeeOther {
+		t.Fatalf("Start replay = %d, want 303", got.status)
+	}
+	if got := tc.inv.stored[_keyIdleAfter]; got != "12.5s" {
+		t.Errorf("idle_after during the run = %q, want 12.5s", got)
+	}
+	if got := tc.inv.stored[_keyIdleRelease]; got != "on" {
+		t.Errorf("idle_release during the run = %q, want it left on", got)
+	}
+	page := b.get("/replay/run")
+	if got := b.post("/replay/stop", url.Values{"token": {b.token(page)}}); got.status != http.StatusSeeOther {
+		t.Fatalf("Stop = %d, want 303", got.status)
+	}
+	if got, ok := tc.inv.stored[_keyIdleAfter]; ok {
+		t.Errorf("idle_after after the run = %q, want none stored", got)
+	}
+	if got := tc.inv.stored[_keyIdleRelease]; got != "on" {
+		t.Errorf("idle_release after the run = %q, want on as before", got)
 	}
 }

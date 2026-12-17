@@ -69,6 +69,9 @@ min_raise_watts: 5
 raise_cooldown: 2s
 reserve_margin_pct: 0
 night_allowance_pct: 0
+idle_release: false
+idle_below_pct: 5
+idle_after: 5m
 ```
 
 | Key | Default | What it does | Flag | Also a setting |
@@ -86,6 +89,9 @@ night_allowance_pct: 0
 | `raise_cooldown` | `2s` | The least time between two raises of one GPU's limit | `-raise-cooldown` | `controller.raise_cooldown` |
 | `reserve_margin_pct` | `0` | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it [paces them](settings.md#the-reserve-margin) | `-reserve-margin-pct` | `controller.reserve_margin` |
 | `night_allowance_pct` | `0` | Extra energy counted for the night, in percent from 0 to 50, when [a time to be ready by](settings.md#ready-for-the-night) is stored | `-night-allowance-pct` | `controller.night_allowance` |
+| `idle_release` | `false` | `true`: [idle GPUs give up their power](settings.md#idle-gpus) to the GPUs that are working | `-idle-release` | `controller.idle_release` (`on` or `off`) |
+| `idle_below_pct` | `5` | A GPU whose use is below this, in percent from 0 to 100, is idle | `-idle-below-pct` | `controller.idle_below` |
+| `idle_after` | `5m` | How long a GPU must stay idle before it gives up its power | `-idle-after` | `controller.idle_after` |
 
 ## Node agent
 

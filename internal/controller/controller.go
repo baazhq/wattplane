@@ -44,8 +44,17 @@ type Config struct {
 	// when a time to be ready by is stored. Also the
 	// controller.night_allowance setting.
 	NightAllowancePct float64
-	Logger            *log.Logger
-	Now               func() time.Time
+	// IdleRelease says whether idle GPUs give up their power: a GPU
+	// whose use has been below IdleBelowPct for IdleAfter, or that no pod
+	// uses, gets its lowest limit, and the power it held is shared among
+	// the others. Also the controller.idle_release, controller.idle_below
+	// and controller.idle_after settings. The zero values mean what they
+	// say: off, no GPU is idle, and released at once.
+	IdleRelease  bool
+	IdleBelowPct float64
+	IdleAfter    time.Duration
+	Logger       *log.Logger
+	Now          func() time.Time
 
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
@@ -93,6 +102,8 @@ type Server struct {
 	base Config
 
 	lastRaised map[string]time.Time
+	// idle is which GPUs are idle and which have given up their power.
+	idle *idleTracker
 	// inverterTimeout is the timeout last handed to OnInverterTimeout.
 	inverterTimeout time.Duration
 	// failing is true while ticks fail, so that an outage of the inventory
@@ -114,6 +125,10 @@ type Server struct {
 	lastHeldMW      *int64
 	lastCluster     inventory.ClusterSnapshot
 	recentDecisions []inventory.Decision
+	// idleGPUs and wakingGPUs are the idle tracker's GPUs after the last
+	// tick, for /status.
+	idleGPUs   []IdleGPU
+	wakingGPUs []WakingGPU
 }
 
 // New creates a Site Controller Server.
@@ -125,6 +140,7 @@ func New(supply SupplyReader, inv inventory.Store, cfg Config) *Server {
 		base:       cfg,
 		cfg:        cfg,
 		lastRaised: make(map[string]time.Time),
+		idle:       newIdleTracker(),
 	}
 }
 
@@ -161,6 +177,15 @@ func (s *Server) applySettings(set inventory.Settings) {
 	}
 	if set.NightAllowancePct != nil {
 		cfg.NightAllowancePct = *set.NightAllowancePct
+	}
+	if set.IdleRelease != nil {
+		cfg.IdleRelease = *set.IdleRelease
+	}
+	if set.IdleBelowPct != nil {
+		cfg.IdleBelowPct = *set.IdleBelowPct
+	}
+	if set.IdleAfter != nil {
+		cfg.IdleAfter = *set.IdleAfter
 	}
 	if set.ReadyBy != "" {
 		if ready, err := ParseTimeOfDay(set.ReadyBy); err == nil {
@@ -200,6 +225,14 @@ func (s *Server) applySettings(set inventory.Settings) {
 			cfg.readyBy, cfg.NightAllowancePct)
 	case cfg.readyBy == nil && old.readyBy != nil:
 		cfg.Logger.Printf("settings: no time to be ready for the night by any more; the day has no rule")
+	}
+
+	switch {
+	case cfg.IdleRelease && (!old.IdleRelease || old.IdleBelowPct != cfg.IdleBelowPct || old.IdleAfter != cfg.IdleAfter):
+		cfg.Logger.Printf("settings: idle GPUs give up their power: a GPU whose use stays below %g%% for %s, or that no pod uses, goes to its lowest limit",
+			cfg.IdleBelowPct, cfg.IdleAfter)
+	case !cfg.IdleRelease && old.IdleRelease:
+		cfg.Logger.Printf("settings: idle GPUs keep their power again; it is shared by class only")
 	}
 
 	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions ||
@@ -310,20 +343,40 @@ func (s *Server) Step(ctx context.Context) error {
 	if activeBudget != nil && activeBudget.Rule != inventory.RuleHeld {
 		planSupply.AvailableNowMW = activeBudget.BudgetMW
 	}
+	holding := held != nil && !staleSupply
+	// A held limit is one limit on every GPU: idle GPUs keep it.
+	idle, released, woke := s.idle.observe(cluster, cfg, now, !holding)
+	for _, c := range released {
+		if c.gpu.Pod == "" {
+			cfg.Logger.Printf("idle node=%s/%s gpu=%s: no pod uses it; it gives up its power", c.cluster, c.node, c.gpu.UUID)
+			continue
+		}
+		cfg.Logger.Printf("idle node=%s/%s gpu=%s pod=%s/%s: no work for %s; it gives up its power",
+			c.cluster, c.node, c.gpu.UUID, c.gpu.Namespace, c.gpu.Pod, c.idleFor.Round(time.Second))
+	}
+	for _, c := range woke {
+		cfg.Logger.Printf("idle node=%s/%s gpu=%s: working again at %g%%; it rejoins the sharing", c.cluster, c.node, c.gpu.UUID, c.gpu.UtilizationPct)
+	}
+
 	var decisions []inventory.Decision
-	if held != nil && !staleSupply {
+	if holding {
 		// One limit on every GPU. A supply that cannot be seen still sends
 		// every GPU to its safe limit, through the plan below.
 		available := max(planSupply.AvailableNowMW-max(cfg.DecisionOptions.MarginMW, 0), 0)
 		decisions = decision.Hold(cluster, *held, available, now)
 	} else {
-		decisions, err = decision.Plan(planSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised)
+		decisions, err = decision.PlanIdle(planSupply, staleSupply, cluster, cfg.DecisionOptions, now, s.lastRaised, idle)
 		if err != nil {
 			return err
 		}
 	}
 	if activeBudget != nil && (activeBudget.Rule == inventory.RuleBatteryPaced || activeBudget.Rule == inventory.RuleNightSaving) {
 		for i := range decisions {
+			// A decision made because a GPU is idle, or woke, keeps
+			// saying so.
+			if r := decisions[i].Reason; r == decision.ReasonIdleRelease || r == decision.ReasonIdleWake {
+				continue
+			}
 			if !decisions[i].Stale {
 				decisions[i].Reason = activeBudget.Rule
 			}
@@ -338,13 +391,18 @@ func (s *Server) Step(ctx context.Context) error {
 			if d.NewLimitMW > d.OldLimitMW {
 				s.lastRaised[d.GPUUUID] = now
 			}
+			if d.Reason == decision.ReasonIdleWake {
+				s.idle.raised(d.GPUUUID)
+			}
 			cfg.Logger.Printf("decision node=%s/%s gpu=%s %dW -> %dW (reason=%s avail=%dW stale=%v reading=%d)",
 				d.Cluster, d.Node, d.GPUUUID, d.OldLimitMW/1000, d.NewLimitMW/1000, d.Reason, d.AvailableSiteMW/1000, d.Stale, readingID)
 		}
 	}
 
+	idleGPUs, wakingGPUs := s.idle.status()
 	s.mu.Lock()
 	s.lastCluster = cluster
+	s.idleGPUs, s.wakingGPUs = idleGPUs, wakingGPUs
 	if len(decisions) > 0 {
 		s.recentDecisions = append(s.recentDecisions, decisions...)
 		if len(s.recentDecisions) > 50 {
@@ -450,6 +508,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	cluster := s.lastCluster
 	recent := append([]inventory.Decision(nil), s.recentDecisions...)
+	idleGPUs, wakingGPUs := s.idleGPUs, s.wakingGPUs
 	s.mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -463,6 +522,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"safe_limit_mw":      cfg.DecisionOptions.SafeLimitMW,
 		"reserve_margin_pct": cfg.ReserveMarginPct,
 		"site_time_zone":     cfg.SiteZone.String(),
+		"idle_release":       cfg.IdleRelease,
+		"idle_below_pct":     cfg.IdleBelowPct,
+		"idle_after":         cfg.IdleAfter.String(),
 	}
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()
@@ -483,6 +545,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"classes":          classTotals(cluster),
 		"recent_decisions": recent,
 		"settings":         settings,
+		// The GPUs whose use is below idle_below_pct, each with when it
+		// last did work and whether it has given up its power, and the
+		// GPUs that woke and wait for room to be raised.
+		"idle_gpus":   idleGPUs,
+		"waking_gpus": wakingGPUs,
 	}
 	// Only while the battery is paced: the budget worked out from the
 	// supply above.

@@ -54,6 +54,9 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"agent.report_interval":          "2s",
 		"controller.battery_until":       "",
 		"controller.hold_limit":          "",
+		"controller.idle_after":          "5m0s",
+		"controller.idle_below":          "5",
+		"controller.idle_release":        "off",
 		"controller.inverter_timeout":    "3s",
 		"controller.margin":              "0",
 		"controller.min_raise":           "5",
@@ -123,7 +126,8 @@ func TestSettingsAreStoredAndReachAgentsAndTheController(t *testing.T) {
 	}
 	cs := snap.GetSettings()
 	if cs.GetPollInterval() != nil || cs.GetSupplyStaleAfter() != nil || cs.GetInverterTimeout() != nil ||
-		cs.GetRaiseCooldown() != nil || cs.MarginMw != nil || cs.MinRaiseMw != nil || cs.GetSafeLimitMw() != 0 {
+		cs.GetRaiseCooldown() != nil || cs.MarginMw != nil || cs.MinRaiseMw != nil || cs.GetSafeLimitMw() != 0 ||
+		cs.IdleRelease != nil || cs.IdleBelowPct != nil || cs.GetIdleAfter() != nil {
 		t.Errorf("controller settings with nothing stored: %v", cs)
 	}
 
@@ -538,5 +542,56 @@ func TestSiteNameAndSizesAreStoredAsGiven(t *testing.T) {
 	h.update(t, "site.name", strings.Repeat("é", 60))
 	if got := byKey(h.update(t, "site.name", ""))["site.name"].GetValue(); got != "" {
 		t.Errorf("site.name after it was removed: %q", got)
+	}
+}
+
+// The three idle settings are stored in one form, reach the controller with
+// the next snapshot, and go back to the controller's own when removed.
+func TestIdleSettingsAreStoredAndReachTheController(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	after := byKey(h.update(t,
+		"controller.idle_release", "on",
+		"controller.idle_below", "2.50",
+		"controller.idle_after", "90s",
+	))
+	if after["controller.idle_release"].GetValue() != "on" || after["controller.idle_below"].GetValue() != "2.5" ||
+		after["controller.idle_after"].GetValue() != "1m30s" {
+		t.Errorf("stored: release %q, below %q, after %q", after["controller.idle_release"].GetValue(),
+			after["controller.idle_below"].GetValue(), after["controller.idle_after"].GetValue())
+	}
+	if got := after["controller.idle_release"]; got.GetKind() != inventoryv1.SettingKind_SETTING_KIND_CHOICE ||
+		len(got.GetChoices()) != 2 || got.GetChoices()[0] != "off" || got.GetChoices()[1] != "on" {
+		t.Errorf("idle_release: kind %s with choices %v, want a choice of off and on", got.GetKind(), got.GetChoices())
+	}
+	snap, err := h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	cs := snap.GetSettings()
+	if !cs.GetIdleRelease() || cs.GetIdleBelowPct() != 2.5 || cs.GetIdleAfter().AsDuration() != 90*time.Second {
+		t.Errorf("controller settings: %v, want idle release on, below 2.5%%, after 90s", cs)
+	}
+
+	// "off" stored is sent as off, not left out: it wins over a
+	// controller started with idle release on.
+	h.update(t, "controller.idle_release", "off", "controller.idle_below", "", "controller.idle_after", "")
+	snap, err = h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+	cs = snap.GetSettings()
+	if cs.IdleRelease == nil || cs.GetIdleRelease() || cs.IdleBelowPct != nil || cs.GetIdleAfter() != nil {
+		t.Errorf("controller settings: %v, want idle release off and the other two unset", cs)
+	}
+
+	for value, key := range map[string]string{"yes": "controller.idle_release", "101": "controller.idle_below", "-1s": "controller.idle_after"} {
+		_, err := h.sets.UpdateSettings(ctx, &inventoryv1.UpdateSettingsRequest{
+			Changes: []*inventoryv1.SettingChange{{Key: key, Value: value}},
+		})
+		if err == nil {
+			t.Errorf("%s = %q was stored, want it refused", key, value)
+		}
 	}
 }

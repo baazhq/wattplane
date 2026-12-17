@@ -42,6 +42,9 @@ const (
 	KeyControllerReserveMargin = "controller.reserve_margin"
 	KeyControllerReadyBy       = "controller.ready_by"
 	KeyControllerNightAllow    = "controller.night_allowance"
+	KeyControllerIdleRelease   = "controller.idle_release"
+	KeyControllerIdleBelow     = "controller.idle_below"
+	KeyControllerIdleAfter     = "controller.idle_after"
 	// The site: its name and the sizes of its power source. The console
 	// reads them, and sends the sizes to the simulator with every replay.
 	KeySiteName            = "site.name"
@@ -55,6 +58,12 @@ const (
 const (
 	_modeRecommend  = "recommend"
 	_modeAutonomous = "autonomous"
+)
+
+// The words of the controller.idle_release setting.
+const (
+	_idleReleaseOff = "off"
+	_idleReleaseOn  = "on"
 )
 
 // _settingsMaxAge is how long the settings read from the database are used
@@ -172,6 +181,21 @@ func settingDefs(cfg Config) []settingDef {
 			key: KeyControllerReserveMargin, kind: percent, def: "0", fromFlag: true, min: "0", max: "30",
 			desc: "How many points of charge above the reserve the site controller leaves in the batteries when it paces them (" + KeyControllerBatteryUntil + "). " +
 				"A battery's charge reading is an estimate, and the plan does not count what the inverter and the battery lose: the margin keeps the plan clear of the reserve.",
+		},
+		{
+			key: KeyControllerIdleRelease, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _idleReleaseOff, fromFlag: true,
+			choices: []string{_idleReleaseOff, _idleReleaseOn},
+			desc: "Whether idle GPUs give up their power: \"on\" lowers a GPU that has done no work for " + KeyControllerIdleAfter +
+				" to its lowest limit and shares the power it held among the GPUs that are working. \"off\" shares the power by class only. " +
+				"An idle GPU draws its idle power whatever its limit is: this saves no energy on that GPU, it hands the held power to working GPUs.",
+		},
+		{
+			key: KeyControllerIdleBelow, kind: percent, def: "5", fromFlag: true, min: "0", max: "100",
+			desc: "A GPU whose use is below this, in percent, is idle.",
+		},
+		{
+			key: KeyControllerIdleAfter, kind: duration, def: "5m0s", fromFlag: true, min: "0s", max: "24h0m0s",
+			desc: "How long a GPU must stay idle before it gives up its power, on the site controller's own clock. A GPU with no pod gives it up at once. Used with " + KeyControllerIdleRelease + ".",
 		},
 	}
 	defs = append(defs, siteDefs()...)
@@ -505,6 +529,15 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		pct := mustPercent(v)
 		e.controller.NightAllowancePct = &pct
 	}
+	if v, isStored := value(KeyControllerIdleRelease); isStored {
+		on := v == _idleReleaseOn
+		e.controller.IdleRelease = &on
+	}
+	if v, isStored := value(KeyControllerIdleBelow); isStored {
+		pct := mustPercent(v)
+		e.controller.IdleBelowPct = &pct
+	}
+	e.controller.IdleAfter = own(KeyControllerIdleAfter)
 	readyBy, hasReadyBy := value(KeyControllerReadyBy)
 	if hasReadyBy {
 		e.controller.ReadyBy = readyBy

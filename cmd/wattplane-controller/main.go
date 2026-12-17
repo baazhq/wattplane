@@ -95,6 +95,9 @@ func run() (err error) {
 		SiteZone:          cfg.Site.location,
 		ReserveMarginPct:  cfg.ReserveMarginPct,
 		NightAllowancePct: cfg.NightAllowancePct,
+		IdleRelease:       cfg.IdleRelease,
+		IdleBelowPct:      cfg.IdleBelowPct,
+		IdleAfter:         cfg.IdleAfter,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
 				stored = cfg.Inverters.Timeout

@@ -2297,8 +2297,16 @@ type ControllerSettings struct {
 	// Extra energy counted for the night, in percent. Unset means none is
 	// stored: the controller keeps the value it was started with.
 	NightAllowancePct *float64 `protobuf:"fixed64,12,opt,name=night_allowance_pct,json=nightAllowancePct,proto3,oneof" json:"night_allowance_pct,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Whether idle GPUs give up their power. Unset means none is stored: the
+	// controller keeps the value it was started with.
+	IdleRelease *bool `protobuf:"varint,13,opt,name=idle_release,json=idleRelease,proto3,oneof" json:"idle_release,omitempty"`
+	// The use, in percent, below which a GPU is idle. Unset as above.
+	IdleBelowPct *float64 `protobuf:"fixed64,14,opt,name=idle_below_pct,json=idleBelowPct,proto3,oneof" json:"idle_below_pct,omitempty"`
+	// How long a GPU must stay idle before it gives up its power. Unset as
+	// above.
+	IdleAfter     *durationpb.Duration `protobuf:"bytes,15,opt,name=idle_after,json=idleAfter,proto3" json:"idle_after,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2413,6 +2421,27 @@ func (x *ControllerSettings) GetNightAllowancePct() float64 {
 		return *x.NightAllowancePct
 	}
 	return 0
+}
+
+func (x *ControllerSettings) GetIdleRelease() bool {
+	if x != nil && x.IdleRelease != nil {
+		return *x.IdleRelease
+	}
+	return false
+}
+
+func (x *ControllerSettings) GetIdleBelowPct() float64 {
+	if x != nil && x.IdleBelowPct != nil {
+		return *x.IdleBelowPct
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetIdleAfter() *durationpb.Duration {
+	if x != nil {
+		return x.IdleAfter
+	}
+	return nil
 }
 
 var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
@@ -2621,7 +2650,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xc3\x05\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xf4\x06\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -2636,13 +2665,19 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x12reserve_margin_pct\x18\n" +
 	" \x01(\x01H\x03R\x10reserveMarginPct\x88\x01\x01\x12\x19\n" +
 	"\bready_by\x18\v \x01(\tR\areadyBy\x123\n" +
-	"\x13night_allowance_pct\x18\f \x01(\x01H\x04R\x11nightAllowancePct\x88\x01\x01B\f\n" +
+	"\x13night_allowance_pct\x18\f \x01(\x01H\x04R\x11nightAllowancePct\x88\x01\x01\x12&\n" +
+	"\fidle_release\x18\r \x01(\bH\x05R\vidleRelease\x88\x01\x01\x12)\n" +
+	"\x0eidle_below_pct\x18\x0e \x01(\x01H\x06R\fidleBelowPct\x88\x01\x01\x128\n" +
+	"\n" +
+	"idle_after\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\tidleAfterB\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +
 	"\x0e_hold_limit_mwB\x15\n" +
 	"\x13_reserve_margin_pctB\x16\n" +
-	"\x14_night_allowance_pct*V\n" +
+	"\x14_night_allowance_pctB\x0f\n" +
+	"\r_idle_releaseB\x11\n" +
+	"\x0f_idle_below_pct*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +
@@ -2774,11 +2809,12 @@ var file_wattplane_inventory_v1_types_proto_depIdxs = []int32{
 	25, // 42: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
 	25, // 43: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
 	25, // 44: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
-	45, // [45:45] is the sub-list for method output_type
-	45, // [45:45] is the sub-list for method input_type
-	45, // [45:45] is the sub-list for extension type_name
-	45, // [45:45] is the sub-list for extension extendee
-	0,  // [0:45] is the sub-list for field type_name
+	25, // 45: wattplane.inventory.v1.ControllerSettings.idle_after:type_name -> google.protobuf.Duration
+	46, // [46:46] is the sub-list for method output_type
+	46, // [46:46] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_types_proto_init() }

@@ -20,7 +20,7 @@ type config struct {
 	Listen    string         `yaml:"listen"`
 	Inverters inverterConfig `yaml:"inverters"`
 	Site      siteConfig     `yaml:"site"`
-	// The seven below are what the controller.* settings of the same
+	// The fields below are what the controller.* settings of the same
 	// meaning start with.
 	PollInterval     time.Duration `yaml:"poll_interval"`
 	SupplyStaleAfter time.Duration `yaml:"supply_stale_after"`
@@ -33,6 +33,12 @@ type config struct {
 	// NightAllowancePct is extra energy counted for the night, in percent,
 	// when a time to be ready for the night by is stored.
 	NightAllowancePct float64 `yaml:"night_allowance_pct"`
+	// IdleRelease says whether idle GPUs give up their power, IdleBelowPct
+	// the use below which a GPU is idle, and IdleAfter how long it must
+	// stay idle first.
+	IdleRelease  bool          `yaml:"idle_release"`
+	IdleBelowPct float64       `yaml:"idle_below_pct"`
+	IdleAfter    time.Duration `yaml:"idle_after"`
 }
 
 type siteConfig struct {
@@ -64,6 +70,8 @@ func defaults() config {
 		SupplyStaleAfter: 15 * time.Second,
 		MinRaiseWatts:    5,
 		RaiseCooldown:    2 * time.Second,
+		IdleBelowPct:     5,
+		IdleAfter:        5 * time.Minute,
 	}
 }
 
@@ -90,6 +98,9 @@ func loadConfig(args []string) (config, error) {
 	fs.DurationVar(&f.RaiseCooldown, "raise-cooldown", def.RaiseCooldown, "minimum time between upward GPU limit changes")
 	fs.Float64Var(&f.ReserveMarginPct, "reserve-margin-pct", def.ReserveMarginPct, "points of charge above the reserve that the plan leaves in the batteries when it paces them, from 0 to 30")
 	fs.Float64Var(&f.NightAllowancePct, "night-allowance-pct", def.NightAllowancePct, "extra energy counted for the night, in percent from 0 to 50, when a time to be ready for the night by is stored")
+	fs.BoolVar(&f.IdleRelease, "idle-release", def.IdleRelease, "idle GPUs give up their power: each goes to its lowest limit, and what it held is shared among the working GPUs")
+	fs.Float64Var(&f.IdleBelowPct, "idle-below-pct", def.IdleBelowPct, "a GPU whose use is below this, in percent from 0 to 100, is idle")
+	fs.DurationVar(&f.IdleAfter, "idle-after", def.IdleAfter, "how long a GPU must stay idle before it gives up its power")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -135,6 +146,12 @@ func loadConfig(args []string) (config, error) {
 			cfg.ReserveMarginPct = f.ReserveMarginPct
 		case "night-allowance-pct":
 			cfg.NightAllowancePct = f.NightAllowancePct
+		case "idle-release":
+			cfg.IdleRelease = f.IdleRelease
+		case "idle-below-pct":
+			cfg.IdleBelowPct = f.IdleBelowPct
+		case "idle-after":
+			cfg.IdleAfter = f.IdleAfter
 		}
 	})
 
@@ -167,6 +184,10 @@ func loadConfig(args []string) (config, error) {
 		return config{}, fmt.Errorf("reserve_margin_pct %v: must be from 0 to 30", cfg.ReserveMarginPct)
 	case !(cfg.NightAllowancePct >= 0 && cfg.NightAllowancePct <= 50):
 		return config{}, fmt.Errorf("night_allowance_pct %v: must be from 0 to 50", cfg.NightAllowancePct)
+	case !(cfg.IdleBelowPct >= 0 && cfg.IdleBelowPct <= 100):
+		return config{}, fmt.Errorf("idle_below_pct %v: must be from 0 to 100", cfg.IdleBelowPct)
+	case cfg.IdleAfter < 0:
+		return config{}, fmt.Errorf("idle_after %s: must not be negative", cfg.IdleAfter)
 	}
 	loc, err := loadTimeZone(cfg.Site.TimeZone)
 	if err != nil {

@@ -34,6 +34,9 @@ min_raise_watts: 10
 raise_cooldown: 0s
 reserve_margin_pct: 7.5
 night_allowance_pct: 12.5
+idle_release: true
+idle_below_pct: 2.5
+idle_after: 90s
 `
 
 func TestEveryInputComesFromTheFile(t *testing.T) {
@@ -58,19 +61,36 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 		RaiseCooldown:     0,
 		ReserveMarginPct:  7.5,
 		NightAllowancePct: 12.5,
+		IdleRelease:       true,
+		IdleBelowPct:      2.5,
+		IdleAfter:         90 * time.Second,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
 	}
 
 	// A flag that is given wins over the file.
-	cfg, err = loadConfig([]string{"-config", path, "-addrs= a:1 , b:2,", "-margin-w=0", "-unit=1", "-reserve-margin-pct=12"})
+	cfg, err = loadConfig([]string{
+		"-config", path, "-addrs= a:1 , b:2,", "-margin-w=0", "-unit=1", "-reserve-margin-pct=12",
+		"-idle-release=false", "-idle-below-pct=10", "-idle-after=1m",
+	})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if !reflect.DeepEqual(cfg.Inverters.Addresses, []string{"a:1", "b:2"}) || cfg.MarginWatts != 0 ||
-		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second || cfg.ReserveMarginPct != 12 {
+		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second || cfg.ReserveMarginPct != 12 ||
+		cfg.IdleRelease || cfg.IdleBelowPct != 10 || cfg.IdleAfter != time.Minute {
 		t.Errorf("with flags: %+v", cfg)
+	}
+
+	// With no file, idle GPUs keep their power, and the threshold and the
+	// wait are the settings' defaults.
+	cfg, err = loadConfig(nil)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.IdleRelease || cfg.IdleBelowPct != 5 || cfg.IdleAfter != 5*time.Minute {
+		t.Errorf("defaults: idle release %v, below %v%%, after %s, want off, 5%% and 5m", cfg.IdleRelease, cfg.IdleBelowPct, cfg.IdleAfter)
 	}
 }
 
@@ -136,6 +156,8 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		"negative reserve margin":  {"reserve_margin_pct: -1\n", "reserve_margin_pct"},
 		"night allowance above 50": {"night_allowance_pct: 51\n", "night_allowance_pct"},
 		"reserve margin above 30":  {"reserve_margin_pct: 31\n", "reserve_margin_pct"},
+		"idle below above 100":     {"idle_below_pct: 101\n", "idle_below_pct"},
+		"negative idle after":      {"idle_after: -1s\n", "idle_after"},
 		"no such zone":             {"site: {time_zone: Brisbane}\n", "site.time_zone \"Brisbane\""},
 		"an offset":                {"site: {time_zone: \"+10:00\"}\n", "site.time_zone"},
 		"empty zone":               {"site: {time_zone: \"\"}\n", "site.time_zone"},

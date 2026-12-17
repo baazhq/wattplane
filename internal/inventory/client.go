@@ -138,6 +138,8 @@ func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
 				UtilizationPct:  sample.GetUtilizationPct(),
 				EnergyMJ:        sample.GetEnergyMj(),
 				Class:           classOf(sample.GetWorkloadClass()),
+				Namespace:       sample.GetPodNamespace(),
+				Pod:             sample.GetPodName(),
 			}
 		}
 		snap.Nodes[i] = node
@@ -192,6 +194,12 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.ReserveMarginPct = s.ReserveMarginPct
 		out.ReadyBy = s.GetReadyBy()
 		out.NightAllowancePct = s.NightAllowancePct
+		out.IdleRelease = s.IdleRelease
+		out.IdleBelowPct = s.IdleBelowPct
+	}
+	if d := s.GetIdleAfter(); d != nil {
+		v := d.AsDuration()
+		out.IdleAfter = &v
 	}
 	return out
 }

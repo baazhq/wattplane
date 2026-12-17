@@ -64,6 +64,13 @@ type Settings struct {
 	ReadyBy string
 	// NightAllowancePct is extra energy counted for the night, in percent.
 	NightAllowancePct *float64
+	// IdleRelease says whether idle GPUs give up their power.
+	IdleRelease *bool
+	// IdleBelowPct is the use, in percent, below which a GPU is idle.
+	IdleBelowPct *float64
+	// IdleAfter is how long a GPU must stay idle before it gives up its
+	// power.
+	IdleAfter *time.Duration
 }
 
 // Budget is what the controller worked out it can hand out on one tick
@@ -155,9 +162,12 @@ type GPU struct {
 
 	// Workload metadata
 	// Class is the class of the work on the GPU, from its latest sample.
-	Class     Class  `json:"class,omitempty"`
-	PodUID    string `json:"pod_uid,omitempty"`
+	Class  Class  `json:"class,omitempty"`
+	PodUID string `json:"pod_uid,omitempty"`
+	// Namespace and Pod are the pod using the GPU, from its latest
+	// sample. Both empty if no pod is.
 	Namespace string `json:"namespace,omitempty"`
+	Pod       string `json:"pod,omitempty"`
 }
 
 // EffectiveSafeLimitMW returns SafeLimitMW if set, otherwise MinLimitMW.

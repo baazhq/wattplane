@@ -26,6 +26,9 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.ready_by` | none | A time of day on the site's clock: the time by which the batteries should hold the energy for the coming night. With a value stored the day has a rule too, see [Ready for the night](#ready-for-the-night). It does nothing without `controller.battery_until`, and must be at least an hour later on the clock than it |
 | `controller.night_allowance` | the controller's `night_allowance_pct` (0) | Extra energy counted for the night, in percent from 0 to 50, for what is lost between the batteries and the servers. Used with `controller.ready_by` |
 | `controller.reserve_margin` | the controller's `reserve_margin_pct` (0) | Points of charge, from 0 to 30, that the plan leaves in the batteries above their reserve when it paces them. See [the reserve margin](#the-reserve-margin) |
+| `controller.idle_release` | the controller's `idle_release` (`off`) | `off` or `on`: whether idle GPUs give up their power. `off` shares the power by class only. See [Idle GPUs](#idle-gpus) |
+| `controller.idle_below` | the controller's `idle_below_pct` (5) | A GPU whose use is below this, in percent from 0 to 100, is idle |
+| `controller.idle_after` | the controller's `idle_after` (5m) | How long a GPU must stay idle before it gives up its power, on the controller's own clock, like `controller.raise_cooldown`. A GPU that no pod uses gives it up at once |
 | `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
 | `site.name` | none | The site's name, from 1 to 60 characters on one line. See [the site](#the-site) |
 | `site.pv_peak` | none | The most the solar panels make in full sun, in watts, above 0 |
@@ -143,6 +146,33 @@ Each decision carries the class its GPU had (`decisions.workload_class`). The co
 ```
 
 A held limit and the safe limit of a supply that cannot be seen are one value for every GPU, whatever its class.
+
+## Idle GPUs
+
+The plan shares the site's power by class: firm GPUs first, then flexible ones ([Firm and flexible](#firm-and-flexible)). By class alone it does not look at whether a GPU does any work, so a GPU that sits idle keeps a high limit. That limit is power the site holds for it and nobody uses, while a busy GPU next to it is held down.
+
+With `controller.idle_release` set to `on`, idle GPUs give that power up:
+
+1. A GPU is **idle** while its use is below `controller.idle_below`. The controller remembers, in memory, when each GPU's use was last at or above it. After a restart every GPU counts as busy from the first tick.
+2. A GPU is **released** once it has been idle for `controller.idle_after`. A GPU that no pod uses and that is idle is released at once.
+3. A released GPU gets its lowest limit and takes no part in the sharing. The pool that is left is shared as before, firm first, among the others. A released firm GPU does not count as a firm GPU still to be raised, so it does not hold the flexible GPUs down.
+4. The moment a released GPU's use is at or above the threshold again, it is busy, and rejoins the sharing with its class on that tick.
+
+**What this does and does not do.** An idle GPU draws its idle power whatever its limit is, so lowering its limit saves no energy on that GPU. The gain is that the power held for it goes to GPUs that are working: more work from the same site power.
+
+**Power moves in two steps, so the site is never overdrawn.** A GPU with a high limit can draw all of it at once, the moment its work starts. So a limit is lowered first, and the power it frees is handed out only when the lower limit is in force on the GPU:
+
+- When a GPU is released, its limit comes down on that tick. While it still enforces more than its lowest limit, no other GPU is raised unless the limits the GPUs enforce now, by their latest samples, leave room in the pool.
+- When a released GPU wakes, the others' limits come down on that tick. The woken GPU stays at its lowest limit, where it cannot draw more than that, until the enforced limits leave room for its new one. With agents that report every 2 seconds that is a tick or two.
+- Turning `controller.idle_release` off gives released GPUs their share back in the same two steps.
+
+A decision that lowers a GPU because it is idle carries the reason `idle_release`, and one that raises a GPU after it wakes carries `idle_wake`, also while the battery is paced. The controller logs each release and each wake, and its `/status` lists the idle GPUs under `idle_gpus` (each with `idle_since` and `released`) and the GPUs waiting to be raised under `waking_gpus`.
+
+Nothing else changes. A supply that cannot be seen still sends every GPU to its safe limit, released or not. A held limit (`controller.hold_limit`) is one limit on every GPU: idle GPUs keep it. `controller.battery_until`, `controller.ready_by` and the night rule work as before: the fleet's lowest draw and the night's need still count every GPU.
+
+In recommend mode the agents set no limit, so a released GPU's lower limit is never in force and the raises that wait for it are not recommended until a person applies it.
+
+`controller.idle_after` counts on the controller's clock, and a replay plays a day in minutes. So for a replay the console stores `controller.idle_after` as 30 minutes of site time at the replay's speed (12.5 s when a day takes 10 minutes), never less than two controller ticks, and puts back what was stored when the run ends or is stopped.
 
 ## Holding one limit
 

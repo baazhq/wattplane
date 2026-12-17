@@ -45,6 +45,30 @@ func SafeLimitMW(g inventory.GPU, siteSafeMW int64) int64 {
 	return clampMW(safe, g.MinLimitMW, g.MaxLimitMW)
 }
 
+// The reasons of the decisions made for idle GPUs.
+const (
+	// ReasonIdleRelease is the reason of a decision that lowers a GPU
+	// because it is idle and gives up its power.
+	ReasonIdleRelease = "idle_release"
+	// ReasonIdleWake is the reason of a decision that raises a GPU that
+	// gave up its power and is working again.
+	ReasonIdleWake = "idle_wake"
+)
+
+// Idle is what a plan is told about idle GPUs when idle GPUs give up
+// their power. The zero value means none does: the plan shares the power
+// by class only.
+type Idle struct {
+	// Released holds the UUIDs of the GPUs that have given up their
+	// power. Each gets its lowest limit and takes no part in the sharing.
+	Released map[string]bool
+	// Waking holds the UUIDs of the GPUs that gave up their power, are
+	// working again and have not been raised since. Each stays at the
+	// limit it has until the limits the GPUs enforce now leave room for
+	// its new one. PlanIdle removes a GPU that is not below its share.
+	Waking map[string]bool
+}
+
 // Plan computes target per-GPU power limits (in milliwatts) from the site Supply
 // and full ClusterSnapshot, returning only the GPUs whose limit should change.
 // A GPU's limit is the one last decided for it (inventory.GPU.CurrentLimitMW).
@@ -55,6 +79,38 @@ func Plan(
 	opts Options,
 	now time.Time,
 	lastRaised map[string]time.Time,
+) ([]inventory.Decision, error) {
+	return PlanIdle(supply, staleSupply, cluster, opts, now, lastRaised, Idle{})
+}
+
+// PlanIdle is Plan with idle GPUs giving up their power.
+//
+// A released GPU gets its lowest limit, and the pool that is left is shared
+// among the others as Plan shares it, firm first. A decision that lowers a
+// released GPU carries ReasonIdleRelease.
+//
+// A GPU that wakes is raised in two moves, so that the site is never
+// overdrawn. On the tick it rejoins the sharing, the limits of the others
+// come down. It is raised, with ReasonIdleWake, only on a tick where the
+// limits the GPUs enforce now, by their latest samples, leave room for its
+// new limit in the pool. Until then it keeps the limit it has, and cannot
+// draw more than that.
+//
+// Giving power up is two moves too. On the tick a GPU is released its limit
+// comes down, and while it still enforces more than its lowest limit, no
+// other GPU is raised unless the enforced limits leave room: a GPU that
+// woke in between could draw all of its old limit.
+//
+// A supply that cannot be seen sends every GPU to its safe limit, released
+// or not, as in Plan.
+func PlanIdle(
+	supply site.Supply,
+	staleSupply bool,
+	cluster inventory.ClusterSnapshot,
+	opts Options,
+	now time.Time,
+	lastRaised map[string]time.Time,
+	idle Idle,
 ) ([]inventory.Decision, error) {
 	if opts.MinRaiseMW == 0 && opts.RaiseCooldown == 0 {
 		def := DefaultOptions()
@@ -116,7 +172,7 @@ func Plan(
 	}
 
 	gpuPoolMW := max64(0, availMW-liveBaseMW-staleDrawnMW)
-	targets, reason := allocateMW(gpuPoolMW, liveGPUs)
+	targets, reason := allocateMW(gpuPoolMW, liveGPUs, idle.Released)
 
 	minRaise := max64(1_000, opts.MinRaiseMW)
 
@@ -140,15 +196,18 @@ func Plan(
 	}
 
 	// Firm GPUs are raised first: while one of them is still below its
-	// highest limit after this tick, no flexible GPU is raised.
+	// highest limit after this tick, no flexible GPU is raised. A released
+	// firm GPU is left out: it is idle, and would hold every flexible GPU
+	// down for as long as it is.
 	firmBelowMax := false
 	for i, ref := range liveGPUs {
 		g := ref.gpu
-		if g.Class != inventory.ClassFirm {
+		if g.Class != inventory.ClassFirm || idle.Released[g.UUID] {
 			continue
 		}
 		after := g.CurrentLimitMW()
-		if target := clampMW(targets[i], g.MinLimitMW, g.MaxLimitMW); due(g, target) {
+		// One that woke counts at the limit it has: its raise may wait.
+		if target := clampMW(targets[i], g.MinLimitMW, g.MaxLimitMW); due(g, target) && !idle.Waking[g.UUID] {
 			after = target
 		}
 		if after < g.MaxLimitMW {
@@ -156,29 +215,97 @@ func Plan(
 		}
 	}
 
+	// While a released GPU still enforces more than its lowest limit, the
+	// power it gives up is not free yet: every raise waits for room, as
+	// the raise of a GPU that woke always does.
+	landing := false
+	for _, ref := range liveGPUs {
+		if g := ref.gpu; idle.Released[g.UUID] && g.EnforcedLimitMW > g.MinLimitMW {
+			landing = true
+		}
+	}
+
+	decide := func(ref gpuRef, target int64, why string) inventory.Decision {
+		return inventory.Decision{
+			Time:            now,
+			Cluster:         ref.cluster,
+			Node:            ref.node,
+			GPUUUID:         ref.gpu.UUID,
+			Class:           ref.gpu.Class,
+			OldLimitMW:      ref.gpu.CurrentLimitMW(),
+			NewLimitMW:      target,
+			Reason:          why,
+			AvailableSiteMW: availMW,
+			Stale:           false,
+		}
+	}
+
 	var out []inventory.Decision
+	// after is each GPU's limit once this tick's decisions are made, and
+	// waiting the GPUs whose raise waits for room.
+	after := make([]int64, len(liveGPUs))
+	var waiting []int
 	for i, ref := range liveGPUs {
 		g := ref.gpu
 		target := clampMW(targets[i], g.MinLimitMW, g.MaxLimitMW)
 		current := g.CurrentLimitMW()
+		after[i] = current
+		if idle.Waking[g.UUID] && target <= current {
+			// At its share already: it has nothing to wait for.
+			delete(idle.Waking, g.UUID)
+		}
 		if !due(g, target) {
 			continue
 		}
 		if g.Class != inventory.ClassFirm && target > current && firmBelowMax {
 			continue
 		}
-		out = append(out, inventory.Decision{
-			Time:            now,
-			Cluster:         ref.cluster,
-			Node:            ref.node,
-			GPUUUID:         g.UUID,
-			Class:           g.Class,
-			OldLimitMW:      current,
-			NewLimitMW:      target,
-			Reason:          reason,
-			AvailableSiteMW: availMW,
-			Stale:           false,
-		})
+		if target > current && (landing || idle.Waking[g.UUID]) {
+			waiting = append(waiting, i)
+			continue
+		}
+		why := reason
+		if idle.Released[g.UUID] && target < current {
+			why = ReasonIdleRelease
+		}
+		out = append(out, decide(ref, target, why))
+		after[i] = target
+	}
+	if len(waiting) == 0 {
+		return out, nil
+	}
+
+	// What the GPUs can draw between now and the next tick: each one's
+	// limit after this tick, or the one it still enforces if that is
+	// higher, because a lower limit takes a report to reach the GPU.
+	var boundMW int64
+	for i, ref := range liveGPUs {
+		boundMW += max(after[i], ref.gpu.EnforcedLimitMW)
+	}
+	// Firm GPUs first: while one of them waits, no flexible GPU is raised.
+	firmWaits := false
+	for _, firm := range []bool{true, false} {
+		for _, i := range waiting {
+			ref := liveGPUs[i]
+			g := ref.gpu
+			if (g.Class == inventory.ClassFirm) != firm || (!firm && firmWaits) {
+				continue
+			}
+			target := clampMW(targets[i], g.MinLimitMW, g.MaxLimitMW)
+			was, will := max(after[i], g.EnforcedLimitMW), max(target, g.EnforcedLimitMW)
+			if boundMW-was+will > gpuPoolMW {
+				// The others have not come down yet.
+				firmWaits = firmWaits || firm
+				continue
+			}
+			boundMW += will - was
+			after[i] = target
+			why := reason
+			if idle.Waking[g.UUID] {
+				why = ReasonIdleWake
+			}
+			out = append(out, decide(ref, target, why))
+		}
 	}
 
 	return out, nil
@@ -229,21 +356,28 @@ func Hold(cluster inventory.ClusterSnapshot, holdMW, availableMW int64, now time
 //
 // A GPU whose class is not known is flexible. A pool below the lowest limits
 // still gives every GPU its lowest limit: a GPU accepts nothing lower.
-func allocateMW(poolMW int64, gpus []gpuRef) ([]int64, string) {
+//
+// A GPU in released keeps its lowest limit and takes no part in steps 2
+// and 3.
+func allocateMW(poolMW int64, gpus []gpuRef, released map[string]bool) ([]int64, string) {
 	out := make([]int64, len(gpus))
 	var sumMin, sumMax int64
 	for i, ref := range gpus {
 		out[i] = ref.gpu.MinLimitMW
 		sumMin += ref.gpu.MinLimitMW
-		sumMax += ref.gpu.MaxLimitMW
+		if released[ref.gpu.UUID] {
+			sumMax += ref.gpu.MinLimitMW
+		} else {
+			sumMax += ref.gpu.MaxLimitMW
+		}
 	}
 
 	left := poolMW - sumMin
 	if left <= 0 {
 		return out, "supply_floor"
 	}
-	left = share(left, gpus, out, true)
-	share(left, gpus, out, false)
+	left = share(left, gpus, out, true, released)
+	share(left, gpus, out, false, released)
 
 	if poolMW >= sumMax {
 		return out, "supply_max"
@@ -255,11 +389,12 @@ func allocateMW(poolMW int64, gpus []gpuRef) ([]int64, string) {
 // lowest limit each already has in out, and returns what it did not hand
 // out. If leftMW covers the room of all of them, each gets its highest
 // limit. Otherwise each gets its part in proportion to its room, rounded
-// down to a whole watt, and nothing is left.
-func share(leftMW int64, gpus []gpuRef, out []int64, firm bool) int64 {
+// down to a whole watt, and nothing is left. The GPUs in released get
+// nothing.
+func share(leftMW int64, gpus []gpuRef, out []int64, firm bool, released map[string]bool) int64 {
 	var room int64
 	for _, ref := range gpus {
-		if (ref.gpu.Class == inventory.ClassFirm) == firm {
+		if (ref.gpu.Class == inventory.ClassFirm) == firm && !released[ref.gpu.UUID] {
 			room += ref.gpu.MaxLimitMW - ref.gpu.MinLimitMW
 		}
 	}
@@ -268,7 +403,7 @@ func share(leftMW int64, gpus []gpuRef, out []int64, firm bool) int64 {
 	}
 	for i, ref := range gpus {
 		g := ref.gpu
-		if (g.Class == inventory.ClassFirm) != firm {
+		if (g.Class == inventory.ClassFirm) != firm || released[g.UUID] {
 			continue
 		}
 		if leftMW >= room {
