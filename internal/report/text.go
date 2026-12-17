@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"text/tabwriter"
 	"time"
 )
@@ -29,7 +30,25 @@ func WriteText(w io.Writer, s Summary, zone *time.Location) error {
 	p("lowest charge\t%.1f%%\tat %s\n", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("2006-01-02 15:04"))
 	p("limit changes\t%d\n", s.LimitChanges)
 	p("readings over budget\t%d\tof %d with a budget\n", s.OverBudget, s.BudgetReadings)
-	return tw.Flush()
+	if len(s.Workloads) == 0 {
+		return tw.Flush()
+	}
+	// The list is a table of its own, so that a long pod name does not
+	// move the numbers above.
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, _ = fmt.Fprintln(w)
+	p("energy by workload\tclass\tkWh\tshare\theld, hours\tidle, hours\n")
+	for _, wl := range s.Workloads {
+		p("  %s\t%s\t%.2f\t%.1f%%\t%.2f\t%.2f\n", wl.Name(), wl.Class, wl.EnergyKWh, wl.SharePct, wl.HeldHours, wl.IdleHours)
+	}
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "idle GPU-hours  %.2f  the GPUs drew %.2f kWh while idle (use below %s%%)\n",
+		s.IdleGPUHours, s.IdleEnergyKWh, strconv.FormatFloat(s.IdleBelowPct, 'f', -1, 64))
+	return err
 }
 
 // classes returns the classes a run has energy for: firm, flexible, then

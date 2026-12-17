@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -38,6 +40,71 @@ type Summary struct {
 	// GPUs' limits above it.
 	BudgetReadings int
 	OverBudget     int
+	// Workloads is where the GPU energy went, one entry per workload,
+	// the one with the most energy first.
+	Workloads []Workload
+	// IdleBelowPct is the use below which a GPU counted as idle: the
+	// run's controller.idle_below setting, or DefaultIdleBelowPct.
+	IdleBelowPct float64
+	// IdleGPUHours is the site time GPUs were idle, added up over the
+	// GPUs, and IdleEnergyKWh what they drew in that time. Both count
+	// GPUs with no workload too, and nothing while dark.
+	IdleGPUHours  float64
+	IdleEnergyKWh float64
+}
+
+// Workload is one workload's part of a run: a pod, whatever GPUs it was
+// on. The GPUs that had no pod are one entry with no namespace and no pod.
+type Workload struct {
+	Namespace string
+	Pod       string
+	// Class is the class of the workload's latest sample.
+	Class string
+	// EnergyKWh is what the workload's GPUs drew, and SharePct its share
+	// of all GPU energy, in percent.
+	EnergyKWh float64
+	SharePct  float64
+	// HeldHours is the site time the workload held a GPU, added up over
+	// its GPUs. IdleHours is the part of it in which the GPU was idle,
+	// and IdleEnergyKWh what the GPU drew then.
+	HeldHours     float64
+	IdleHours     float64
+	IdleEnergyKWh float64
+}
+
+// NoWorkload is the name of the entry for the GPUs that had no pod.
+const NoWorkload = "no workload"
+
+// Name is the workload's namespace and pod, or NoWorkload.
+func (w Workload) Name() string {
+	if w.Pod == "" {
+		return NoWorkload
+	}
+	return w.Namespace + "/" + w.Pod
+}
+
+// KeyIdleBelow is the setting that says below which use a GPU is idle.
+const KeyIdleBelow = "controller.idle_below"
+
+// DefaultIdleBelowPct is the use below which a GPU is idle when the run
+// has no controller.idle_below setting.
+const DefaultIdleBelowPct = 5.0
+
+// idleBelow returns the run's controller.idle_below, the stored value
+// before the default, or DefaultIdleBelowPct if the run has neither.
+func idleBelow(run *Run) float64 {
+	for _, s := range run.Settings {
+		if s.Key != KeyIdleBelow {
+			continue
+		}
+		for _, text := range []string{s.Value, s.Default} {
+			v, err := strconv.ParseFloat(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(text), "%")), 64)
+			if err == nil && v >= 0 {
+				return v
+			}
+		}
+	}
+	return DefaultIdleBelowPct
 }
 
 // point is one good supply reading on the run's two clocks.
@@ -128,6 +195,9 @@ func Summarize(run *Run) Summary {
 		}
 	}
 
+	s.IdleBelowPct = idleBelow(run)
+	type podKey struct{ namespace, pod string }
+	workloads := map[podKey]*Workload{}
 	gpus := samplesByGPU(run)
 	for i := 0; i+1 < len(tl); i++ {
 		if tl[i].dark {
@@ -144,8 +214,42 @@ func Summarize(run *Run) Summary {
 			kwh := float64(sm.PowerDrawMW) / 1e6 * hours
 			s.GPUEnergyKWh += kwh
 			s.EnergyByClassKWh[classOf(sm.Class)] += kwh
+
+			key := podKey{sm.PodNamespace, sm.PodName}
+			if sm.PodName == "" {
+				key = podKey{}
+			}
+			w := workloads[key]
+			if w == nil {
+				w = &Workload{Namespace: key.namespace, Pod: key.pod}
+				workloads[key] = w
+			}
+			// The readings are in order, so the last one seen is the
+			// latest.
+			w.Class = classOf(sm.Class)
+			w.EnergyKWh += kwh
+			w.HeldHours += hours
+			if sm.UtilizationPct < s.IdleBelowPct {
+				w.IdleHours += hours
+				w.IdleEnergyKWh += kwh
+				s.IdleGPUHours += hours
+				s.IdleEnergyKWh += kwh
+			}
 		}
 	}
+	for _, w := range workloads {
+		if s.GPUEnergyKWh > 0 {
+			w.SharePct = w.EnergyKWh / s.GPUEnergyKWh * 100
+		}
+		s.Workloads = append(s.Workloads, *w)
+	}
+	sort.Slice(s.Workloads, func(i, j int) bool {
+		a, b := s.Workloads[i], s.Workloads[j]
+		if a.EnergyKWh != b.EnergyKWh {
+			return a.EnergyKWh > b.EnergyKWh
+		}
+		return a.Name() < b.Name()
+	})
 
 	s.BudgetReadings, s.OverBudget = overBudget(run, tl)
 	return s

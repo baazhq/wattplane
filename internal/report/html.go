@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"io"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -325,6 +326,8 @@ var _page = template.Must(template.New("report").Funcs(template.FuncMap{
 	"f2": func(v float64) string { return fmt.Sprintf("%.2f", v) },
 	"f0": func(v float64) string { return number(v) },
 	"f1": func(v float64) string { return fmt.Sprintf("%.1f", v) },
+	// g writes a number with only the decimals it has.
+	"g": func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) },
 	"budget": func(v *float64) string {
 		if v == nil {
 			return ""
@@ -419,6 +422,18 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 {{range $n, $run := .Runs}}
 <h2>{{.Summary.Label}}</h2>
 {{if .Start}}<p class="note">{{.Start}} to {{.End}} at the site ({{.Zone}}), {{.Summary.Readings}} readings.</p>{{else}}<p class="note">No readings.</p>{{end}}
+{{if .Summary.Workloads}}
+<h3>Where the energy went</h3>
+<div class="wide">
+<table>
+<thead><tr><th>Workload</th><th>Class</th><th>Energy, kWh</th><th>Share of GPU energy</th><th>Held a GPU, hours</th><th>Of those idle, hours</th></tr></thead>
+<tbody>
+{{range .Summary.Workloads}}<tr><td>{{.Name}}</td><td>{{.Class}}</td><td>{{f2 .EnergyKWh}}</td><td>{{f1 .SharePct}}%</td><td>{{f2 .HeldHours}}</td><td>{{f2 .IdleHours}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<p class="note">Idle GPU-hours: {{f2 .Summary.IdleGPUHours}}. The GPUs drew {{f2 .Summary.IdleEnergyKWh}} kWh while idle. A GPU is idle while its use is below {{g .Summary.IdleBelowPct}}%. An idle GPU draws its idle power whatever its limit is.</p>
+{{end}}
 {{range .Charts}}
 <h3>{{.Title}}</h3>
 <ul class="legend">
