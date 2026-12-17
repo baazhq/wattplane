@@ -48,6 +48,11 @@ func WriteText(w io.Writer, s Summary, zone *time.Location) error {
 	}
 	_, err := fmt.Fprintf(w, "idle GPU-hours  %.2f  the GPUs drew %.2f kWh while idle (use below %s%%)\n",
 		s.IdleGPUHours, s.IdleEnergyKWh, strconv.FormatFloat(s.IdleBelowPct, 'f', -1, 64))
+	if err != nil || s.Wakes == 0 {
+		return err
+	}
+	_, err = fmt.Fprintf(w, "longest wake, site minutes  %.1f  of %d, from a released GPU's first work to its raised limit (%s)\n",
+		s.LongestWakeMinutes, s.Wakes, s.LongestWakeWorkload)
 	return err
 }
 

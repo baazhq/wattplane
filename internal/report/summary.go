@@ -51,6 +51,96 @@ type Summary struct {
 	// GPUs with no workload too, and nothing while dark.
 	IdleGPUHours  float64
 	IdleEnergyKWh float64
+	// Wakes counts the times a GPU whose power had been released went
+	// back to work and was raised again. LongestWakeMinutes is the
+	// longest of them, in site minutes from the reading at which the GPU
+	// first worked again to the one at which it enforced the limit it
+	// was raised to, and LongestWakeWorkload the workload it was.
+	Wakes               int
+	LongestWakeMinutes  float64
+	LongestWakeWorkload string
+}
+
+// The reasons of the site controller's decisions about idle GPUs.
+const (
+	reasonIdleRelease = "idle_release"
+	reasonIdleWake    = "idle_wake"
+)
+
+// wakes counts the wakes of released GPUs on a timeline and finds the
+// longest. A wake starts at the first reading, after a decision released
+// the GPU, at which the GPU's use is at or above idleBelow. It ends at the
+// first reading, from the decision that raised it on, at which the GPU
+// enforces the limit of that decision or more.
+func (s *Summary) wakes(run *Run, tl timeline, gpus map[string][]*Sample) {
+	type decided struct{ released, raised []*Decision }
+	at := map[int64]map[string]*decided{}
+	for i := range run.Decisions {
+		d := &run.Decisions[i]
+		if d.Reason != reasonIdleRelease && d.Reason != reasonIdleWake {
+			continue
+		}
+		if at[d.ReadingID] == nil {
+			at[d.ReadingID] = map[string]*decided{}
+		}
+		key := d.GPU
+		if at[d.ReadingID][key] == nil {
+			at[d.ReadingID][key] = &decided{}
+		}
+		if d.Reason == reasonIdleRelease {
+			at[d.ReadingID][key].released = append(at[d.ReadingID][key].released, d)
+		} else {
+			at[d.ReadingID][key].raised = append(at[d.ReadingID][key].raised, d)
+		}
+	}
+	if len(at) == 0 {
+		return
+	}
+	type state struct {
+		released bool
+		// since is when the released GPU first worked again, and target
+		// the limit it was raised to. Zero before either.
+		since  time.Time
+		target int64
+	}
+	states := map[string]*state{}
+	for _, p := range tl {
+		for key, samples := range gpus {
+			st := states[key]
+			if st == nil {
+				st = &state{}
+				states[key] = st
+			}
+			if d := at[p.r.ID][key]; d != nil {
+				if len(d.released) > 0 {
+					*st = state{released: true}
+				}
+				for _, raise := range d.raised {
+					if st.released {
+						st.target = raise.NewLimitMW
+					}
+				}
+			}
+			sm := sampleAt(samples, p.r.RecordedAt)
+			if sm == nil || !st.released {
+				continue
+			}
+			if st.since.IsZero() && sm.UtilizationPct >= s.IdleBelowPct {
+				st.since = p.site
+			}
+			if st.target > 0 && sm.EnforcedLimitMW >= st.target {
+				if st.since.IsZero() {
+					st.since = p.site
+				}
+				s.Wakes++
+				if minutes := p.site.Sub(st.since).Minutes(); s.Wakes == 1 || minutes > s.LongestWakeMinutes {
+					s.LongestWakeMinutes = minutes
+					s.LongestWakeWorkload = Workload{Namespace: sm.PodNamespace, Pod: sm.PodName}.Name()
+				}
+				*st = state{}
+			}
+		}
+	}
 }
 
 // Workload is one workload's part of a run: a pod, whatever GPUs it was
@@ -251,6 +341,7 @@ func Summarize(run *Run) Summary {
 		return a.Name() < b.Name()
 	})
 
+	s.wakes(run, tl, gpus)
 	s.BudgetReadings, s.OverBudget = overBudget(run, tl)
 	return s
 }

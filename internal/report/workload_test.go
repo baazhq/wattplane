@@ -201,3 +201,49 @@ func TestSamplesWhileTheSiteIsDarkCountAsNothing(t *testing.T) {
 		t.Errorf("summary of a dark run: %+v", got)
 	}
 }
+
+// A released GPU that goes back to work: the wake is counted from the
+// reading at which it first works again to the one at which it enforces
+// the limit it was raised to.
+func TestSummaryTimesTheWakeOfAReleasedGPU(t *testing.T) {
+	run := twoPods()
+	// GPU-B's pod is idle at 10:00 and 11:00 and works from 12:00 on. It
+	// is released at 10:00, raised to 200 W by the decision of 13:00, and
+	// enforces that at 14:00.
+	for i := range run.Samples {
+		sm := &run.Samples[i]
+		if sm.GPU != "GPU-B" {
+			continue
+		}
+		sm.EnforcedLimitMW = 100_000
+		if sm.RecordedAt.After(run.Readings[4].RecordedAt) {
+			sm.EnforcedLimitMW = 200_000
+		}
+	}
+	run.Decisions = []Decision{
+		{ID: 1, GPU: "GPU-B", OldLimitMW: 350_000, NewLimitMW: 100_000, Reason: "idle_release", ReadingID: 1},
+		{ID: 2, GPU: "GPU-B", OldLimitMW: 100_000, NewLimitMW: 200_000, Reason: "idle_wake", ReadingID: 4},
+		// A raise of a GPU that was never released is no wake.
+		{ID: 3, GPU: "GPU-A", OldLimitMW: 100_000, NewLimitMW: 200_000, Reason: "idle_wake", ReadingID: 4},
+	}
+	s := Summarize(run)
+	if s.Wakes != 1 || s.LongestWakeMinutes != 120 || s.LongestWakeWorkload != "demo/train" {
+		t.Errorf("wakes = %d, longest %.1f min of %s, want 1 of 120 min of demo/train", s.Wakes, s.LongestWakeMinutes, s.LongestWakeWorkload)
+	}
+	var out bytes.Buffer
+	if err := WriteText(&out, s, time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if want := "longest wake, site minutes  120.0  of 1, from a released GPU's first work to its raised limit (demo/train)\n"; !strings.HasSuffix(out.String(), want) {
+		t.Errorf("the report ends with %q, want %q", out.String()[max(len(out.String())-140, 0):], want)
+	}
+
+	// A run with no wake says nothing of one.
+	out.Reset()
+	if err := WriteText(&out, Summarize(twoPods()), time.UTC); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out.String(), "longest wake") {
+		t.Errorf("a run with no wake:\n%s", out.String())
+	}
+}

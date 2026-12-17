@@ -72,6 +72,22 @@ jobs:
           path: out/demo-days/
           if-no-files-found: ignore
 
+  # make demo-usage on a fresh cluster: the mixed workloads through three
+  # recorded days, with idle GPUs keeping their power and then giving it
+  # up. A little over an hour after the cluster is up.
+  demo-usage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - run: make demo-usage
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-usage-report
+          path: out/demo-usage/
+          if-no-files-found: ignore
+
   # make console-replay on a fresh cluster: replays started and stopped
   # from the console's Replay page, the recorded day at each of the page's
   # three speeds, and the three-day run. A little over an hour after the

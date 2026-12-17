@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -95,6 +95,13 @@ demo:
 # cluster up if it is not. See docs/demo.md.
 demo-days:
 	hack/demo/check-days.sh
+
+# Idle GPUs give up their power: the mixed workloads through three recorded
+# days, with controller.idle_release off and then on, and a report that
+# sets the two side by side. A little over an hour. Brings the cluster up
+# if it is not. See docs/demo.md.
+demo-usage:
+	hack/demo/check-usage.sh
 
 # One line per tick of the site controller, for a second terminal.
 demo-watch:
