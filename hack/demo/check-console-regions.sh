@@ -56,9 +56,17 @@ aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|5 days
 aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|7 days
 aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|7 days
 aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
-NORDICS="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
+NORDICS_RECORDED="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|3 days
+fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|3 days
+fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|3 days
+fmi-helsinki-2016-06-16-7-days-recorded.csv|The seven dullest June days|7 days
+fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|7 days
+fmi-helsinki-2018-03-06-7-days-recorded.csv|The seven dullest March days|7 days"
+NORDICS_CALCULATED="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
 calculated-helsinki-2025-03-21.csv|Spring day|Calculated
 calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
+NORDICS="${NORDICS_RECORDED}
+${NORDICS_CALCULATED}"
 CENTRAL_ASIA="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
 calculated-tashkent-2025-12-21.csv|Winter day|Calculated
 calculated-almaty-2025-06-21.csv|Summer day|Calculated
@@ -68,7 +76,11 @@ calculated-almaty-2025-12-21.csv|Winter day|Calculated"
 TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
 # The page of the dataset the Australian days were made from.
 AEMO_URL="https://doi.org/10.5281/zenodo.4656027"
-TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv"
+# The page of the dataset the measured Helsinki runs were made from.
+FMI_URL="https://fmi.b2share.csc.fi/records/238fk-zyw57"
+TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv
+  fmi-helsinki-2019-03-01-3-days-recorded.csv fmi-helsinki-2018-03-06-7-days-recorded.csv
+  fmi-helsinki-2017-12-07-3-days-recorded.csv fmi-helsinki-2016-12-19-7-days-recorded.csv"
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -345,6 +357,9 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     aemo-solar-*)
       grep -qF "<a href=\"${AEMO_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
         || fail "${file} does not link to ${AEMO_URL}" ;;
+    fmi-helsinki-*)
+      grep -qF "<a href=\"${FMI_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
+        || fail "${file} does not link to ${FMI_URL}" ;;
     *)
       ! grep -qF "Original dataset" "${WORK}/body" || fail "${file} links to a dataset, and has none" ;;
   esac
@@ -352,16 +367,16 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     in_order "Too little sun for this site" "On this day the panels make about 14 kWh. The GPUs need 31 kWh a day at their lowest power"
     in_order "Calculated for a clear sky. A real day has clouds and gives less." \
       "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south"
-  elif [[ " ${TOO_LITTLE_RUNS} " == *" ${file} "* ]]; then
+  elif [[ " $(echo ${TOO_LITTLE_RUNS}) " == *" ${file} "* ]]; then
     in_order "recorded days, from" "Too little sun for this site" "Over these days the panels make about"
   elif text | grep -qF "Too little sun"; then
     fail "${file} says there is too little sun"
   fi
 done
-echo "check-console-regions: OK: the warning on ${TOO_LITTLE} and ${TOO_LITTLE_RUNS} only"
+echo "check-console-regions: OK: the warning on ${TOO_LITTLE} and $(echo ${TOO_LITTLE_RUNS}) only"
 
 echo "== Check: every calculated day starts, runs and finishes, on its own clock"
-for file in $(printf '%s\n%s\n' "${NORDICS}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
+for file in $(printf '%s\n%s\n' "${NORDICS_CALCULATED}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
   want=$(battery_until_of "${file}")
   begin "${file}" "${SPEED}"
   [[ "$(setting controller.battery_until)" == "${want}" ]] \

@@ -300,7 +300,7 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 		// Each day's own sun, worked out from its rows.
 		for n := 1; n <= d.Days; n++ {
 			view.Tiles = append(view.Tiles, tile{fmt.Sprintf("Day %d", n),
-				trim(d.of(n).FullHours, 1) + " full-sun hours",
+				fullSun(d.of(n).FullHours) + " full-sun hours",
 				fmt.Sprintf("%s at its peak", kw(d.peak(n)*site.PVPeakW))})
 		}
 	case several:
@@ -513,7 +513,7 @@ func (d day) listLine(places bool) string {
 		if d.Date.Month() == d.lastDate().Month() {
 			from = d.Date.Format("2")
 		}
-		return fmt.Sprintf("%s to %s, %s full-sun hours a day", from, d.lastDate().Format("2 Jan 2006"), trim(d.meanFullHours(), 1))
+		return fmt.Sprintf("%s to %s, %s full-sun hours a day", from, d.lastDate().Format("2 Jan 2006"), fullSun(d.meanFullHours()))
 	}
 	if d.Days > 1 {
 		if names, shares := d.scaledDays(); len(names) > 0 {
@@ -533,6 +533,15 @@ func (d day) tag() string {
 		return ""
 	}
 	return strings.ToUpper(d.Kind[:1]) + d.Kind[1:]
+}
+
+// fullSun writes full-sun hours: one decimal, or two for less than an
+// hour, which a winter day in the north gives.
+func fullSun(hours float64) string {
+	if hours < 1 {
+		return trim(hours, 2)
+	}
+	return trim(hours, 1)
 }
 
 // meanFullHours is the mean full-sun hours of the days of a run, from

@@ -70,6 +70,12 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Australia: aemo-solar-2020-03-16-7-days-recorded.csv",
 		"Australia: aemo-solar-2020-04-20-7-days-recorded.csv",
 		"Australia: aemo-solar-2019-09-07-three-days.csv",
+		"Nordics: fmi-helsinki-2017-06-22-3-days-recorded.csv",
+		"Nordics: fmi-helsinki-2019-03-01-3-days-recorded.csv",
+		"Nordics: fmi-helsinki-2017-12-07-3-days-recorded.csv",
+		"Nordics: fmi-helsinki-2016-06-16-7-days-recorded.csv",
+		"Nordics: fmi-helsinki-2016-12-19-7-days-recorded.csv",
+		"Nordics: fmi-helsinki-2018-03-06-7-days-recorded.csv",
 		"Nordics: calculated-helsinki-2025-06-21.csv",
 		"Nordics: calculated-helsinki-2025-03-21.csv",
 		"Nordics: calculated-helsinki-2025-12-21.csv",
@@ -101,7 +107,13 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	for _, d := range view.Days {
 		lines = append(lines, d.Name+" / "+d.Line+" / "+d.Tag)
 	}
-	if want := "Midsummer day / Helsinki, 21 June / Calculated|Spring day / Helsinki, 21 March / Calculated|Midwinter day / Helsinki, 21 December / Calculated"; strings.Join(lines, "|") != want {
+	if want := "Three typical June days / 22 to 25 Jun 2017, 6 full-sun hours a day / 3 days|" +
+		"Three typical March days / 1 to 4 Mar 2019, 2.3 full-sun hours a day / 3 days|" +
+		"Three typical December days / 7 to 10 Dec 2017, 0.06 full-sun hours a day / 3 days|" +
+		"The seven dullest June days / 16 to 23 Jun 2016, 4 full-sun hours a day / 7 days|" +
+		"Seven typical December days / 19 to 26 Dec 2016, 0.04 full-sun hours a day / 7 days|" +
+		"The seven dullest March days / 6 to 13 Mar 2018, 0.01 full-sun hours a day / 7 days|" +
+		"Midsummer day / Helsinki, 21 June / Calculated|Spring day / Helsinki, 21 March / Calculated|Midwinter day / Helsinki, 21 December / Calculated"; strings.Join(lines, "|") != want {
 		t.Errorf("Nordics: %q", lines)
 	}
 	if view.Title != "Midwinter day, Helsinki" || view.Subtitle != "Calculated for a clear sky. A real day has clouds and gives less." {
@@ -136,8 +148,11 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	for _, d := range days {
 		v := choose(d.File)
 		want := ""
-		if strings.HasPrefix(d.File, "aemo-solar-") {
+		switch {
+		case strings.HasPrefix(d.File, "aemo-solar-"):
 			want = "https://doi.org/10.5281/zenodo.4656027"
+		case strings.HasPrefix(d.File, "fmi-helsinki-"):
+			want = "https://fmi.b2share.csc.fi/records/238fk-zyw57"
 		}
 		if v.SourceURL != want {
 			t.Errorf("%s: source link %q, want %q", d.File, v.SourceURL, want)
@@ -150,6 +165,11 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"calculated-helsinki-2025-12-21.csv":        true,
 		"aemo-solar-2020-04-25-2-days-recorded.csv": true,
 		"aemo-solar-2020-04-24-3-days-recorded.csv": true,
+		// Helsinki's measured March and December runs.
+		"fmi-helsinki-2019-03-01-3-days-recorded.csv": true,
+		"fmi-helsinki-2018-03-06-7-days-recorded.csv": true,
+		"fmi-helsinki-2017-12-07-3-days-recorded.csv": true,
+		"fmi-helsinki-2016-12-19-7-days-recorded.csv": true,
 	}
 	for _, d := range days {
 		v := choose(d.File)

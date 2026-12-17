@@ -189,6 +189,52 @@ Eight such files are in `testdata/traces`, the typical and the dullest run for 2
 
 The means are over all N + 1 days of rows. The four dullest runs end on the same three dull days, 25 to 27 April 2020. The runs of 2020 come after seven holes of the recording, so their dates are counted from its start and may be a day or two off; their `# source` line says so. The two runs of August 2019 lie before those holes.
 
+### Measured days from Helsinki
+
+The six `testdata/traces/fmi-helsinki-*-days-recorded.csv` files are the measured output of the Finnish Meteorological Institute's own solar system in Helsinki (Kumpula): "PV production data with ancillary PV and meteorological data including solar radiation measurements from FMI's outdoor solar laboratories in Helsinki, Kuopio and Sodankylä (Finland)", version 4, doi:10.57707/fmi-b2share.c7b3ec9f19324a6497639d6d8c0cde84, <https://fmi.b2share.csc.fi/records/238fk-zyw57>, CC BY. Cite Karhu, Lindfors, Wandji Nyamsi et al. 2026, Geoscience Data Journal 13(1), e70039, <https://doi.org/10.1002/gdj3.70039>.
+
+`solartrace` reads a local copy of `FMI_Helsinki_PV.csv` (428 MB, MD5 `7703e57c832060b8dc6ab94299ecbeeb`). It does not download it, and the file is not in the repository. A gzipped copy, named `.gz`, is read too.
+
+```sh
+go run ./hack/demo/solartrace list    -source fmi-helsinki -file FMI_Helsinki_PV.csv -month 06
+go run ./hack/demo/solartrace windows -source fmi-helsinki -file FMI_Helsinki_PV.csv -month 06 -days 3
+go run ./hack/demo/solartrace convert -source fmi-helsinki -file FMI_Helsinki_PV.csv -date 2017-06-22 -days 3 -name "Three typical June days"
+```
+
+`-month` keeps the days of one month, of any year; for `windows` every day of a run must be in it. `list`, `windows` and `convert -days` otherwise work as for the Australian recording.
+
+What the file holds, read from its 67 lines of header and its rows:
+
+| | |
+|---|---|
+| Time step | One row a minute, 3,340,800 rows from 26 August 2015 to 31 December 2021 with none missing. `utctime` is UTC, written `2015-08-26 00:01:00`, and is the end of the minute the row covers |
+| Output | `pv_inv_out`, in watts: the inverter's output to the grid (AC). `pv_inv_in`, `pv_str_1` and `pv_str_2` are the DC side and are not used |
+| No output | `pv_inv_out` is never zero. It is empty while the inverter is off: at night, and under snow |
+| Rated power | Not in the header. The highest reading is 20,224 W |
+| Tilt and direction | The header gives the tilt of the plane of the modules, 15 degrees. It does not give the direction they face |
+| Snow | `vis_SnoP`, by eye from the data: 0 no snow on the modules, 1 unclear, 2 probably at least partially covered, 3 probably extensively covered, 4 probably totally covered. One value for each UTC day |
+| Quality | `dataQC`: 0 missing data or serious problems, 1 no or only minor problems, 2 unclear. One value for each UTC day; 35 days are 0 and none is 2. `Viss_instant` and `Viss_day` are flags of another quality check; the header names the filters by number only, so they are not used |
+
+How a trace is made from it:
+
+- The clock is `+02:00`, Finnish standard time, all year. The minute that starts at a time is the row stamped a minute later.
+- A minute with no reading is 0. Each reading is divided by the 99.9th percentile of all the minutes, 18,961 W.
+- A day is left out of every run when `dataQC` is 0, or when it has more than ten minutes in a row of daylight with no reading and the file does not say the modules were under snow (`vis_SnoP` below 2). Daylight is a global radiation, `GLOB_PT1M_AVG`, of 50 W/m² or more. That leaves out 42 of the 2,319 whole days.
+- Days with snow on the modules (`vis_SnoP` 2 or more, 358 days) are real and are kept: under snow the inverter does not start, and the output is 0. `list` and `convert` print which days they are.
+
+The six files, picked by the same rule as the Australian runs, from the runs whose days are all in the month:
+
+| File | Pick | Full hours of its days |
+|---|---|---|
+| `fmi-helsinki-2017-06-22-3-days-recorded.csv` | June, 3 days, typical | 6.11, 5.30, 6.49, 7.22 |
+| `fmi-helsinki-2016-06-16-7-days-recorded.csv` | June, 7 days, dullest | 0.68, 3.83, 0.99, 2.15, 5.77, 7.89, 6.78, 4.54 |
+| `fmi-helsinki-2019-03-01-3-days-recorded.csv` | March, 3 days, typical | 2.52, 2.15, 2.35, 0.70 |
+| `fmi-helsinki-2018-03-06-7-days-recorded.csv` | March, 7 days, dullest | 0.03, 0.06, 0.00, 0.00, 0.00, 0.00, 0.00, 0.01, all under snow |
+| `fmi-helsinki-2017-12-07-3-days-recorded.csv` | December, 3 days, typical | 0.01 (snow), 0.02, 0.14, 0.04 |
+| `fmi-helsinki-2016-12-19-7-days-recorded.csv` | December, 7 days, typical | 0.04, 0.05, 0.02, 0.01, 0.14, 0.00, 0.03, 0.12 |
+
+A typical December day in Helsinki gives these modules a few hundredths of a full-sun hour. The calculated midwinter day, with clear sky and panels at 40 degrees, gives 1.4.
+
 ### The best fixed limit
 
 ```sh

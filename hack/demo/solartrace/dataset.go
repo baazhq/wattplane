@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -127,6 +128,35 @@ func checkRunDays(days int) error {
 	return nil
 }
 
+// checkMonth checks a -month.
+func checkMonth(month string) error {
+	if n, err := strconv.Atoi(month); month != "" && (err != nil || len(month) != 2 || n < 1 || n > 12) {
+		return fmt.Errorf("-month %q: want a month from 01 to 12", month)
+	}
+	return nil
+}
+
+// listDays prints one line per whole day of a recording.
+func listDays(out io.Writer, r *dataset, month string) error {
+	w := bufio.NewWriter(out)
+	p := func(format string, args ...any) { _, _ = fmt.Fprintf(w, format, args...) }
+	p("%s: %d whole days, clock %s, one row every %d seconds; peak %.6g MW\n", r.place, len(r.days), r.clock, r.stepSeconds, r.peakMW)
+	p("%-10s  %-10s  %s\n", "date", "full_hours", "notes")
+	for _, d := range r.days {
+		if month != "" && d.date[5:7] != month {
+			continue
+		}
+		var notes []string
+		for _, n := range []string{d.unfit, d.note} {
+			if n != "" {
+				notes = append(notes, n)
+			}
+		}
+		p("%-10s  %10.2f  %s\n", d.date, d.fullHours, strings.Join(notes, "; "))
+	}
+	return w.Flush()
+}
+
 // listWindows prints every run of days+1 whole days, and names the typical
 // and the dullest.
 func listWindows(out io.Writer, r *dataset, days int, month string) error {
@@ -214,13 +244,14 @@ func convertRun(out io.Writer, r *dataset, date string, days int, name, dir stri
 	return nil
 }
 
-// peakText writes a peak in megawatts: three decimals, or more for a peak
-// too small for them.
+// peakText writes a peak in megawatts: three decimals for a plant's, and
+// six significant figures for a small system's, which three would round
+// away.
 func peakText(mw float64) string {
-	if mw >= 0.01 {
+	if mw >= 1 {
 		return fmt.Sprintf("%.3f", mw)
 	}
-	return strconv.FormatFloat(mw, 'g', 4, 64)
+	return strconv.FormatFloat(mw, 'g', 6, 64)
 }
 
 // nextDate reports whether b is the day after a, both as YYYY-MM-DD.

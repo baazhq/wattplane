@@ -22,6 +22,12 @@
 // testdata/traces/aemo-solar-<date>-<N>-days-recorded.csv: N + 1 days of
 // rows, one a minute, each the mean of that minute's fifteen readings.
 //
+// With -source fmi-helsinki -file FILE the days are the measured output of
+// the Finnish Meteorological Institute's solar system in Helsinki, read
+// from a local copy of FMI_Helsinki_PV.csv, which is not downloaded: see
+// fmi.go. list, windows and convert -days work on it too, and -month keeps
+// the days of one month.
+//
 // It uses the standard library only.
 package main
 
@@ -98,49 +104,86 @@ func main() {
 
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: solartrace list [-zip FILE] | windows -days N [-zip FILE] | convert -date YYYY-MM-DD [-days N] [-name NAME] [-zip FILE] [-out DIR]")
+		return errors.New("usage: solartrace list | windows -days N | convert -date YYYY-MM-DD [-days N] [-name NAME] [-out DIR], " +
+			"each with [-source aemo -zip FILE | -source fmi-helsinki -file FILE] and, for list and windows, [-month MM]")
 	}
 	fs := flag.NewFlagSet("solartrace "+args[0], flag.ContinueOnError)
-	zipPath := fs.String("zip", "", "a copy of the dataset's zip file; downloaded if empty")
+	source := fs.String("source", "aemo", "where the days are from: aemo, the Australian recording, or fmi-helsinki, the measured output of FMI's system in Helsinki")
+	zipPath := fs.String("zip", "", "-source aemo: a copy of the dataset's zip file; downloaded if empty")
+	file := fs.String("file", "", "-source fmi-helsinki: a copy of FMI_Helsinki_PV.csv, which is not downloaded; may be gzipped, as .gz")
 	date := fs.String("date", "", "convert: the day to write, as YYYY-MM-DD on the recording's clock")
 	outDir := fs.String("out", "testdata/traces", "convert: the directory the trace file is written to")
 	days := fs.Int("days", 0, "windows and convert: the length of the run in days; the trace file holds one day more")
 	name := fs.String("name", "", "convert -days: the trace file's \"# name\" line, what the console calls the run")
+	month := fs.String("month", "", "list and windows: only days, or runs whose days are all, in this month of any year, from 01 to 12")
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
+	}
+	if err := checkMonth(*month); err != nil {
+		return err
+	}
+
+	// open reads the source's days at the step of its trace files.
+	open := func() (*dataset, error) {
+		switch *source {
+		case "aemo":
+			s, err := load(*zipPath)
+			if err != nil {
+				return nil, err
+			}
+			return s.dataset(), nil
+		case "fmi-helsinki":
+			return loadFMI(*file)
+		}
+		return nil, fmt.Errorf("-source %q: want aemo or fmi-helsinki", *source)
 	}
 
 	switch args[0] {
 	case "list":
-		s, err := load(*zipPath)
+		if *source == "aemo" && *month == "" {
+			// The recording at its own step, with its dips and its clock.
+			s, err := load(*zipPath)
+			if err != nil {
+				return err
+			}
+			return list(out, s)
+		}
+		d, err := open()
 		if err != nil {
 			return err
 		}
-		return list(out, s)
+		return listDays(out, d, *month)
 	case "convert":
 		if *date == "" {
 			return errors.New("convert: -date is required")
 		}
-		s, err := load(*zipPath)
-		if err != nil {
-			return err
-		}
 		if *days == 0 {
+			if *source != "aemo" {
+				return fmt.Errorf("convert -source %s: -days is required", *source)
+			}
+			s, err := load(*zipPath)
+			if err != nil {
+				return err
+			}
 			return convert(out, s, *date, *outDir)
 		}
 		if err := checkRunDays(*days); err != nil {
 			return err
 		}
-		return convertRun(out, s.dataset(), *date, *days, *name, *outDir)
+		d, err := open()
+		if err != nil {
+			return err
+		}
+		return convertRun(out, d, *date, *days, *name, *outDir)
 	case "windows":
 		if err := checkRunDays(*days); err != nil {
 			return err
 		}
-		s, err := load(*zipPath)
+		d, err := open()
 		if err != nil {
 			return err
 		}
-		return listWindows(out, s.dataset(), *days, "")
+		return listWindows(out, d, *days, *month)
 	}
 	return fmt.Errorf("unknown command %q: want list, windows or convert", args[0])
 }
