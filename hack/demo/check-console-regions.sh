@@ -4,10 +4,11 @@
 #
 #   1. the row of regions reads Australia, Nordics, Central Asia, and each
 #      region lists its days in the order of the frames, each with its tag;
-#      a day made from a public dataset links to the dataset's page, and
-#      a calculated day has no such link;
-#   2. the Helsinki midwinter day and the dullest recorded runs show "Too
-#      little sun for this site" and no other day does;
+#      a day made from a public dataset, or worked out by PVGIS from
+#      weather records, links to its page, and a calculated day has no
+#      such link;
+#   2. the Helsinki midwinter day and the dullest runs show "Too little
+#      sun for this site" and no other day does;
 #   3. every calculated day starts, runs and finishes from the page at
 #      speed 288, and the controller.battery_until it stores is the
 #      quarter hour after the day's sun first carries the fleet's full
@@ -44,33 +45,45 @@ KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 # The regions, and each one's days in the order of the list: recorded
-# data first, then calculated and scaled days. File, name, tag.
+# data first, then runs worked out from weather records, then calculated
+# and scaled days. File, name, tag.
 REGIONS="Australia Nordics Central Asia"
 AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
-aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|2 days
-aemo-solar-2020-04-25-2-days-recorded.csv|The two dullest days|2 days
-aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|3 days
-aemo-solar-2020-04-24-3-days-recorded.csv|The three dullest days|3 days
-aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|5 days
-aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|5 days
-aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|7 days
-aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|7 days
+aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|Recorded
+aemo-solar-2020-04-25-2-days-recorded.csv|The two dullest days|Recorded
+aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|Recorded
+aemo-solar-2020-04-24-3-days-recorded.csv|The three dullest days|Recorded
+aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|Recorded
+aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|Recorded
+aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|Recorded
+aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|Recorded
 aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
-NORDICS_RECORDED="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|3 days
-fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|3 days
-fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|3 days
-fmi-helsinki-2016-06-16-7-days-recorded.csv|The seven dullest June days|7 days
-fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|7 days
-fmi-helsinki-2018-03-06-7-days-recorded.csv|The seven dullest March days|7 days"
+NORDICS_RECORDED="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|Recorded
+fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|Recorded
+fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|Recorded
+fmi-helsinki-2016-06-16-7-days-recorded.csv|The seven dullest June days|Recorded
+fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|Recorded
+fmi-helsinki-2018-03-06-7-days-recorded.csv|The seven dullest March days|Recorded"
 NORDICS_CALCULATED="calculated-helsinki-2025-06-21.csv|Midsummer day|Calculated
 calculated-helsinki-2025-03-21.csv|Spring day|Calculated
 calculated-helsinki-2025-12-21.csv|Midwinter day|Calculated"
 NORDICS="${NORDICS_RECORDED}
 ${NORDICS_CALCULATED}"
-CENTRAL_ASIA="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
+CENTRAL_ASIA_WEATHER="pvgis-tashkent-2023-06-15-3-days-weather.csv|Three typical June days|From weather records
+pvgis-tashkent-2023-12-11-3-days-weather.csv|Three typical December days|From weather records
+pvgis-tashkent-2023-06-18-7-days-weather.csv|The seven dullest June days|From weather records
+pvgis-tashkent-2023-12-08-7-days-weather.csv|The seven dullest December days|From weather records
+pvgis-almaty-2023-06-02-3-days-weather.csv|Three typical June days|From weather records
+pvgis-almaty-2023-12-04-3-days-weather.csv|Three typical December days|From weather records
+pvgis-almaty-2023-06-07-7-days-weather.csv|The seven dullest June days|From weather records
+pvgis-almaty-2023-12-09-7-days-weather.csv|The seven dullest December days|From weather records
+pvgis-astana-2023-12-18-7-days-weather.csv|The seven dullest December days|From weather records"
+CENTRAL_ASIA_CALCULATED="calculated-tashkent-2025-06-21.csv|Summer day|Calculated
 calculated-tashkent-2025-12-21.csv|Winter day|Calculated
 calculated-almaty-2025-06-21.csv|Summer day|Calculated
 calculated-almaty-2025-12-21.csv|Winter day|Calculated"
+CENTRAL_ASIA="${CENTRAL_ASIA_WEATHER}
+${CENTRAL_ASIA_CALCULATED}"
 # The days with too little sun for the site: the calculated midwinter day,
 # and the recorded runs whose days give less than the GPUs' lowest draw.
 TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
@@ -78,9 +91,15 @@ TOO_LITTLE="calculated-helsinki-2025-12-21.csv"
 AEMO_URL="https://doi.org/10.5281/zenodo.4656027"
 # The page of the dataset the measured Helsinki runs were made from.
 FMI_URL="https://fmi.b2share.csc.fi/records/238fk-zyw57"
+# PVGIS's own page for hourly data, which the runs worked out from weather
+# records link to, and what the page says of such a run.
+PVGIS_URL="https://re.jrc.ec.europa.eu/pvg_tools/en/#HR"
+WEATHER_NOTE="Hourly output worked out by PVGIS from satellite and weather records for these dates. Not a recording of a plant."
 TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv
   fmi-helsinki-2019-03-01-3-days-recorded.csv fmi-helsinki-2018-03-06-7-days-recorded.csv
-  fmi-helsinki-2017-12-07-3-days-recorded.csv fmi-helsinki-2016-12-19-7-days-recorded.csv"
+  fmi-helsinki-2017-12-07-3-days-recorded.csv fmi-helsinki-2016-12-19-7-days-recorded.csv
+  pvgis-tashkent-2023-12-11-3-days-weather.csv pvgis-tashkent-2023-12-08-7-days-weather.csv
+  pvgis-astana-2023-12-18-7-days-weather.csv"
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -360,6 +379,12 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     fmi-helsinki-*)
       grep -qF "<a href=\"${FMI_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
         || fail "${file} does not link to ${FMI_URL}" ;;
+    pvgis-*)
+      grep -qF "<a href=\"${PVGIS_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
+        || fail "${file} does not link to ${PVGIS_URL}"
+      in_order "days, from" "${WEATHER_NOTE}"
+      text | grep -qF "PVGIS 5.3 hourly data, PVGIS-ERA5. PVGIS © European Union" \
+        || fail "${file} does not name PVGIS as its source" ;;
     *)
       ! grep -qF "Original dataset" "${WORK}/body" || fail "${file} links to a dataset, and has none" ;;
   esac
@@ -368,7 +393,7 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     in_order "Calculated for a clear sky. A real day has clouds and gives less." \
       "Solar data: calculated for Helsinki (60.2° N) on 21 December. Clear sky, panels tilted 40° and facing south"
   elif [[ " $(echo ${TOO_LITTLE_RUNS}) " == *" ${file} "* ]]; then
-    in_order "recorded days, from" "Too little sun for this site" "Over these days the panels make about"
+    in_order "days, from" "Too little sun for this site" "Over these days the panels make about"
   elif text | grep -qF "Too little sun"; then
     fail "${file} says there is too little sun"
   fi
@@ -376,7 +401,7 @@ done
 echo "check-console-regions: OK: the warning on ${TOO_LITTLE} and $(echo ${TOO_LITTLE_RUNS}) only"
 
 echo "== Check: every calculated day starts, runs and finishes, on its own clock"
-for file in $(printf '%s\n%s\n' "${NORDICS_CALCULATED}" "${CENTRAL_ASIA}" | cut -d'|' -f1); do
+for file in $(printf '%s\n%s\n' "${NORDICS_CALCULATED}" "${CENTRAL_ASIA_CALCULATED}" | cut -d'|' -f1); do
   want=$(battery_until_of "${file}")
   begin "${file}" "${SPEED}"
   [[ "$(setting controller.battery_until)" == "${want}" ]] \

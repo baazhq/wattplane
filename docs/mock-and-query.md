@@ -235,6 +235,47 @@ The six files, picked by the same rule as the Australian runs, from the runs who
 
 A typical December day in Helsinki gives these modules a few hundredths of a full-sun hour. The calculated midwinter day, with clear sky and panels at 40 degrees, gives 1.4.
 
+### Runs worked out from weather records, Central Asia
+
+The nine `testdata/traces/pvgis-*-days-weather.csv` files are not recordings of a plant. They are the hourly output that [PVGIS](https://re.jrc.ec.europa.eu/pvg_tools/en/#HR) 5.3, the European Commission's Photovoltaic Geographical Information System, works out for a place from satellite and weather records of the dates: real weather, calculated power. Their `# kind` is `weather`, and the console says so beside each of them.
+
+`solartrace` asks PVGIS for one year of one place, 1 kW of panels with 14% of losses, at the tilt PVGIS finds best, facing the equator:
+
+```sh
+go run ./hack/demo/solartrace list    -source pvgis -lat 41.31 -lon 69.24 -clock +05:00 -place "Tashkent, Uzbekistan" -month 06
+go run ./hack/demo/solartrace windows -source pvgis -lat 41.31 -lon 69.24 -clock +05:00 -place "Tashkent, Uzbekistan" -month 06 -days 3
+go run ./hack/demo/solartrace convert -source pvgis -lat 41.31 -lon 69.24 -clock +05:00 -place "Tashkent, Uzbekistan" -date 2023-06-15 -days 3 -name "Three typical June days"
+```
+
+`-year` is the year asked for, 2023 unless given. `-file` reads a saved answer in place of asking, gzipped or not; the call is
+
+```
+https://re.jrc.ec.europa.eu/api/v5_3/seriescalc?lat=41.31&lon=69.24&startyear=2023&endyear=2023&pvcalculation=1&peakpower=1&loss=14&optimalinclination=1&aspect=0&outputformat=json
+```
+
+What the answer holds, and how a trace is made from it:
+
+- `outputs.hourly` has one entry an hour, 8,760 for 2023, each with a `time` written `20230101:0030`, in UTC, and `P`, the system's output in watts. The answer calls the values hourly averages. For these places PVGIS uses its radiation database `PVGIS-ERA5`, whose times are at the half hour; an entry is taken as the hour its time falls in, so `0030` is the hour from 00:00 to 01:00.
+- The hours are moved to the place's clock, `-clock`, which must be whole hours from UTC: `+05:00` for Tashkent, and `+06:00` for Almaty and Astana, the clock Kazakhstan kept in 2023. A year of answers gives every day of the year but the first, which the move leaves short.
+- A trace has one row an hour, `# step_seconds: 3600`: the hours as PVGIS gives them, with nothing worked out between them. Each is divided by the 99.9th percentile of the year's hours: 851 W for Tashkent, 912 W for Almaty and 926 W for Astana, for the 1 kW of panels.
+- `# panel_tilt_degrees` is the tilt PVGIS chose, `inputs.mounting_system.fixed.slope.value`: 38 degrees for Tashkent, 41 for Almaty and 42 for Astana. `# latitude` is the answer's own.
+- `# source` reads "PVGIS 5.3 hourly data, PVGIS-ERA5", the radiation database being the one the answer names, followed by the credit PVGIS prints under its own output, "PVGIS © European Union, 2001-2026". `# source_url` is PVGIS's page for hourly data.
+- The file is named `pvgis-<place>-<date>-<N>-days-weather.csv`, the place being the name up to its first comma, in small letters.
+
+PVGIS does not put snow on the panels, and its hours for these places come from a reanalysis of the weather on a grid of 0.25 degrees, not from a measurement at the place. The runs are picked by the same rule as the recorded ones, from the runs of 2023 whose days are all in the month: one year, so "typical" and "dullest" are of that June or December only.
+
+| File | Pick | Full hours of its days |
+|---|---|---|
+| `pvgis-tashkent-2023-06-15-3-days-weather.csv` | Tashkent, June, 3 days, typical | 5.94, 6.12, 6.13, 5.05 |
+| `pvgis-tashkent-2023-06-18-7-days-weather.csv` | Tashkent, June, 7 days, dullest | 5.05, 5.49, 5.22, 6.12, 6.12, 6.33, 6.24, 3.33 |
+| `pvgis-tashkent-2023-12-11-3-days-weather.csv` | Tashkent, December, 3 days, typical | 0.57, 2.88, 5.79, 2.49 |
+| `pvgis-tashkent-2023-12-08-7-days-weather.csv` | Tashkent, December, 7 days, dullest | 0.68, 1.64, 4.58, 0.57, 2.88, 5.79, 2.49, 1.53 |
+| `pvgis-almaty-2023-06-02-3-days-weather.csv` | Almaty, June, 3 days, typical | 5.53, 3.80, 5.50, 5.07 |
+| `pvgis-almaty-2023-06-07-7-days-weather.csv` | Almaty, June, 7 days, dullest | 4.32, 5.84, 5.87, 5.03, 4.29, 5.13, 3.01, 3.95 |
+| `pvgis-almaty-2023-12-04-3-days-weather.csv` | Almaty, December, 3 days, typical | 2.16, 5.04, 4.61, 3.97 |
+| `pvgis-almaty-2023-12-09-7-days-weather.csv` | Almaty, December, 7 days, dullest | 1.38, 3.72, 1.74, 2.08, 5.55, 5.79, 3.57, 1.30 |
+| `pvgis-astana-2023-12-18-7-days-weather.csv` | Astana, December, 7 days, dullest | 0.49, 0.51, 0.71, 0.21, 0.48, 3.33, 2.41, 2.21 |
+
 ### The best fixed limit
 
 ```sh

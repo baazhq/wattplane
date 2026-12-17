@@ -277,8 +277,14 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 	case d.calculated():
 		view.Title = d.Name + ", " + d.City()
 		view.Subtitle = "Calculated for a clear sky. A real day has clouds and gives less."
+	case d.weather():
+		view.Title = d.Name + ", " + d.City()
+		view.Subtitle = _weatherNote
 	}
 	switch {
+	case several && d.recorded() && d.weather():
+		view.Title = d.Name + ", " + d.City()
+		view.Subtitle = fmt.Sprintf("%s days, from %s to %s. %s", upperFirst(word(d.Days)), d.Date.Format("2 January 2006"), d.lastDate().Format("2 January 2006"), _weatherNote)
 	case several && d.recorded():
 		view.Title = d.Name
 		view.Subtitle = fmt.Sprintf("%s recorded days, from %s to %s.", upperFirst(word(d.Days)), d.Date.Format("2 January 2006"), d.lastDate().Format("2 January 2006"))
@@ -356,6 +362,10 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 	}
 	view.Source = fmt.Sprintf("Solar data: %s Scaled so that the plant's peak is %s.", sentence(d.Source), kw(site.PVPeakW))
 	view.SourceURL = d.SourceURL
+	if d.weather() && d.HasLatitude {
+		view.Source = fmt.Sprintf("Solar data: %s Worked out for %s (%s), %sscaled to this site's %s of panels. Not measured data.",
+			sentence(d.Source), d.City(), latitude(d.Latitude), panels(d), kw(site.PVPeakW))
+	}
 	if d.calculated() && d.HasLatitude {
 		view.Source = fmt.Sprintf("Solar data: calculated for %s (%s) on %s. Clear sky, %sscaled to this site's %s of panels. Not measured data.",
 			d.City(), latitude(d.Latitude), d.Date.Format("2 January"), panels(d), kw(site.PVPeakW))
@@ -370,7 +380,7 @@ func latitude(deg float64) string {
 	return trim(deg, 1) + "° N"
 }
 
-// panels writes how a calculated day's panels sit, such as "panels
+// panels writes how the panels of a calculated or weather-based day sit, such as "panels
 // tilted 40° and facing south, ", or nothing for a trace that does not
 // say.
 func panels(d day) string {
@@ -513,7 +523,12 @@ func (d day) listLine(places bool) string {
 		if d.Date.Month() == d.lastDate().Month() {
 			from = d.Date.Format("2")
 		}
-		return fmt.Sprintf("%s to %s, %s full-sun hours a day", from, d.lastDate().Format("2 Jan 2006"), fullSun(d.meanFullHours()))
+		line := fmt.Sprintf("%s to %s, %s full-sun hours a day", from, d.lastDate().Format("2 Jan 2006"), fullSun(d.meanFullHours()))
+		if d.weather() {
+			// Weather-based runs are of more than one place.
+			return d.City() + ", " + line
+		}
+		return line
 	}
 	if d.Days > 1 {
 		if names, shares := d.scaledDays(); len(names) > 0 {
@@ -524,15 +539,21 @@ func (d day) listLine(places bool) string {
 	return d.Date.Format("2 Jan 2006") + ", every " + every(d.StepSeconds)
 }
 
-// tag is the tag of a day in the list.
+// _weatherNote is what the page says of data of the kind "weather".
+const _weatherNote = "Hourly output worked out by PVGIS from satellite and weather records for these dates. Not a recording of a plant."
+
+// tag is the tag of a day in the list: where its data is from, or for a
+// run made by scaling one day, its number of days.
 func (d day) tag() string {
-	if d.Days > 1 {
+	switch {
+	case d.weather():
+		return "From weather records"
+	case d.Days > 1 && !d.recorded():
 		return plural(d.Days, "day", "days")
-	}
-	if d.Kind == "" {
+	case d.Kind == "":
 		return ""
 	}
-	return strings.ToUpper(d.Kind[:1]) + d.Kind[1:]
+	return upperFirst(d.Kind)
 }
 
 // fullSun writes full-sun hours: one decimal, or two for less than an

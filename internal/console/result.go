@@ -637,6 +637,9 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	}
 	if res.hasSun && d.Source != "" {
 		foot = append(foot, "Solar data: "+sentence(d.Source))
+		if d.weather() {
+			foot = append(foot, _weatherNote)
+		}
 		view.SourceURL = d.SourceURL
 	}
 	view.Foot = strings.Join(foot, " ")

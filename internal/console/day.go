@@ -190,6 +190,10 @@ func (d day) kindRank() int {
 	return 2
 }
 
+// weather reports whether the day's output was worked out from weather
+// records for its dates: real weather, calculated power.
+func (d day) weather() bool { return d.Kind == "weather" }
+
 // calculated reports whether the day was calculated, not recorded.
 func (d day) calculated() bool { return d.Kind == "calculated" }
 

@@ -79,6 +79,15 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"Nordics: calculated-helsinki-2025-06-21.csv",
 		"Nordics: calculated-helsinki-2025-03-21.csv",
 		"Nordics: calculated-helsinki-2025-12-21.csv",
+		"Central Asia: pvgis-tashkent-2023-06-15-3-days-weather.csv",
+		"Central Asia: pvgis-tashkent-2023-12-11-3-days-weather.csv",
+		"Central Asia: pvgis-tashkent-2023-06-18-7-days-weather.csv",
+		"Central Asia: pvgis-tashkent-2023-12-08-7-days-weather.csv",
+		"Central Asia: pvgis-almaty-2023-06-02-3-days-weather.csv",
+		"Central Asia: pvgis-almaty-2023-12-04-3-days-weather.csv",
+		"Central Asia: pvgis-almaty-2023-06-07-7-days-weather.csv",
+		"Central Asia: pvgis-almaty-2023-12-09-7-days-weather.csv",
+		"Central Asia: pvgis-astana-2023-12-18-7-days-weather.csv",
 		"Central Asia: calculated-tashkent-2025-06-21.csv",
 		"Central Asia: calculated-tashkent-2025-12-21.csv",
 		"Central Asia: calculated-almaty-2025-06-21.csv",
@@ -107,12 +116,12 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	for _, d := range view.Days {
 		lines = append(lines, d.Name+" / "+d.Line+" / "+d.Tag)
 	}
-	if want := "Three typical June days / 22 to 25 Jun 2017, 6 full-sun hours a day / 3 days|" +
-		"Three typical March days / 1 to 4 Mar 2019, 2.3 full-sun hours a day / 3 days|" +
-		"Three typical December days / 7 to 10 Dec 2017, 0.06 full-sun hours a day / 3 days|" +
-		"The seven dullest June days / 16 to 23 Jun 2016, 4 full-sun hours a day / 7 days|" +
-		"Seven typical December days / 19 to 26 Dec 2016, 0.04 full-sun hours a day / 7 days|" +
-		"The seven dullest March days / 6 to 13 Mar 2018, 0.01 full-sun hours a day / 7 days|" +
+	if want := "Three typical June days / 22 to 25 Jun 2017, 6 full-sun hours a day / Recorded|" +
+		"Three typical March days / 1 to 4 Mar 2019, 2.3 full-sun hours a day / Recorded|" +
+		"Three typical December days / 7 to 10 Dec 2017, 0.06 full-sun hours a day / Recorded|" +
+		"The seven dullest June days / 16 to 23 Jun 2016, 4 full-sun hours a day / Recorded|" +
+		"Seven typical December days / 19 to 26 Dec 2016, 0.04 full-sun hours a day / Recorded|" +
+		"The seven dullest March days / 6 to 13 Mar 2018, 0.01 full-sun hours a day / Recorded|" +
 		"Midsummer day / Helsinki, 21 June / Calculated|Spring day / Helsinki, 21 March / Calculated|Midwinter day / Helsinki, 21 December / Calculated"; strings.Join(lines, "|") != want {
 		t.Errorf("Nordics: %q", lines)
 	}
@@ -136,6 +145,24 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 	for _, d := range view.Days {
 		lines = append(lines, d.Line)
 	}
+	// Weather-based runs come before the calculated days, each with its
+	// city and its tag.
+	var weather []string
+	for _, d := range view.Days[:9] {
+		weather = append(weather, d.Name+" / "+d.Line+" / "+d.Tag)
+	}
+	if want := "Three typical June days / Tashkent, 15 to 18 Jun 2023, 6.1 full-sun hours a day / From weather records|" +
+		"Three typical December days / Tashkent, 11 to 14 Dec 2023, 3.1 full-sun hours a day / From weather records|" +
+		"The seven dullest June days / Tashkent, 18 to 25 Jun 2023, 5.8 full-sun hours a day / From weather records|" +
+		"The seven dullest December days / Tashkent, 8 to 15 Dec 2023, 2.7 full-sun hours a day / From weather records|" +
+		"Three typical June days / Almaty, 2 to 5 Jun 2023, 4.9 full-sun hours a day / From weather records|" +
+		"Three typical December days / Almaty, 4 to 7 Dec 2023, 3.9 full-sun hours a day / From weather records|" +
+		"The seven dullest June days / Almaty, 7 to 14 Jun 2023, 4.8 full-sun hours a day / From weather records|" +
+		"The seven dullest December days / Almaty, 9 to 16 Dec 2023, 3.4 full-sun hours a day / From weather records|" +
+		"The seven dullest December days / Astana, 18 to 25 Dec 2023, 1.2 full-sun hours a day / From weather records"; strings.Join(weather, "|") != want {
+		t.Errorf("Central Asia, from weather records: %q", weather)
+	}
+	lines = lines[9:]
 	if want := "Tashkent, Uzbekistan, 21 June|Tashkent, Uzbekistan, 21 December|Almaty, Kazakhstan, 21 June|Almaty, Kazakhstan, 21 December"; strings.Join(lines, "|") != want {
 		t.Errorf("Central Asia: %q", lines)
 	}
@@ -143,7 +170,23 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		t.Errorf("title %q", view.Title)
 	}
 
-	// A day made from a public dataset links to the dataset's page; a
+	// A run worked out by PVGIS says so, and says it is not a recording.
+	view = choose("pvgis-astana-2023-12-18-7-days-weather.csv")
+	if want := "The seven dullest December days, Astana"; view.Title != want {
+		t.Errorf("title %q", view.Title)
+	}
+	if want := "Seven days, from 18 December 2023 to 25 December 2023. Hourly output worked out by PVGIS from satellite and weather records for these dates. Not a recording of a plant."; view.Subtitle != want {
+		t.Errorf("subtitle %q", view.Subtitle)
+	}
+	if want := "Solar data: PVGIS 5.3 hourly data, PVGIS-ERA5. PVGIS © European Union, 2001-2026. Worked out for Astana (51.2° N), panels tilted 42° and facing south, scaled to this site's 10 kW of panels. Not measured data."; view.Source != want {
+		t.Errorf("source %q\nwant   %q", view.Source, want)
+	}
+	// An hour a row: each day's own sun, from its 24 rows.
+	if got := view.Tiles[4].Label + ": " + view.Tiles[4].Value + ", " + view.Tiles[4].Note; got != "Day 4: 0.21 full-sun hours, 0.51 kW at its peak" {
+		t.Errorf("day 4 %q", got)
+	}
+
+	// A day made from public data links to its page; a
 	// calculated day has none.
 	for _, d := range days {
 		v := choose(d.File)
@@ -153,6 +196,8 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 			want = "https://doi.org/10.5281/zenodo.4656027"
 		case strings.HasPrefix(d.File, "fmi-helsinki-"):
 			want = "https://fmi.b2share.csc.fi/records/238fk-zyw57"
+		case strings.HasPrefix(d.File, "pvgis-"):
+			want = "https://re.jrc.ec.europa.eu/pvg_tools/en/#HR"
 		}
 		if v.SourceURL != want {
 			t.Errorf("%s: source link %q, want %q", d.File, v.SourceURL, want)
@@ -170,6 +215,11 @@ func TestRegionsAndDaysKeepTheOrderOfTheFrames(t *testing.T) {
 		"fmi-helsinki-2018-03-06-7-days-recorded.csv": true,
 		"fmi-helsinki-2017-12-07-3-days-recorded.csv": true,
 		"fmi-helsinki-2016-12-19-7-days-recorded.csv": true,
+		// December from weather records: both of Tashkent's runs, and
+		// Astana's.
+		"pvgis-tashkent-2023-12-11-3-days-weather.csv": true,
+		"pvgis-tashkent-2023-12-08-7-days-weather.csv": true,
+		"pvgis-astana-2023-12-18-7-days-weather.csv":   true,
 	}
 	for _, d := range days {
 		v := choose(d.File)

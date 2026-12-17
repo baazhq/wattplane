@@ -105,12 +105,20 @@ func main() {
 func run(args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("usage: solartrace list | windows -days N | convert -date YYYY-MM-DD [-days N] [-name NAME] [-out DIR], " +
-			"each with [-source aemo -zip FILE | -source fmi-helsinki -file FILE] and, for list and windows, [-month MM]")
+			"each with [-source aemo -zip FILE | -source fmi-helsinki -file FILE | -source pvgis -lat LAT -lon LON -clock +HH:MM -place PLACE [-year YYYY] [-file FILE]] " +
+			"and, for list and windows, [-month MM]")
 	}
 	fs := flag.NewFlagSet("solartrace "+args[0], flag.ContinueOnError)
-	source := fs.String("source", "aemo", "where the days are from: aemo, the Australian recording, or fmi-helsinki, the measured output of FMI's system in Helsinki")
+	source := fs.String("source", "aemo", "where the days are from: aemo, the Australian recording; fmi-helsinki, the measured output of FMI's system in Helsinki; "+
+		"or pvgis, hourly output worked out by PVGIS from satellite and weather records")
 	zipPath := fs.String("zip", "", "-source aemo: a copy of the dataset's zip file; downloaded if empty")
-	file := fs.String("file", "", "-source fmi-helsinki: a copy of FMI_Helsinki_PV.csv, which is not downloaded; may be gzipped, as .gz")
+	file := fs.String("file", "", "-source fmi-helsinki: a copy of FMI_Helsinki_PV.csv, which is not downloaded; -source pvgis: a saved answer of PVGIS, read in place of asking it; "+
+		"either may be gzipped, as .gz")
+	lat := fs.String("lat", "", "-source pvgis: the place's latitude in degrees, north positive")
+	lon := fs.String("lon", "", "-source pvgis: the place's longitude in degrees, east positive")
+	clock := fs.String("clock", "", "-source pvgis: the clock of the trace files, whole hours from UTC, such as +05:00")
+	place := fs.String("place", "", "-source pvgis: the place's name, such as \"Tashkent, Uzbekistan\"")
+	year := fs.Int("year", 2023, "-source pvgis: the year asked for")
 	date := fs.String("date", "", "convert: the day to write, as YYYY-MM-DD on the recording's clock")
 	outDir := fs.String("out", "testdata/traces", "convert: the directory the trace file is written to")
 	days := fs.Int("days", 0, "windows and convert: the length of the run in days; the trace file holds one day more")
@@ -134,8 +142,10 @@ func run(args []string, out io.Writer) error {
 			return s.dataset(), nil
 		case "fmi-helsinki":
 			return loadFMI(*file)
+		case "pvgis":
+			return loadPVGIS(pvgisQuery{file: *file, lat: *lat, lon: *lon, year: *year, clock: *clock, place: *place})
 		}
-		return nil, fmt.Errorf("-source %q: want aemo or fmi-helsinki", *source)
+		return nil, fmt.Errorf("-source %q: want aemo, fmi-helsinki or pvgis", *source)
 	}
 
 	switch args[0] {
