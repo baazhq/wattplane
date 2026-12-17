@@ -113,6 +113,10 @@ type Sample struct {
 	EnergyMJ        uint64
 	// Class is "firm", "flexible" or "unspecified".
 	Class string
+	// PodNamespace and PodName are the pod that was using the GPU. Both
+	// are empty if none was, and in a run exported before they were kept.
+	PodNamespace string
+	PodName      string
 }
 
 // NodePower is one stored reading of a node's power.
@@ -318,13 +322,13 @@ var _samples = table[Sample]{
 	file: FileGPUSamples,
 	header: []string{
 		"id", "cluster", "node_name", "gpu_uuid", "sampled_at", "recorded_at", "power_draw_mw", "enforced_limit_mw",
-		"desired_limit_mw", "gpu_temp_c", "utilization_pct", "energy_mj", "workload_class",
+		"desired_limit_mw", "gpu_temp_c", "utilization_pct", "energy_mj", "workload_class", "pod_namespace", "pod_name",
 	},
 	row: func(s *Sample) []string {
 		return []string{
 			intText(s.ID), s.Cluster, s.Node, s.GPU, timeText(s.SampledAt), timeText(s.RecordedAt),
 			intText(s.PowerDrawMW), intText(s.EnforcedLimitMW), intText(s.DesiredLimitMW), intText(int64(s.TempC)),
-			floatText(s.UtilizationPct), strconv.FormatUint(s.EnergyMJ, 10), s.Class,
+			floatText(s.UtilizationPct), strconv.FormatUint(s.EnergyMJ, 10), s.Class, s.PodNamespace, s.PodName,
 		}
 	},
 	parse: func(f *fields) Sample {
@@ -340,6 +344,13 @@ var _samples = table[Sample]{
 				f.fail("energy_mj", e, "a whole number")
 			}
 			s.EnergyMJ = v
+		}
+		// An export made before the columns were added has neither.
+		if f.has("pod_namespace") {
+			s.PodNamespace = f.text("pod_namespace")
+		}
+		if f.has("pod_name") {
+			s.PodName = f.text("pod_name")
 		}
 		return s
 	},

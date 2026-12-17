@@ -924,6 +924,9 @@ type GpuSampleRecord struct {
 	// The GPU's lifetime energy counter.
 	EnergyMj      uint64        `protobuf:"varint,12,opt,name=energy_mj,json=energyMj,proto3" json:"energy_mj,omitempty"`
 	WorkloadClass WorkloadClass `protobuf:"varint,13,opt,name=workload_class,json=workloadClass,proto3,enum=wattplane.inventory.v1.WorkloadClass" json:"workload_class,omitempty"`
+	// The pod that was using the GPU. Both empty if none was.
+	PodNamespace  string `protobuf:"bytes,14,opt,name=pod_namespace,json=podNamespace,proto3" json:"pod_namespace,omitempty"`
+	PodName       string `protobuf:"bytes,15,opt,name=pod_name,json=podName,proto3" json:"pod_name,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1047,6 +1050,20 @@ func (x *GpuSampleRecord) GetWorkloadClass() WorkloadClass {
 		return x.WorkloadClass
 	}
 	return WorkloadClass_WORKLOAD_CLASS_UNSPECIFIED
+}
+
+func (x *GpuSampleRecord) GetPodNamespace() string {
+	if x != nil {
+		return x.PodNamespace
+	}
+	return ""
+}
+
+func (x *GpuSampleRecord) GetPodName() string {
+	if x != nil {
+		return x.PodName
+	}
+	return ""
 }
 
 // NodePowerRecord is one stored reading of a node's power from its BMC: a
@@ -2452,7 +2469,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x0eworkload_class\x18\b \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\x12#\n" +
 	"\rpod_namespace\x18\t \x01(\tR\fpodNamespace\x12\x19\n" +
 	"\bpod_name\x18\n" +
-	" \x01(\tR\apodName\"\x97\x04\n" +
+	" \x01(\tR\apodName\"\xd7\x04\n" +
 	"\x0fGpuSampleRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x18\n" +
 	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1b\n" +
@@ -2470,7 +2487,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	" \x01(\x05R\bgpuTempC\x12'\n" +
 	"\x0futilization_pct\x18\v \x01(\x01R\x0eutilizationPct\x12\x1b\n" +
 	"\tenergy_mj\x18\f \x01(\x04R\benergyMj\x12L\n" +
-	"\x0eworkload_class\x18\r \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\"\xd5\x02\n" +
+	"\x0eworkload_class\x18\r \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\x12#\n" +
+	"\rpod_namespace\x18\x0e \x01(\tR\fpodNamespace\x12\x19\n" +
+	"\bpod_name\x18\x0f \x01(\tR\apodName\"\xd5\x02\n" +
 	"\x0fNodePowerRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x18\n" +
 	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1b\n" +

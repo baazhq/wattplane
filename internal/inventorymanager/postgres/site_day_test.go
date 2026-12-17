@@ -260,3 +260,33 @@ func TestListNodePowerFiltersAndPages(t *testing.T) {
 		t.Errorf("page after the fourth reading = %v, want the fifth", rest)
 	}
 }
+
+// A stored sample comes back with the pod that was using the GPU, and one
+// with no pod comes back with both fields empty.
+func TestListSamplesGivesThePod(t *testing.T) {
+	store := postgrestest.Open(t)
+	ctx := context.Background()
+	exec(t, store, `INSERT INTO nodes (cluster, name) VALUES ('c1', 'node-1')`)
+	exec(t, store, `INSERT INTO gpus (uuid, node_id, gpu_index, model, min_limit_mw, max_limit_mw, default_limit_mw)
+		SELECT uuid, id, 0, 'NVIDIA-L40S', 100000, 350000, 350000 FROM nodes, (VALUES ('GPU-used'), ('GPU-empty')) AS g (uuid)`)
+	exec(t, store, `INSERT INTO gpu_samples (gpu_uuid, node_id, sampled_at, recorded_at, power_draw_mw, enforced_limit_mw,
+			workload_class, pod_namespace, pod_name)
+		SELECT 'GPU-used', id, $1, $1, 300000, 350000, 1, 'demo', 'work-1' FROM nodes`, _t0)
+	exec(t, store, `INSERT INTO gpu_samples (gpu_uuid, node_id, sampled_at, recorded_at, power_draw_mw, enforced_limit_mw)
+		SELECT 'GPU-empty', id, $1, $1, 30000, 350000 FROM nodes`, _t0)
+
+	used, err := store.ListSamples(ctx, postgres.Page{Limit: 10}, postgres.SampleFilter{GPUUUID: "GPU-used"})
+	if err != nil {
+		t.Fatalf("list samples: %v", err)
+	}
+	if len(used) != 1 || used[0].GetPodNamespace() != "demo" || used[0].GetPodName() != "work-1" {
+		t.Errorf("sample of the GPU in use = %v, want the pod demo/work-1", used)
+	}
+	empty, err := store.ListSamples(ctx, postgres.Page{Limit: 10}, postgres.SampleFilter{GPUUUID: "GPU-empty"})
+	if err != nil {
+		t.Fatalf("list samples: %v", err)
+	}
+	if len(empty) != 1 || empty[0].GetPodNamespace() != "" || empty[0].GetPodName() != "" {
+		t.Errorf("sample of the GPU with no pod = %v, want no pod", empty)
+	}
+}

@@ -78,7 +78,8 @@ func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 				SampledAt: s.GetSampledAt().AsTime(), RecordedAt: s.GetRecordedAt().AsTime(),
 				PowerDrawMW: s.GetPowerDrawMw(), EnforcedLimitMW: s.GetEnforcedLimitMw(), DesiredLimitMW: s.GetDesiredLimitMw(),
 				TempC: s.GetGpuTempC(), UtilizationPct: s.GetUtilizationPct(), EnergyMJ: s.GetEnergyMj(),
-				Class: className(s.GetWorkloadClass()),
+				Class:        className(s.GetWorkloadClass()),
+				PodNamespace: s.GetPodNamespace(), PodName: s.GetPodName(),
 			})
 		}
 		if token = resp.GetNextPageToken(); token == "" {

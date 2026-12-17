@@ -190,3 +190,25 @@ func TestTimelineOfTheHandWorkedRun(t *testing.T) {
 		t.Errorf("the GPUs of a point are not ordered by GPU")
 	}
 }
+
+func TestFetchCarriesThePodOfASample(t *testing.T) {
+	src := stored(1)
+	at := timestamppb.New(_real0)
+	src.samples = []*inventoryv1.GpuSampleRecord{
+		{Id: 1, GpuUuid: "GPU-A", RecordedAt: at, PodNamespace: "demo", PodName: "work-1"},
+		{Id: 2, GpuUuid: "GPU-B", RecordedAt: at},
+	}
+	run, err := Fetch(context.Background(), src, _real0, _real0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(run.Samples) != 2 {
+		t.Fatalf("%d samples, want 2", len(run.Samples))
+	}
+	if a := run.Samples[0]; a.PodNamespace != "demo" || a.PodName != "work-1" {
+		t.Errorf("sample of GPU-A = %+v, want the pod demo/work-1", a)
+	}
+	if b := run.Samples[1]; b.PodNamespace != "" || b.PodName != "" {
+		t.Errorf("sample of GPU-B = %+v, want no pod", b)
+	}
+}

@@ -1441,3 +1441,29 @@ func TestReportSamplesAppendsToTheHistory(t *testing.T) {
 		t.Errorf("newest node power: %v", newest)
 	}
 }
+
+// The pod an agent reports with a sample is kept in the history and comes
+// back from ListSamples; a sample reported with no pod has none.
+func TestListSamplesGivesThePodAnAgentReported(t *testing.T) {
+	h := newHarness(t)
+	h.register(t, "c1", "node-1", "GPU-a", "GPU-b")
+	h.report(t, &inventoryv1.ReportSamplesRequest{
+		Cluster: "c1", NodeName: "node-1",
+		Samples: []*inventoryv1.GpuSample{
+			{Uuid: "GPU-a", PowerDrawMw: 300_000, PodNamespace: "demo", PodName: "work-1"},
+			{Uuid: "GPU-b", PowerDrawMw: 30_000},
+		},
+	})
+
+	resp, err := h.query.ListSamples(context.Background(), &inventoryv1.ListSamplesRequest{PageSize: 10})
+	if err != nil {
+		t.Fatalf("list samples: %v", err)
+	}
+	pods := map[string]string{}
+	for _, sm := range resp.GetSamples() {
+		pods[sm.GetGpuUuid()] = sm.GetPodNamespace() + "/" + sm.GetPodName()
+	}
+	if len(pods) != 2 || pods["GPU-a"] != "demo/work-1" || pods["GPU-b"] != "/" {
+		t.Errorf("pods by GPU = %v, want demo/work-1 on GPU-a and none on GPU-b", pods)
+	}
+}

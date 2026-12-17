@@ -217,6 +217,8 @@ The history of GPU samples: one row per GPU per report of its node, where `gpus`
 | `utilization_pct` | double precision, % | How busy the GPU was | As `gpus.utilization_pct` |
 | `energy_mj` | numeric(20,0), mJ | The GPU's energy counter | As `gpus.energy_mj` |
 | `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm, `2` flexible | As `gpus.workload_class` |
+| `pod_namespace` | text | The namespace of the pod that was using the GPU. NULL if no pod was, and in rows stored before the column was added | As `gpus.pod_namespace` |
+| `pod_name` | text | The name of that pod. NULL as above | As `gpus.pod_name` |
 
 ## `node_power_samples`
 

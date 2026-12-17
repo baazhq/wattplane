@@ -253,7 +253,7 @@ func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter)
 	rows, err := s.pool.Query(ctx, fmt.Sprintf(`
 		SELECT id, cluster, node_name, gpu_uuid, sampled_at, recorded_at, power_draw_mw,
 			enforced_limit_mw, desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj::text,
-			workload_class
+			workload_class, pod_namespace, pod_name
 		FROM (
 			SELECT gs.*, n.cluster, n.name AS node_name
 			FROM gpu_samples gs JOIN nodes n ON n.id = gs.node_id
@@ -272,9 +272,12 @@ func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter)
 			utilization *float64
 			energy      *string
 			class       *int16
+			namespace   *string
+			pod         *string
 		)
 		if err := row.Scan(&r.Id, &r.Cluster, &r.NodeName, &r.GpuUuid, &sampledAt, &recordedAt,
-			&r.PowerDrawMw, &r.EnforcedLimitMw, &desired, &temp, &utilization, &energy, &class); err != nil {
+			&r.PowerDrawMw, &r.EnforcedLimitMw, &desired, &temp, &utilization, &energy, &class,
+			&namespace, &pod); err != nil {
 			return nil, err
 		}
 		r.SampledAt = timestamppb.New(sampledAt)
@@ -283,6 +286,8 @@ func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter)
 		r.GpuTempC = deref(temp)
 		r.UtilizationPct = deref(utilization)
 		r.WorkloadClass = inventoryv1.WorkloadClass(deref(class))
+		r.PodNamespace = deref(namespace)
+		r.PodName = deref(pod)
 		if energy != nil {
 			var err error
 			if r.EnergyMj, err = strconv.ParseUint(*energy, 10, 64); err != nil {

@@ -331,12 +331,12 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy, class, namespace, pod)
 		WHERE g.uuid = s.uuid AND g.node_id = $1 AND g.removed_at IS NULL
 		RETURNING g.uuid, g.power_draw_mw, g.enforced_limit_mw, g.desired_limit_mw, g.gpu_temp_c,
-			g.utilization_pct, g.energy_mj, g.workload_class
+			g.utilization_pct, g.energy_mj, g.workload_class, g.pod_namespace, g.pod_name
 		), history AS (
 		INSERT INTO gpu_samples (gpu_uuid, node_id, sampled_at, recorded_at, power_draw_mw, enforced_limit_mw,
-			desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj, workload_class)
+			desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj, workload_class, pod_namespace, pod_name)
 		SELECT uuid, $1, $2, $13, power_draw_mw, enforced_limit_mw, desired_limit_mw, gpu_temp_c,
-			utilization_pct, energy_mj, workload_class
+			utilization_pct, energy_mj, workload_class, pod_namespace, pod_name
 		FROM latest
 		)
 		SELECT uuid FROM latest`,

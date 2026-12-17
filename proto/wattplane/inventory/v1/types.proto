@@ -186,6 +186,9 @@ message GpuSampleRecord {
   // The GPU's lifetime energy counter.
   uint64 energy_mj = 12;
   WorkloadClass workload_class = 13;
+  // The pod that was using the GPU. Both empty if none was.
+  string pod_namespace = 14;
+  string pod_name = 15;
 }
 
 // NodePowerRecord is one stored reading of a node's power from its BMC: a

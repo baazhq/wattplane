@@ -23,7 +23,7 @@ The inventory manager's address is the `-inventory` flag before `export`, as for
 | `run.json` | The label, the real start and end, and the simulator's `/state` |
 | `supply_readings.csv` | Every supply reading read in the window, with its budget columns and `inverter_battery_states`: each inverter's battery state by name, separated by spaces |
 | `decisions.csv` | Every decision made in the window |
-| `gpu_samples.csv` | Every GPU sample stored in the window |
+| `gpu_samples.csv` | Every GPU sample stored in the window. Its last two columns, `pod_namespace` and `pod_name`, are the pod that was using the GPU: empty if none was. An export made before these columns were added still loads, with no pod on any sample |
 | `node_power.csv` | Every node power reading stored in the window |
 | `settings.csv` | Every setting as it stood at the export: key, stored value, default, when it was stored |
 
