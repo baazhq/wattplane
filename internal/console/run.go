@@ -103,6 +103,7 @@ type Inventory interface {
 	ListTraces(ctx context.Context, in *inventoryv1.ListTracesRequest, opts ...grpc.CallOption) (*inventoryv1.ListTracesResponse, error)
 	GetTrace(ctx context.Context, in *inventoryv1.GetTraceRequest, opts ...grpc.CallOption) (*inventoryv1.GetTraceResponse, error)
 	EnsureSiteToken(ctx context.Context, in *inventoryv1.EnsureSiteTokenRequest, opts ...grpc.CallOption) (*inventoryv1.EnsureSiteTokenResponse, error)
+	DeleteSite(ctx context.Context, in *inventoryv1.DeleteSiteRequest, opts ...grpc.CallOption) (*inventoryv1.DeleteSiteResponse, error)
 }
 
 // liveRun is the run that is going, as the console last saw it. A value

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -40,4 +41,42 @@ func (s *Store) SiteTokenKnown(ctx context.Context, hash []byte) (bool, error) {
 		return false, fmt.Errorf("look up site token: %w", err)
 	}
 	return known, nil
+}
+
+// _siteSettings matches the key of every setting of the site.
+const _siteSettings = `site.%`
+
+// DeleteSite removes the stored settings of the site, those whose key
+// starts with "site.", and every replay run, in one transaction. It
+// returns how many of each it removed and the stored settings after it.
+// While a run is going it removes nothing and returns ErrRunGoing.
+func (s *Store) DeleteSite(ctx context.Context) (settings, runs int64, after map[string]StoredSetting, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		// No setting is stored and no run starts while the site goes.
+		if _, err := tx.Exec(ctx, `LOCK TABLE settings, replay_runs IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+			return fmt.Errorf("lock the site: %w", err)
+		}
+		var going bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM replay_runs WHERE outcome = 'running')`).Scan(&going); err != nil {
+			return fmt.Errorf("look for a going run: %w", err)
+		}
+		if going {
+			return ErrRunGoing
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM settings WHERE key LIKE $1`, _siteSettings)
+		if err != nil {
+			return fmt.Errorf("remove the site's settings: %w", err)
+		}
+		settings = tag.RowsAffected()
+		if tag, err = tx.Exec(ctx, `DELETE FROM replay_runs`); err != nil {
+			return fmt.Errorf("remove the replay runs: %w", err)
+		}
+		runs = tag.RowsAffected()
+		after, err = readSettings(ctx, tx)
+		return err
+	})
+	if err != nil {
+		return 0, 0, nil, err
+	}
+	return settings, runs, after, nil
 }

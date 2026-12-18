@@ -321,6 +321,28 @@ func (f *fakeInventory) EnsureSiteToken(_ context.Context, in *inventoryv1.Ensur
 	return &inventoryv1.EnsureSiteTokenResponse{Token: proto.Clone(f.siteToken).(*inventoryv1.SiteToken), Created: created}, nil
 }
 
+func (f *fakeInventory) DeleteSite(context.Context, *inventoryv1.DeleteSiteRequest, ...grpc.CallOption) (*inventoryv1.DeleteSiteResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.settingsErr != nil {
+		return nil, f.settingsErr
+	}
+	for _, run := range f.runs {
+		if run.GetOutcome() == inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING {
+			return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+		}
+	}
+	resp := &inventoryv1.DeleteSiteResponse{RunsRemoved: int64(len(f.runs))}
+	for key := range f.stored {
+		if strings.HasPrefix(key, "site.") {
+			delete(f.stored, key)
+			resp.SettingsRemoved++
+		}
+	}
+	f.runs = nil
+	return resp, nil
+}
+
 // lastRun returns the newest run stored.
 func (f *fakeInventory) lastRun() *inventoryv1.Run {
 	f.mu.Lock()

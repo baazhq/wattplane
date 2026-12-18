@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc"
@@ -95,5 +96,82 @@ func TestAgentCallsNeedTheSiteToken(t *testing.T) {
 	}
 	if _, err := inventoryv1.NewSettingsServiceClient(plain).ListSettings(ctx, &inventoryv1.ListSettingsRequest{}); err != nil {
 		t.Errorf("ListSettings without a token: %v", err)
+	}
+}
+
+func TestDeleteSiteRemovesTheSiteAndItsRuns(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	token := sitetoken.Make(_tokenKey, "nonce-1")
+	if _, err := h.sites.EnsureSiteToken(ctx, &inventoryv1.EnsureSiteTokenRequest{Nonce: "nonce-1", TokenHash: sitetoken.Hash(token)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sets.UpdateSettings(ctx, &inventoryv1.UpdateSettingsRequest{Changes: []*inventoryv1.SettingChange{
+		{Key: "site.name", Value: "Yard"}, {Key: "site.pv_peak", Value: "8000"}, {Key: "site.place", Value: "solar_battery"},
+		{Key: "controller.hold_limit", Value: "150"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() map[string]string {
+		t.Helper()
+		resp, err := h.sets.ListSettings(ctx, &inventoryv1.ListSettingsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, st := range resp.GetSettings() {
+			if st.GetValue() != "" {
+				out[st.GetKey()] = st.GetValue()
+			}
+		}
+		return out
+	}
+
+	// While a run is going nothing is removed.
+	run := h.createRun(t, testRun())
+	_, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{})
+	wantCode(t, err, codes.FailedPrecondition)
+	if got := stored(); got["site.name"] != "Yard" {
+		t.Fatalf("a refused DeleteSite left settings %v", got)
+	}
+	if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{Id: run.GetId(), Outcome: _failed, Failure: "stopped for the test"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.GetSettingsRemoved() != 3 || got.GetRunsRemoved() != 1 {
+		t.Errorf("DeleteSite = %v, want 3 settings and 1 run removed", got)
+	}
+	after := stored()
+	for key := range after {
+		if strings.HasPrefix(key, "site.") {
+			t.Errorf("%s is still stored as %q", key, after[key])
+		}
+	}
+	if after["controller.hold_limit"] == "" {
+		t.Errorf("the hold limit went with the site: %v", after)
+	}
+	runs, err := h.runs.ListRuns(ctx, &inventoryv1.ListRunsRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs.GetRuns()) != 0 {
+		t.Errorf("%d runs left", len(runs.GetRuns()))
+	}
+	// The token stays: the servers keep reporting, and a site made again
+	// gets the same token.
+	again, err := h.sites.EnsureSiteToken(ctx, &inventoryv1.EnsureSiteTokenRequest{Nonce: "nonce-2", TokenHash: sitetoken.Hash(sitetoken.Make(_tokenKey, "nonce-2"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.GetCreated() || again.GetToken().GetNonce() != "nonce-1" {
+		t.Errorf("after DeleteSite the token is %v, want the first one kept", again)
+	}
+	// With nothing to remove it still passes.
+	if _, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{}); err != nil {
+		t.Errorf("a second DeleteSite: %v", err)
 	}
 }

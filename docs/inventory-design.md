@@ -38,6 +38,7 @@ The API is eight services, split by caller. A caller gets only the methods it ne
 | | | `ListTraces` | The saved days, oldest first, without their content |
 | | | `GetTrace` | One saved day with its content |
 | `SiteService` | console backend | `EnsureSiteToken` | Stores the nonce and SHA-256 of the site's token when the site has none, and returns the site's either way |
+| `SiteService` | console backend | `DeleteSite` | Removes every stored `site.` setting and every replay run in one transaction, so the console asks for the site again. Keeps the servers, the token, saved traces and the other settings. Fails with `FAILED_PRECONDITION` while a run is going |
 | `BudgetService` | a system outside WattPlane, `wattplane-ctl`, console backend | `SetBudget` | Stores a [power budget from outside](outside-budget.md) with its end and puts it in force. Every call of this service must carry the budget token |
 | | | `ClearBudget` | Ends the budget in force |
 | | | `GetBudgetStatus` | The budget in force, what compute draws and is limited to, the lowest it can go, and whether and how fast the budget was met |

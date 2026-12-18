@@ -178,7 +178,7 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload"} {
+	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site"} {
 		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/steps.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
@@ -227,6 +227,8 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 //	GET  /gpus/add/live     the part of it that reloads
 //	GET  /settings          Settings
 //	POST /settings          stores the site's name and sizes
+//	GET  /settings/delete   Delete this site: what goes and what stays
+//	POST /settings/delete   deletes the site and opens "Create your site"
 //
 // Anything else from a browser without a session goes to sign-in.
 func (s *Server) Handler() http.Handler {
@@ -256,6 +258,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /gpus/add/live", s.signedIn(s.handleAddServersLive))
 	mux.Handle("GET /settings", s.signedIn(s.handleSettings))
 	mux.Handle("POST /settings", s.signedIn(s.handleSettingsPost))
+	mux.Handle("GET /settings/delete", s.signedIn(s.handleDeleteSite))
+	mux.Handle("POST /settings/delete", s.signedIn(s.handleDeleteSitePost))
 	// Every other path needs a session too, before it is not found.
 	mux.Handle("/", s.signedIn(func(w http.ResponseWriter, r *http.Request, _ session) {
 		http.NotFound(w, r)
@@ -425,6 +429,8 @@ type page struct {
 	// All is the read-only list under the site form on Settings; nil
 	// when the settings could not be read.
 	All *allSettings
+	// Delete is set on "Delete this site".
+	Delete *deleteSitePage
 	// Upload is set on "Bring your own data".
 	Upload *uploadPage
 	// Install is the command that adds GPU servers, set on "Add your GPU
@@ -436,6 +442,11 @@ type page struct {
 	// settings is every setting as newPage read them; nil if it could
 	// not.
 	settings map[string]*inventoryv1.Setting
+}
+
+// Created reports whether the site has been created: it has a name.
+func (p page) Created() bool {
+	return p.settings[_keySiteName].GetValue() != ""
 }
 
 // withSteps puts the step bar of step current on the page, as far as the

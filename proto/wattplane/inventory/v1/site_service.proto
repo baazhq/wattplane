@@ -7,14 +7,22 @@ import "google/protobuf/timestamp.proto";
 option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
 
 // SiteService keeps the site's token, which every node agent sends with
-// each AgentService call. The console makes the token from a key of its own
-// and a nonce, so that it can show it again; the inventory manager keeps
-// only the nonce and the token's SHA-256.
+// each AgentService call, and deletes the site. The console makes the token
+// from a key of its own and a nonce, so that it can show it again; the
+// inventory manager keeps only the nonce and the token's SHA-256.
 service SiteService {
   // EnsureSiteToken stores the token given when the site has none yet, and
   // returns the site's token either way: the one given, or the one stored
   // before it.
   rpc EnsureSiteToken(EnsureSiteTokenRequest) returns (EnsureSiteTokenResponse);
+
+  // DeleteSite removes what a person gave to create the site, so that the
+  // console asks for it again: every stored setting whose key starts with
+  // "site.", and every replay run with its result. Both are removed, or
+  // neither. The GPU servers and what they reported, the site's token, the
+  // saved days of data and the other settings are kept. It fails with
+  // FAILED_PRECONDITION while a replay run is going.
+  rpc DeleteSite(DeleteSiteRequest) returns (DeleteSiteResponse);
 }
 
 // SiteToken is what the inventory manager keeps of the site's token.
@@ -38,4 +46,13 @@ message EnsureSiteTokenResponse {
   // created is true when the token given was stored, false when the site
   // had one already.
   bool created = 2;
+}
+
+message DeleteSiteRequest {}
+
+message DeleteSiteResponse {
+  // settings_removed is how many stored settings were removed.
+  int32 settings_removed = 1;
+  // runs_removed is how many replay runs were removed.
+  int64 runs_removed = 2;
 }

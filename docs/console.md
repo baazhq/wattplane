@@ -34,6 +34,7 @@ That account is for the kind cluster only. `hack/demo/check-console.sh` signs in
 | `/replay/upload` | Bring your own data: upload a file of solar readings, see what the console found in it, and save it to replay |
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens the Overview |
 | `/settings` | The site's name and sizes, the install command again, and [every setting](#all-settings), read-only |
+| `/settings/delete` | [Delete this site](#deleting-the-site): what goes and what stays, and the button that deletes it |
 
 On every page the sidebar shows the site's name ("Site" until it has one), how many GPUs on how many servers are listed, and "Controller running" while the site controller answers its `/healthz`, "Controller not answering" when it does not.
 
@@ -99,6 +100,19 @@ The node agents do not report yet. When they do, through `running_value` of the 
 **GPU power limits** is a small table under the list: one row for each GPU model in the fleet, with how many GPUs have it and its lowest, highest and safe limit. The safe limit is `gpu.safe_limit` fitted into the model's range when one is stored, and otherwise the model's own, or its lowest limit when it has none. GPUs of one model that take different limits get a row each.
 
 Neither part shows a token, a key or the database address: `ListSettings` holds none, and the install command above them is the only place the site's token is shown.
+
+### Deleting the site
+
+At the foot of Settings, "Delete site" opens `/settings/delete`. That page says what is deleted and what is kept, and its own "Delete site" button does it; "Cancel" goes back to Settings. Nothing is removed before that second button. The console then opens "Create your site", and the first visit starts again with its step bar.
+
+The console calls `SiteService.DeleteSite`, which in one transaction removes:
+
+- every stored setting whose key starts with `site.`: the name, the place, the sizes of the power source and the connection limit
+- every replay run with its result (table `replay_runs`), so the Overview is empty again
+
+It keeps the GPU servers and what they reported, the site's token (so the servers keep reporting with the install command they have, and "Add servers" is ticked at once), the data a person uploaded, and every setting outside `site.`.
+
+While a replay is running the page shows no button and says to stop the replay first; the inventory manager refuses the call too (`FAILED_PRECONDITION`), and nothing is removed. It cannot be undone: the page says so.
 
 **Add your GPU servers** lists the servers `ListNodes` gives: the GPUs of each by model, the range of limits per GPU, and "Reporting" or "Not reporting". With no server the table reads "Waiting for the first server". "Continue to data" opens the Replay page once one server reports; until then it is greyed out. The page shows [the install command](#the-install-command), as Settings does. "Copy" puts it on the clipboard, and is hidden where the browser has no clipboard.
 

@@ -101,6 +101,14 @@
         {{end}}
       </section>
       {{end}}
+      {{if .Created}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,143,143,0.3); border-radius: 12px; background: #0E131C; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 340px">
+          <h2 id="delete-site-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Delete this site</h2>
+          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Removes the site and its replays and takes you back to "Create your site". Your GPU servers stay connected.</p>
+        </div>
+        <a href="/settings/delete" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,143,143,0.5); background: transparent; color: #FF8F8F; font-weight: 600; min-height: 46px; font-size: 14px">Delete site</a>
+      </section>
+      {{end}}
 {{end}}
 
 {{define "scripts"}}<script src="/static/copy.js"></script><script src="/static/site.js"></script>{{end}}

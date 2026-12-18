@@ -3,6 +3,7 @@ package inventorymanager
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"strings"
 
 	"google.golang.org/grpc"
@@ -10,6 +11,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres"
 	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
@@ -33,6 +35,24 @@ func (s *Server) EnsureSiteToken(ctx context.Context, req *inventoryv1.EnsureSit
 		return nil, toStatus(ctx, err)
 	}
 	return &inventoryv1.EnsureSiteTokenResponse{Token: t, Created: created}, nil
+}
+
+// DeleteSite implements SiteService.
+func (s *Server) DeleteSite(ctx context.Context, _ *inventoryv1.DeleteSiteRequest) (*inventoryv1.DeleteSiteResponse, error) {
+	// The lock is held across the write so that no call caches the old
+	// settings after the site's are removed.
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+
+	settings, runs, stored, err := s.store.DeleteSite(ctx)
+	if errors.Is(err, postgres.ErrRunGoing) {
+		return nil, status.Error(codes.FailedPrecondition, "a replay run is going: stop it before the site is deleted")
+	}
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	s.setCurrent(stored)
+	return &inventoryv1.DeleteSiteResponse{SettingsRemoved: int32(settings), RunsRemoved: runs}, nil
 }
 
 // Interceptor returns what checks the site token of every AgentService

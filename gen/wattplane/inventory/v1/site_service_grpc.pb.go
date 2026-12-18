@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	SiteService_EnsureSiteToken_FullMethodName = "/wattplane.inventory.v1.SiteService/EnsureSiteToken"
+	SiteService_DeleteSite_FullMethodName      = "/wattplane.inventory.v1.SiteService/DeleteSite"
 )
 
 // SiteServiceClient is the client API for SiteService service.
@@ -27,14 +28,21 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // SiteService keeps the site's token, which every node agent sends with
-// each AgentService call. The console makes the token from a key of its own
-// and a nonce, so that it can show it again; the inventory manager keeps
-// only the nonce and the token's SHA-256.
+// each AgentService call, and deletes the site. The console makes the token
+// from a key of its own and a nonce, so that it can show it again; the
+// inventory manager keeps only the nonce and the token's SHA-256.
 type SiteServiceClient interface {
 	// EnsureSiteToken stores the token given when the site has none yet, and
 	// returns the site's token either way: the one given, or the one stored
 	// before it.
 	EnsureSiteToken(ctx context.Context, in *EnsureSiteTokenRequest, opts ...grpc.CallOption) (*EnsureSiteTokenResponse, error)
+	// DeleteSite removes what a person gave to create the site, so that the
+	// console asks for it again: every stored setting whose key starts with
+	// "site.", and every replay run with its result. Both are removed, or
+	// neither. The GPU servers and what they reported, the site's token, the
+	// saved days of data and the other settings are kept. It fails with
+	// FAILED_PRECONDITION while a replay run is going.
+	DeleteSite(ctx context.Context, in *DeleteSiteRequest, opts ...grpc.CallOption) (*DeleteSiteResponse, error)
 }
 
 type siteServiceClient struct {
@@ -55,19 +63,36 @@ func (c *siteServiceClient) EnsureSiteToken(ctx context.Context, in *EnsureSiteT
 	return out, nil
 }
 
+func (c *siteServiceClient) DeleteSite(ctx context.Context, in *DeleteSiteRequest, opts ...grpc.CallOption) (*DeleteSiteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteSiteResponse)
+	err := c.cc.Invoke(ctx, SiteService_DeleteSite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // SiteServiceServer is the server API for SiteService service.
 // All implementations must embed UnimplementedSiteServiceServer
 // for forward compatibility.
 //
 // SiteService keeps the site's token, which every node agent sends with
-// each AgentService call. The console makes the token from a key of its own
-// and a nonce, so that it can show it again; the inventory manager keeps
-// only the nonce and the token's SHA-256.
+// each AgentService call, and deletes the site. The console makes the token
+// from a key of its own and a nonce, so that it can show it again; the
+// inventory manager keeps only the nonce and the token's SHA-256.
 type SiteServiceServer interface {
 	// EnsureSiteToken stores the token given when the site has none yet, and
 	// returns the site's token either way: the one given, or the one stored
 	// before it.
 	EnsureSiteToken(context.Context, *EnsureSiteTokenRequest) (*EnsureSiteTokenResponse, error)
+	// DeleteSite removes what a person gave to create the site, so that the
+	// console asks for it again: every stored setting whose key starts with
+	// "site.", and every replay run with its result. Both are removed, or
+	// neither. The GPU servers and what they reported, the site's token, the
+	// saved days of data and the other settings are kept. It fails with
+	// FAILED_PRECONDITION while a replay run is going.
+	DeleteSite(context.Context, *DeleteSiteRequest) (*DeleteSiteResponse, error)
 	mustEmbedUnimplementedSiteServiceServer()
 }
 
@@ -80,6 +105,9 @@ type UnimplementedSiteServiceServer struct{}
 
 func (UnimplementedSiteServiceServer) EnsureSiteToken(context.Context, *EnsureSiteTokenRequest) (*EnsureSiteTokenResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EnsureSiteToken not implemented")
+}
+func (UnimplementedSiteServiceServer) DeleteSite(context.Context, *DeleteSiteRequest) (*DeleteSiteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DeleteSite not implemented")
 }
 func (UnimplementedSiteServiceServer) mustEmbedUnimplementedSiteServiceServer() {}
 func (UnimplementedSiteServiceServer) testEmbeddedByValue()                     {}
@@ -120,6 +148,24 @@ func _SiteService_EnsureSiteToken_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SiteService_DeleteSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteSiteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteServiceServer).DeleteSite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteService_DeleteSite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteServiceServer).DeleteSite(ctx, req.(*DeleteSiteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // SiteService_ServiceDesc is the grpc.ServiceDesc for SiteService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -130,6 +176,10 @@ var SiteService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EnsureSiteToken",
 			Handler:    _SiteService_EnsureSiteToken_Handler,
+		},
+		{
+			MethodName: "DeleteSite",
+			Handler:    _SiteService_DeleteSite_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
