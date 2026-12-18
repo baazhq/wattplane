@@ -174,11 +174,14 @@ if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
 fi
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
-"${KCTL[@]}" get --raw "${SIM}/traces" | grep -q "${TRACE}" \
+# The whole answer is read before it is searched: grep -q stops reading at
+# the first match, and kubectl then fails on a closed pipe.
+traces=$("${KCTL[@]}" get --raw "${SIM}/traces") || fail "the simulator does not answer GET /traces"
+grep -q "${TRACE}" <<<"${traces}" \
   || fail "the cluster's simulator has no ${TRACE}. Run make kind-up again"
 "${CTL[@]}" budget status >/dev/null 2>&1 \
   || fail "the cluster is from before make demo-budget: its inventory manager takes no budget. Run make kind-up again"
-[[ "$(state | sed -n 's/.*"running": *\(true\|false\).*/\1/p')" == false ]] \
+[[ "$(state | sed -n 's/^ *"running": \([a-z]*\),\{0,1\}$/\1/p')" == false ]] \
   || fail "a replay is running. Stop it before make demo-budget"
 
 echo "== The workloads: every GPU busy"
@@ -444,7 +447,7 @@ check "9: when the budget ended every GPU went back to the held limit: compute i
 # 10. A call with no token, and one with the agents' token. Each is made
 # from a pod of its own: wattplane-ctl takes the token from its environment.
 IMAGE=$("${KCTL[@]}" -n wattplane get deployment wattplane-inventory-manager -o 'jsonpath={.spec.template.spec.containers[0].image}')
-AGENT_TOKEN=$("${KCTL[@]}" -n wattplane get secret wattplane-agent-token -o 'jsonpath={.data.token}' | base64 -d)
+AGENT_TOKEN=$("${KCTL[@]}" -n wattplane get secret wattplane-agent-token -o 'jsonpath={.data.token}' | base64 --decode)
 # refused NAME [ENV] makes a budget call from a pod with the environment
 # given, and says whether the inventory manager refused it.
 refused() {

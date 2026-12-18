@@ -208,9 +208,12 @@ if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
 fi
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
-"${KCTL[@]}" get --raw "${SIM}/traces" | grep -q "${TRACE}" \
+# The whole answer is read before it is searched: grep -q stops reading at
+# the first match, and kubectl then fails on a closed pipe.
+traces=$("${KCTL[@]}" get --raw "${SIM}/traces") || fail "the simulator does not answer GET /traces"
+grep -q "${TRACE}" <<<"${traces}" \
   || fail "the cluster is from before make demo-usage: its simulator has no ${TRACE}. Run make kind-up again"
-[[ "$(state | sed -n 's/.*"running": *\(true\|false\).*/\1/p')" == false ]] \
+[[ "$(state | sed -n 's/^ *"running": \([a-z]*\),\{0,1\}$/\1/p')" == false ]] \
   || fail "a replay is running. Stop it before make demo-usage"
 # The controller's tick, in seconds. A GPU is not released in less than two
 # of them, however fast the replay.
