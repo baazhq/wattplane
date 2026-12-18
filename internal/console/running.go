@@ -565,6 +565,10 @@ func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerCha
 	// Before the first reading the chart is laid out from the start time
 	// the run asked for.
 	origin := d.Date.Add(_replayStartSeconds * time.Second)
+	if d.Load {
+		// A recorded day of other load is played from its midnight.
+		origin = d.Date
+	}
 	if started {
 		origin = first
 	}

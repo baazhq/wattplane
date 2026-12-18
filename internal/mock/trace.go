@@ -2,6 +2,7 @@ package mock
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -19,8 +20,12 @@ const _secondsPerDay = 86400
 // 31 days and the day it ends in.
 const _maxTraceDays = 32
 
-// _traceHeader is the line between a trace's "#" lines and its rows.
-const _traceHeader = "t_seconds,pv_fraction"
+// _traceHeader is the line between a solar trace's "#" lines and its rows,
+// and _loadHeader the same line of a trace of other load.
+const (
+	_traceHeader = "t_seconds,pv_fraction"
+	_loadHeader  = "t_seconds,load_fraction"
+)
 
 // Trace is one day of a solar array's output, or several whole days in a
 // row, read from a trace file.
@@ -37,6 +42,15 @@ const _traceHeader = "t_seconds,pv_fraction"
 // length of the run it is for, and holds N + 1 days of rows, since a run
 // starts in the afternoon of day 1 and ends in the afternoon of day N + 1.
 // It cannot also be scaled.
+//
+// A second kind of file is a recorded day of the other load on a grid
+// connection, or several whole days in a row. Its header line is
+// "t_seconds,load_fraction", and load_fraction is the load as a fraction of
+// its peak, from 0 to 1. Its "#" lines carry peak_w, the peak of the source
+// in watts, in place of peak_mw, and use, what the load is, such as
+// "apartment charging". step_seconds is the source's own step: an hourly
+// source has 24 rows a day, and each value holds until the next row. A file
+// of several days carries "# days: N" and holds N days of rows.
 type Trace struct {
 	// Name is the name of the file the trace was read from, without its
 	// directory. Empty for a trace that was not read from a file.
@@ -53,12 +67,19 @@ type Trace struct {
 	// StepSeconds is the time between two rows.
 	StepSeconds int
 	// PeakMW is the output, in megawatts, that the fractions are of.
+	// Zero for a trace of other load.
 	PeakMW float64
 
 	// Load is true for a day of the other load on a grid connection: the
 	// fractions are then of that load's peak, not of a solar array's
 	// rating.
 	Load bool
+	// PeakW is the load, in watts, that the fractions of a trace of other
+	// load are of: the peak of its source. A replay does not use it: it
+	// scales the fractions to the site's own other load peak.
+	PeakW float64
+	// Use is what the other load is, such as "apartment charging".
+	Use string
 
 	// midnight is the start of Date on the trace's clock.
 	midnight time.Time
@@ -105,8 +126,12 @@ func ParseTrace(r io.Reader, what string) (*Trace, error) {
 			}
 			fields[strings.TrimSpace(key)] = strings.TrimSpace(value)
 		case !inRows:
-			if text != _traceHeader {
-				return nil, fmt.Errorf("%s:%d: want the header line %q", path, line, _traceHeader)
+			switch text {
+			case _traceHeader:
+			case _loadHeader:
+				t.Load = true
+			default:
+				return nil, fmt.Errorf("%s:%d: want the header line %q, or %q for a day of other load", path, line, _traceHeader, _loadHeader)
 			}
 			if err := t.setFields(fields); err != nil {
 				return nil, fmt.Errorf("%s: %w", path, err)
@@ -118,12 +143,12 @@ func ParseTrace(r io.Reader, what string) (*Trace, error) {
 			v, errV := strconv.ParseFloat(frac, 64)
 			switch {
 			case !ok || errAt != nil || errV != nil:
-				return nil, fmt.Errorf("%s:%d: want a row \"t_seconds,pv_fraction\"", path, line)
+				return nil, fmt.Errorf("%s:%d: want a row %q", path, line, t.header())
 			case at != len(t.fractions)*t.StepSeconds:
 				return nil, fmt.Errorf("%s:%d: t_seconds is %d, want %d: rows must run from midnight, one every %d seconds",
 					path, line, at, len(t.fractions)*t.StepSeconds, t.StepSeconds)
 			case math.IsNaN(v) || v < 0 || v > 1:
-				return nil, fmt.Errorf("%s:%d: pv_fraction %s is not between 0 and 1", path, line, frac)
+				return nil, fmt.Errorf("%s:%d: %s %s is not between 0 and 1", path, line, t.column(), frac)
 			}
 			t.fractions = append(t.fractions, v)
 		}
@@ -132,7 +157,7 @@ func ParseTrace(r io.Reader, what string) (*Trace, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if !inRows {
-		return nil, fmt.Errorf("%s: no header line %q", path, _traceHeader)
+		return nil, fmt.Errorf("%s: no header line %q, or %q for a day of other load", path, _traceHeader, _loadHeader)
 	}
 	if err := t.checkDays(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
@@ -148,6 +173,15 @@ func (t *Trace) checkDays() error {
 		return fmt.Errorf("the rows cover %d seconds, want whole days of %d seconds each, from 1 to %d days", got, _secondsPerDay, _maxTraceDays)
 	}
 	k := got / _secondsPerDay
+	if t.Load {
+		// A recording of other load is played from its first midnight to
+		// its last: N days of rows for a run of N days.
+		raw := t.Fields["days"]
+		if n, err := strconv.Atoi(raw); (k > 1 || raw != "") && (err != nil || n != k) {
+			return fmt.Errorf("the rows cover %d days of other load, so \"# days\" must be %d, and is %q", k, k, raw)
+		}
+		return nil
+	}
 	if k == 1 {
 		return nil
 	}
@@ -163,7 +197,14 @@ func (t *Trace) checkDays() error {
 
 // setFields takes the trace's "#" lines.
 func (t *Trace) setFields(fields map[string]string) error {
-	for _, key := range []string{"source", "date", "clock", "step_seconds", "peak_mw"} {
+	keys := []string{"source", "date", "clock", "step_seconds", "peak_mw"}
+	if t.Load {
+		keys = []string{"source", "use", "date", "clock", "step_seconds", "peak_w"}
+		if fields["day_scale_pct"] != "" {
+			return errors.New("a day of other load cannot have \"# day_scale_pct\": it is played as recorded")
+		}
+	}
+	for _, key := range keys {
 		if fields[key] == "" {
 			return fmt.Errorf("no \"# %s:\" line", key)
 		}
@@ -181,11 +222,33 @@ func (t *Trace) setFields(fields map[string]string) error {
 	if err != nil || t.StepSeconds <= 0 || _secondsPerDay%t.StepSeconds != 0 {
 		return fmt.Errorf("step_seconds %q: want a number of seconds that divides a day", fields["step_seconds"])
 	}
+	if t.Load {
+		t.Use = fields["use"]
+		t.PeakW, err = strconv.ParseFloat(fields["peak_w"], 64)
+		if err != nil || math.IsNaN(t.PeakW) || math.IsInf(t.PeakW, 0) || t.PeakW <= 0 {
+			return fmt.Errorf("peak_w %q: want a positive number", fields["peak_w"])
+		}
+		return nil
+	}
 	t.PeakMW, err = strconv.ParseFloat(fields["peak_mw"], 64)
 	if err != nil || math.IsNaN(t.PeakMW) || t.PeakMW <= 0 {
 		return fmt.Errorf("peak_mw %q: want a positive number", fields["peak_mw"])
 	}
 	return nil
+}
+
+// header is the header line of the trace's kind of file, and column the
+// name of its second column.
+func (t *Trace) header() string {
+	if t.Load {
+		return _loadHeader
+	}
+	return _traceHeader
+}
+
+func (t *Trace) column() string {
+	_, name, _ := strings.Cut(t.header(), ",")
+	return name
 }
 
 // Midnight is the start of the trace's first day, on the trace's clock.

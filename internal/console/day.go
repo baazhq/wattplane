@@ -32,6 +32,13 @@ type day struct {
 	// "# place" and "# kind" lines.
 	Name, Region, Place, Kind string
 	Source                    string
+	// Load is true for a recorded day of other load on a grid
+	// connection, and Use its "# use" line: what the load is. Such a day
+	// has no sun: its fractions are of the other load's peak, FullHours
+	// is its energy as hours at that peak, and a recording of several
+	// days holds as many days of rows as its run has.
+	Load bool
+	Use  string
 	// SourceURL is the "# source_url" line: the page of the dataset the
 	// trace was made from. Empty for a trace with none, or with one that
 	// is no https address.
@@ -93,7 +100,7 @@ func newDayFacts(f simFacts) dayFacts {
 // trace the pages do not list: one that could not be read, or has no
 // "# region" line.
 func newDay(t simTrace) (day, bool, error) {
-	if t.Error != "" || t.Facts == nil || t.Fields["region"] == "" {
+	if t.Error != "" || t.Facts == nil || t.Load || t.Fields["region"] == "" {
 		return day{}, false, nil
 	}
 	f := t.Fields
@@ -233,6 +240,10 @@ func (d day) DayOf(site time.Time) int {
 // Night reports whether a site time is outside the hours with output of
 // the day of the run it falls in.
 func (d day) Night(site time.Time) bool {
+	if d.Load {
+		// A day of other load has no sun, and so no night.
+		return false
+	}
 	f, secs := d.of(d.DayOf(site)), d.secondsOfDay(site)
 	return !f.HasOutput || secs < f.First || secs >= f.Last
 }
@@ -242,6 +253,9 @@ func (d day) Night(site time.Time) bool {
 // the two times. A run whose days have no output has no nights to show.
 func (d day) nights(from, to time.Time) [][2]time.Time {
 	var out [][2]time.Time
+	if d.Load {
+		return out
+	}
 	for n := d.DayOf(from) - 1; ; n++ {
 		midnight := d.Date.AddDate(0, 0, n-1)
 		if !midnight.Before(to) {

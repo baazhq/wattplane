@@ -249,13 +249,16 @@ type siteForm struct {
 	// site.place. Limit is the connection limit of a shared connection
 	// and Rack the power for a rack, both in kW.
 	Place, Limit, Rack string
+	// Peak is the other load at its peak on a shared connection, in kW.
+	// Empty for none: nothing else is then counted on the connection.
+	Peak string
 	// Amps, Volts, Supply and Share are what a room or a venue is asked
 	// for: the breaker's amps, the voltage, _supplySingle or
 	// _supplyThree, and the share of the breaker to use in percent.
 	Amps, Volts, Supply, Share string
 	// Errors holds a line for each field that is not right, by the
-	// field's id: site-name, pv, inv, batt, reserve, limit, rack, amps,
-	// volts and share.
+	// field's id: site-name, pv, inv, batt, reserve, limit, peak, rack,
+	// amps, volts and share.
 	Errors map[string]string
 	// Problem is a line for the whole form, such as an inventory manager
 	// that did not answer.
@@ -326,6 +329,8 @@ func (f *siteForm) Input(id string) siteInput {
 		in.Name, in.Value = "reserve", f.Reserve
 	case "limit":
 		in.Name, in.Value = "limit", f.Limit
+	case "peak":
+		in.Name, in.Value = "peak_kw", f.Peak
 	case "rack":
 		in.Name, in.Value = "rack_kw", f.Rack
 	case "amps":
@@ -363,6 +368,9 @@ func newSiteForm(st siteSettings, site simSite) *siteForm {
 	if st.ConnectionLimitW > 0 {
 		f.Limit = number(st.ConnectionLimitW / 1000)
 		f.Rack = f.Limit
+	}
+	if st.OtherLoadPeakW > 0 {
+		f.Peak = number(st.OtherLoadPeakW / 1000)
 	}
 	if st.Amps > 0 {
 		f.Amps = number(st.Amps)
@@ -414,6 +422,7 @@ func siteFormOf(r *http.Request) *siteForm {
 		Supply:   supply,
 		Share:    strings.TrimSpace(r.PostFormValue("share")),
 		Limit:    strings.TrimSpace(r.PostFormValue("limit")),
+		Peak:     strings.TrimSpace(r.PostFormValue("peak_kw")),
 		Name:     strings.TrimSpace(r.PostFormValue("name")),
 		PV:       strings.TrimSpace(r.PostFormValue("pv")),
 		Inverter: strings.TrimSpace(r.PostFormValue("inverter")),
@@ -482,10 +491,20 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 			id, raw = "rack", f.Rack
 		}
 		limit := above(id, raw, "kW")
+		// Only a shared connection has another load. Left empty, none is
+		// stored: a recorded day then has nothing to be scaled to.
+		peak := &inventoryv1.SettingChange{Key: _keySitePeak}
+		if p.Shared() && f.Peak != "" {
+			peak.Value = number(above("peak", f.Peak, "kW") * 1000)
+		}
 		if len(f.Errors) > 0 {
 			return nil
 		}
-		return append(site, &inventoryv1.SettingChange{Key: _keySiteLimit, Value: number(limit * 1000)})
+		site = append(site, &inventoryv1.SettingChange{Key: _keySiteLimit, Value: number(limit * 1000)})
+		if p.Shared() {
+			site = append(site, peak)
+		}
+		return site
 	}
 	pv := above("pv", f.PV, "kW")
 	inv := above("inv", f.Inverter, "kW")

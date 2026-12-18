@@ -32,7 +32,7 @@ The controller does not read `site.kind`. It goes by the device it reads: an inv
 |---|---|
 | `site.kind` | `solar_battery` or `grid`. With none stored, `solar_battery` |
 | `site.connection_limit` | The connection's limit in watts, above 0. None by default |
-| `site.other_load_peak` | The most the other load draws, in watts, 0 or more. 0 by default: nothing else is on the connection. A replay scales a recorded day of other load to it; the day that exists today has none |
+| `site.other_load_peak` | The most the other load draws, in watts, 0 or more. 0 by default: nothing else is on the connection. A replay scales [a recorded day of other load](#recorded-days-of-other-load) to it |
 | `site.place` and the four of a breaker | Where the GPUs are, and for a room or a venue what the limit was worked out from. For the console only: [settings.md](settings.md#the-place) |
 
 All three are in the table of [settings.md](settings.md#the-settings) and change without a restart. From a terminal:
@@ -80,7 +80,38 @@ The HTML report has the same numbers under "The connection", and its chart shows
 
 ## On the simulator
 
-`wattplane-sim` plays a grid site when a replay is started with `"kind": "grid"`. It then serves a meter, SunSpec model 203, in place of the inverter and the battery, and `GET /state` says the kind, the connection limit, the other load and what is left for compute ([mock-and-query.md](mock-and-query.md#a-grid-connection)). The day it plays has nothing else on the connection: the other load is 0 W from start to end. Recorded days of other load come with a later step.
+`wattplane-sim` plays a grid site when a replay is started with `"kind": "grid"`. It then serves a meter, SunSpec model 203, in place of the inverter and the battery, and `GET /state` says the kind, the connection limit, the other load and what is left for compute ([mock-and-query.md](mock-and-query.md#a-grid-connection)). With no trace the day it plays has nothing else on the connection: the other load is 0 W from start to end. With a trace of other load it plays [a recorded day](#recorded-days-of-other-load).
+
+## Recorded days of other load
+
+A shared connection carries something else besides the GPUs. A recorded day of that other load is a second kind of trace file, which the simulator's meter plays: its header line is `t_seconds,load_fraction`, and each row is one reading of the source as a fraction of the source's peak, from 0 to 1. A grid replay multiplies it by `site.other_load_peak`, so the same day can stand for a load of any size. A solar replay refuses such a file and a grid replay refuses a solar one.
+
+The rules these files are made by:
+
+- **Recorded data only.** Every row is one reading of its source, or the sum of the source's readings of that moment. Nothing is worked out between two readings: the file keeps the source's own step in `step_seconds`, and the simulator holds each value until the next row. An hourly source has 24 rows a day.
+- **No filled gaps.** A day with a gap in its source is unfit and is never written.
+- **The peak** the fractions are of is the 99.9th percentile of the source's whole series, in `# peak_w`. A reading above it is written as 1, and the file's `# note` says how many of its rows are.
+- **Named source.** `# source` names the dataset and its licence, `# source_url` its page, `# use` what the load is.
+
+`hack/demo/loadtrace` makes them, one converter per source ([mock-and-query.md](mock-and-query.md#recorded-days-of-other-load)). For each source it writes three runs, each chosen by a rule in the code: the typical weekday (the weekday whose energy is the median of all fit weekdays), the busiest day (the fit day with the most energy) and the typical week (seven fit days from a Monday whose energy is the median of all such weeks).
+
+| File | Use | Step | What it is |
+|---|---|---|---|
+| `load-charging-station-2023-06-26-typical-weekday.csv` | public fast charging | 1 min | Monday 26 June 2023 |
+| `load-charging-station-2022-10-13-busiest-day.csv` | public fast charging | 1 min | Thursday 13 October 2022 |
+| `load-charging-station-2023-06-19-typical-week.csv` | public fast charging | 1 min | 19 to 25 June 2023 |
+| `load-office-2017-07-10-typical-weekday.csv` | office building | 1 hour | Monday 10 July 2017 |
+| `load-office-2016-12-13-busiest-day.csv` | office building | 1 hour | Tuesday 13 December 2016 |
+| `load-office-2016-05-30-typical-week.csv` | office building | 1 hour | 30 May to 5 June 2016 |
+
+[third-party.md](third-party.md#recorded-days-of-other-load) has the sources and their licences.
+
+**Not in yet: apartment charging.** The third source, hourly smart meter readings of an apartment building's garage with charging (Mendeley Data, doi:10.17632/jbks2rcwyj.2), is not converted: its page could not be reached from where this was built, so its licence could not be checked again and its file could not be read. `make demo-grid-days` is written for its typical weekday and says so when the file is missing.
+
+What each source's file shows and does not say, found in the data:
+
+- **The charging station.** The workbook has a row for every minute, with power only while a vehicle charges, so a minute with no power is no gap in the file. On a day with charging it is taken as a minute with no vehicle, 0 W. But 229 of the workbook's 450 days have no charging at all, in stretches of up to 69 days: the workbook cannot tell a day with no vehicle from a day that was not recorded. So a day is fit only if it has charging and so have the day before and the day after: 183 days. The dataset does not state its time zone. Its clock steps back an hour on 30 October 2022 and forward an hour on 26 March 2023, the days the clocks change in Switzerland, so the times are Swiss local time; the two days are unfit. The two plugs together reach 252.5 kW in the workbook, above the station's stated 172.5 kW; the peak is the 99.9th percentile, 165,984 W.
+- **The office building.** The raw readings of one office of 7,838 m², of the 11 offices in the dataset with a reading for every hour of both years, none zero and none repeated for more than six hours: the one of median floor area. The files do not state the clock. The building's morning rise is at the same hour in January and July, the hour from 02:00 is split in two halves on the day the clocks go forward, and one hour holds two on the day they go back: the times are local time, and those four days hold values that are not readings as they stand, so they are unfit. The files do not state the unit either; the dataset's paper gives kWh, so an hour's reading is taken as that many kW on average. Only `peak_w` depends on it.
 
 ## The demo
 
@@ -90,8 +121,14 @@ make demo-grid    # about 15 minutes and the time of make demo; brings the clust
 
 [demo.md](demo.md#a-site-on-a-grid-connection) lists its checks.
 
+```sh
+make demo-grid-days    # about 15 minutes; a recorded day of other load on a shared connection
+```
+
+It replays the typical weekday of apartment charging, scaled to a peak of 4,000 W, on a connection of 6,000 W, and checks that the GPUs come back under what is left within 15 seconds of real time when the other load rises, that each spell over the limit is listed with its length, that flexible GPUs are lowered before firm ones, that limits rise when the other load falls, and that a budget from outside still wins when it is lower ([demo.md](demo.md#a-recorded-day-of-other-load)).
+
 ## Not built yet
 
-- Recorded days of other load: today a replay plays a connection with nothing else on it.
+- The apartment charging days, the third source of other load: see [above](#recorded-days-of-other-load).
 - Limits in layers for a rack: row, hall, site. Heat as a limit.
 - A real meter. The reader takes SunSpec model 203 as the simulator serves it; no meter at a site has been read.

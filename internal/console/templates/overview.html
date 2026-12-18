@@ -123,6 +123,15 @@
               <div style="display: flex; justify-content: space-between; font-size: 12px; color: #8690A2">{{range $.Result.Axis}}<span>{{.Text}}</span>{{end}}</div>
             </div>
           </div>{{end}}
+          {{if .Grid.Spells}}<div data-spells style="display: flex; flex-direction: column; gap: 8px">
+            <h3 style="margin: 0; font-size: 14px; line-height: 1.2; font-weight: 600">Spells over the limit</h3>
+            <p style="margin: 0; font-size: 12.5px; line-height: 1.5; color: #8690A2">{{.Grid.SpellsNote}}</p>
+            <div style="overflow-x: auto"><table style="width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums">
+              <thead><tr style="text-align: left; color: #8690A2"><th scope="col" style="padding: 8px 12px 8px 0; font-weight: 500">Started</th><th scope="col" style="padding: 8px 12px; font-weight: 500">Lasted</th><th scope="col" style="padding: 8px 12px; font-weight: 500">Readings</th><th scope="col" style="padding: 8px 0 8px 12px; font-weight: 500">Most over</th></tr></thead>
+              <tbody>{{range .Grid.Spells}}<tr data-spell style="border-top: 1px solid rgba(255,255,255,0.06)"><td style="padding: 8px 12px 8px 0">{{.Start}}</td><td style="padding: 8px 12px">{{.Length}}</td><td style="padding: 8px 12px">{{.Readings}}</td><td style="padding: 8px 0 8px 12px">{{.Peak}}</td></tr>
+              {{end}}</tbody>
+            </table></div>
+          </div>{{end}}
         </div>
         {{else}}<div id="result-charts" data-points="{{.Hover}}" style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">

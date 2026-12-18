@@ -104,6 +104,8 @@ These are the numbers of a run of six readings an hour apart, made up for the te
 | Spare energy | `connection_limit_mw` less `other_load_mw`, never below zero, over the same time. Nothing for a reading with no limit |
 | Compute used | The nodes' base power plus what the GPUs drew, and its share of the spare energy. It counts the servers, not the GPUs alone, because the spare power has to carry both |
 
+A run of [a recorded day of other load](grid-site.md#recorded-days-of-other-load) prints the same lines: the other load is then what the meter replayed, and the rows of spells are what `make demo-grid-days` reads. A spell's length is in site time; at the demo's speed of 144, a spell of 36 minutes is 15 seconds of real time.
+
 A run with both kinds of reading, one during which the site's kind was changed, prints the solar lines and these.
 
 ### Energy by workload

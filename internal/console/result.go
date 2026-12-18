@@ -170,7 +170,7 @@ func (s *Server) loadSun(ctx context.Context, res *result) {
 		if len(res.points) > 0 {
 			at = res.points[0].SiteTime
 		}
-		res.sun, res.hasSun = sun{day: gridDay(at)}, true
+		res.sun, res.hasSun = s.gridSun(ctx, res.run.GetTrace(), at), true
 		return
 	}
 	d, err := s.dayByFile(ctx, res.run.GetTrace())

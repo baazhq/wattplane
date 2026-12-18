@@ -8,19 +8,19 @@
       {{if .Problem}}<div role="alert" style="box-sizing: border-box; padding: 18px 22px; border: 1px solid rgba(255,143,143,0.4); border-radius: 12px; background: #0E131C; font-size: 15px; line-height: 1.55; color: #FF8F8F">{{.Problem}}</div>
       {{else}}<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          {{if .Grid}}<div data-grid-day style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 10px">
+          {{if and .Grid (or .GridLine .GridWarning) (not .Loads)}}<div data-grid-day style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 10px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">The day</h2>
             <p style="margin: 0; font-size: 13.5px; line-height: 1.55; color: #A3ACB9">{{.GridLine}}</p>
             {{if .GridWarning}}<p data-limit-missing role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08); font-size: 13.5px; line-height: 1.5">{{.GridWarning}}</p>{{end}}
           </div>
-          {{else}}<form id="choose" method="get" action="/replay" style="margin: 0; box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
-            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Dataset</h2>
+          {{end}}{{if or (not .Grid) .Loads}}<form id="choose" method="get" action="/replay" style="margin: 0; box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{if .Loads}}Other load on the connection{{else}}Dataset{{end}}</h2>
             <input type="hidden" name="speed" value="{{.Speed}}">
             {{if .Regions}}<div style="display: flex; flex-direction: column; gap: 8px">
-              <div style="font-size: 13px; color: #A3ACB9">Region</div>
-              <div role="group" aria-label="Region" style="display: flex; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06)">
-                {{range .Regions}}{{if .Chosen}}<a href="{{.URL}}" aria-current="true" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 7px; background: #1D2532; color: #FFFFFF; font-size: 13px; font-weight: 600">{{.Label}}</a>
-                {{else}}<a href="{{.URL}}" style="flex: 1; display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 7px; color: #A3ACB9; font-size: 13px">{{.Label}}</a>
+              <div style="font-size: 13px; color: #A3ACB9">{{if .Loads}}What shares the connection{{else}}Region{{end}}</div>
+              <div role="group" aria-label="{{if .Loads}}What shares the connection{{else}}Region{{end}}" style="display: flex; flex-wrap: wrap; padding: 3px; border-radius: 9px; background: rgba(255,255,255,0.06)">
+                {{range .Regions}}{{if .Chosen}}<a href="{{.URL}}" aria-current="true" style="flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 8px; min-height: 44px; border-radius: 7px; background: #1D2532; color: #FFFFFF; font-size: 13px; font-weight: 600">{{.Label}}</a>
+                {{else}}<a href="{{.URL}}" style="flex: 1; display: flex; align-items: center; justify-content: center; text-align: center; padding: 0 8px; min-height: 44px; border-radius: 7px; color: #A3ACB9; font-size: 13px">{{.Label}}</a>
                 {{end}}{{end}}
               </div>
             </div>
@@ -33,13 +33,15 @@
                 </span>
                 {{if .Tag}}<span style="font-size: 12px; font-weight: 500; padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #C9D0DB; white-space: nowrap">{{.Tag}}</span>{{end}}
               </label>
-              {{end}}<a href="/replay/upload" style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px dashed rgba(255,255,255,0.24); color: #E9EDF3">
+              {{end}}{{if not .Loads}}<a href="/replay/upload" style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px dashed rgba(255,255,255,0.24); color: #E9EDF3">
                 <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#A3ACB9" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M12 16V5M7.5 9.5L12 5l4.5 4.5M5 19h14"></path></svg>
                 <span style="display: flex; flex-direction: column; gap: 2px">
                   <span style="font-size: 14px; font-weight: 600">Bring your own data</span>
                   <span style="font-size: 12.5px; color: #8690A2">Upload solar readings from your site</span>
                 </span>
-              </a>
+              </a>{{end}}
+              {{if .Loads}}{{if .GridLine}}<p data-grid-day style="margin: 0; font-size: 13.5px; line-height: 1.55; color: #A3ACB9">{{.GridLine}}</p>{{end}}
+              {{if .GridWarning}}<p data-limit-missing role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08); font-size: 13.5px; line-height: 1.5">{{.GridWarning}}</p>{{end}}{{end}}
               <noscript><button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-family: inherit; font-size: 14px; cursor: pointer">Show this day</button></noscript>
             </div>
           </form>{{end}}
@@ -83,21 +85,21 @@
             {{if .Comparison}}<div style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{.Comparison}}</div>{{end}}
           </div>
         </div>
-        {{if not .Grid}}<div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+        {{if or (not .Grid) .Shape}}<div{{if .Shape}} data-load-shape{{end}} style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px">
             <div style="display: flex; flex-direction: column; gap: 5px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.Title}}</h2>
               <div style="font-size: 13px; line-height: 1.4; color: #8690A2">{{.Subtitle}}</div>
             </div>
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
-              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: #FFB938"></span>Solar power</div>
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: #FFB938"></span>{{if .ShapeLegend}}{{.ShapeLegend}}{{else}}Solar power{{end}}</div>
               {{if .DrawLegend}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #8690A2"></span>{{.DrawLegend}}</div>{{end}}
             </div>
           </div>
           {{if .Warning}}<div role="status" style="display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 10px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08)">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#FFB938" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 1px"><path d="M12 4.5l8.5 14.5h-17z"></path><path d="M12 10.5v4M12 17h.01"></path></svg>
             <div style="display: flex; flex-direction: column; gap: 4px">
-              <div style="font-weight: 600; color: #FFD27A">Too little sun for this site</div>
+              <div style="font-weight: 600; color: #FFD27A">{{if .Shape}}Nothing to scale the day to{{else}}Too little sun for this site{{end}}</div>
               <div style="font-size: 13.5px; line-height: 1.5; color: #C9D0DB">{{.Warning}}</div>
             </div>
           </div>

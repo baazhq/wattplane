@@ -512,6 +512,11 @@ type replayState struct {
 		Clock       string  `json:"clock"`
 		StepSeconds int     `json:"step_seconds"`
 		PeakMW      float64 `json:"peak_mw"`
+		// Use and PeakW are of a recorded day of other load only: what
+		// the load is, and the peak of its source in watts. The replay
+		// scales the day to the site's other load peak, not to PeakW.
+		Use   string  `json:"use,omitempty"`
+		PeakW float64 `json:"peak_w,omitempty"`
 	} `json:"trace"`
 }
 
@@ -550,6 +555,7 @@ func (r *Replay) stateJSON() (replayState, bool) {
 	t := r.cfg.Trace
 	out.Trace.Name, out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Name, t.Source, t.Date, t.Clock
 	out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW
+	out.Trace.Use, out.Trace.PeakW = t.Use, t.PeakW
 	return out, true
 }
 

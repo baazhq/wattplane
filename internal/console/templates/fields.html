@@ -27,8 +27,9 @@
             </div>
             <div data-breaker-sum role="status" style="font-size: 14px; line-height: 1.5; color: #E9EDF3; font-variant-numeric: tabular-nums">{{.Sum}}</div>
           </div>
-          <div data-place-fields="shared"{{if ne .Place "shared"}} hidden{{end}} style="max-width: 420px">
+          <div data-place-fields="shared"{{if ne .Place "shared"}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
             <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="limit" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Connection limit, kW</label>{{template "site-input" ($.Input "limit")}}<div id="limit-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most your GPUs, servers and everything else on this connection may draw together.</div>{{template "site-error" ($.Input "limit")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="peak" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Other load at its peak, kW</label>{{template "site-input" ($.Input "peak")}}<div id="peak-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Scales the recorded day to the size of what shares your connection.</div>{{template "site-error" ($.Input "peak")}}</div>
           </div>
           <div data-place-fields="solar_battery"{{if ne .Place "solar_battery"}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
             <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" ($.Input "pv")}}{{if not $.NoHelp}}<div id="pv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the panels make in full sun.</div>{{end}}{{template "site-error" ($.Input "pv")}}</div>

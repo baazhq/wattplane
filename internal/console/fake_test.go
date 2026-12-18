@@ -448,6 +448,46 @@ func testFraction(secs int) float64 {
 	return math.Sin(math.Pi * float64(secs-6*3600) / (12 * 3600))
 }
 
+// The fake simulator's recorded days of other load: hourly rows, a
+// quarter of the peak at night, half of it from 08:00 and all of it from
+// 18:00 to 20:00. The date is a Tuesday.
+const (
+	_testLoadDay    = "load-flats-day.csv"
+	_testLoadWeek   = "load-flats-week.csv"
+	_testLoadDate   = "2019-03-05"
+	_testLoadSource = "A meter, made for the tests"
+)
+
+// testLoadFraction is the test load's share of its peak in an hour of the
+// day.
+func testLoadFraction(hour int) float64 {
+	switch {
+	case hour >= 18 && hour < 20:
+		return 1
+	case hour >= 8 && hour < 18:
+		return 0.5
+	}
+	return 0.25
+}
+
+// testLoadHours is the test load's day as hours at its peak.
+func testLoadHours() float64 {
+	var sum float64
+	for h := range 24 {
+		sum += testLoadFraction(h)
+	}
+	return sum
+}
+
+// loadTime is a time of day on day n, from 1, of the test load's days.
+func loadTime(n int, hhmm string) time.Time {
+	at, err := time.Parse("2006-01-02 15:04 -07:00", _testLoadDate+" "+hhmm+" +01:00")
+	if err != nil {
+		panic(err)
+	}
+	return at.AddDate(0, 0, n-1)
+}
+
 // fakeSim is the simulator as the console calls it.
 type fakeSim struct {
 	mu sync.Mutex
@@ -509,7 +549,29 @@ func (f *fakeSim) traces() []map[string]any {
 		"full_output_hours": hours, "first_output_seconds": 6*3600 + _testStep, "last_output_seconds": 18 * 3600,
 		"highest_fraction": 1.0,
 	}
+	// Recorded days of other load: hourly, of two uses, and a week.
+	load := func(name, title, use string, days int, url string) map[string]any {
+		lf := map[string]any{"full_output_hours": testLoadHours(), "first_output_seconds": 0, "last_output_seconds": _daySeconds, "highest_fraction": 1.0}
+		each := make([]map[string]any, days)
+		for i := range each {
+			each[i] = lf
+		}
+		fl := map[string]string{
+			"source": _testLoadSource, "name": title, "use": use, "place": "a town", "kind": "recorded",
+			"date": _testLoadDate, "clock": "+01:00", "step_seconds": "3600", "peak_w": "21000",
+		}
+		if url != "" {
+			fl["source_url"] = url
+		}
+		if days > 1 {
+			fl["days"] = strconv.Itoa(days)
+		}
+		return map[string]any{"name": name, "load": true, "facts": lf, "days": each, "fields": fl}
+	}
 	return []map[string]any{
+		load(_testLoadDay, "A typical weekday", "apartment charging", 1, _testSourceURL),
+		load(_testLoadWeek, "A typical week", "apartment charging", 7, ""),
+		load("load-office.csv", "The busiest day", "office building", 1, ""),
 		{"name": "broken.csv", "error": "no header line"},
 		{"name": _testRun, "facts": facts, "fields": fields(map[string]string{
 			"name": "Clear day, then a dull day", "days": "2", "day_scale_pct": fmt.Sprintf("100, %d, 100", _testRunHalf), "kind": "scaled",
@@ -548,6 +610,15 @@ func (f *fakeSim) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /traces/{name}/series", func(w http.ResponseWriter, r *http.Request) {
 		points, _ := strconv.Atoi(r.URL.Query().Get("points"))
+		if name := r.PathValue("name"); strings.HasPrefix(name, "load-") {
+			// A day of other load at its hourly rows.
+			fractions := make([]float64, points)
+			for i := range fractions {
+				fractions[i] = testLoadFraction(i % 24)
+			}
+			write(w, map[string]any{"name": name, "points": points, "fractions": fractions})
+			return
+		}
 		if points != _daySeconds/_testStep {
 			http.Error(w, `{"error": "the fake gives a day at its rows only"}`, http.StatusBadRequest)
 			return

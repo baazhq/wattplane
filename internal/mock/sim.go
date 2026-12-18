@@ -305,6 +305,9 @@ type traceInfo struct {
 	// Error says why the file could not be read as a trace. The other
 	// fields are then left out.
 	Error string `json:"error,omitempty"`
+	// Load is true for a recorded day of other load, which a grid replay
+	// plays, and left out for a solar trace.
+	Load bool `json:"load,omitempty"`
 	// Fields is every "# key: value" line of the file.
 	Fields map[string]string `json:"fields,omitempty"`
 	// Facts is the facts of the trace's first day, and Days the facts of
@@ -363,7 +366,7 @@ func (s *Sim) handleTraces(w http.ResponseWriter, _ *http.Request) {
 		if err != nil {
 			info.Error = err.Error()
 		} else {
-			info.Fields = t.Fields
+			info.Fields, info.Load = t.Fields, t.Load
 			for n := 1; n <= t.Days(); n++ {
 				info.Days = append(info.Days, newTraceFacts(t.FactsOf(n)))
 			}

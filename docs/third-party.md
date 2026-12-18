@@ -53,6 +53,14 @@ Runs worked out from weather records: the nine files `testdata/traces/pvgis-*-da
 
 Calculated clear-sky days are not shipped any more: every region has runs made from real data. The seven `testdata/traces/calculated-*.csv` files, made with [pvlib](https://github.com/pvlib/pvlib-python) 0.16.1 (BSD-3-Clause), are gone from the repository and from the simulator's image. One of them, Helsinki's 21 December at a row every 15 minutes, is kept as `internal/console/testdata/calculated-helsinki-2025-12-21.csv` for the test that a file of the kind `calculated` is still read. It is our own calculation, with no data licence; no pvlib code is in wattplane.
 
+### Recorded days of other load
+
+Six files `testdata/traces/load-*.csv`, copied into the simulator's image, are recorded days of a load that shares a grid connection ([grid-site.md](grid-site.md#recorded-days-of-other-load)). Each carries its source and licence in its `# source` line and the dataset's page in `# source_url`. No source's own file is in the repository.
+
+**A public fast charging station**, the three files `load-charging-station-*.csv`: "Level 3 electric vehicle charging dataset", Distributed Electrical Systems Laboratory (DESL), EPFL, <https://github.com/DESL-EPFL/Level-3-EV-charging-dataset>, MIT licence, checked on the repository's `LICENSE` file on 18 December 2026. Its notice: "Copyright (c) 2025 Distributed Electrical Systems Laboratory (DESL), École Polytechnique Fédérale De Lausanne (EPFL)", with the MIT permission notice, which that file holds in full. What was changed: the AC charging power of the two plugs is added minute by minute, a minute in which no vehicle charges is 0 W, each minute is divided by the series' 99.9th percentile, and the times are taken as Swiss local time.
+
+**An office building**, the three files `load-office-*.csv`: "The Building Data Genome Project 2", Miller, Kathirgamanathan, Picchetti, Arjunan, Park, Nagy, Raftery, Hobson, Shi and Meggers, Zenodo, <https://doi.org/10.5281/zenodo.3887306>, CC BY 4.0 as the record's page states, checked on 18 December 2026. The `LICENSE` file inside the record's zip is the MIT licence, "Copyright (c) 2020 Building and Urban Data Science (BUDS) Group". What was changed: one building's raw hourly electricity readings are divided by the series' 99.9th percentile, with kWh in an hour taken as kW, and the times are taken as the building's local time.
+
 ## Go modules linked into the binaries
 
 | Module | License |

@@ -79,18 +79,34 @@ func (f budgetForm) window() (*inventoryv1.RunBudget, error) {
 	if to <= from {
 		return nil, &startError{"The budget's \"to\" must be after its \"from\", in the same day."}
 	}
-	// A replay ends at the time of day it starts at. A budget in force in
-	// its last hour leaves the result nothing to show of the limits rising
-	// again.
-	if from < _replayStartSeconds && to > _replayStartSeconds-_budgetClearOfEnd {
-		return nil, &startError{fmt.Sprintf("The replay ends at %s, and the result should show the limits rising again after the budget. End the budget by %s, or start it at %s or later.",
-			_replayStart, clock(_replayStartSeconds-_budgetClearOfEnd), _replayStart)}
-	}
 	w, err := strconv.ParseFloat(strings.ReplaceAll(f.Watts, ",", ""), 64)
 	if err != nil || math.IsNaN(w) || w < 0 || w > _maxBudgetW {
 		return nil, &startError{"The budget's watts must be a number of zero or more, such as 2000."}
 	}
 	return &inventoryv1.RunBudget{FromSeconds: int32(from), ToSeconds: int32(to), BudgetMw: int64(math.Round(w * 1000))}, nil //nolint:gosec // a time of day
+}
+
+// budgetClearOfEnd refuses a budget in force in the last hour of a run
+// that starts, and so ends, at startSeconds of the day: it would leave the
+// result nothing to show of the limits rising again. No budget is fine.
+func budgetClearOfEnd(b *inventoryv1.RunBudget, startSeconds int) error {
+	if b == nil {
+		return nil
+	}
+	from, to := int(b.GetFromSeconds()), int(b.GetToSeconds())
+	if startSeconds == 0 {
+		// A run from midnight ends at the next midnight.
+		if to > _daySeconds-_budgetClearOfEnd {
+			return &startError{fmt.Sprintf("The replay ends at midnight, and the result should show the limits rising again after the budget. End the budget by %s.",
+				clock(_daySeconds-_budgetClearOfEnd))}
+		}
+		return nil
+	}
+	if from < startSeconds && to > startSeconds-_budgetClearOfEnd {
+		return &startError{fmt.Sprintf("The replay ends at %s, and the result should show the limits rising again after the budget. End the budget by %s, or start it at %s or later.",
+			clock(startSeconds), clock(startSeconds-_budgetClearOfEnd), clock(startSeconds))}
+	}
+	return nil
 }
 
 // timeOfDay reads "HH:MM" as seconds since midnight.

@@ -153,7 +153,7 @@ The scenarios do not implement `Tms`, so with them the site controller stores no
 | Key | What it is |
 |---|---|
 | `kind` | `solar_battery`, also when left out, or `grid` |
-| `trace` | Not needed for a grid replay. With none the simulator plays a day on which the other load is 0 W from start to end, on today's date and a UTC clock |
+| `trace` | Not needed for a grid replay. With none the simulator plays a day on which the other load is 0 W from start to end, on today's date and a UTC clock. With the file name of [a recorded day of other load](#recorded-days-of-other-load), or its content in `trace_content`, it plays that day: the other load is each row's `load_fraction` times `site.other_load_peak_w`. A solar trace is refused, as a trace of other load is by a solar replay |
 | `site.connection_limit_w` | The connection's limit, for `GET /state`. Left out, the site has none. The site controller does not get it from here: it reads `site.connection_limit` from the settings |
 | `site.other_load_peak_w` | The other load's peak, which a recorded day of other load is scaled to. Left out, 0 |
 
@@ -211,6 +211,21 @@ Eight such files are in `testdata/traces`, the typical and the dullest run for 2
 | 7 days | from 16 March 2020 | 7.24 | from 20 April 2020 | 3.77 | 1.40 |
 
 The means are over all N + 1 days of rows. The four dullest runs end on the same three dull days, 25 to 27 April 2020. The runs of 2020 come after seven holes of the recording, so their dates are counted from its start and may be a day or two off; their `# source` line says so. The two runs of August 2019 lie before those holes.
+
+### Recorded days of other load
+
+A trace of other load is the second kind of trace file. Its `#` lines carry `source`, `use` (what the load is, such as `office building`), `date`, `clock`, `step_seconds` and `peak_w`, the peak of its source in watts, in place of `peak_mw`. Then the header line `t_seconds,load_fraction` and one row per step: the load as a fraction of that peak, from 0 to 1. `step_seconds` is the source's own step, 3600 for an hourly meter, and the simulator holds each value until the next row: it works nothing out between two readings. The rows cover one day, or several whole days with `# days: N` and N days of rows: a run of a recorded day starts at its first midnight. It cannot have `day_scale_pct`. `GET /traces` marks such a file `"load": true`, and `GET /state` of its replay has `use` and `peak_w` under `trace`.
+
+`hack/demo/loadtrace` makes the files from local copies of the sources, which are not in the repository and are not downloaded. It uses the Go standard library only.
+
+```sh
+go run ./hack/demo/loadtrace list    -source charging-station -file Measurement_data.xlsx   # one line per day, and the three runs
+go run ./hack/demo/loadtrace convert -source charging-station -file Measurement_data.xlsx   # writes the three trace files
+go run ./hack/demo/loadtrace list    -source office -file electricity.csv
+go run ./hack/demo/loadtrace convert -source office -file electricity.csv
+```
+
+`Measurement_data.xlsx` is from <https://github.com/DESL-EPFL/Level-3-EV-charging-dataset>; the tool reads the workbook's two sheets itself and adds the two plugs minute by minute. `electricity.csv` is `data/meters/raw/electricity.csv` of the zip of <https://doi.org/10.5281/zenodo.3887306> (595 MB); the tool reads one building's column. `list` says for every day whether it is fit and why not. [grid-site.md](grid-site.md#recorded-days-of-other-load) has the rules, the three runs and what was found in each source.
 
 ### Measured days from Helsinki
 

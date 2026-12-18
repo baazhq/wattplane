@@ -58,6 +58,13 @@ type choosePage struct {
 	// the site has no connection limit. Both empty on a solar site.
 	Grid                  bool
 	GridLine, GridWarning string
+	// Loads is true on a site on a shared connection: its page lists the
+	// day with nothing else on the connection and the recorded days of
+	// other load, grouped by use where a solar site's are by region.
+	// Shape is true when a recorded day is chosen: the page then draws
+	// its shape, and ShapeLegend names the line.
+	Loads, Shape bool
+	ShapeLegend  string
 
 	Title, Subtitle string
 	// DrawLegend names the dashed line.
@@ -125,7 +132,12 @@ func (s *Server) handleReplay(w http.ResponseWriter, r *http.Request, sess sessi
 		return
 	}
 	q := r.URL.Query()
-	s.renderChoose(w, r, sess, http.StatusOK, q.Get("region"), q.Get("day"), q.Get("speed"), "")
+	region := q.Get("region")
+	if use := q.Get("use"); use != "" {
+		// A site on a shared connection groups its days by use.
+		region = use
+	}
+	s.renderChoose(w, r, sess, http.StatusOK, region, q.Get("day"), q.Get("speed"), "")
 }
 
 // renderChoose writes the Replay page with a day and a speed chosen.
@@ -142,8 +154,24 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 	s.withSteps(ctx, &p, f, _stepChooseData)
 
 	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
-		// A site on a grid connection has no days to choose from.
-		fillChooseGrid(view, st, f, parseSpeed(speed))
+		// A site on a grid connection has no days of sun to choose from.
+		// A shared connection lists the recorded days of other load.
+		var chosen sun
+		if st.Place.Shared() {
+			view.Speed = trim(parseSpeed(speed), 0)
+			days, err := s.loadDays(ctx)
+			if err != nil {
+				s.cfg.Logger.Printf("console: %v", err)
+			}
+			if d, ok := fillChooseLoad(view, st, days, region, file); ok {
+				chosen.day = d
+				if chosen.fractions, err = s.fractions(ctx, d); err != nil {
+					s.cfg.Logger.Printf("console: %v", err)
+				}
+			}
+			view.Loads = true
+		}
+		fillChooseGrid(view, st, f, parseSpeed(speed), chosen)
 		s.chooseSwitches(r, &p, view, problem)
 		s.render(w, status, s.pages["replay"], "layout", p)
 		return
@@ -666,6 +694,8 @@ func every(seconds int) string {
 		return "second"
 	case seconds == 60:
 		return "minute"
+	case seconds == 3600:
+		return "hour"
 	case seconds%60 == 0:
 		return fmt.Sprintf("%d minutes", seconds/60)
 	}

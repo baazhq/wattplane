@@ -1,0 +1,36 @@
+# source: Whole-building electricity meter of one office building of 7,838 m² in the central United States (Hog_office_Shon, raw readings), from "The Building Data Genome Project 2", Miller, Kathirgamanathan, Picchetti, Arjunan, Park, Nagy, Raftery, Hobson, Shi and Meggers, Zenodo, doi:10.5281/zenodo.3887306, CC BY 4.0
+# source_url: https://doi.org/10.5281/zenodo.3887306
+# name: A typical weekday
+# use: office building
+# place: Central United States
+# kind: recorded
+# note: Each row is one hour's reading of the meter. The times are the building's local time, which the dataset's files do not state: the day's rise stays at the same hour all year.
+# date: 2017-07-10
+# clock: -05:00
+# step_seconds: 3600
+# peak_w: 155354
+t_seconds,load_fraction
+0,0.3883
+3600,0.3874
+7200,0.3894
+10800,0.3885
+14400,0.3901
+18000,0.3875
+21600,0.3909
+25200,0.7076
+28800,0.5734
+32400,0.5368
+36000,0.5705
+39600,0.6396
+43200,0.7452
+46800,0.6727
+50400,0.6187
+54000,0.6658
+57600,0.6815
+61200,0.6157
+64800,0.5767
+68400,0.5947
+72000,0.5523
+75600,0.5054
+79200,0.5642
+82800,0.4178

@@ -291,8 +291,9 @@ func (s *Server) follow(ctx context.Context, lr *liveRun) *liveRun {
 // up after a restart first reads its trace again.
 func (s *Server) simulatorState(ctx context.Context, lr *liveRun) (simState, error) {
 	if !lr.loaded && isGrid(lr.run) {
-		// A grid run has no trace to read again.
-		lr.sun, lr.loaded = sun{day: gridDay(lr.run.GetStartedAt().AsTime())}, true
+		// A grid run's day of other load, or the day with nothing else
+		// on the connection, which has no trace to read again.
+		lr.sun, lr.loaded = s.gridSun(ctx, lr.run.GetTrace(), lr.run.GetStartedAt().AsTime()), true
 	}
 	if !lr.loaded {
 		d, err := s.dayByFile(ctx, lr.run.GetTrace())
@@ -658,7 +659,10 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	}
 	if st := siteOf(settings); st.Grid() {
 		// A site on a grid connection replays no day of sun.
-		return s.startGrid(ctx, st, f, speed, idleRelease, budget)
+		return s.startGrid(ctx, st, f, file, speed, idleRelease, budget)
+	}
+	if err := budgetClearOfEnd(budget, _replayStartSeconds); err != nil {
+		return err
 	}
 	site, err := s.siteSizes(ctx)
 	if err != nil {
@@ -766,7 +770,7 @@ func (s *Server) launch(ctx context.Context, run *inventoryv1.Run, sn sun, resta
 		restartPct: restartPct,
 		fetchedTo:  resp.GetRun().GetStartedAt().AsTime(),
 	}
-	if isGrid(lr.run) {
+	if isGrid(lr.run) && !sn.day.Load {
 		lr.sun = sun{day: gridDay(lr.run.GetStartedAt().AsTime())}
 	}
 	s.setLive(lr)

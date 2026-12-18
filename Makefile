@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -135,6 +135,15 @@ demo-budget:
 # cluster up if it is not. See docs/grid-site.md.
 demo-grid:
 	hack/demo/check-grid.sh
+
+# A recorded day of other load on a shared connection: the typical weekday
+# of apartment charging at 4,000 W on a connection of 6,000 W. Checks that
+# the GPUs are lowered within 15 seconds when the other load rises, lists
+# each spell over the limit, and that a budget from outside still wins.
+# About 15 minutes. Brings the cluster up if it is not. See
+# docs/grid-site.md.
+demo-grid-days:
+	hack/demo/check-grid-days.sh
 
 # One line per tick of the site controller, for a second terminal.
 demo-watch:

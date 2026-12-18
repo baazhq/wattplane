@@ -283,7 +283,7 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `id` | bigint | The run's number | Postgres |
-| `trace` | text | The trace's file name in the simulator's trace directory, or `saved:` and the id of a row of [`saved_traces`](#saved_traces) | Console, from the page |
+| `trace` | text | The trace's file name in the simulator's trace directory, or `saved:` and the id of a row of [`saved_traces`](#saved_traces). On a grid run: `no-other-load` for the day with nothing else on the connection, or the file name of [a recorded day of other load](grid-site.md#recorded-days-of-other-load) | Console, from the page |
 | `title` | text | The trace's name as the page shows it, from its `# name` line | Console, from the simulator's `GET /traces` |
 | `speed` | double precision | Site seconds per real second: 72, 144 or 288 | Console, from the page |
 | `days` | integer | The site days the run replays | Console, from the trace's `# days` line, or 1 |

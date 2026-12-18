@@ -62,9 +62,34 @@ func gridDay(at time.Time) day {
 // nothing else on the connection. A site with no connection limit stored
 // can be replayed too: the run then shows every GPU at its safe limit.
 // opMu is held.
-func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, speed float64, idleRelease bool, budget *inventoryv1.RunBudget) error {
+func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget) error {
 	if f.GPUs == 0 {
 		return &startError{"No GPU server is reporting, so there is nothing to replay the day on."}
+	}
+	// A recorded day of other load, on a shared connection only: a rack
+	// and a breaker have nothing else on them.
+	trace, title, days, starts, startSeconds := _gridTrace, _gridTitle, 1, _replayStart, _replayStartSeconds
+	sn := sun{}
+	if file != "" && file != _gridTrace {
+		if !st.Place.Shared() {
+			return &startError{"Only a shared connection replays a recorded day of other load. Choose a day and start again."}
+		}
+		d, err := s.loadDayByFile(ctx, file)
+		if err != nil {
+			return err
+		}
+		if st.OtherLoadPeakW <= 0 {
+			return &startError{_noPeakStored}
+		}
+		fractions, err := s.fractions(ctx, d)
+		if err != nil {
+			return err
+		}
+		sn = sun{day: d, fractions: fractions}
+		trace, title, days, starts, startSeconds = d.File, d.Name, d.Days, _loadStart, 0
+	}
+	if err := budgetClearOfEnd(budget, startSeconds); err != nil {
+		return err
 	}
 	if err := s.working(ctx, f); err != nil {
 		return err
@@ -87,7 +112,7 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, speed 
 		{Key: _keyReadyBy},
 	}
 	run := &inventoryv1.Run{
-		Trace: _gridTrace, Title: _gridTitle, Speed: speed, Days: 1,
+		Trace: trace, Title: title, Speed: speed, Days: int32(days), //nolint:gosec // at most 31
 		Site: &inventoryv1.RunSite{
 			Kind: _kindGrid, Place: st.Place.Value, ConnectionLimitW: st.ConnectionLimitW, OtherLoadPeakW: st.OtherLoadPeakW,
 		},
@@ -96,8 +121,11 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, speed 
 		OutsideBudget: budget,
 	}
 	held := s.settle(ctx, st, f)
-	err = s.launch(ctx, run, sun{}, 0, func() (simReplay, error) {
-		req := simReplay{Kind: _kindGrid, Speed: speed, Start: _replayStart}
+	err = s.launch(ctx, run, sn, 0, func() (simReplay, error) {
+		req := simReplay{Kind: _kindGrid, Speed: speed, Start: starts}
+		if sn.day.Load {
+			req.Trace = sn.day.File
+		}
 		if st.ConnectionLimitW > 0 {
 			req.Site.ConnectionLimitW = &st.ConnectionLimitW
 		}
@@ -173,10 +201,17 @@ func (s *Server) settle(ctx context.Context, st siteSettings, f fleet) bool {
 }
 
 // fillChooseGrid fills the Replay page of a site on a grid connection:
-// no list of days, one line about the day, and the run's settings.
-func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64) {
+// one line about the day and the run's settings. chosen is the recorded
+// day of other load to replay, with its rows; its day has no file when
+// the day is the one with nothing else on the connection.
+func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64, chosen sun) {
 	pl := st.Place
+	load := chosen.day.Load
 	view.Grid, view.GridLine = true, fmt.Sprintf(_gridDayLine, pl.limit)
+	if load {
+		view.GridLine = ""
+		fillLoadShape(view, st, chosen)
+	}
 	view.Speed = trim(speed, 0)
 	for _, sp := range _speeds {
 		view.Speeds = append(view.Speeds, choice{
@@ -193,10 +228,21 @@ func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64) {
 	} else {
 		view.GridWarning = pl.missing()
 	}
+	starts, other := _replayStart, "0 W all day"
+	if load {
+		starts = _loadStart + ", the day's first reading"
+		other = "As recorded, scaled to no peak yet"
+		if st.OtherLoadPeakW > 0 {
+			other = "As recorded, up to " + kw(st.OtherLoadPeakW)
+		}
+		if d := chosen.day; d.Days > 1 {
+			view.Rows = append(view.Rows, labelled{"Days", fmt.Sprintf("%d, to midnight after %s", d.Days, d.Date.AddDate(0, 0, d.Days-1).Format("Mon 2 Jan"))})
+		}
+	}
 	view.Rows = append(view.Rows,
-		labelled{"Starts at", _replayStart},
+		labelled{"Starts at", starts},
 		labelled{pl.LimitName, limit},
-		labelled{"Other load", "0 W all day"},
+		labelled{"Other load", other},
 		labelled{"GPUs", gpus},
 	)
 	if f.GPUs > 0 {
@@ -206,6 +252,9 @@ func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64) {
 		)
 	} else {
 		view.StartProblem = "No GPU server is reporting yet. A replay needs at least one."
+	}
+	if load && st.OtherLoadPeakW <= 0 && view.StartProblem == "" {
+		view.StartProblem = _noPeakStored
 	}
 }
 
@@ -401,6 +450,27 @@ type gridResult struct {
 	// SharePct is the share as the card's bar draws it.
 	SharePct float64
 	Chart    gridChart
+	// Spells lists each spell over the limit, oldest first. SpellsNote
+	// is the line above them. Both empty for a run that stayed under.
+	Spells     []spellRow
+	SpellsNote string
+}
+
+// spellRow is one spell over the limit as the Result page lists it.
+type spellRow struct {
+	// Start is when its first reading over the limit was taken, Length
+	// how long it lasted in site time, Readings how many readings it
+	// held and Peak the most any of them was over.
+	Start, Length, Readings, Peak string
+}
+
+// spellLength writes how long a spell lasted: seconds for a short one,
+// since a spell is over once the GPUs have been lowered.
+func spellLength(d time.Duration) string {
+	if d < 2*time.Minute {
+		return plural(int(math.Round(d.Seconds())), "second", "seconds")
+	}
+	return duration(d.Hours())
 }
 
 // gridChart is the result's one chart of a grid run: the other load and
@@ -473,6 +543,15 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 		over.Note += fmt.Sprintf(" %s had no %s and are not counted.", upperFirst(plural(g.NoLimit, "reading", "readings")), pl.limitNoun)
 	}
 	view.Grid.Over = over
+	for _, o := range g.Spells {
+		view.Grid.Spells = append(view.Grid.Spells, spellRow{
+			Start: res.timeText(o.Start), Length: spellLength(o.Duration()),
+			Readings: fmt.Sprintf("%d", o.Readings), Peak: watts(o.PeakOverMW),
+		})
+	}
+	if len(g.Spells) > 0 {
+		view.Grid.SpellsNote = fmt.Sprintf("A spell starts at the first reading over %s and ends at the first reading back under it. Times are the site's.", pl.limit)
+	}
 
 	// Energy to the GPUs, against what they take at full power.
 	gpuWh := sum.GPUEnergyKWh * 1000
@@ -544,6 +623,12 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 		foot = append(foot, "On this day nothing else drew on the connection.")
 	}
 	foot = append(foot, "The other load is what the meter reported at each reading.")
+	if d := res.sun.day; d.Load {
+		// The simulator's meter played a recorded day.
+		foot = append(foot, fmt.Sprintf("It replayed a recorded day, one reading every %s, scaled to a peak of %s.", every(d.StepSeconds), kw(run.GetSite().GetOtherLoadPeakW())),
+			sentence("Source: "+d.Source))
+		view.SourceURL = d.SourceURL
+	}
 	if simulated {
 		foot = append(foot, "This run used simulated GPUs.")
 	}

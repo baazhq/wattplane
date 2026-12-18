@@ -478,6 +478,34 @@ It writes the run's report to `out/demo-grid/report.html` and `out/demo-grid/gri
 
 **What this run may claim.** With a connection limit below the fleet's full draw, WattPlane kept the servers and GPUs under it at every reading, gave firm work full power and shared the rest among flexible work, and followed a lower budget from outside while one was in force. The day has no other load, so it says nothing yet about a connection that something else draws on.
 
+### A recorded day of other load
+
+`make demo-grid` plays a connection with nothing else on it. `make demo-grid-days` plays one that carries something else: the simulator's meter replays [a recorded day of other load](grid-site.md#recorded-days-of-other-load), so what is left for the servers and their GPUs moves through the day.
+
+```sh
+make demo-grid-days    # about 15 minutes; brings the cluster up first if it is not
+```
+
+It runs the all-busy workloads, stores a shared connection of 6,000 W with an other load of 4,000 W at its peak, and replays the typical weekday of apartment charging: the day's 24 site hours from 00:00 at 144 times the speed of a clock, ten minutes. The GPUs start at their lowest limit, as in `make demo-grid`. It checks:
+
+1. when the other load rises, the servers and the limits the GPUs enforce are back at or under what is left within 15 seconds of real time;
+2. the readings over the limit are counted and each spell is listed with its length. It does not ask for none: a limit can only be lowered after the reading that shows the rise. It asks that each spell ends within the time of check 1;
+3. on every step down the flexible GPUs are lowered before the firm ones: no firm GPU is lowered while a flexible one is above its lowest limit;
+4. when the other load falls, limits rise;
+5. a budget from outside of 1,500 W from 10:00 to 12:00 on the site's clock, lower than anything the connection leaves, still wins: it is met, and the plan is never above it while it is in force.
+
+A reading is over when the servers' base power and the limit every GPU last reported that it enforces are together above what the reading says is left. The script lists each spell with its real time, and the report lists them in site time.
+
+**The apartment charging day is not in the repository yet**: its source could not be reached where this was built ([grid-site.md](grid-site.md#recorded-days-of-other-load)). Until it is, the script stops and says so. The same checks run on another recorded day:
+
+```sh
+WATTPLANE_DEMO_LOAD_TRACE=load-charging-station-2023-06-26-typical-weekday.csv make demo-grid-days
+```
+
+With 4,000 W at the peak and 6,000 W on the connection, at least 2,000 W is always left, and the fleet draws about 3,300 W at full power: the GPUs are lowered only while the other load is above about 2,700 W, two thirds of its peak. A day that never gets there fails check 1, which says how many times the other load rose above what the limits left.
+
+It writes the run's report to `out/demo-grid-days/report.html` and `out/demo-grid-days/grid-days.txt`, puts the site's settings back as they were, ends the budget and stops the replay. It has not been run on a cluster yet.
+
 ### What the demo may claim
 
 - The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).

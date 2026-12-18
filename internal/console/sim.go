@@ -34,7 +34,10 @@ type simTrace struct {
 	Name   string            `json:"name"`
 	Error  string            `json:"error"`
 	Fields map[string]string `json:"fields"`
-	Facts  *simFacts         `json:"facts"`
+	// Load is true for a recorded day of other load, which only a site
+	// on a shared connection replays.
+	Load  bool      `json:"load"`
+	Facts *simFacts `json:"facts"`
 	// Days is the facts of each day of the trace, in order.
 	Days []simFacts `json:"days"`
 }
