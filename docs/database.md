@@ -328,6 +328,7 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `spare_energy_wh` | double precision, Wh | The connection limit less the other load, over the run: what compute could have used | Same |
 | `compute_energy_wh` | double precision, Wh | What the GPUs and the servers' base power drew | Same |
 | `other_energy_wh` | double precision, Wh | What the other load drew | Same |
+| `site_place` | text | Where the GPUs were, as the site was set up when the run started: `rack`, `room`, `venue`, `shared` or `solar_battery` ([console.md](console.md#where-are-your-gpus)). Empty for a run stored before the column existed: the console then shows the place that matches `site_kind`. Only the console's wording goes by it | Console, from `site.place` when the run starts |
 
 ## `saved_traces`
 

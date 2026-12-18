@@ -459,7 +459,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	run, sum := res.run, res.summary
 	days := int(run.GetDays())
 	view := &resultPage{
-		Kind:       _kindSolarName,
+		Kind:       runPlace(run).Name,
 		Chip:       "Replay of " + withArticle(lowerFirst(run.GetTitle())),
 		ChartTitle: "Power over the " + daysWord(days),
 		WaysTitle:  "The same " + daysWord(days) + ", three ways",

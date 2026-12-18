@@ -54,6 +54,13 @@ type siteSettings struct {
 	// peak of everything else on it.
 	Kind                             string
 	ConnectionLimitW, OtherLoadPeakW float64
+	// Place is where the GPUs are: the place stored, or with none the
+	// place that matches the kind. Amps, Volts, SharePct and Supply are
+	// what a room's or a venue's limit was worked out from; zero and
+	// empty when not stored.
+	Place                 place
+	Amps, Volts, SharePct float64
+	Supply                string
 }
 
 // Grid reports whether the site is on a grid connection.
@@ -80,6 +87,11 @@ func siteOf(settings map[string]*inventoryv1.Setting) siteSettings {
 	if w, ok := number(_keySitePeak); ok && w > 0 {
 		st.OtherLoadPeakW = w
 	}
+	st.Place = placeOf(settings[_keySitePlace].GetValue(), st.Kind)
+	st.Amps, _ = number(_keySiteAmps)
+	st.Volts, _ = number(_keySiteVolts)
+	st.SharePct, _ = number(_keySiteShare)
+	st.Supply = settings[_keySiteSupply].GetValue()
 	return st
 }
 
@@ -233,11 +245,17 @@ func (s *Server) stepBarOf(ctx context.Context, settings map[string]*inventoryv1
 // stored, in kW, kWh and percent.
 type siteForm struct {
 	Name, PV, Inverter, Battery, Reserve string
-	// Kind is the power source chosen: _kindSolar or _kindGrid. Limit is
-	// the connection limit of a grid connection, in kW.
-	Kind, Limit string
+	// Place is the answer to "Where are your GPUs?": a value of
+	// site.place. Limit is the connection limit of a shared connection
+	// and Rack the power for a rack, both in kW.
+	Place, Limit, Rack string
+	// Amps, Volts, Supply and Share are what a room or a venue is asked
+	// for: the breaker's amps, the voltage, _supplySingle or
+	// _supplyThree, and the share of the breaker to use in percent.
+	Amps, Volts, Supply, Share string
 	// Errors holds a line for each field that is not right, by the
-	// field's id: site-name, pv, inv, batt, reserve and limit.
+	// field's id: site-name, pv, inv, batt, reserve, limit, rack, amps,
+	// volts and share.
 	Errors map[string]string
 	// Problem is a line for the whole form, such as an inventory manager
 	// that did not answer.
@@ -258,10 +276,41 @@ type siteInput struct {
 	Decimal bool
 }
 
-// Grid reports whether the form is of a site on a grid connection.
-func (f *siteForm) Grid() bool { return f.Kind == _kindGrid }
+// Places are the five places the form offers.
+func (f *siteForm) Places() []place { return _places }
 
-// Input returns the field id: site-name, pv, inv, batt, reserve or limit.
+// Breaker reports whether the place chosen is asked for a breaker.
+func (f *siteForm) Breaker() bool {
+	p, _ := placeNamed(f.Place)
+	return p.Breaker()
+}
+
+// ThreePhase reports whether the supply chosen is three-phase.
+func (f *siteForm) ThreePhase() bool { return f.Supply == _supplyThree }
+
+// breaker reads the four inputs of a breaker. ok is false when one of
+// them is not a number in its range.
+func (f *siteForm) breaker() (amps, volts, share float64, ok bool) {
+	amps, errA := strconv.ParseFloat(f.Amps, 64)
+	volts, errV := strconv.ParseFloat(f.Volts, 64)
+	share, errS := strconv.ParseFloat(f.Share, 64)
+	ok = errA == nil && errV == nil && errS == nil && amps > 0 && amps <= 1e6 && volts > 0 && volts <= 1e6 && share >= 1 && share <= 100
+	return amps, volts, share, ok
+}
+
+// Sum is the line under a breaker's fields: the sum that gives the
+// limit, such as "16 A × 230 V × 80% = 2.9 kW for your GPUs and
+// servers". Empty until the fields hold numbers that can be summed.
+func (f *siteForm) Sum() string {
+	amps, volts, share, ok := f.breaker()
+	if !ok {
+		return ""
+	}
+	return breakerSum(amps, volts, share, f.Supply)
+}
+
+// Input returns the field id: site-name, pv, inv, batt, reserve, limit,
+// rack, amps, volts or share.
 func (f *siteForm) Input(id string) siteInput {
 	in := siteInput{ID: id, Error: f.Errors[id], Help: id + "-help", Decimal: id != "site-name"}
 	switch id {
@@ -277,10 +326,21 @@ func (f *siteForm) Input(id string) siteInput {
 		in.Name, in.Value = "reserve", f.Reserve
 	case "limit":
 		in.Name, in.Value = "limit", f.Limit
+	case "rack":
+		in.Name, in.Value = "rack_kw", f.Rack
+	case "amps":
+		in.Name, in.Value, in.Help = "amps", f.Amps, ""
+	case "volts":
+		in.Name, in.Value = "volts", f.Volts
+	case "share":
+		in.Name, in.Value = "share", f.Share
 	}
-	// The connection limit keeps its hint on Settings too.
-	if f.NoHelp && id != "limit" {
-		in.Help = ""
+	// A solar site's four sizes and the name have no hint on Settings.
+	switch id {
+	case "site-name", "pv", "inv", "batt", "reserve":
+		if f.NoHelp {
+			in.Help = ""
+		}
 	}
 	return in
 }
@@ -291,12 +351,27 @@ func (f *siteForm) Input(id string) siteInput {
 func newSiteForm(st siteSettings, site simSite) *siteForm {
 	known := site.Battery.CapacityWh > 0
 	site = st.over(site)
-	f := &siteForm{Name: st.Name, Kind: st.Kind}
-	if f.Kind == "" {
-		f.Kind = _kindSolar
+	f := &siteForm{Name: st.Name, Place: st.Place.Value, Supply: st.Supply, Share: number(_defaultSharePct)}
+	if f.Place == "" {
+		f.Place = _placeSolar
 	}
+	if f.Supply != _supplyThree {
+		f.Supply = _supplySingle
+	}
+	// The limit stored fills both fields that are a limit in kW, so a
+	// rack changed to a shared connection opens with its number.
 	if st.ConnectionLimitW > 0 {
 		f.Limit = number(st.ConnectionLimitW / 1000)
+		f.Rack = f.Limit
+	}
+	if st.Amps > 0 {
+		f.Amps = number(st.Amps)
+	}
+	if st.Volts > 0 {
+		f.Volts = number(st.Volts)
+	}
+	if st.SharePct > 0 {
+		f.Share = number(st.SharePct)
 	}
 	if site.PVPeakW > 0 {
 		f.PV = number(site.PVPeakW / 1000)
@@ -321,12 +396,23 @@ func number(v float64) string {
 
 // siteFormOf reads the form a person sent.
 func siteFormOf(r *http.Request) *siteForm {
-	kind := _kindSolar
-	if r.PostFormValue("kind") == _kindGrid {
-		kind = _kindGrid
+	// A form with no place, as one sent before places were asked for,
+	// names the kind: a grid connection is then a shared one.
+	p, ok := placeNamed(r.PostFormValue("place"))
+	if !ok {
+		p = placeOf("", r.PostFormValue("kind"))
+	}
+	supply := _supplySingle
+	if r.PostFormValue("supply") == _supplyThree {
+		supply = _supplyThree
 	}
 	return &siteForm{
-		Kind:     kind,
+		Place:    p.Value,
+		Rack:     strings.TrimSpace(r.PostFormValue("rack_kw")),
+		Amps:     strings.TrimSpace(r.PostFormValue("amps")),
+		Volts:    strings.TrimSpace(r.PostFormValue("volts")),
+		Supply:   supply,
+		Share:    strings.TrimSpace(r.PostFormValue("share")),
 		Limit:    strings.TrimSpace(r.PostFormValue("limit")),
 		Name:     strings.TrimSpace(r.PostFormValue("name")),
 		PV:       strings.TrimSpace(r.PostFormValue("pv")),
@@ -356,18 +442,50 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 		}
 		return v
 	}
-	if f.Grid() {
-		// One number describes a grid connection. The sizes of a solar
-		// site that are stored stay stored: the site may go back.
-		limit := above("limit", f.Limit, "kW")
+	// The place is stored with its kind. What another place asked for
+	// stays stored: the site may go back to it.
+	p, _ := placeNamed(f.Place)
+	site := []*inventoryv1.SettingChange{
+		{Key: _keySiteName, Value: f.Name},
+		{Key: _keySitePlace, Value: p.Value},
+		{Key: _keySiteKind, Value: p.Kind},
+	}
+	switch {
+	case p.Breaker():
+		// The person gives what they know, and the limit is the sum.
+		amps := above("amps", f.Amps, "amps")
+		volts := above("volts", f.Volts, "volts")
+		share, err := strconv.ParseFloat(f.Share, 64)
+		if err != nil || math.IsNaN(share) || share < 1 || share > 100 {
+			f.Errors["share"] = "Enter a percentage from 1 to 100."
+		}
 		if len(f.Errors) > 0 {
 			return nil
 		}
-		return []*inventoryv1.SettingChange{
-			{Key: _keySiteName, Value: f.Name},
-			{Key: _keySiteKind, Value: _kindGrid},
-			{Key: _keySiteLimit, Value: number(limit * 1000)},
+		limit := math.Round(breakerLimitW(amps, volts, share, f.Supply))
+		if limit < 1 {
+			f.Errors["amps"] = "These numbers leave less than 1 W for your GPUs and servers."
+			return nil
 		}
+		return append(site,
+			&inventoryv1.SettingChange{Key: _keySiteAmps, Value: number(amps)},
+			&inventoryv1.SettingChange{Key: _keySiteVolts, Value: number(volts)},
+			&inventoryv1.SettingChange{Key: _keySiteSupply, Value: f.Supply},
+			&inventoryv1.SettingChange{Key: _keySiteShare, Value: number(share)},
+			&inventoryv1.SettingChange{Key: _keySiteLimit, Value: number(limit)},
+		)
+	case p.Kind == _kindGrid:
+		// One number: the power for a rack, or the limit of a shared
+		// connection.
+		id, raw := "limit", f.Limit
+		if p.Value == _placeRack {
+			id, raw = "rack", f.Rack
+		}
+		limit := above(id, raw, "kW")
+		if len(f.Errors) > 0 {
+			return nil
+		}
+		return append(site, &inventoryv1.SettingChange{Key: _keySiteLimit, Value: number(limit * 1000)})
 	}
 	pv := above("pv", f.PV, "kW")
 	inv := above("inv", f.Inverter, "kW")
@@ -379,14 +497,12 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 	if len(f.Errors) > 0 {
 		return nil
 	}
-	return []*inventoryv1.SettingChange{
-		{Key: _keySiteName, Value: f.Name},
-		{Key: _keySiteKind, Value: _kindSolar},
-		{Key: _keySitePVPeak, Value: number(pv * 1000)},
-		{Key: _keySiteRatedAC, Value: number(inv * 1000)},
-		{Key: _keySiteBattery, Value: number(batt * 1000)},
-		{Key: _keySiteReserve, Value: number(reserve)},
-	}
+	return append(site,
+		&inventoryv1.SettingChange{Key: _keySitePVPeak, Value: number(pv * 1000)},
+		&inventoryv1.SettingChange{Key: _keySiteRatedAC, Value: number(inv * 1000)},
+		&inventoryv1.SettingChange{Key: _keySiteBattery, Value: number(batt * 1000)},
+		&inventoryv1.SettingChange{Key: _keySiteReserve, Value: number(reserve)},
+	)
 }
 
 // createSitePage is what the "Create your site" template shows. It has no

@@ -19,43 +19,19 @@
   <div style="flex: 1 1 auto; box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: 44px 28px 56px; display: flex; flex-direction: column; gap: 24px">
     <div style="display: flex; flex-direction: column; gap: 8px">
       <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Create your site</h1>
-      <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">A site is one place where your GPUs run from the same power source. Name it, then tell WattPlane what powers it and how big that is.</p>
+      <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">A site is one place where your GPUs run from the same power source. Say where your GPUs are, give the numbers that place has, and name the site.</p>
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
       <form method="post" action="/create-site" novalidate style="flex: 2 1 520px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 24px 24px 20px; gap: 22px">
         <input type="hidden" name="token" value="{{.Token}}">
         {{with .Form.Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: #FF8F8F">{{.}}</div>
-        {{end}}<div style="display: flex; flex-direction: column; gap: 7px; max-width: 420px">
+        {{end}}{{template "site-place" .Form}}
+        <div style="padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)"><div style="display: flex; flex-direction: column; gap: 7px; max-width: 420px">
           <label for="site-name" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Site name</label>
           {{template "site-input" (.Form.Input "site-name")}}
           <div id="site-name-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Shown in the sidebar and at the top of every page.</div>
           {{template "site-error" (.Form.Input "site-name")}}
-        </div>
-        <div style="display: flex; flex-direction: column; gap: 16px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)">
-          <div style="display: flex; flex-direction: column; gap: 6px">
-            <h2 id="power-source" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
-            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">What your GPUs run from.</p>
-          </div>
-          <div role="radiogroup" aria-labelledby="power-source" data-site-kind style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px 12px">
-            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
-              <input type="radio" name="kind" value="solar_battery"{{if not .Form.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
-              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Solar and battery</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Solar panels and a battery. Four numbers describe it.</span></span>
-            </label>
-            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
-              <input type="radio" name="kind" value="grid"{{if .Form.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
-              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Grid connection</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">A connection with a limit. One number describes it.</span></span>
-            </label>
-          </div>
-          <div data-kind-fields="grid"{{if not .Form.Grid}} hidden{{end}} style="max-width: 420px">
-            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="limit" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Connection limit, kW</label>{{template "site-input" (.Form.Input "limit")}}<div id="limit-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most your GPUs, servers and everything else on this connection may draw together.</div>{{template "site-error" (.Form.Input "limit")}}</div>
-          </div>
-          <div data-kind-fields="solar_battery"{{if .Form.Grid}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
-            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" (.Form.Input "pv")}}<div id="pv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the panels make in full sun.</div>{{template "site-error" (.Form.Input "pv")}}</div>
-            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="inv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Inverter size, kW</label>{{template "site-input" (.Form.Input "inv")}}<div id="inv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most power the site can deliver at one time.</div>{{template "site-error" (.Form.Input "inv")}}</div>
-            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="batt" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery size, kWh</label>{{template "site-input" (.Form.Input "batt")}}<div id="batt-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">How much energy the battery holds when full.</div>{{template "site-error" (.Form.Input "batt")}}</div>
-            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="reserve" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery reserve, %</label>{{template "site-input" (.Form.Input "reserve")}}<div id="reserve-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Kept back in the battery and never used.</div>{{template "site-error" (.Form.Input "reserve")}}</div>
-          </div>
-        </div>
+        </div></div>
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08)">
           <div style="font-size: 13px; color: #8690A2">You can change all of this later in Settings.</div>
           <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; border: 0; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Create site</button>

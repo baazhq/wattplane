@@ -39,8 +39,13 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `site.kind` | none, which reads as `solar_battery` | The site's power source: `solar_battery`, solar panels and a battery behind an inverter, or `grid`, [a grid connection](grid-site.md) with a limit that compute shares with another load. The console goes by it. The site controller does not read it: it goes by the device it reads, an inverter or a meter |
 | `site.connection_limit` | none | The limit of a grid connection, in watts, above 0: the most the GPUs, the servers and everything else on the connection may draw together. On a meter's reading the controller hands out this less what the meter measures. With none stored and a meter read, every GPU goes to its safe limit. See [A grid connection](#a-grid-connection) |
 | `site.other_load_peak` | 0 | The most the other load on a grid connection draws, in watts, 0 or more. A replay scales a recorded day of other load to it. 0 means nothing else is on the connection |
+| `site.place` | none | Where the GPUs are: `rack`, `room`, `venue`, `shared` or `solar_battery`. Only the console reads it. See [The place](#the-place) |
+| `site.breaker_amps` | none | For a room or a venue: the breaker's rating in amps, above 0 |
+| `site.voltage` | none | For a room or a venue: the supply's voltage in volts, above 0. Between phases for a three-phase supply |
+| `site.supply` | none | For a room or a venue: `single_phase` or `three_phase` |
+| `site.breaker_share` | 80 | For a room or a venue: the share of the breaker's rating to use, in percent from 1 to 100 |
 
-Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`. An energy is watt-hours as a number, like `32000`. A name is text with no line break and no space at either end.
+Durations are written like `2s`, `500ms` or `1m30s`. Amps and volts are plain numbers, like `16` or `230`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`. An energy is watt-hours as a number, like `32000`. A name is text with no line break and no space at either end.
 
 The defaults named above are keys of each program's config file; see [Configuration](configuration.md).
 
@@ -187,6 +192,14 @@ A site whose power comes through a grid connection has a meter in place of an in
 While the controller reads a meter and no `site.connection_limit` is stored, every GPU goes to its safe limit: the reading's rule and the decisions' reason are `connection_limit_missing`. The controller logs it once.
 
 The controller is sent the connection limit whenever one is stored and uses it only on a meter's reading. `site.kind` tells the console which figures to ask for and which replay to start; a solar site with a connection limit stored behaves as one with none.
+
+## The place
+
+`site.place` is the answer to the console's question "Where are your GPUs?" ([console.md](console.md#where-are-your-gpus)). The console stores it with the site kind that goes with it: `rack`, `room`, `venue` and `shared` are on a grid connection (`site.kind=grid`), and `solar_battery` is a solar and battery site. With none stored a solar site is shown as `solar_battery` and a grid site as `shared`.
+
+For a room or a venue the console also stores what the person typed, `site.breaker_amps`, `site.voltage`, `site.supply` and `site.breaker_share`, and the limit that comes out of them as `site.connection_limit`: amps times volts times the share on one phase, and 1.732 times the volts between phases times the amps times the share on three. The four are kept so that the form opens with them again. Nothing works the limit out a second time: a value changed with `wattplane-ctl set site.breaker_amps=...` does not change `site.connection_limit`; save the form on Settings for that.
+
+None of the five is sent to the site controller or read by it. The controller goes by the device it reads and by `site.connection_limit`, as before.
 
 ## A budget from outside
 

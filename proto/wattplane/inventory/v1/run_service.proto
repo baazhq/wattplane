@@ -67,6 +67,11 @@ message RunSite {
   // What everything else on a grid connection draws at its peak, in
   // watts.
   double other_load_peak_w = 7;
+  // Where the GPUs are, as the site was set up: "rack", "room", "venue",
+  // "shared" or "solar_battery". Only the console's wording goes by it.
+  // Empty for a run stored before places were: the place is then the one
+  // that matches the kind.
+  string place = 8;
 }
 
 // RunGridNumbers is what a run on a grid connection came to.

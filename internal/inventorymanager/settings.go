@@ -58,12 +58,31 @@ const (
 	KeySiteKind            = "site.kind"
 	KeySiteConnectionLimit = "site.connection_limit"
 	KeySiteOtherLoadPeak   = "site.other_load_peak"
+	// Where the GPUs are, and for a room or a venue what the connection
+	// limit was worked out from. Only the console reads them.
+	KeySitePlace        = "site.place"
+	KeySiteBreakerAmps  = "site.breaker_amps"
+	KeySiteVoltage      = "site.voltage"
+	KeySiteSupply       = "site.supply"
+	KeySiteBreakerShare = "site.breaker_share"
 )
 
 // The words of the site.kind setting.
 const (
 	SiteKindSolarBattery = "solar_battery"
 	SiteKindGrid         = "grid"
+)
+
+// The values of site.place, and of site.supply.
+const (
+	SitePlaceRack         = "rack"
+	SitePlaceRoom         = "room"
+	SitePlaceVenue        = "venue"
+	SitePlaceShared       = "shared"
+	SitePlaceSolarBattery = "solar_battery"
+
+	SiteSupplySinglePhase = "single_phase"
+	SiteSupplyThreePhase  = "three_phase"
 )
 
 // The words of the agent.limit_mode setting.
@@ -273,6 +292,30 @@ func siteDefs() []settingDef {
 			key: KeySiteOtherLoadPeak, kind: watts, def: "0", min: "0",
 			desc: "The most the other load on a grid connection draws, in watts. A replay scales a recorded day of other load to it. 0 means nothing else is on the connection.",
 		},
+		{
+			key: KeySitePlace, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
+			choices: []string{SitePlaceRack, SitePlaceRoom, SitePlaceShared, SitePlaceSolarBattery, SitePlaceVenue},
+			desc: "Where the GPUs are: a data centre rack, a room or closet, a temporary venue, a shared connection, or a site with solar panels and a battery. " +
+				"The console asks for what a person at such a place knows and words its pages for it. With none stored a solar site is shown as solar and battery and a grid site as a shared connection. " +
+				"Nothing else reads it: the site controller goes by the device it reads and by site.connection_limit.",
+		},
+		{
+			key: KeySiteBreakerAmps, kind: inventoryv1.SettingKind_SETTING_KIND_NUMBER, min: "0", above: true,
+			desc: "For a room or a venue: the breaker's rating in amps. The console works site.connection_limit out from it, the voltage, the supply and the share.",
+		},
+		{
+			key: KeySiteVoltage, kind: inventoryv1.SettingKind_SETTING_KIND_NUMBER, min: "0", above: true,
+			desc: "For a room or a venue: the supply's voltage in volts, between phases for a three-phase supply.",
+		},
+		{
+			key: KeySiteSupply, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
+			choices: []string{SiteSupplySinglePhase, SiteSupplyThreePhase},
+			desc:    "For a room or a venue: whether the supply is single-phase or three-phase.",
+		},
+		{
+			key: KeySiteBreakerShare, kind: inventoryv1.SettingKind_SETTING_KIND_PERCENT, def: "80", min: "1", max: "100",
+			desc: "For a room or a venue: the share of the breaker's rating to use, in percent.",
+		},
 	}
 }
 
@@ -337,6 +380,18 @@ func (d *settingDef) parse(value string) (string, error) {
 		}
 		if hi := mustWattHours(d.max); d.max != "" && v > hi {
 			return "", fmt.Errorf("%s Wh is above the highest value, %s Wh", formatPercent(v), d.max)
+		}
+		return formatPercent(v), nil
+	case inventoryv1.SettingKind_SETTING_KIND_NUMBER:
+		v, err := strconv.ParseFloat(value, 64)
+		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || math.Abs(v) > _maxWattHours {
+			return "", fmt.Errorf("%q is not a number such as \"16\"", value)
+		}
+		if lo := mustWattHours(d.min); d.min != "" && (v < lo || d.above && v == lo) {
+			return "", d.belowMin(formatPercent(v), d.min)
+		}
+		if hi := mustWattHours(d.max); d.max != "" && v > hi {
+			return "", fmt.Errorf("%s is above the highest value, %s", formatPercent(v), d.max)
 		}
 		return formatPercent(v), nil
 	case inventoryv1.SettingKind_SETTING_KIND_TEXT:

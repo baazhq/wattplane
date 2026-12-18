@@ -192,7 +192,7 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		GPUPowerNote: fmt.Sprintf("Of %s at full power", kw(float64(f.GPUMaxMW)/1000)),
 	}
 	grid := isGrid(lr.run)
-	view.Kind = kindName(lr.run)
+	view.Kind = runPlace(lr.run).Name
 	if lr.loaded && !grid {
 		view.Name = d.Name + ", " + d.Date.Format("2 Jan 2006")
 		if d.Days > 1 {
@@ -249,7 +249,7 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 
 	if grid {
 		if started {
-			view.Doing = gridDoing(last, f)
+			view.Doing = gridDoing(runPlace(lr.run), last, f)
 			view.Moments = gridMoments(lr, f)
 			view.Budget = runBudgetLine(lr)
 		}

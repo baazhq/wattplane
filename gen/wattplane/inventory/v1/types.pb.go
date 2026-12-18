@@ -396,6 +396,9 @@ const (
 	// An amount of energy in watt-hours, as a decimal number such as
 	// "32000".
 	SettingKind_SETTING_KIND_WATT_HOURS SettingKind = 7
+	// A number with no unit of its own, as a decimal number such as "16" or
+	// "230". The setting's description says what it counts.
+	SettingKind_SETTING_KIND_NUMBER SettingKind = 8
 )
 
 // Enum value maps for SettingKind.
@@ -409,6 +412,7 @@ var (
 		5: "SETTING_KIND_PERCENT",
 		6: "SETTING_KIND_TEXT",
 		7: "SETTING_KIND_WATT_HOURS",
+		8: "SETTING_KIND_NUMBER",
 	}
 	SettingKind_value = map[string]int32{
 		"SETTING_KIND_UNSPECIFIED": 0,
@@ -419,6 +423,7 @@ var (
 		"SETTING_KIND_PERCENT":     5,
 		"SETTING_KIND_TEXT":        6,
 		"SETTING_KIND_WATT_HOURS":  7,
+		"SETTING_KIND_NUMBER":      8,
 	}
 )
 
@@ -3031,7 +3036,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x1dRECOMMENDATION_STATUS_APPLIED\x10\x02\x12#\n" +
 	"\x1fRECOMMENDATION_STATUS_DISMISSED\x10\x03\x12$\n" +
 	" RECOMMENDATION_STATUS_SUPERSEDED\x10\x04\x12!\n" +
-	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\xe3\x01\n" +
+	"\x1dRECOMMENDATION_STATUS_EXPIRED\x10\x05*\xfc\x01\n" +
 	"\vSettingKind\x12\x1c\n" +
 	"\x18SETTING_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15SETTING_KIND_DURATION\x10\x01\x12\x16\n" +
@@ -3040,7 +3045,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x18SETTING_KIND_TIME_OF_DAY\x10\x04\x12\x18\n" +
 	"\x14SETTING_KIND_PERCENT\x10\x05\x12\x15\n" +
 	"\x11SETTING_KIND_TEXT\x10\x06\x12\x1b\n" +
-	"\x17SETTING_KIND_WATT_HOURS\x10\aBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x17SETTING_KIND_WATT_HOURS\x10\a\x12\x17\n" +
+	"\x13SETTING_KIND_NUMBER\x10\bBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_types_proto_rawDescOnce sync.Once

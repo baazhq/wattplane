@@ -428,6 +428,9 @@ enum SettingKind {
   // An amount of energy in watt-hours, as a decimal number such as
   // "32000".
   SETTING_KIND_WATT_HOURS = 7;
+  // A number with no unit of its own, as a decimal number such as "16" or
+  // "230". The setting's description says what it counts.
+  SETTING_KIND_NUMBER = 8;
 }
 
 // Setting is one setting of the site as the inventory manager holds it: the

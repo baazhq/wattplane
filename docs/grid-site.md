@@ -33,6 +33,7 @@ The controller does not read `site.kind`. It goes by the device it reads: an inv
 | `site.kind` | `solar_battery` or `grid`. With none stored, `solar_battery` |
 | `site.connection_limit` | The connection's limit in watts, above 0. None by default |
 | `site.other_load_peak` | The most the other load draws, in watts, 0 or more. 0 by default: nothing else is on the connection. A replay scales a recorded day of other load to it; the day that exists today has none |
+| `site.place` and the four of a breaker | Where the GPUs are, and for a room or a venue what the limit was worked out from. For the console only: [settings.md](settings.md#the-place) |
 
 All three are in the table of [settings.md](settings.md#the-settings) and change without a restart. From a terminal:
 
@@ -75,7 +76,7 @@ The HTML report has the same numbers under "The connection", and its chart shows
 
 ## In the console
 
-"Create your site" and Settings ask for the power source: "Solar and battery" or "Grid connection". A grid site has one number, "Connection limit, kW". Changing the kind keeps the past runs, and every run is labelled with the kind it was replayed on. [console.md](console.md#a-site-on-a-grid-connection) has the pages.
+"Create your site" and Settings ask where the GPUs are: a rack, a room, a venue and a shared connection are all on a grid connection, and each is asked for what a person there knows, the power for the rack, the breaker, or the connection limit ([console.md](console.md#where-are-your-gpus)). Whatever was asked, what is stored for the controller is `site.kind=grid` and `site.connection_limit`. Changing the place keeps the past runs, and every run is labelled with the place it was replayed on. [console.md](console.md#a-site-on-a-grid-connection) has the pages.
 
 ## On the simulator
 
@@ -92,5 +93,5 @@ make demo-grid    # about 15 minutes and the time of make demo; brings the clust
 ## Not built yet
 
 - Recorded days of other load: today a replay plays a connection with nothing else on it.
-- A place for the site (a rack, a room, a shared connection) and a limit worked out from a breaker.
+- Limits in layers for a rack: row, hall, site. Heat as a limit.
 - A real meter. The reader takes SunSpec model 203 as the simulator serves it; no meter at a site has been read.

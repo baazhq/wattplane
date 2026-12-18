@@ -1,2 +1,39 @@
 {{define "site-input"}}<input id="{{.ID}}" name="{{.Name}}" type="text"{{if .Decimal}} inputmode="decimal"{{end}} value="{{.Value}}"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error{{with .Help}} {{.}}{{end}}"{{else}}{{with .Help}} aria-describedby="{{.}}"{{end}}{{end}} style="height: 44px; box-sizing: border-box; width: 100%; padding: 0 12px; border-radius: 8px; border: 1px solid {{if .Error}}#FF8F8F{{else}}rgba(255,255,255,0.16){{end}}; background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 14px">{{end}}
 {{define "site-error"}}{{with .Error}}<div id="{{$.ID}}-error" style="font-size: 12.5px; line-height: 1.45; color: #FF8F8F">{{.}}</div>{{end}}{{end}}
+{{define "site-place"}}<div style="display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <h2 id="site-place" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Where are your GPUs?</h2>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">The answer decides what powers the site and what WattPlane asks you for.</p>
+          </div>
+          <div role="radiogroup" aria-labelledby="site-place" data-site-place style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px 12px">
+            {{range .Places}}<label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
+              <input type="radio" name="place" value="{{.Value}}"{{if eq .Value $.Place}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">{{.Name}}</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">{{.Line}}</span></span>
+            </label>
+            {{end}}
+          </div>
+          <div data-place-fields="rack"{{if ne .Place "rack"}} hidden{{end}} style="max-width: 420px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="rack" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Power for the rack, kW</label>{{template "site-input" ($.Input "rack")}}<div id="rack-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the rack may draw: what its servers and GPUs take together.</div>{{template "site-error" ($.Input "rack")}}</div>
+          </div>
+          <div data-place-fields="room venue"{{if not .Breaker}} hidden{{end}} style="display: flex; flex-direction: column; gap: 14px">
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
+              <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="amps" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Breaker, amps</label>{{template "site-input" ($.Input "amps")}}{{template "site-error" ($.Input "amps")}}</div>
+              <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="volts" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Voltage</label>{{template "site-input" ($.Input "volts")}}<div id="volts-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Between phases for a three-phase supply.</div>{{template "site-error" ($.Input "volts")}}</div>
+              <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><div id="supply-label" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Supply</div><div role="radiogroup" aria-labelledby="supply-label" style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; min-height: 44px">
+                <label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer"><input type="radio" name="supply" value="single_phase"{{if not .ThreePhase}} checked{{end}} style="margin: 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">Single-phase</label>
+                <label style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer"><input type="radio" name="supply" value="three_phase"{{if .ThreePhase}} checked{{end}} style="margin: 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">Three-phase</label>
+              </div></div>
+              <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="share" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Share of the breaker to use, %</label>{{template "site-input" ($.Input "share")}}<div id="share-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">A load that runs all day is usually kept to 80% of the breaker. Check the rule where you are.</div>{{template "site-error" ($.Input "share")}}</div>
+            </div>
+            <div data-breaker-sum role="status" style="font-size: 14px; line-height: 1.5; color: #E9EDF3; font-variant-numeric: tabular-nums">{{.Sum}}</div>
+          </div>
+          <div data-place-fields="shared"{{if ne .Place "shared"}} hidden{{end}} style="max-width: 420px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="limit" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Connection limit, kW</label>{{template "site-input" ($.Input "limit")}}<div id="limit-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most your GPUs, servers and everything else on this connection may draw together.</div>{{template "site-error" ($.Input "limit")}}</div>
+          </div>
+          <div data-place-fields="solar_battery"{{if ne .Place "solar_battery"}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" ($.Input "pv")}}{{if not $.NoHelp}}<div id="pv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the panels make in full sun.</div>{{end}}{{template "site-error" ($.Input "pv")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="inv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Inverter size, kW</label>{{template "site-input" ($.Input "inv")}}{{if not $.NoHelp}}<div id="inv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most power the site can deliver at one time.</div>{{end}}{{template "site-error" ($.Input "inv")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="batt" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery size, kWh</label>{{template "site-input" ($.Input "batt")}}{{if not $.NoHelp}}<div id="batt-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">How much energy the battery holds when full.</div>{{end}}{{template "site-error" ($.Input "batt")}}</div>
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="reserve" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery reserve, %</label>{{template "site-input" ($.Input "reserve")}}{{if not $.NoHelp}}<div id="reserve-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Kept back in the battery and never used.</div>{{end}}{{template "site-error" ($.Input "reserve")}}</div>
+          </div>
+        </div>{{end}}

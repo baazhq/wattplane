@@ -73,6 +73,22 @@ func validateRun(run *inventoryv1.Run) error {
 	default:
 		return invalid("run.site.kind: must be %s or %s", SiteKindSolarBattery, SiteKindGrid)
 	}
+	// The place goes with the kind: only "Solar and battery" is a solar
+	// site. None is the run of a site with no place stored.
+	switch place := site.GetPlace(); place {
+	case "":
+	case SitePlaceSolarBattery:
+		if site.GetKind() == SiteKindGrid {
+			return invalid("run.site.place: %s is not a place on a grid connection", place)
+		}
+	case SitePlaceRack, SitePlaceRoom, SitePlaceVenue, SitePlaceShared:
+		if site.GetKind() != SiteKindGrid {
+			return invalid("run.site.place: %s is a place on a grid connection", place)
+		}
+	default:
+		return invalid("run.site.place: must be one of %s, %s, %s, %s and %s",
+			SitePlaceRack, SitePlaceRoom, SitePlaceVenue, SitePlaceShared, SitePlaceSolarBattery)
+	}
 	if f := run.GetFleet(); f != nil {
 		switch {
 		case f.GetGpus() < 0:

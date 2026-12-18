@@ -101,8 +101,13 @@ type RunSite struct {
 	// What everything else on a grid connection draws at its peak, in
 	// watts.
 	OtherLoadPeakW float64 `protobuf:"fixed64,7,opt,name=other_load_peak_w,json=otherLoadPeakW,proto3" json:"other_load_peak_w,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Where the GPUs are, as the site was set up: "rack", "room", "venue",
+	// "shared" or "solar_battery". Only the console's wording goes by it.
+	// Empty for a run stored before places were: the place is then the one
+	// that matches the kind.
+	Place         string `protobuf:"bytes,8,opt,name=place,proto3" json:"place,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RunSite) Reset() {
@@ -182,6 +187,13 @@ func (x *RunSite) GetOtherLoadPeakW() float64 {
 		return x.OtherLoadPeakW
 	}
 	return 0
+}
+
+func (x *RunSite) GetPlace() string {
+	if x != nil {
+		return x.Place
+	}
+	return ""
 }
 
 // RunGridNumbers is what a run on a grid connection came to.
@@ -1558,7 +1570,7 @@ var File_wattplane_inventory_v1_run_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\n" +
-	"(wattplane/inventory/v1/run_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a-wattplane/inventory/v1/settings_service.proto\"\x90\x02\n" +
+	"(wattplane/inventory/v1/run_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a-wattplane/inventory/v1/settings_service.proto\"\xa6\x02\n" +
 	"\aRunSite\x12\x1c\n" +
 	"\n" +
 	"rated_ac_w\x18\x01 \x01(\x01R\bratedAcW\x12\x1a\n" +
@@ -1567,7 +1579,8 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\x13battery_reserve_pct\x18\x04 \x01(\x01R\x11batteryReservePct\x12\x12\n" +
 	"\x04kind\x18\x05 \x01(\tR\x04kind\x12,\n" +
 	"\x12connection_limit_w\x18\x06 \x01(\x01R\x10connectionLimitW\x12)\n" +
-	"\x11other_load_peak_w\x18\a \x01(\x01R\x0eotherLoadPeakW\"\x95\x02\n" +
+	"\x11other_load_peak_w\x18\a \x01(\x01R\x0eotherLoadPeakW\x12\x14\n" +
+	"\x05place\x18\b \x01(\tR\x05place\"\x95\x02\n" +
 	"\x0eRunGridNumbers\x12%\n" +
 	"\x0elimit_readings\x18\x01 \x01(\x03R\rlimitReadings\x12.\n" +
 	"\x13over_limit_readings\x18\x02 \x01(\x03R\x11overLimitReadings\x120\n" +

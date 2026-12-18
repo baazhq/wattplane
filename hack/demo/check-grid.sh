@@ -29,7 +29,7 @@
 #
 # Then, from the console alone, over HTTP the way a browser would:
 #
-#   6  Settings stores a site on a grid connection of 3 kW, the Replay page
+#   6  Settings stores a site on a shared connection of 3 kW, the Replay page
 #      shows the line about the day in place of the list of days, a run
 #      with a budget of 2,000 W from 09:00 to 12:00 starts and runs to its
 #      end, and the Overview shows its result with the numbers the run was
@@ -279,7 +279,7 @@ grep -q '^site\.connection_limit ' <<<"${settings}" \
 # What is stored of the site now, as KEY=VALUE words for wattplane-ctl set.
 # The site's name is put back by the console: a name can hold a space.
 NAME_BEFORE=$(stored site.name)
-BEFORE="site.kind=$(stored site.kind) site.connection_limit=$(stored site.connection_limit) site.other_load_peak=$(stored site.other_load_peak)"
+BEFORE="site.kind=$(stored site.kind) site.place=$(stored site.place) site.connection_limit=$(stored site.connection_limit) site.other_load_peak=$(stored site.other_load_peak)"
 
 echo "== The workloads: every GPU busy"
 hack/demo/usage.sh busy || fail "the all-busy workloads did not start"
@@ -323,7 +323,7 @@ echo "== The run: a connection limit of ${LIMIT_W} W, ${HOURS} site hours from $
 # The GPUs start at their lowest limit: on the solar site that the
 # simulator plays between replays they are at their highest, over this
 # connection's limit.
-"${CTL[@]}" set site.kind=grid "site.connection_limit=${LIMIT_W}" site.other_load_peak=0 \
+"${CTL[@]}" set site.kind=grid site.place=shared "site.connection_limit=${LIMIT_W}" site.other_load_peak=0 \
   controller.battery_until= controller.ready_by= "controller.hold_limit=${LOW_GPU_W}" \
   controller.outside_budget_required=off >/dev/null || fail "could not store the grid site's settings"
 wait_for 60 "with controller.hold_limit=${LOW_GPU_W}, the GPUs did not go to their lowest limit" \
@@ -537,16 +537,16 @@ if [[ -z "${NAME_BEFORE}" ]]; then
 fi
 code=$(status GET "${page}")
 [[ "${code}" == 200 ]] || fail "GET ${page}: status ${code}, want 200"
-says "Power source" || fail "${page} does not ask for the power source"
+says "Where are your GPUs?" || fail "${page} does not ask where the GPUs are"
 says "Connection limit, kW" || fail "${page} has no field \"Connection limit, kW\""
 code=$(status POST "${page}" --data-urlencode "token=$(token)" --data-urlencode "name=${name}" \
-  --data-urlencode "kind=grid" --data-urlencode "limit=$(awk -v w="${LIMIT_W}" 'BEGIN { print w / 1000 }')")
+  --data-urlencode "place=shared" --data-urlencode "limit=$(awk -v w="${LIMIT_W}" 'BEGIN { print w / 1000 }')")
 [[ "${code}" == 303 && "$(location)" == "${want_to}" ]] \
   || fail "storing the grid site on ${page}: status ${code} to \"$(location)\", want 303 to ${want_to}: $(text | cut -c1-300)"
-if [[ "$(stored site.kind)" == grid && "$(stored site.connection_limit)" == "${LIMIT_W}" ]]; then
-  ok "6: ${page} stored a site on a grid connection of ${LIMIT_W} W"
+if [[ "$(stored site.kind)" == grid && "$(stored site.place)" == shared && "$(stored site.connection_limit)" == "${LIMIT_W}" ]]; then
+  ok "6: ${page} stored a site on a shared connection of ${LIMIT_W} W"
 else
-  bad "6: ${page} stored site.kind=$(stored site.kind) and site.connection_limit=$(stored site.connection_limit), want grid and ${LIMIT_W}"
+  bad "6: ${page} stored site.kind=$(stored site.kind), site.place=$(stored site.place) and site.connection_limit=$(stored site.connection_limit), want grid, shared and ${LIMIT_W}"
 fi
 
 code=$(status GET "/replay?speed=${CONSOLE_SPEED}")
@@ -586,7 +586,7 @@ code=$(status GET /)
 # sit above this connection's limit. The console brings them under it
 # before the run starts, so the run has no reading over the limit.
 if says "${run_over} of ${run_limit}" && [[ "${run_limit}" -gt 0 ]] && grep -q 'data-card="share"' "${WORK}/body" \
-  && grep -q 'id="grid-chart"' "${WORK}/body" && says "Grid connection"; then
+  && grep -q 'id="grid-chart"' "${WORK}/body" && says "Shared connection"; then
   ok "6: the Overview shows the run on a grid connection: ${run_over} of ${run_limit} readings over the limit, $(exact energy) kWh to the GPUs, $(exact firm) kWh to firm work, $(exact share)% of the spare power used"
 else
   bad "6: the Overview does not show the grid run as it was kept (${run_over} of ${run_limit} readings over the limit): $(text | cut -c1-400)"
@@ -605,7 +605,7 @@ check "6: the run's budget was in force on ${run_budget} readings, ${run_budget_
 echo
 echo "== Back to solar and battery"
 # 5. The connection limit stays stored: a solar site does not read it.
-"${CTL[@]}" set site.kind=solar_battery >/dev/null || fail "could not store site.kind=solar_battery"
+"${CTL[@]}" set site.kind=solar_battery site.place=solar_battery >/dev/null || fail "could not store site.kind=solar_battery"
 if [[ "${WATTPLANE_DEMO_GRID_SOLAR:-}" == skip ]]; then
   echo "demo-grid: check 5 left out: WATTPLANE_DEMO_GRID_SOLAR=skip"
 elif hack/demo/demo.sh; then

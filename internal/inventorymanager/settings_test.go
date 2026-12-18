@@ -9,6 +9,7 @@ import (
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -73,12 +74,17 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"inventory.node_stale_after":         "5s",
 		"site.battery_capacity":              "",
 		"site.battery_reserve":               "",
+		"site.breaker_amps":                  "",
+		"site.breaker_share":                 "80",
 		"site.connection_limit":              "",
 		"site.kind":                          "",
 		"site.name":                          "",
 		"site.other_load_peak":               "0",
+		"site.place":                         "",
 		"site.pv_peak":                       "",
 		"site.rated_ac":                      "",
+		"site.supply":                        "",
+		"site.voltage":                       "",
 	}
 	if len(resp.GetSettings()) != len(want) {
 		t.Fatalf("got %d settings, want %d", len(resp.GetSettings()), len(want))
@@ -760,5 +766,48 @@ func TestSiteKindAndConnectionLimitAreStoredAndTheLimitReachesTheController(t *t
 	h.update(t, "site.connection_limit", "", "site.other_load_peak", "0")
 	if cs := h.snapshot(t).GetSettings(); cs.ConnectionLimitMw != nil {
 		t.Errorf("after the limit was removed: connection limit %d, want none", cs.GetConnectionLimitMw())
+	}
+}
+
+// The place of a site, and what a room's or a venue's limit is worked out
+// from, are stored for the console. The controller is sent none of them.
+func TestSitePlaceSettingsAreStoredAndChecked(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	before := h.snapshot(t).GetSettings()
+
+	after := byKey(h.update(t, "site.place", "room", "site.breaker_amps", "16", "site.voltage", "230",
+		"site.supply", "single_phase", "site.breaker_share", "80"))
+	for key, want := range map[string]string{
+		"site.place": "room", "site.breaker_amps": "16", "site.voltage": "230", "site.supply": "single_phase", "site.breaker_share": "80",
+	} {
+		if got := after[key].GetValue(); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if s := after["site.place"]; !slices.Equal(s.GetChoices(), []string{"rack", "room", "shared", "solar_battery", "venue"}) {
+		t.Errorf("site.place: choices %q", s.GetChoices())
+	}
+	if s := after["site.breaker_amps"]; s.GetKind() != inventoryv1.SettingKind_SETTING_KIND_NUMBER || s.GetMinValue() != "0" || !s.GetMinExclusive() {
+		t.Errorf("site.breaker_amps: kind %s, range %q exclusive %v, want a number above 0", s.GetKind(), s.GetMinValue(), s.GetMinExclusive())
+	}
+	if !proto.Equal(h.snapshot(t).GetSettings(), before) {
+		t.Errorf("the controller's settings changed with the place:\n got %v\nwant %v", h.snapshot(t).GetSettings(), before)
+	}
+
+	for name, tc := range map[string]struct{ key, value, want string }{
+		"no such place":     {"site.place", "garage", "is not one of"},
+		"no amps":           {"site.breaker_amps", "0", "not above 0"},
+		"negative amps":     {"site.breaker_amps", "-16", "not above 0"},
+		"amps not a number": {"site.breaker_amps", "sixteen", "is not a number"},
+		"no volts":          {"site.voltage", "0", "not above 0"},
+		"no such supply":    {"site.supply", "two_phase", "is not one of"},
+		"no share":          {"site.breaker_share", "0", "below the lowest value"},
+		"too large a share": {"site.breaker_share", "101", "above the highest value"},
+	} {
+		_, err := h.sets.UpdateSettings(ctx, changes(tc.key, tc.value))
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), tc.want) {
+			t.Errorf("%s: err = %v, want InvalidArgument naming %q", name, err, tc.want)
+		}
 	}
 }

@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-budget demo-grid demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -81,6 +81,14 @@ console-upload:
 # Brings the cluster up if it is not. See docs/console.md.
 console-regions:
 	hack/demo/check-console-regions.sh
+
+# "Where are your GPUs?" on the console of the kind cluster: each of the
+# five places chosen on "Create your site", the limit worked out from a
+# breaker, a run on a room and one on a rack, and a site with no place
+# stored. Then make demo. About 15 minutes and the time of make demo.
+# Brings the cluster up if it is not. See docs/console.md.
+console-places:
+	hack/demo/check-console-places.sh
 
 # The demo: one recorded day of sun, replayed three times on the kind
 # cluster, and a report that compares the runs in out/demo/report.html. A

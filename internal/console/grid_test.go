@@ -49,49 +49,59 @@ func gridFields(b *browser, from, to, w string) url.Values {
 	return v
 }
 
-func TestCreateASiteOnAGridConnection(t *testing.T) {
+func TestCreateASiteOnASharedConnection(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()
 	page := b.get("/create-site")
-	says(t, page.body, `name="kind" value="solar_battery" checked`, `name="kind" value="grid"`, "Grid connection", "Solar and battery",
+	says(t, page.body, "Where are your GPUs?", `name="place" value="solar_battery" checked`, `name="place" value="shared"`,
+		"Shared connection", "Solar and battery",
 		"Connection limit, kW", "The most your GPUs, servers and everything else on this connection may draw together.",
-		`data-kind-fields="grid" hidden`, `src="/static/site.js"`)
+		`data-place-fields="shared" hidden`, `src="/static/site.js"`)
 	token := b.token(page)
 
-	// A grid connection needs its one number, and none of the four of a
-	// solar site.
-	bad := b.post("/create-site", url.Values{"token": {token}, "name": {"North yard"}, "kind": {"grid"}, "limit": {"0"}})
+	// A shared connection needs its one number, and none of the four of
+	// a solar site.
+	bad := b.post("/create-site", url.Values{"token": {token}, "name": {"North yard"}, "place": {"shared"}, "limit": {"0"}})
 	if bad.status != http.StatusBadRequest {
 		t.Fatalf("Create site with a limit of 0 = %d, want 400", bad.status)
 	}
-	says(t, bad.body, "Enter a number of kW above 0.", `name="kind" value="grid" checked`, `data-kind-fields="solar_battery" hidden`)
+	says(t, bad.body, "Enter a number of kW above 0.", `name="place" value="shared" checked`, `data-place-fields="solar_battery" hidden`)
 	if got := tc.inv.storedSettings(); got != "" {
 		t.Errorf("a refused form stored %q", got)
 	}
 
-	a := b.post("/create-site", url.Values{"token": {token}, "name": {"North yard"}, "kind": {"grid"}, "limit": {"1.8"}})
+	a := b.post("/create-site", url.Values{"token": {token}, "name": {"North yard"}, "place": {"shared"}, "limit": {"1.8"}})
 	if a.status != http.StatusSeeOther || a.location != "/gpus/add" {
 		t.Fatalf("Create site = %d to %q, want 303 to /gpus/add", a.status, a.location)
 	}
-	if got, want := tc.inv.storedSettings(), "site.connection_limit=1800 site.kind=grid site.name=North yard"; got != want {
+	if got, want := tc.inv.storedSettings(), "site.connection_limit=1800 site.kind=grid site.name=North yard site.place=shared"; got != want {
 		t.Errorf("stored %q, want %q", got, want)
 	}
 
 	// Settings shows the choice and the limit, and can change the site
 	// back to solar and battery: the limit stays stored.
 	settings := b.get("/settings")
-	says(t, settings.body, `name="kind" value="grid" checked`, `id="limit" name="limit" type="text" inputmode="decimal" value="1.8"`)
+	says(t, settings.body, "Where are your GPUs?", `name="place" value="shared" checked`, `id="limit" name="limit" type="text" inputmode="decimal" value="1.8"`)
 	a = b.post("/settings", url.Values{
-		"token": {b.token(settings)}, "name": {"North yard"}, "kind": {"solar_battery"},
+		"token": {b.token(settings)}, "name": {"North yard"}, "place": {"solar_battery"},
 		"pv": {"8"}, "inverter": {"5"}, "battery": {"20"}, "reserve": {"15"},
 	})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Save changes = %d, want 303: %s", a.status, a.body)
 	}
-	if got := tc.inv.storedSettings(); !strings.Contains(got, "site.kind=solar_battery") || !strings.Contains(got, "site.connection_limit=1800") {
+	if got := tc.inv.storedSettings(); !strings.Contains(got, "site.kind=solar_battery") || !strings.Contains(got, "site.place=solar_battery") ||
+		!strings.Contains(got, "site.connection_limit=1800") {
 		t.Errorf("stored %q after the change back to solar", got)
 	}
 	says(t, b.get("/replay").body, "Choose a day to replay")
+
+	// A form that names the kind and no place, as one sent before places
+	// were asked for, is a shared connection.
+	settings = b.get("/settings")
+	a = b.post("/settings", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "kind": {"grid"}, "limit": {"2"}})
+	if got := tc.inv.storedSettings(); a.status != http.StatusSeeOther || !strings.Contains(got, "site.place=shared") || !strings.Contains(got, "site.connection_limit=2000") {
+		t.Errorf("a form with kind=grid and no place = %d, stored %q", a.status, got)
+	}
 }
 
 func TestReplayPageOfAGridSite(t *testing.T) {
@@ -133,7 +143,7 @@ func TestARunOnAGridConnection(t *testing.T) {
 
 	// Before the first reading the tiles show what the run started with.
 	page := b.get("/replay/run").body
-	says(t, page, "Replay running", ">Grid connection<", ">Connection limit<", ">1.8 kW<", ">Other load<", ">Left for compute<", ">GPU power<")
+	says(t, page, "Replay running", ">Shared connection<", ">Connection limit<", ">1.8 kW<", ">Other load<", ">Left for compute<", ">GPU power<")
 	saysNot(t, page, "Sun now", ">Battery<", "Time without power")
 
 	// The connection carries the servers and 1,400 W of GPU limits.
@@ -186,8 +196,8 @@ func TestARunOnAGridConnection(t *testing.T) {
 	if over.status != http.StatusOK {
 		t.Fatalf("GET / = %d", over.status)
 	}
-	says(t, over.body, "The site stayed under its connection limit.", ">Grid connection<",
-		`data-card="over"`, "Readings over the limit", ">0 of 6<", ">Stayed under<",
+	says(t, over.body, "The site stayed under the connection limit.", ">Shared connection<",
+		`data-card="over"`, "Readings over the limit", ">0 of 6<", ">Stayed under the connection limit<",
 		`data-card="energy"`, "At full power for the whole run the GPUs take",
 		`data-card="firm"`, `data-card="share"`, "Share of spare power used", "The connection had ",
 		`id="grid-chart"`, "Power on the connection", "Other load", "Servers and GPUs", "Connection limit, 1.8 kW", "data-limit ",
@@ -213,13 +223,13 @@ func TestAGridRunOverItsLimit(t *testing.T) {
 		}
 		tc.step(tick{site: tc.gridTime(1, hhmm), meter: true, otherW: other, ceilingW: 1800, firmW: 400, limitW: 300, rule: "supply"})
 	}
-	says(t, b.get("/replay/run").body, "The site went over its connection limit", "up to 300 W above it, for 4 h")
+	says(t, b.get("/replay/run").body, "The site went over the connection limit", "up to 300 W above it, for 4 h")
 	tc.step(tick{site: tc.gridTime(2, "14:00"), meter: true, ceilingW: 1800, firmW: 400, limitW: 300, rule: "supply"})
 	if tc.srv.live() != nil {
 		t.Fatal("the run goes on after its 24 hours")
 	}
 	page := b.get("/").body
-	says(t, page, "The site was over its connection limit at 1 reading.", ">1 of 4<", ">Went over<", "In 1 spell. The longest lasted 4 h.")
+	says(t, page, "The site was over the connection limit at 1 reading.", ">1 of 4<", ">Went over<", "In 1 spell. The longest lasted 4 h.")
 	if g := tc.inv.lastRun().GetNumbers().GetGrid(); g.GetOverLimitReadings() != 1 || g.GetLongestOverSeconds() != 4*3600 {
 		t.Errorf("grid numbers = %v, want one reading over for four hours", g)
 	}

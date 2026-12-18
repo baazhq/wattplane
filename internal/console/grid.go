@@ -30,29 +30,13 @@ const (
 	// often it looks.
 	_settleFor  = 15 * time.Second
 	_settlePoll = 500 * time.Millisecond
-	// _gridDayLine is the Replay page's line about that day.
-	_gridDayLine = "This day has nothing else on the connection: the other load is 0 W from start to end, so the connection limit is all there is to share between the servers and their GPUs."
-	// _limitMissing says why every GPU is at its safe limit on a grid
-	// site with no connection limit.
-	_limitMissing = "No connection limit is stored for this site, so WattPlane cannot tell what the connection may carry and holds every GPU at its safe limit. Set the connection limit in Settings."
-)
-
-// The names the pages show a site's kind by.
-const (
-	_kindSolarName = "Solar and battery"
-	_kindGridName  = "Grid connection"
+	// _gridDayLine is the Replay page's line about that day. Its %s is
+	// what the place calls its limit.
+	_gridDayLine = "This day has nothing else on the connection: the other load is 0 W from start to end, so %s is all there is to share between the servers and their GPUs."
 )
 
 // isGrid reports whether a run was on a grid connection.
 func isGrid(run *inventoryv1.Run) bool { return run.GetSite().GetKind() == _kindGrid }
-
-// kindName is the name of the kind of site a run was on.
-func kindName(run *inventoryv1.Run) string {
-	if isGrid(run) {
-		return _kindGridName
-	}
-	return _kindSolarName
-}
 
 // playsRun reports whether the simulator's replay is the run's.
 func playsRun(st simState, run *inventoryv1.Run) bool {
@@ -105,7 +89,7 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, speed 
 	run := &inventoryv1.Run{
 		Trace: _gridTrace, Title: _gridTitle, Speed: speed, Days: 1,
 		Site: &inventoryv1.RunSite{
-			Kind: _kindGrid, ConnectionLimitW: st.ConnectionLimitW, OtherLoadPeakW: st.OtherLoadPeakW,
+			Kind: _kindGrid, Place: st.Place.Value, ConnectionLimitW: st.ConnectionLimitW, OtherLoadPeakW: st.OtherLoadPeakW,
 		},
 		SettingsBefore: before, SettingsDuring: during,
 		Fleet:         s.runFleet(ctx, f),
@@ -191,7 +175,8 @@ func (s *Server) settle(ctx context.Context, st siteSettings, f fleet) bool {
 // fillChooseGrid fills the Replay page of a site on a grid connection:
 // no list of days, one line about the day, and the run's settings.
 func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64) {
-	view.Grid, view.GridLine = true, _gridDayLine
+	pl := st.Place
+	view.Grid, view.GridLine = true, fmt.Sprintf(_gridDayLine, pl.limit)
 	view.Speed = trim(speed, 0)
 	for _, sp := range _speeds {
 		view.Speeds = append(view.Speeds, choice{
@@ -206,11 +191,11 @@ func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64) {
 	if st.ConnectionLimitW > 0 {
 		limit = kw(st.ConnectionLimitW)
 	} else {
-		view.GridWarning = _limitMissing
+		view.GridWarning = pl.missing()
 	}
 	view.Rows = append(view.Rows,
 		labelled{"Starts at", _replayStart},
-		labelled{"Connection limit", limit},
+		labelled{pl.LimitName, limit},
 		labelled{"Other load", "0 W all day"},
 		labelled{"GPUs", gpus},
 	)
@@ -260,18 +245,21 @@ func (s *Server) gridNow(ctx context.Context) gridNow {
 }
 
 // gridTiles are the four tiles of a site on a grid connection: the
-// connection limit, the other load, what is left for compute and GPU
-// power. limitW is zero with no limit stored. otherW is nil when no
-// reading of the meter says what the other load is.
-func gridTiles(limitW float64, otherW *float64, f fleet) []tile {
+// limit, named for the place, the other load, what is left for compute
+// and GPU power. limitW is zero with no limit stored. otherW is nil when
+// no reading of the meter says what the other load is.
+func gridTiles(pl place, limitW float64, otherW *float64, f fleet) []tile {
 	tiles := []tile{
-		{Label: "Connection limit", Value: "None", Note: "No limit is stored"},
+		{Label: pl.LimitName, Value: "None", Note: "None is stored"},
 		{Label: "Other load", Value: "–", Note: "No reading of the meter yet"},
 		{Label: "Left for compute", Value: "–"},
 		{Label: "GPU power", Value: kw(float64(f.GPUDrawMW) / 1000), Note: fmt.Sprintf("Of %s at full power", kw(float64(f.GPUMaxMW)/1000))},
 	}
 	if limitW > 0 {
-		tiles[0].Value, tiles[0].Note = kw(limitW), "The most the connection may carry"
+		tiles[0].Value, tiles[0].Note = kw(limitW), "The most "+pl.source+" may carry"
+		if pl.Breaker() {
+			tiles[0].Note = "The share of the breaker in use"
+		}
 	}
 	if otherW != nil {
 		tiles[1].Value, tiles[1].Note = kw(math.Max(*otherW, 0)), "Everything else on the connection"
@@ -279,7 +267,7 @@ func gridTiles(limitW float64, otherW *float64, f fleet) []tile {
 	compute := fmt.Sprintf("The servers and GPUs draw %s now", kw(float64(f.BaseMW+f.GPUDrawMW)/1000))
 	switch {
 	case limitW <= 0:
-		tiles[2].Note = "Not known without a connection limit"
+		tiles[2].Note = "Not known without a " + pl.limitNoun
 	case otherW != nil:
 		tiles[2].Value, tiles[2].Note = kw(math.Max(limitW-math.Max(*otherW, 0), 0)), compute
 	default:
@@ -306,9 +294,9 @@ func (s *Server) gridOverview(ctx context.Context, st siteSettings) (tiles []til
 		otherW = &w
 	}
 	if now.Missing || st.ConnectionLimitW <= 0 {
-		missing = _limitMissing
+		missing = st.Place.missing()
 	}
-	return gridTiles(limitW, otherW, f), missing
+	return gridTiles(st.Place, limitW, otherW, f), missing
 }
 
 // gridRunTiles are the Running page's tiles for a grid run: from the
@@ -327,15 +315,15 @@ func gridRunTiles(lr *liveRun, f fleet) []tile {
 			otherW = &w
 		}
 	}
-	return gridTiles(limitW, otherW, f)
+	return gridTiles(runPlace(lr.run), limitW, otherW, f)
 }
 
 // gridDoing is the text of "What WattPlane is doing now" on a grid run,
 // from its latest reading.
-func gridDoing(p report.Point, f fleet) string {
+func gridDoing(pl place, p report.Point, f fleet) string {
 	r := p.Reading
 	if r.ConnectionLimitMW == nil {
-		return _limitMissing
+		return pl.missing()
 	}
 	limit := *r.ConnectionLimitMW
 	var other int64
@@ -343,12 +331,16 @@ func gridDoing(p report.Point, f fleet) string {
 		other = max(*r.OtherLoadMW, 0)
 	}
 	left := max(limit-other, 0)
-	if f.AllAtFull() {
-		return fmt.Sprintf("The connection may carry %s and the other load takes %s, which leaves %s. That is enough for the servers and every GPU at full power.",
-			kw(float64(limit)/1000), kw(float64(other)/1000), kw(float64(left)/1000))
+	// Only a shared connection has another load to speak of.
+	has := fmt.Sprintf("%s may carry %s", upperFirst(pl.source), kw(float64(limit)/1000))
+	if pl.Shared() || other > 0 {
+		has += fmt.Sprintf(" and the other load takes %s, which leaves %s", kw(float64(other)/1000), kw(float64(left)/1000))
 	}
-	text := fmt.Sprintf("The connection may carry %s and the other load takes %s, which leaves %s for the servers and their GPUs. WattPlane is holding the GPUs at %s to stay under it.",
-		kw(float64(limit)/1000), kw(float64(other)/1000), kw(float64(left)/1000), kw(float64(f.GPULimitMW)/1000))
+	if f.AllAtFull() {
+		return has + ". That is enough for the servers and every GPU at full power."
+	}
+	text := fmt.Sprintf("%s for the servers and their GPUs. WattPlane is holding the GPUs at %s to stay under it.",
+		has, kw(float64(f.GPULimitMW)/1000))
 	if lo, hi, _, ok := limitRange(f, true); ok {
 		text += fmt.Sprintf(" Firm work keeps %s per GPU.", wattRange(lo, hi))
 	}
@@ -365,15 +357,16 @@ func gridDoing(p report.Point, f fleet) string {
 // gridMoments lists what has happened in a grid run, newest first.
 func gridMoments(lr *liveRun, f fleet) []moment {
 	d := lr.sun.day
+	pl := runPlace(lr.run)
 	var out []moment
 	add := func(at time.Time, title, text string) {
 		out = append(out, moment{Time: at.In(d.Zone()).Format("15:04"), Title: title, Text: text, at: at})
 	}
 	if len(lr.points) > 0 {
 		p := lr.points[0]
-		text := "No connection limit is stored."
+		text := fmt.Sprintf("No %s is stored.", pl.limitNoun)
 		if p.Reading.ConnectionLimitMW != nil {
-			text = fmt.Sprintf("Connection limit %s.", kw(float64(*p.Reading.ConnectionLimitMW)/1000))
+			text = fmt.Sprintf("%s %s.", pl.LimitName, kw(float64(*p.Reading.ConnectionLimitMW)/1000))
 		}
 		if lo, hi, ok := enforcedRange(p); ok && lo == hi {
 			text += fmt.Sprintf(" Every GPU at %s.", watts(lo))
@@ -384,9 +377,9 @@ func gridMoments(lr *liveRun, f fleet) []moment {
 	}
 	if g := lr.summary.Grid; g != nil {
 		for _, o := range g.Spells {
-			add(o.Start, "The site went over its connection limit",
-				fmt.Sprintf("The other load, the servers and the GPUs' limits were together up to %s above it, for %s.",
-					wattsLong(o.PeakOverMW), duration(o.Duration().Hours())))
+			add(o.Start, "The site went over "+pl.limit,
+				fmt.Sprintf("%s were together up to %s above it, for %s.",
+					upperFirst(pl.drawers()), wattsLong(o.PeakOverMW), duration(o.Duration().Hours())))
 		}
 	}
 	for _, im := range idleMoments(lr, f) {
@@ -435,9 +428,10 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 	if g == nil {
 		g = &report.GridSummary{}
 	}
+	pl := runPlace(run)
 	view := &resultPage{
 		Chip:       "Replay on a grid connection",
-		Kind:       _kindGridName,
+		Kind:       pl.Name,
 		ChartTitle: "Power on the connection",
 		Grid:       &gridResult{},
 	}
@@ -456,27 +450,27 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 	limit := kw(float64(g.ConnectionLimitMW) / 1000)
 	over := resultCard{
 		Value: fmt.Sprintf("%d of %d", g.Over, withLimit), Exact: fmt.Sprintf("%d", g.Over),
-		Tag: "Stayed under", TagKind: "good",
+		Tag: pl.Tag, TagKind: "good",
 	}
 	switch {
 	case withLimit == 0:
-		view.Headline = "The site had no connection limit."
-		view.Line = "WattPlane held every GPU at its safe limit for the whole run. Set the connection limit in Settings."
+		view.Headline = fmt.Sprintf("The site had no %s.", pl.limitNoun)
+		view.Line = fmt.Sprintf("WattPlane held every GPU at its safe limit for the whole run. Set the %s in Settings.", pl.limitNoun)
 		over.Value, over.Tag, over.TagKind = "–", "No limit", "plain"
-		over.Note = "No connection limit was stored, so there was nothing to stay under."
+		over.Note = fmt.Sprintf("No %s was stored, so there was nothing to stay under.", pl.limitNoun)
 	case g.Over == 0:
-		view.Headline = "The site stayed under its connection limit."
-		view.Line = fmt.Sprintf("At every reading the other load, the servers and the GPUs' limits were together at or under %s.", limit)
-		over.Note = fmt.Sprintf("The other load, the servers and the GPUs' limits, against %s.", limit)
+		view.Headline = fmt.Sprintf("The site stayed under %s.", pl.limit)
+		view.Line = fmt.Sprintf("At every reading %s were together at or under %s.", pl.drawers(), limit)
+		over.Note = fmt.Sprintf("%s, against %s.", upperFirst(pl.drawers()), limit)
 	default:
-		view.Headline = fmt.Sprintf("The site was over its connection limit at %s.", plural(g.Over, "reading", "readings"))
-		view.Line = fmt.Sprintf("The other load, the servers and the GPUs' limits were together above %s in %s. The longest lasted %s.",
-			limit, plural(len(g.Spells), "spell", "spells"), duration(g.LongestSpell().Hours()))
+		view.Headline = fmt.Sprintf("The site was over %s at %s.", pl.limit, plural(g.Over, "reading", "readings"))
+		view.Line = fmt.Sprintf("%s were together above %s in %s. The longest lasted %s.",
+			upperFirst(pl.drawers()), limit, plural(len(g.Spells), "spell", "spells"), duration(g.LongestSpell().Hours()))
 		over.Tag, over.TagKind = "Went over", "bad"
 		over.Note = fmt.Sprintf("In %s. The longest lasted %s.", plural(len(g.Spells), "spell", "spells"), duration(g.LongestSpell().Hours()))
 	}
 	if g.NoLimit > 0 && withLimit > 0 {
-		over.Note += fmt.Sprintf(" %s had no connection limit and are not counted.", upperFirst(plural(g.NoLimit, "reading", "readings")))
+		over.Note += fmt.Sprintf(" %s had no %s and are not counted.", upperFirst(plural(g.NoLimit, "reading", "readings")), pl.limitNoun)
 	}
 	view.Grid.Over = over
 
@@ -489,11 +483,15 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 	firmCard(view, res)
 
 	// The share of the spare power that compute used.
-	share := resultCard{Value: "–", Note: "The connection had no spare power to share."}
+	share := resultCard{Value: "–", Note: upperFirst(pl.source) + " had no spare power to share."}
 	if pct, ok := g.SharePct(); ok {
 		share.Value, share.Exact = fmt.Sprintf("%.0f%%", pct), fmt.Sprintf("%.1f", pct)
-		share.Note = fmt.Sprintf("The connection had %s left after the other load. The GPUs and their servers used %s of it.",
-			kwh(g.SpareKWh*1000), kwh(g.ComputeKWh*1000))
+		share.Note = fmt.Sprintf("%s had %s to give. The GPUs and their servers used %s of it.",
+			upperFirst(pl.source), kwh(g.SpareKWh*1000), kwh(g.ComputeKWh*1000))
+		if pl.Shared() || g.OtherKWh > 0 {
+			share.Note = fmt.Sprintf("%s had %s left after the other load. The GPUs and their servers used %s of it.",
+				upperFirst(pl.source), kwh(g.SpareKWh*1000), kwh(g.ComputeKWh*1000))
+		}
 		view.Grid.SharePct = round1(math.Min(pct, 100))
 	}
 	view.Grid.Share = share
@@ -527,8 +525,8 @@ func newGridResultPage(res *result, simulated bool) *resultPage {
 		rangeText(res.points, otherKW, "kilowatts", 2), rangeText(res.points, totalKW, "kilowatts", 2))
 	if g.ConnectionLimitMW > 0 {
 		c.HasLimit, c.LimitY = true, round1(_chartH-float64(g.ConnectionLimitMW)/1e6/top*_chartH)
-		c.LimitText = "Connection limit, " + limit
-		c.Description += fmt.Sprintf(" The connection limit is %s kilowatts.", trim(float64(g.ConnectionLimitMW)/1e6, 2))
+		c.LimitText = pl.LimitName + ", " + limit
+		c.Description += fmt.Sprintf(" %s is %s kilowatts.", upperFirst(pl.limit), trim(float64(g.ConnectionLimitMW)/1e6, 2))
 	}
 	view.Grid.Chart = c
 	view.BudgetBands = budgetBands(sum.Budgets, at, 0, top)

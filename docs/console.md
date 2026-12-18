@@ -27,7 +27,7 @@ That account is for the kind cluster only. `hack/demo/check-console.sh` signs in
 |---|---|
 | `/sign-in` | Sign in |
 | `/` | Overview: the result of the last replay that ran to its end. Until one has, it says that there is none yet |
-| `/create-site` | Create your site: the site's name, its power source and that source's sizes: four for solar and battery, one for [a grid connection](#a-site-on-a-grid-connection). Only while the site has no name; after that it opens Settings |
+| `/create-site` | Create your site: [where the GPUs are](#where-are-your-gpus), the numbers that place has, and the site's name. Only while the site has no name; after that it opens Settings |
 | `/gpus/add` | Add your GPU servers: the install command and the servers found. The table reloads every 5 seconds |
 | `/gpus` | Every server and GPU the inventory manager lists: the GPU's model and range of limits, the pod on it as `namespace/name`, the pod's class, how much of the GPU is in use, whether it is working or idle, and the limit the GPU enforces now. The numbers reload every 5 seconds |
 | `/replay` | Choose a day to replay, and start it. While a replay runs it opens `/replay/run` |
@@ -61,6 +61,8 @@ Until a replay has run to its end, sign-in opens the first of these steps that i
 | 4. Run | `/replay/run` | a run has finished |
 
 So sign-in opens `/create-site` while the site has no name, then `/gpus/add` while no server reports, then `/replay/run` while a run is going and `/replay` otherwise. A step is ticked when it is done, whichever page shows the bar: on kind the servers report before the site has a name, so "Add servers" is ticked on "Create your site". Once a run has finished the bar is gone for good and sign-in opens Overview. If the inventory manager does not answer, sign-in opens Overview and the pages show no bar.
+
+**"Create your site" opens with [where the GPUs are](#where-are-your-gpus).** The rest of this section is about a solar and battery site.
 
 **The site's name and sizes** are settings of the settings store, five for a solar and battery site ([settings.md](settings.md#the-site)): `site.name`, `site.pv_peak`, `site.rated_ac`, `site.battery_capacity` and `site.battery_reserve`. "Create your site" fills the four sizes in from the simulator's `GET /site`, so that on kind nobody has to type them; the name is left empty. The pages take kW, kWh and percent and store watts, watt-hours and percent. Each size must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line; a form with a value that is not right stores nothing and says under each such field what is wanted.
 
@@ -207,11 +209,58 @@ On the page:
 
 Each card carries the number as `wattplane-ctl report` prints it in a `data-exact` attribute, which is what `hack/demo/check-console-replay.sh` compares.
 
+## Where are your GPUs?
+
+"Create your site" opens with that question, and the site's form on Settings has it too. A person knows where their GPUs are, not how the software sees a site. The answer decides which power source the site has, what the form asks for and how the pages name the limit. It decides nothing else: the site controller never reads the place, only what the place stores as the site's kind and connection limit.
+
+| Place | The line under it | Site kind | What it asks for |
+|---|---|---|---|
+| Data centre rack | A rack with a set amount of power. | grid | "Power for the rack, kW" |
+| Room or closet | An office, a lab or a comms room on a wall circuit. | grid | The breaker, see below |
+| Temporary venue | A stadium, a studio or an event, on the power you are given. | grid | The breaker |
+| Shared connection | Vehicle chargers or a building on the same connection. | grid | "Connection limit, kW" |
+| Solar and battery | Panels and a battery, through an inverter. | solar and battery | The four sizes, as before |
+
+The fields under the question follow the choice. A place stores `site.place` and its site kind together ([settings.md](settings.md#the-place)).
+
+**A room and a venue are asked for the breaker**, which is what a person there can read off the panel:
+
+- "Breaker, amps"
+- "Voltage", with no value filled in: it differs by country. For a three-phase supply it is the voltage between phases.
+- "Supply": single-phase or three-phase. The form opens on single-phase.
+- "Share of the breaker to use, %", 80 to begin with, with the help "A load that runs all day is usually kept to 80% of the breaker. Check the rule where you are."
+
+The console works the limit out and shows the sum under the fields as the person types, such as "16 A × 230 V × 80% = 2.9 kW for your GPUs and servers":
+
+| Supply | The limit |
+|---|---|
+| Single-phase | amps × volts × share |
+| Three-phase | 1.732 × volts between phases × amps × share |
+
+It stores the four inputs, so the form opens with them again, and the result as `site.connection_limit`, rounded to a watt: 16 A at 230 V on one phase at 80% is 2,944 W, and 32 A at 400 V on three phases at 80% is 17,736 W. Amps or volts at or below zero and a share outside 1 to 100 are refused, with a line under the field, and nothing is stored.
+
+**A site with no place stored keeps working.** It is shown as the place that matches its kind: a solar site as "Solar and battery" and a grid site as "Shared connection". So is a run kept before places were.
+
+**The pages name the limit for the place.** Everything on [the pages of a grid site](#a-site-on-a-grid-connection) is the same, with these words:
+
+| Place | The limit is called | The result's tag when it held |
+|---|---|---|
+| Data centre rack | Rack power | Stayed under the rack's power |
+| Room or closet | Breaker | Stayed under the breaker |
+| Temporary venue | Breaker | Stayed under the breaker |
+| Shared connection | Connection limit | Stayed under the connection limit |
+
+For a room or a venue the number shown as "Breaker" is the share of the breaker in use, the connection limit, not the breaker's full rating. A rack, a room and a venue have nothing else on the connection, so their pages speak of the servers and the GPUs against the limit and leave the other load out of the sentences; the "Other load" tile stays and reads what the meter reports.
+
+On the Replay page every grid place shows the line about the day with nothing else on the connection, with the speed, the idle switch and the budget window. Recorded days of other load, for a shared connection only, come with a later step.
+
+`make console-places` (`hack/demo/check-console-places.sh`) checks on the kind cluster that each of the five places can be chosen on "Create your site" and stores its place and kind, the two sums above, that a rack of 3 kW runs a replay whose result says "Stayed under the rack's power", that a site with no place stored opens as "Solar and battery" and `make demo` still passes, and that a room changed to a shared connection keeps its run, labelled "Room or closet". About 15 minutes and the time of `make demo`.
+
 ## A site on a grid connection
 
 A site can take its power from a grid connection in place of solar panels and a battery ([grid-site.md](grid-site.md)). The console shows such a site with its own words and numbers; a solar site's pages are as they were.
 
-**Create your site and Settings** ask for the "Power source", a choice of two: "Solar and battery" and "Grid connection". A grid connection has one number, "Connection limit, kW", with the help "The most your GPUs, servers and everything else on this connection may draw together." It must be above 0. The form stores `site.kind` and, for a grid connection, `site.connection_limit` in watts; a solar site stores `site.kind=solar_battery` with its four sizes. The sizes of the other kind stay stored, so switching back brings them up again. Changing the kind keeps the past runs: every run is kept with the kind it was replayed on, and the Overview and the Running page show it as a label, "Solar and battery" or "Grid connection".
+**Create your site and Settings** ask [where the GPUs are](#where-are-your-gpus). Four of the five places are on a grid connection; each asks for what a person there knows and stores `site.kind=grid` and `site.connection_limit` in watts. A shared connection has one number, "Connection limit, kW", with the help "The most your GPUs, servers and everything else on this connection may draw together." It must be above 0. A solar site stores `site.kind=solar_battery` with its four sizes. What another place asked for stays stored, so switching back brings it up again. Changing the place keeps the past runs: every run is kept with the place it was replayed on, and the Overview and the Running page show it as a label, such as "Solar and battery" or "Room or closet".
 
 **Replay** has no list of days on a grid site. One line says what the day is: "This day has nothing else on the connection: the other load is 0 W from start to end, so the connection limit is all there is to share between the servers and their GPUs." Under it are the connection limit, the other load, and what the servers and GPUs draw at full power and at their lowest. The speed, the idle switch and the [budget window](#a-budget-from-outside) are the ones of a solar replay. A run starts at 14:00 and covers 24 site hours, on a UTC clock and today's date: the day is not a recording. During the run `controller.battery_until` and `controller.ready_by` are stored empty, since a grid connection has no battery to pace, and come back when it ends.
 
@@ -219,13 +268,13 @@ A site can take its power from a grid connection in place of solar panels and a 
 
 A grid site with no connection limit stored can still be replayed: the page says that none is stored, and the run shows every GPU at its safe limit.
 
-**Running** has four tiles in place of the sun and the battery: "Connection limit", "Other load", "Left for compute" (the limit less the other load) and "GPU power". They come from the site controller's newest reading. "What WattPlane is doing now" says what the connection leaves and where the GPUs are held to stay under it.
+**Running** has four tiles in place of the sun and the battery: the limit, named for the place ("Connection limit" on a shared connection), "Other load", "Left for compute" (the limit less the other load) and "GPU power". They come from the site controller's newest reading. "What WattPlane is doing now" says what the connection leaves and where the GPUs are held to stay under it.
 
 **The result** has four cards:
 
 | Card | What it shows |
 |---|---|
-| Readings over the limit | "0 of N" with the tag "Stayed under", or the number that were over, how many spells they came in and how long the longest lasted. Over means that the other load, the servers and the limits the GPUs enforced were together above the connection limit at that reading |
+| Readings over the limit | "0 of N" with a tag named for the place, such as "Stayed under the connection limit", or the number that were over, how many spells they came in and how long the longest lasted. Over means that the other load, the servers and the limits the GPUs enforced were together above the connection limit at that reading |
 | Energy to GPUs | What the GPUs drew over the run, and under it what they take at full power for the whole run |
 | Energy to firm work | As on a solar run |
 | Share of spare power used | Of the energy the connection had left after the other load, the share the GPUs and their servers used |

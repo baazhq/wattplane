@@ -709,6 +709,7 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		Site: &inventoryv1.RunSite{
 			RatedAcW: site.RatedACW, PvPeakW: site.PVPeakW,
 			BatteryCapacityWh: site.Battery.CapacityWh, BatteryReservePct: site.Battery.ReservePct,
+			Place: _placeSolar,
 		},
 		SettingsBefore: before, SettingsDuring: during,
 		Fleet:         s.runFleet(ctx, f),

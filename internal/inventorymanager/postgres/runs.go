@@ -56,7 +56,7 @@ const _runColumns = `id, trace, title, speed, days, day_scale_pct, rated_ac_w, p
 	over_budget_readings, fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
 	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w,
 	other_load_peak_w, limit_readings, over_limit_readings, longest_over_seconds, spare_energy_wh,
-	compute_energy_wh, other_energy_wh`
+	compute_energy_wh, other_energy_wh, site_place`
 
 func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	var (
@@ -85,7 +85,7 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		&last, &outcome, &r.Failure, &before, &during, &readings, &dark, &energy, &firm, &flexible,
 		&lowest, &lowestAt, &budget, &over, &fleetGPUs, &baseW, &minW, &maxW, &marginPct, &fullPower,
 		&bestFixed, &budgetFrom, &budgetTo, &budgetMW, &r.Site.Kind, &connectionLimit, &r.Site.OtherLoadPeakW,
-		&limitReadings, &overLim, &longestOver, &spare, &compute, &other); err != nil {
+		&limitReadings, &overLim, &longestOver, &spare, &compute, &other, &r.Site.Place); err != nil {
 		return nil, err
 	}
 	r.Site.ConnectionLimitW = deref(connectionLimit)
@@ -249,14 +249,14 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
 			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
-			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w)
+			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w, site_place)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22, $23)
+			$18, $19, $20, $21, $22, $23, $24)
 		RETURNING `+_runColumns,
 		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
 		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
 		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW,
-		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW())
+		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW(), run.GetSite().GetPlace())
 	if err != nil {
 		return nil, fmt.Errorf("create run: %w", err)
 	}

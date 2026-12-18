@@ -393,7 +393,7 @@ It runs the all-busy workloads, stores `site.kind=grid`, and starts replays of a
 3. with a connection limit of 5,000 W, above the fleet's full draw: every GPU is at its highest limit;
 4. with no connection limit stored: every GPU goes to its safe limit with the reason `connection_limit_missing`, the site controller's log says why once, and the console's Overview says why;
 5. switched back to solar and battery, with the connection limit still stored: `make demo` passes as before;
-6. from the console alone, over HTTP: a grid site of 3 kW is stored, a run with a budget of 2,000 W from 09:00 to 12:00 is started and runs to its end, and the Overview shows its result.
+6. from the console alone, over HTTP: a site on a shared connection of 3 kW is stored, a run with a budget of 2,000 W from 09:00 to 12:00 is started and runs to its end, and the Overview shows its result.
 
 Checks 1 and 2 are one run of nine site hours from 06:00, four minutes. Checks 3 and 4 hold the site at 12:00 by playing the day at the speed of a real clock. Check 5 runs last because it takes longest; `WATTPLANE_DEMO_GRID_SOLAR=skip make demo-grid` leaves it out.
 

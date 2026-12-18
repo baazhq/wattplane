@@ -149,6 +149,23 @@ func TestRunOnAGridConnectionIsStoredWithItsNumbers(t *testing.T) {
 		t.Errorf("numbers\n got %v\nwant %v", resp.GetRun().GetNumbers(), numbers)
 	}
 
+	// A run keeps the place it was replayed on, and one stored with none
+	// has none.
+	rack := testRun()
+	rack.Site = &inventoryv1.RunSite{Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: 3000, Place: inventorymanager.SitePlaceRack}
+	onRack := h.createRun(t, rack)
+	if got := onRack.GetSite().GetPlace(); got != inventorymanager.SitePlaceRack {
+		t.Errorf("place of a run on a rack = %q", got)
+	}
+	if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{
+		Id: onRack.GetId(), Outcome: inventoryv1.RunOutcome_RUN_OUTCOME_STOPPED,
+	}); err != nil {
+		t.Fatalf("UpdateRun: %v", err)
+	}
+	if got := run.GetSite().GetPlace(); got != "" {
+		t.Errorf("place of a run stored with none = %q", got)
+	}
+
 	// A grid site with no connection limit stored can still be run.
 	none := testRun()
 	none.Site = &inventoryv1.RunSite{Kind: inventorymanager.SiteKindGrid}
@@ -157,10 +174,13 @@ func TestRunOnAGridConnectionIsStoredWithItsNumbers(t *testing.T) {
 	}
 
 	for name, site := range map[string]*inventoryv1.RunSite{
-		"a kind that is neither":        {Kind: "wind"},
-		"a grid run with a battery":     {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: 3000, BatteryCapacityWh: 100},
-		"a limit below zero":            {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: -1},
-		"a solar run with a grid limit": {RatedAcW: 5000, PvPeakW: 8000, BatteryCapacityWh: 20000, ConnectionLimitW: 3000},
+		"a place that is none of the five": {Kind: inventorymanager.SiteKindGrid, Place: "garage"},
+		"a rack on a solar site":           {RatedAcW: 5000, PvPeakW: 8000, BatteryCapacityWh: 20000, Place: inventorymanager.SitePlaceRack},
+		"solar and battery on a grid site": {Kind: inventorymanager.SiteKindGrid, Place: inventorymanager.SitePlaceSolarBattery},
+		"a kind that is neither":           {Kind: "wind"},
+		"a grid run with a battery":        {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: 3000, BatteryCapacityWh: 100},
+		"a limit below zero":               {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: -1},
+		"a solar run with a grid limit":    {RatedAcW: 5000, PvPeakW: 8000, BatteryCapacityWh: 20000, ConnectionLimitW: 3000},
 	} {
 		bad := testRun()
 		bad.Site = site
