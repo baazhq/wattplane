@@ -262,8 +262,10 @@ last_run() {
 echo "== The cluster"
 if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
   || ! "${KCTL[@]}" -n wattplane get deployment wattplane-sim >/dev/null 2>&1; then
-  hack/kind-up.sh
+  hack/kind-up.sh check
 fi
+# The site may be up with no node agents: make kind-up starts none.
+hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null

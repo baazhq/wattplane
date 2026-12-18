@@ -23,7 +23,8 @@ No inverter and no GPU are needed: the inverter is `wattplane-sim`, and the GPUs
 | `make inventory-manager` | Builds and starts the inventory manager. Needs `WATTPLANE_DATABASE_URL` |
 | `make sim` | Builds and starts the mock inverter |
 | `make controller` | Builds and starts the controller. Needs an inventory manager on `localhost:9090` and an inverter, such as `make sim` |
-| `make kind-up` | Runs wattplane on a local kind cluster with the fake GPU operator and a mock inverter, and checks one use case end to end. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster. See [the demo](demo.md) |
+| `make kind-up` | Creates a local kind cluster with the fake GPU operator and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the console. Starts no node agents and no workloads: [the demo](demo.md) has the commands for those. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster |
+| `make kind-check` | `make kind-up`, the node agents, and one use case checked end to end |
 
 Run `make test lint` before every commit. Both must pass.
 
@@ -39,7 +40,7 @@ Run `make test lint` before every commit. Both must pass.
 - **`internal/gpu/dcgm`** reads recorded DCGM exporter pages (`testdata/dcgm-*.prom`): the fake GPU operator's, and NVIDIA's under both generations of metric names. It also tests the simulated power and the exporter pod lookup.
 - **`internal/bmc/redfish`** reads a stubbed BMC: each of the three power resources, the fallback between them, credentials, and readings that must be turned down.
 - **`internal/nodeagent`** runs the agent against a recording gRPC server: register, report, retry, registering again, setting limits, the fall to the safe limit, base power from a BMC reading, and settings changed while it runs. One test runs the agent from a stubbed Kubernetes API and exporter to the inventory manager on a real Postgres and reads every GPU back.
-- **`hack/kind-up.sh`** is the test on a real cluster: kind, the fake GPU operator, the mock inverter and every wattplane service. It switches the supply, changes settings and stops the controller, and checks what the GPUs enforce each time. The `kind` workflow (`.github/workflows/kind.yml`) runs it and the `make demo` targets, but only when someone starts it by hand under Actions on GitHub. It no longer runs on pull requests or on pushes to main, so run the script yourself before a change that touches the cluster.
+- **`hack/kind-up.sh check`** (`make kind-check`) is the test on a real cluster: kind, the fake GPU operator, the mock inverter and every wattplane service. It switches the supply, changes settings and stops the controller, and checks what the GPUs enforce each time. The `kind` workflow (`.github/workflows/kind.yml`) runs it and the `make demo` targets, but only when someone starts it by hand under Actions on GitHub. It no longer runs on pull requests or on pushes to main, so run the script yourself before a change that touches the cluster.
 
 The inventory manager's tests, the controller's tests, and the node agent's test against the inventory manager, need a Postgres database. They are **skipped**, not failed, when `WATTPLANE_TEST_DATABASE_URL` is not set, so set it before trusting a green run:
 

@@ -4,7 +4,7 @@
 
 ## On the kind cluster
 
-`make kind-up` starts the console with everything else. Then:
+`make kind-up` starts the console with the rest of the site. Then:
 
 ```sh
 make console

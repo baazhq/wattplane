@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# Brings up wattplane on a local kind cluster with fake GPUs, a mock
-# inverter and a mock BMC for each node, then checks one use case end to
-# end:
+# The local kind cluster.
+#
+#   hack/kind-up.sh          create the cluster and install the site: the
+#                            fake GPU operator, NVIDIA's nvml-mock, Postgres,
+#                            the inventory manager, the mock inverter, the
+#                            site controller and the web console. No node
+#                            agents and no workloads: those are started by
+#                            hand, with the commands this prints at its end
+#                            (docs/demo.md)
+#   hack/kind-up.sh agents   start the node agents of
+#                            deploy/kind/wattplane.yaml, each with its mock
+#                            BMC, unless agents run already
+#   hack/kind-up.sh check    all of the above, then one use case checked end
+#                            to end:
 #
 #   1. every GPU is in Postgres with a fresh reading, and every node's base
 #      power is the one its BMC reports over Redfish;
@@ -11,15 +22,14 @@
 #   4. with the site controller stopped, every GPU falls to the safe limit,
 #      and comes back when the controller does.
 #
+#   hack/kind-up.sh down     delete the cluster
+#
 # Only power is simulated: the supply, by the mock inverter, and each
 # server's own draw, by DMTF's Redfish mockup server. Nothing writes limits,
 # heartbeats or base power into the database by hand: they come from the
 # site controller and the node agents.
 #
 # Needs docker, kind, kubectl and helm.
-#
-#   hack/kind-up.sh          create the cluster, deploy and check
-#   hack/kind-up.sh down     delete the cluster
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -45,53 +55,132 @@ WANT_GPUS=$((GPUS_PER_NODE * GPU_NODES))
 KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
-if [[ "${1:-}" == "down" ]]; then
-  kind delete cluster --name "${CLUSTER}"
-  exit 0
-fi
+HELM=(helm --kube-context "kind-${CLUSTER}")
+# The DaemonSet of the manifest's node agents, and the one the console's
+# install command makes (its release is wattplane-agent).
+AGENTS=wattplane-node-agent
+CHART_AGENTS=wattplane-agent
+AGENT_LABEL=wattplane.baaz.dev/component=node-agent
+
+COMMAND="${1:-up}"
+case "${COMMAND}" in
+  up | agents | check) ;;
+  down)
+    kind delete cluster --name "${CLUSTER}"
+    exit 0
+    ;;
+  *)
+    echo "kind-up: unknown command \"${COMMAND}\": want nothing, agents, check or down" >&2
+    exit 2
+    ;;
+esac
 
 for tool in docker kind kubectl helm; do
   command -v "${tool}" >/dev/null || { echo "kind-up: ${tool} is not installed" >&2; exit 1; }
 done
 
-if ! kind get clusters | grep -qx "${CLUSTER}"; then
-  kind create cluster --name "${CLUSTER}" --config deploy/kind/cluster.yaml
-fi
+# up creates the cluster and installs the site, with no node agents.
+up() {
+  local node ds
+  if ! kind get clusters | grep -qx "${CLUSTER}"; then
+    kind create cluster --name "${CLUSTER}" --config deploy/kind/cluster.yaml
+  fi
 
-echo "== Fake GPU operator ${FAKE_GPU_OPERATOR_VERSION}"
-for node in $("${KCTL[@]}" get nodes -l '!node-role.kubernetes.io/control-plane' -o name); do
-  "${KCTL[@]}" label --overwrite "${node}" run.ai/simulated-gpu-node-pool=default
-done
-helm --kube-context "kind-${CLUSTER}" upgrade -i gpu-operator \
-  oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator \
-  --namespace gpu-operator --create-namespace \
-  --version "${FAKE_GPU_OPERATOR_VERSION}" \
-  -f deploy/kind/fake-gpu-operator-values.yaml --wait --timeout 5m
+  echo "== Fake GPU operator ${FAKE_GPU_OPERATOR_VERSION}"
+  for node in $("${KCTL[@]}" get nodes -l '!node-role.kubernetes.io/control-plane' -o name); do
+    "${KCTL[@]}" label --overwrite "${node}" run.ai/simulated-gpu-node-pool=default
+  done
+  "${HELM[@]}" upgrade -i gpu-operator \
+    oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator \
+    --namespace gpu-operator --create-namespace \
+    --version "${FAKE_GPU_OPERATOR_VERSION}" \
+    -f deploy/kind/fake-gpu-operator-values.yaml --wait --timeout 5m
 
-echo "== nvml-mock ${NVML_MOCK_VERSION}"
-helm --kube-context "kind-${CLUSTER}" upgrade -i nvml-mock \
-  oci://ghcr.io/nvidia/k8s-test-infra/chart/nvml-mock \
-  --namespace nvml-mock --create-namespace \
-  --version "${NVML_MOCK_VERSION}" \
-  -f deploy/kind/nvml-mock-values.yaml --wait --timeout 5m
-"${KCTL[@]}" -n nvml-mock rollout status daemonset/nvml-mock --timeout 3m
+  echo "== nvml-mock ${NVML_MOCK_VERSION}"
+  "${HELM[@]}" upgrade -i nvml-mock \
+    oci://ghcr.io/nvidia/k8s-test-infra/chart/nvml-mock \
+    --namespace nvml-mock --create-namespace \
+    --version "${NVML_MOCK_VERSION}" \
+    -f deploy/kind/nvml-mock-values.yaml --wait --timeout 5m
+  "${KCTL[@]}" -n nvml-mock rollout status daemonset/nvml-mock --timeout 3m
 
-echo "== wattplane image"
-docker build -t wattplane:dev .
-kind load docker-image wattplane:dev --name "${CLUSTER}"
+  echo "== wattplane image"
+  docker build -t wattplane:dev .
+  kind load docker-image wattplane:dev --name "${CLUSTER}"
 
-echo "== wattplane"
-"${KCTL[@]}" apply -f deploy/kind/wattplane.yaml
-"${KCTL[@]}" -n wattplane rollout status deployment/postgres --timeout 3m
-# Restart everything so a rerun picks up a rebuilt image.
-"${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-inventory-manager
-"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m
-"${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-sim deployment/wattplane-controller \
-  deployment/wattplane-console daemonset/wattplane-node-agent
-"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m
-"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m
-"${KCTL[@]}" -n wattplane rollout status daemonset/wattplane-node-agent --timeout 3m
-"${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m
+  echo "== wattplane"
+  # Everything of the manifest but the node agents.
+  "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL/=/!=}"
+  "${KCTL[@]}" -n wattplane rollout status deployment/postgres --timeout 3m
+  # Restart everything so a rerun picks up a rebuilt image.
+  "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-inventory-manager
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m
+  "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-sim deployment/wattplane-controller \
+    deployment/wattplane-console
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m
+  "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m
+  # Agents started earlier keep running, on the rebuilt image.
+  for ds in "${AGENTS}" "${CHART_AGENTS}"; do
+    if "${KCTL[@]}" -n wattplane get daemonset "${ds}" >/dev/null 2>&1; then
+      "${KCTL[@]}" -n wattplane rollout restart "daemonset/${ds}"
+      "${KCTL[@]}" -n wattplane rollout status "daemonset/${ds}" --timeout 3m
+    fi
+  done
+}
+
+# agents starts the manifest's node agents, unless agents run already: the
+# manifest's or those of the console's install command.
+agents() {
+  local ds
+  for ds in "${AGENTS}" "${CHART_AGENTS}"; do
+    if "${KCTL[@]}" -n wattplane get daemonset "${ds}" >/dev/null 2>&1; then
+      "${KCTL[@]}" -n wattplane rollout status "daemonset/${ds}" --timeout 3m
+      return 0
+    fi
+  done
+  echo "== node agents"
+  "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL}"
+  "${KCTL[@]}" -n wattplane rollout status "daemonset/${AGENTS}" --timeout 3m
+}
+
+# next_steps prints what is left to do by hand.
+next_steps() {
+  local k="kubectl --context kind-${CLUSTER}"
+  cat <<EOF
+
+kind-up: OK: the cluster is up with the site installed. No node agents and no workloads run.
+
+Start the node agents, one on each GPU node with its mock BMC:
+  ${k} apply -f deploy/kind/wattplane.yaml -l ${AGENT_LABEL}
+  ${k} -n wattplane rollout status daemonset/${AGENTS}
+
+Start the workloads, eight pods that keep the eight GPUs busy:
+  ${k} apply -f deploy/kind/demo-workloads.yaml
+
+Open the console (Ctrl-C stops it):
+  hack/console.sh
+
+docs/demo.md has the rest: stopping them again, the agents through the
+console's install command, the mixed workloads and what to look at.
+EOF
+}
+
+case "${COMMAND}" in
+  up)
+    up
+    next_steps
+    exit 0
+    ;;
+  agents)
+    agents
+    exit 0
+    ;;
+esac
+
+# check: the cluster, the site and the agents, then the use case.
+up
+agents
 
 # settings KEY=VALUE... stores settings through the inventory manager's API.
 settings() {

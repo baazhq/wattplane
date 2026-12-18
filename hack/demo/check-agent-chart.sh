@@ -14,7 +14,7 @@
 #   5. the manifest's node agents are put back.
 #
 # About 3 minutes. Needs kubectl, curl, helm and sha256sum, and the cluster
-# up (make kind-up).
+# up (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

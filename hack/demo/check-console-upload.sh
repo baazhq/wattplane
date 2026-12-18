@@ -16,8 +16,8 @@
 #
 # About 15 minutes; it replays the built-in day at speed 288 first if no
 # finished run of it is kept. Needs docker, kind, kubectl, helm, curl and
-# awk. Brings the cluster up if it is not (hack/kind-up.sh), and wants the
-# simulator on its scenarios, as kind-up leaves it.
+# awk. Brings the cluster up if it is not (hack/kind-up.sh check), and wants the
+# simulator on its scenarios, as make kind-check leaves it.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -262,8 +262,10 @@ fails_with() {
 echo "== The cluster"
 if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
   || ! "${KCTL[@]}" -n wattplane get deployment wattplane-console >/dev/null 2>&1; then
-  hack/kind-up.sh
+  hack/kind-up.sh check
 fi
+# The site may be up with no node agents: make kind-up starts none.
+hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null

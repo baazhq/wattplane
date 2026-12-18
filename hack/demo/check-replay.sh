@@ -17,7 +17,7 @@
 #   5. with the scenarios, whose inverter reports no time, site_time is NULL.
 #
 # Needs kubectl, and the cluster up
-# (make kind-up).
+# (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

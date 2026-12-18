@@ -7,19 +7,22 @@ You need Docker, kind, kubectl and helm. Go is not needed: the image is built in
 ## 1. Bring it up
 
 ```sh
-make kind-up      # about 6 minutes
+make kind-up      # about 5 minutes
 ```
 
-It creates a cluster with two GPU nodes of four L40S each, deploys Postgres, the inventory manager, the mock inverter, the site controller and the node agents with a mock BMC beside each, and then runs the whole use case once as a check. It ends with:
+It creates a cluster with two GPU nodes of four L40S each (the fake GPU operator and NVIDIA's nvml-mock) and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the web console. It starts no node agents and no workloads, and it checks nothing. It ends with:
 
 ```
-kind-up: OK: base power comes from the BMC; limits follow the supply and the settings, and fall to the safe limit, set through NVML
+kind-up: OK: the cluster is up with the site installed. No node agents and no workloads run.
 ```
 
-The steps below do the same by hand. Set these first:
+and the commands below. Until the agents start, the inventory is empty: the controller reads the supply and has no GPU to decide for.
+
+Set these first:
 
 ```sh
-K="kubectl --context kind-wattplane -n wattplane"
+KC="kubectl --context kind-wattplane"
+K="$KC -n wattplane"
 PSQL="$K exec deploy/postgres -- psql -U wattplane -d wattplane"
 CTL="$K exec deploy/wattplane-inventory-manager -- wattplane-ctl"
 SIM="$K exec deploy/wattplane-sim -- wattplane-ctl"
@@ -27,6 +30,78 @@ nodes() { $PSQL -c "SELECT name AS node, base_power_mw, total_power_mw, base_pow
 bmc() { for p in $($K get pods -l app=wattplane-node-agent -o name); do $K exec $p -c redfish-mock -- curl -fsS -o /dev/null -X PATCH -H 'Content-Type: application/json' -d "{\"PowerWatts\": {\"Reading\": $1}}" http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics; done; }
 gpus() { $PSQL -c "SELECT n.name AS node, g.gpu_index, g.model, g.power_draw_mw, g.desired_limit_mw, g.enforced_limit_mw FROM gpus g JOIN nodes n ON n.id = g.node_id ORDER BY 1, 2"; }
 ```
+
+### Start the node agents
+
+```sh
+$KC apply -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=node-agent
+$K rollout status daemonset/wattplane-node-agent
+```
+
+One agent on each GPU node, with a mock BMC beside it. Within a few seconds both nodes and their eight GPUs are in the inventory (`gpus`, `nodes`).
+
+Then two things the steps below count on. The agents read their BMC every 10 seconds unless told otherwise, and a fresh mock BMC reports 374 W:
+
+```sh
+$CTL set agent.base_power_poll_interval=2s
+bmc 250
+```
+
+To stop the agents again:
+
+```sh
+$KC delete -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=node-agent
+```
+
+**Or through the console's install command**, as on a real site. Do not run both sets of agents at once. Open the console (`hack/console.sh`), create the site, and copy the command from "Add your GPU servers". Run it from the repository's root with what only kind needs added at its end:
+
+```sh
+helm install wattplane-agent \
+  ./deploy/charts/node-agent \
+  --namespace wattplane --create-namespace \
+  --set inventory.address=wattplane-inventory-manager.wattplane:9090 \
+  --set site.token=<the token of your site> \
+  --kube-context kind-wattplane -f deploy/kind/node-agent-values.yaml
+```
+
+Its pods carry other labels than the manifest's, so with these agents use `ds/wattplane-agent` where the steps below say `ds/wattplane-node-agent`, and `-l app.kubernetes.io/name=node-agent` in `bmc`. Remove them with `helm --kube-context kind-wattplane -n wattplane uninstall wattplane-agent`.
+
+### Start the workloads
+
+A GPU with no pod reports 0% utilization and draws its idle power whatever its limit is. Step 8 below explains the pods; the commands are:
+
+```sh
+$KC apply -f deploy/kind/demo-workloads.yaml          # eight pods, every GPU busy: four firm, four flexible
+$KC -n demo get pods -o wide
+$KC -n demo delete pod --all                          # stop them
+```
+
+The mixed set, seven pods of which some are idle, takes the place of the eight. Apply one set or the other, never both:
+
+```sh
+$KC -n demo delete pod --all --wait
+$KC apply -f deploy/kind/demo-workloads-mixed.yaml
+```
+
+A pod's use is an annotation, and a running pod takes a change of it:
+
+```sh
+$KC -n demo annotate pod work-1 --overwrite run.ai/simulated-gpu-utilization=0
+```
+
+### Or let a script do all of it
+
+```sh
+make kind-check   # about 6 minutes
+```
+
+brings the cluster up the same way, starts the agents and runs the whole use case of the steps below once as a check. It ends with:
+
+```
+kind-up: OK: base power comes from the BMC; limits follow the supply and the settings, and fall to the safe limit, set through NVML
+```
+
+The `make demo` targets further down start the agents and the workloads they need themselves.
 
 ## 2. See the inventory
 
@@ -44,7 +119,7 @@ nodes
 
 `base_power_mw` is what everything on a node that is not a GPU draws, in milliwatts: 250000 is 250 W. Each agent reads its server's power from the node's BMC over Redfish every 2 seconds. Here the BMC is DMTF's Redfish mockup server, one beside each agent. `base_power_source` is 2, read from a BMC, and `base_power_read_at` keeps moving.
 
-A fresh mock BMC reports 374 W. The check at the end of `make kind-up` told each to report 250 W. Tell them something else and watch the inventory follow:
+A fresh mock BMC reports 374 W. Step 1 told each to report 250 W. Tell them something else and watch the inventory follow:
 
 ```sh
 bmc 300
@@ -124,7 +199,7 @@ The same floor holds when the inverter stops answering (`$K scale deploy/wattpla
 A GPU with no pod reports 0% utilization, so it draws its idle power, 35 W, whatever its limit is. To see the draw follow the limit, give every GPU a pod:
 
 ```sh
-kubectl --context kind-wattplane apply -f deploy/kind/demo-workloads.yaml
+$KC apply -f deploy/kind/demo-workloads.yaml
 sleep 10; $PSQL -c "SELECT n.name AS node, g.gpu_index, g.utilization_pct, g.power_draw_mw, g.enforced_limit_mw FROM gpus g JOIN nodes n ON n.id = g.node_id ORDER BY 1, 2"
 ```
 

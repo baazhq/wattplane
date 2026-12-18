@@ -15,7 +15,7 @@
 #
 # The run is the recorded day at speed 288: about 5 minutes. Needs kubectl
 # and curl, and a cluster on which no site has been created and no replay
-# run from the console (make kind-up).
+# run from the console (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

@@ -32,7 +32,7 @@
 # reports the new value as soon as the node's topology changes. So the pods
 # are annotated in place and never restarted.
 #
-# Needs kubectl, and the cluster up (make kind-up).
+# Needs kubectl, and the cluster up with its node agents (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

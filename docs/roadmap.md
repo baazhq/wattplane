@@ -21,7 +21,7 @@ Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake 
 
 **Already built before step 0:** the mock inverter, the SunSpec reader, multi-inverter aggregation and the decision maths for 1.1, run against an in-memory inventory.
 
-**Where we are:** steps 0, 1 and 2 are built, and `make kind-up` checks them on a local cluster ([demo](demo.md)). Step 3 is next; its parts mostly exist, since every decision is already stored with its supply reading and can be listed by GPU and time.
+**Where we are:** steps 0, 1 and 2 are built, and `make kind-check` checks them on a local cluster ([demo](demo.md)). Step 3 is next; its parts mostly exist, since every decision is already stored with its supply reading and can be listed by GPU and time.
 
 **Built ahead of its milestone, on the simulated site:** 1.5, power moved to busy GPUs. The report lists energy and idle time by workload ([report.md](report.md#energy-by-workload)), and with `controller.idle_release` on a GPU that does no work gives the power held for it to GPUs that do ([settings.md](settings.md#idle-gpus)). `make demo-usage` runs it on the local cluster ([demo.md](demo.md#idle-gpus-give-up-their-power)). An idle GPU's own energy does not go down: it draws its idle power whatever its limit, and the gain is the power handed to working GPUs. Still to come for 1.5: real GPUs. Switching idle GPUs or servers off, lower clock speeds, packing work onto fewer GPUs and heat are not part of it.
 

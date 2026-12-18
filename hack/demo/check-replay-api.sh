@@ -13,8 +13,8 @@
 #   5. POST /replay/stop ends the replay: the scenario midday_surplus is
 #      served again, and the controller's readings carry no site time.
 #
-# Needs kubectl, and the cluster up (make kind-up) with the simulator on
-# its scenarios, as kind-up leaves it.
+# Needs kubectl, and the cluster up with its node agents (make kind-check) with the simulator on
+# its scenarios, as make kind-check leaves it.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

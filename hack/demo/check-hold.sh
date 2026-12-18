@@ -10,7 +10,7 @@
 #
 # The replay starts at 14:00 and the battery is at its reserve around 01:35:
 # a little under 5 minutes at speed 144. Then it removes the setting and puts
-# the scenarios back. Needs kubectl, the cluster up (make kind-up) and the
+# the scenarios back. Needs kubectl, the cluster up with its node agents (make kind-check) and the
 # demo pods (hack/demo/check-workloads.sh), so that the GPUs draw their
 # limits.
 set -euo pipefail

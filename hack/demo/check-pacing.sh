@@ -37,7 +37,7 @@
 # quarter hour after its sun first carries the fleet's full draw of 3,300 W.
 # The replay starts at 14:00 and 07:30 is 17.5 site hours on: a little over
 # 7 minutes at speed 144. Then it removes the setting and puts the scenarios
-# back. Needs kubectl, the cluster up (make kind-up) and the demo
+# back. Needs kubectl, the cluster up with its node agents (make kind-check) and the demo
 # pods (hack/demo/check-workloads.sh), so that the GPUs draw their limits.
 set -euo pipefail
 

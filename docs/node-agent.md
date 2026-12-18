@@ -296,7 +296,9 @@ With NVML on, the enforced limit does not depend on this: the agent reads it fro
 ## On a kind cluster
 
 ```sh
-hack/kind-up.sh        # needs docker, kind, kubectl and helm
+hack/kind-up.sh        # the cluster and the site; needs docker, kind, kubectl and helm
+hack/kind-up.sh agents # the node agents; or by hand, see demo.md
+hack/kind-up.sh check  # both, and the use case checked end to end
 hack/kind-up.sh down
 ```
 

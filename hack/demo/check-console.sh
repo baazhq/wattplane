@@ -9,7 +9,7 @@
 #   4. a changed class label on one pod shows on the page within a minute;
 #   5. "Sign out" ends the session.
 #
-# Needs kubectl and curl, and the cluster up (make kind-up).
+# Needs kubectl and curl, and the cluster up with its node agents (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

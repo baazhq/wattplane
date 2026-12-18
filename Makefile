@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -45,11 +45,18 @@ chart:
 	helm lint deploy/charts/node-agent --set inventory.address=inventory.example:9090 --set site.token=wp_lint
 	helm package deploy/charts/node-agent --destination out/chart
 
-# Needs docker, kind, kubectl and helm. Runs wattplane on a local cluster
-# with fake GPUs and a mock inverter, and checks one use case end to end.
-# See docs/demo.md.
+# Needs docker, kind, kubectl and helm. Creates a local cluster with fake
+# GPUs and installs the site on it: Postgres, the inventory manager, the
+# mock inverter, the site controller and the web console. It starts no
+# node agents and no workloads, and checks nothing: it prints the commands
+# that start them by hand. See docs/demo.md.
 kind-up:
 	hack/kind-up.sh
+
+# make kind-up, the node agents, and one use case checked end to end. The
+# other targets below start the agents and workloads they need themselves.
+kind-check:
+	hack/kind-up.sh check
 
 kind-down:
 	hack/kind-up.sh down

@@ -65,7 +65,7 @@ sim_config() {
 state() {
   "${KCTL[@]}" get --raw /api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy/state
 }
-# restore leaves the cluster as make kind-up left it.
+# restore leaves the cluster as make kind-check left it.
 restore() {
   "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= >/dev/null || true
   sim_config sim.yaml || true
@@ -176,8 +176,10 @@ run() {
 echo "== The cluster"
 if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
   || ! "${KCTL[@]}" -n wattplane get deployment wattplane-sim >/dev/null 2>&1; then
-  hack/kind-up.sh
+  hack/kind-up.sh check
 fi
+# The site may be up with no node agents: make kind-up starts none.
+hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane get configmap wattplane-sim -o "jsonpath={.data.demo-days\.yaml}" | grep -q day_scale_pct \

@@ -16,7 +16,7 @@
 # Turned off: GitHub no longer starts this on pull requests or on pushes to
 # main, because the jobs are too heavy to run every time. It runs only when
 # someone starts it by hand (Actions > kind > Run workflow). The same checks
-# run on a laptop with hack/kind-up.sh and the make demo targets.
+# run on a laptop with hack/kind-up.sh check and the make demo targets.
 name: kind
 
 on:
@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ubuntu-latest has docker, kind, kubectl and helm installed.
-      - run: hack/kind-up.sh
+      - run: hack/kind-up.sh check
       - run: hack/demo/check-workloads.sh
       - run: hack/demo/usage.sh check
       - run: hack/demo/check-console.sh

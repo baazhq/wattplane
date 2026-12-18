@@ -5,7 +5,7 @@
 # with no supply and at the highest with strong sun. Then that each GPU
 # carries its pod and the class on the pod's label: four firm, four flexible.
 #
-# Needs kubectl, and the cluster up (make kind-up).
+# Needs kubectl, and the cluster up with its node agents (make kind-check).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."

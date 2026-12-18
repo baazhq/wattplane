@@ -44,7 +44,7 @@ Every object is named after the release (`wattplane-agent` in the install comman
 | `runtimeClassName` | none | Such as `nvidia`, where the NVIDIA runtime is not the node's default |
 | `resources`, `podAnnotations`, `extraVolumes`, `extraVolumeMounts`, `extraContainers` | none | Passed into the DaemonSet's pods |
 
-The defaults are for GPU servers run by the NVIDIA GPU operator. They have not met a real GPU yet: the chart is only checked on the kind cluster, whose differences are in `deploy/kind/node-agent-values.yaml` (the image built by `hack/kind-up.sh`, nvml-mock in place of the driver, simulated power and a mock BMC beside each agent). `hack/demo/check-agent-chart.sh` installs the chart there with the console's own command and that file, and the `kind` workflow runs it.
+The defaults are for GPU servers run by the NVIDIA GPU operator. They have not met a real GPU yet: the chart is only checked on the kind cluster, whose differences are in `deploy/kind/node-agent-values.yaml` (the image built by `hack/kind-up.sh`, nvml-mock in place of the driver, simulated power and a mock BMC beside each agent). `hack/demo/check-agent-chart.sh` installs the chart there with the console's own command and that file ([by hand](demo.md#1-bring-it-up)), and the `kind` workflow runs it.
 
 ## Packaging
 
