@@ -111,10 +111,9 @@
           </div>
           {{end}}
         </div>
-        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+        {{if .Compared}}<div data-ways style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.WaysTitle}}</h2>
-{{if .NoCompare}}          <p style="margin: 0; font-size: 14px; line-height: 1.55; color: #A3ACB9">{{.NoCompare}}</p>
-{{else}}          <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
+          <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
             <thead>
               <tr>
                 <th scope="col" style="text-align: left; padding: 0 8px 10px 0; font-size: 12.5px; font-weight: 500; color: #8690A2; border-bottom: 1px solid rgba(255,255,255,0.08)">Run</th>
@@ -132,8 +131,8 @@
             </tbody>
           </table>
           <div style="flex: 1 1 auto"></div>
-{{end}}          {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
-        </div>
+          {{if .Compare}}<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8690A2">{{.Compare}}</p>{{end}}
+        </div>{{end}}
       </div>
       {{if .Workloads}}<div style="box-sizing: border-box; padding: 20px 22px 10px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
         <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px">

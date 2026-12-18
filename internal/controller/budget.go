@@ -92,6 +92,9 @@ const (
 	// shortfall, is spread over. Close to the time to be ready by, the
 	// hours left go to zero.
 	_minHoursToReady = 0.25
+	// _handoverHours is the time from Until over which the day's saving
+	// for the coming night is phased in.
+	_handoverHours = 1.0
 	// _catchUpHours is the time a night that started short is given to
 	// save what it is short of.
 	_catchUpHours = 0.25
@@ -212,7 +215,10 @@ func HeldDrawMW(cluster inventory.ClusterSnapshot, holdMW int64) int64 {
 //     over the hours to ReadyBy, never over less than a quarter hour. That
 //     term is at most the inverters' discharge power, and above zero it is
 //     rounded down to 10 W. Below zero it is the part of the sun left for
-//     the batteries.
+//     the batteries, and it is phased in over the first hour after Until:
+//     the night hands over to the day with the batteries near their floor,
+//     and the whole shortfall at once would cut the GPUs while the sun is
+//     rising past it.
 //  2. From ReadyBy to Until the night is the hours left to Until. With the
 //     night's energy in the batteries the budget is PaceBattery's. With
 //     less, it is the PV plus the usable energy spread over the hours left,
@@ -260,6 +266,14 @@ func PaceDayAndNight(supply site.Supply, p Pacing, at time.Time) inventory.Budge
 		shareMW = min((usableWh-needWh)/hours*1000, maxDischargeMW)
 		if shareMW > 0 {
 			shareMW = float64(int64(shareMW) / _shareStepMW * _shareStepMW)
+		} else {
+			// The night ends with its energy spent, so the day starts
+			// with its largest shortfall while the sun is still low. Taken
+			// at once, the saving would send GPUs the night just raised
+			// to their lowest limit for the minutes the sun needs to pass
+			// it. It is phased in instead; what is not saved in that hour
+			// is spread over the hours that follow.
+			shareMW *= min((clock-float64(untilMin))/60/_handoverHours, 1)
 		}
 	case usableWh >= needWh:
 		shareMW = float64(paced.BatteryShareMW)

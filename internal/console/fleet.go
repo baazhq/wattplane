@@ -43,6 +43,18 @@ func (f fleet) LowestDrawMW() int64 { return f.BaseMW + f.GPUMinMW }
 // AllAtFull reports whether every GPU enforces its highest limit.
 func (f fleet) AllAtFull() bool { return f.GPUs > 0 && f.BelowFull == 0 }
 
+// working counts the GPUs that have a pod and whose latest sample reports
+// use at or above belowPct, the use below which a GPU is idle.
+func (f fleet) working(belowPct float64) int {
+	n := 0
+	for _, g := range f.each() {
+		if g.Work != "" && g.HasSample && g.UsePct >= belowPct {
+			n++
+		}
+	}
+	return n
+}
+
 // each returns every GPU with the name of its server.
 func (f fleet) each() []gpu {
 	var out []gpu

@@ -129,7 +129,58 @@ func TestARunWithAnIdleGPU(t *testing.T) {
 		"Where the energy went", "Idle GPU-hours", "data-idle-gpu-hours",
 		"jobs/batch-rack-a", "jobs/serve-rack-a",
 		"an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU.",
-		"The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown.",
 		"Not compared with a fixed limit: this run had idle GPUs.")
-	saysNot(t, over, "Best fixed limit", "Full power", "three ways", "best fixed limit", "At full power", "The two fixed limits")
+	// No panel beside the chart: the Energy card says why.
+	saysNot(t, over, "data-ways", "Against a fixed limit", "The fixed-limit comparison assumes", "Best fixed limit", "Full power", "three ways", "best fixed limit", "At full power", "The two fixed limits")
+}
+
+// A replay does not start while no GPU does any work: it would only show
+// GPUs at their idle power. One working GPU is enough.
+func TestAReplayDoesNotStartWhileNoGPUWorks(t *testing.T) {
+	tc, b := newReplayConsole(t)
+	const refusal = "No GPU is working: no GPU with a pod reports use of 5% or more, so the replay would only show GPUs at their idle power. Start work on the GPUs, then start the replay."
+
+	// Every GPU is below the controller's idle_below of 5%.
+	nodes := replayNodes(400, 400)
+	for _, n := range nodes {
+		for _, g := range n.Gpus {
+			g.Sample.UtilizationPct = 4.9
+		}
+	}
+	tc.nodes.set(nodes, nil)
+	got := b.startReplay(_testDay, "144")
+	if got.status != http.StatusUnprocessableEntity {
+		t.Fatalf("Start replay with every GPU idle = %d, want 422", got.status)
+	}
+	says(t, got.body, refusal, "Start replay")
+	if tc.srv.live() != nil || len(tc.inv.runs) != 0 || tc.sim.replay != nil {
+		t.Error("a refused start left a run behind")
+	}
+
+	// A busy GPU with no pod is not work either.
+	nodes = replayNodes(400, 400)
+	for _, n := range nodes {
+		for _, g := range n.Gpus {
+			g.Sample.PodName, g.Sample.PodNamespace = "", ""
+		}
+	}
+	tc.nodes.set(nodes, nil)
+	if got := b.startReplay(_testDay, "144"); got.status != http.StatusUnprocessableEntity {
+		t.Fatalf("Start replay with no pod on any GPU = %d, want 422", got.status)
+	} else {
+		says(t, got.body, refusal)
+	}
+
+	// One GPU at the threshold: the run starts, idle GPUs and all.
+	nodes = replayNodes(400, 400)
+	for _, n := range nodes {
+		for _, g := range n.Gpus {
+			g.Sample.UtilizationPct = 0
+		}
+	}
+	nodes[1].Gpus[0].Sample.UtilizationPct = 5
+	tc.nodes.set(nodes, nil)
+	if got := b.startReplay(_testDay, "144"); got.status != http.StatusSeeOther {
+		t.Fatalf("Start replay with one working GPU = %d, want 303: %s", got.status, got.body)
+	}
 }

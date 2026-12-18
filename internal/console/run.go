@@ -658,6 +658,11 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	case p.batteryUntil == "":
 		return &startError{"The site has no solar panel size. Set it in Settings."}
 	}
+	// A run on GPUs that do no work shows only their idle power. Some idle
+	// GPUs are fine: they are what idle release is for.
+	if below := s.idleBelowPct(ctx); f.working(below) == 0 {
+		return &startError{fmt.Sprintf("No GPU is working: no GPU with a pod reports use of %s%% or more, so the replay would only show GPUs at their idle power. Start work on the GPUs, then start the replay.", trim(below, 1))}
+	}
 	// The times are stored on the controller's clock.
 	zone, err := s.siteZone(ctx)
 	if err != nil {

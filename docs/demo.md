@@ -268,12 +268,12 @@ Those lines are the sunset of the `following` run, with `controller.battery_unti
 08 06:53      1159    22.7%  2529         1400         628
 08 07:12      2530    21.7%  2917         1400        1016
 08 07:27      3451    21.6%  3657         1400        1400
-08 07:31      3855    21.7%  1300          400         400
-08 08:05      6747    27.1%  3508         1400        1400
+08 07:31      3855    21.6%  3790         1400        1400
+08 08:05      6747    24.9%  4806         1400        1400
 08 10:00      9320    58.5%  5000         1400        1400
 ```
 
-The first of those lines is the end of the night: the budget never goes below the 1,300 W the fleet draws at its lowest, so no reading is over its budget. At 07:30 the night is over and the rule for the day takes its place ([settings.md](settings.md#ready-for-the-night)): the battery holds less than the coming night needs, so the budget falls to the fleet's lowest draw and the sun charges the battery, and half an hour later the sun alone carries every GPU at its highest.
+The first of those lines is the end of the night: the budget never goes below the 1,300 W the fleet draws at its lowest, so no reading is over its budget. At 07:30 the night is over and the rule for the day takes its place ([settings.md](settings.md#ready-for-the-night)): the battery holds less than the coming night needs, so part of the sun is left for the battery. That part is phased in over the first hour of the day, and by then the sun has risen past it: every GPU stays at its highest. Before the saving was phased in, the budget fell to the fleet's lowest draw at 07:30 and every GPU went to its lowest limit for half an hour while the sun rose. The two lines from 07:31 on are from the controller and the simulator run in one process, not from a cluster.
 
 The exported CSV files stay in the inventory manager's pod, under `/tmp/wattplane-demo`.
 

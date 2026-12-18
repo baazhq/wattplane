@@ -230,6 +230,10 @@ type resultPage struct {
 	// them is then left out and NoCompare says so in its place.
 	HadIdle   bool
 	NoCompare string
+	// Compared is false when there is no fixed-limit comparison to show:
+	// the panel beside the chart is left out and the chart takes the full
+	// width. The Energy card says why.
+	Compared bool
 	// Budget is the card "Budget from outside" and BudgetBands the hours
 	// each budget was in force, on the charts. Nil and empty for a run
 	// that had none.
@@ -259,7 +263,9 @@ type workloadRow struct {
 	Held, Idle string
 }
 
-// _noCompare is said in place of the comparison with the fixed limits.
+// _noCompare is why a run with idle GPUs has no comparison with the fixed
+// limits. The page leaves the comparison out; its Energy card says why in
+// a line.
 const _noCompare = "The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown."
 
 // _idleShown is the idle GPU-hours from which a run counts as one with
@@ -447,7 +453,6 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		// time: nothing of them is shown beside a run with idle GPUs.
 		view.HadIdle, view.NoCompare = true, _noCompare
 		full, best = nil, nil
-		view.WaysTitle = "Against a fixed limit"
 		view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%. The GPUs drew %s while idle: an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU. The gain is that the power it held goes to working GPUs.",
 			trim(sum.IdleBelowPct, 1), kwh(sum.IdleEnergyKWh*1000))
 	}
@@ -456,9 +461,9 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		// fixed limits know nothing of.
 		view.NoCompare = _noCompareBudget
 		full, best = nil, nil
-		view.WaysTitle = "Against a fixed limit"
 		view.Budget = newBudgetCard(sum.Budgets, res.timeText)
 	}
+	view.Compared = view.NoCompare == ""
 	hasFull, hasBest := full.GetFound(), best.GetFound()
 	gpuWh := sum.GPUEnergyKWh * 1000
 

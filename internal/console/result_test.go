@@ -90,7 +90,7 @@ func TestOverviewShowsTheLastFinishedRun(t *testing.T) {
 		">14:00<", ">20:00<", ">02:00<", ">08:00<",
 		"The best fixed limit holds 0.6 kilowatts throughout.",
 		// Three ways.
-		"The same day, three ways", "150 W per GPU, calculated", ">12.0 kWh<", "400 W per GPU, calculated", "Dark 6.5 h", ">30.0 kWh<",
+		"data-ways", "The same day, three ways", "150 W per GPU, calculated", ">12.0 kWh<", "400 W per GPU, calculated", "Dark 6.5 h", ">30.0 kWh<",
 		"Full power delivers the most energy and loses the site for 6.5 hours. WattPlane keeps the site up and still delivers 84% more than the best fixed limit.",
 		// The last line.
 		"The two fixed limits are calculated for the same day, not run on the GPUs. Solar data: Made for the tests.",

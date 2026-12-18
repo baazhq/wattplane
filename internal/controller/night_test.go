@@ -149,3 +149,44 @@ func TestLowestDrawCountsLiveNodes(t *testing.T) {
 		t.Errorf("lowest draw %d mW, want 900,000", got)
 	}
 }
+
+// The night ends with its energy spent, so the day starts 22.5 kWh short.
+// That shortfall over the seven hours to 14:30 is more than the morning's
+// sun can spare, and taken at once it would send the GPUs to their lowest
+// limit as the sun passes the fleet's draw. It is phased in over the first
+// hour after 07:30.
+func TestTheDaysSavingIsPhasedInAfterTheNight(t *testing.T) {
+	p := Pacing{
+		Until: TimeOfDay{Hour: 7, Minute: 30}, ReadyBy: &TimeOfDay{Hour: 14, Minute: 30},
+		MarginPct: 10, AllowancePct: 10, LowestDrawMW: 1_300_000,
+	}
+	for _, tt := range []struct {
+		name       string
+		at         time.Time
+		pvW        float64
+		wantBudget int64
+	}{
+		// The last minute of the night: the sun and what is left of the
+		// battery, 540 Wh over half an hour, less the 175 Wh the night is
+		// short of over a quarter of an hour.
+		{"just before 07:30", atSite(7, 29), 3800, 4_180_000},
+		// 07:30: none of the shortfall yet, so the sun alone.
+		{"at 07:30", atSite(7, 30), 3800, 3_800_000},
+		// 07:45: a quarter of 22,500 Wh over 6.75 hours, 833 W.
+		{"a quarter of an hour in", atSite(7, 45), 5200, 4_366_667},
+		// 08:00: half of 22,500 Wh over 6.5 hours, 1,731 W.
+		{"half an hour in", atSite(8, 0), 6400, 4_669_231},
+		// 08:30 and after: all of it, as before. 22,500 Wh over 6 hours.
+		{"an hour in", atSite(8, 30), 8200, 4_450_000},
+		{"two hours in", atSite(9, 30), 9500, 5_000_000},
+		// A dull morning still falls to the fleet's lowest draw once the
+		// shortfall is counted.
+		{"a dull morning, at 07:30", atSite(7, 30), 1700, 1_700_000},
+		{"a dull morning, half an hour in", atSite(8, 0), 2900, 1_300_000},
+	} {
+		got := PaceDayAndNight(usableSupply(tt.pvW, 540), p, tt.at)
+		if got.BudgetMW != tt.wantBudget || got.Rule != inventory.RuleNightSaving {
+			t.Errorf("%s: budget %d mW under %q, want %d under night_saving", tt.name, got.BudgetMW, got.Rule, tt.wantBudget)
+		}
+	}
+}

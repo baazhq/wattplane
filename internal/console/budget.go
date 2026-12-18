@@ -32,12 +32,15 @@ const (
 	// started without the budget token.
 	_noBudgetToken = "The console was started without the budget token, so it cannot hand in a budget. Set WATTPLANE_BUDGET_TOKEN for the console."
 	// The times and the watts the Replay page's fields open with.
-	_budgetFromDefault  = "11:00"
-	_budgetToDefault    = "14:00"
+	_budgetFromDefault  = "09:00"
+	_budgetToDefault    = "12:00"
 	_budgetWattsDefault = "2000"
 	// _maxBudgetW is the most watts the field takes: far above any site
 	// the console is used for.
 	_maxBudgetW = 100_000_000
+	// _budgetClearOfEnd is how long before the end of the run a budget's
+	// hours must be over, in seconds of site time.
+	_budgetClearOfEnd = 3600
 	// _minBudgetFor is the shortest time a replay hands a budget in for.
 	// What is left of a window is less than that only at its very end.
 	_minBudgetFor = time.Second
@@ -67,14 +70,21 @@ func (f budgetForm) window() (*inventoryv1.RunBudget, error) {
 	}
 	from, ok := timeOfDay(f.From)
 	if !ok {
-		return nil, &startError{"The budget's \"from\" is not a time of day. Write it as 11:00."}
+		return nil, &startError{"The budget's \"from\" is not a time of day. Write it as 09:00."}
 	}
 	to, ok := timeOfDay(f.To)
 	if !ok {
-		return nil, &startError{"The budget's \"to\" is not a time of day. Write it as 14:00."}
+		return nil, &startError{"The budget's \"to\" is not a time of day. Write it as 12:00."}
 	}
 	if to <= from {
 		return nil, &startError{"The budget's \"to\" must be after its \"from\", in the same day."}
+	}
+	// A replay ends at the time of day it starts at. A budget in force in
+	// its last hour leaves the result nothing to show of the limits rising
+	// again.
+	if from < _replayStartSeconds && to > _replayStartSeconds-_budgetClearOfEnd {
+		return nil, &startError{fmt.Sprintf("The replay ends at %s, and the result should show the limits rising again after the budget. End the budget by %s, or start it at %s or later.",
+			_replayStart, clock(_replayStartSeconds-_budgetClearOfEnd), _replayStart)}
 	}
 	w, err := strconv.ParseFloat(strings.ReplaceAll(f.Watts, ",", ""), 64)
 	if err != nil || math.IsNaN(w) || w < 0 || w > _maxBudgetW {

@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/report"
 	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
@@ -572,6 +573,23 @@ func (s *Server) markIdle(ctx context.Context, f *fleet, lr *liveRun) {
 			}
 		}
 	}
+}
+
+// idleBelowPct is the use, in percent, below which a GPU is idle: what the
+// site controller's GET /status says, which is the stored
+// controller.idle_below or else the value of its config file. When the
+// controller does not say, it is the default.
+func (s *Server) idleBelowPct(ctx context.Context) float64 {
+	var st struct {
+		Settings struct {
+			IdleBelowPct *float64 `json:"idle_below_pct"`
+		} `json:"settings"`
+	}
+	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.IdleBelowPct == nil {
+		return report.DefaultIdleBelowPct
+	}
+	return *st.Settings.IdleBelowPct
 }
 
 // fleet reads the nodes and their GPUs from the inventory manager.

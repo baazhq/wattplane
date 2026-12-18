@@ -122,7 +122,7 @@ func TestReplayPageHasTheBudgetSwitch(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	page := b.get("/replay?day=" + url.QueryEscape(_testDay) + "&speed=144").body
 	says(t, page, "Apply a budget from outside", `name="budget" value="on" aria-describedby`,
-		`name="budget_from" value="11:00"`, `name="budget_to" value="14:00"`, `name="budget_w" value="2000"`)
+		`name="budget_from" value="09:00"`, `name="budget_to" value="12:00"`, `name="budget_w" value="2000"`)
 	// It comes under the idle switch.
 	if strings.Index(page, "Apply a budget from outside") < strings.Index(page, "Release power from idle GPUs") {
 		t.Error("the budget switch is above the idle one")
@@ -135,8 +135,8 @@ func TestReplayPageHasTheBudgetSwitch(t *testing.T) {
 		"to equal to from": {"11:00", "11:00", "2000"},
 		"no from":          {"", "14:00", "2000"},
 		"to past midnight": {"11:00", "25:00", "2000"},
-		"watts below zero": {"11:00", "14:00", "-5"},
-		"watts not there":  {"11:00", "14:00", ""},
+		"watts below zero": {"09:00", "12:00", "-5"},
+		"watts not there":  {"09:00", "12:00", ""},
 	} {
 		got := b.post("/replay/start", budgetFields(b, f[0], f[1], f[2]))
 		if got.status != http.StatusUnprocessableEntity {
@@ -145,8 +145,33 @@ func TestReplayPageHasTheBudgetSwitch(t *testing.T) {
 		}
 		says(t, got.body, "The budget&#39;s", `name="budget" value="on" checked`, `name="budget_w" value="`+f[2]+`"`)
 	}
+	// The run ends at 14:00. A budget in force in its last hour is refused:
+	// the result would not show the limits rising again.
+	for name, f := range map[string][2]string{
+		"to the end of the run":    {"11:00", "14:00"},
+		"into the last hour":       {"12:00", "13:01"},
+		"across the end":           {"13:30", "15:00"},
+		"inside the last hour":     {"13:10", "13:50"},
+		"the whole day":            {"00:00", "23:59"},
+		"from just before the end": {"13:59", "18:00"},
+	} {
+		got := b.post("/replay/start", budgetFields(b, f[0], f[1], "2000"))
+		if got.status != http.StatusUnprocessableEntity {
+			t.Errorf("%s: Start replay = %d, want 422", name, got.status)
+			continue
+		}
+		says(t, got.body, "The replay ends at 14:00, and the result should show the limits rising again after the budget. End the budget by 13:00, or start it at 14:00 or later.",
+			`name="budget" value="on" checked`, `name="budget_from" value="`+f[0]+`"`)
+	}
 	if tc.srv.live() != nil || len(tc.inv.runs) != 0 {
 		t.Error("a refused start left a run behind")
+	}
+	// One that ends an hour before the end, or starts with the run, is
+	// taken.
+	for _, f := range [][2]string{{"10:00", "13:00"}, {"14:00", "18:00"}} {
+		if w, err := (budgetForm{On: true, From: f[0], To: f[1], Watts: "2000"}).window(); err != nil || w == nil {
+			t.Errorf("a budget from %s to %s is refused: %v", f[0], f[1], err)
+		}
 	}
 
 	// A console without the budget token says so, and starts no run with
@@ -157,7 +182,7 @@ func TestReplayPageHasTheBudgetSwitch(t *testing.T) {
 	page = b.get("/replay?day=" + url.QueryEscape(_testDay) + "&speed=144").body
 	says(t, page, "The console was started without the budget token", `name="budget" value="on" disabled`)
 	saysNot(t, page, `name="budget_from"`)
-	if got := b.post("/replay/start", budgetFields(b, "11:00", "14:00", "2000")); got.status != http.StatusUnprocessableEntity {
+	if got := b.post("/replay/start", budgetFields(b, "09:00", "12:00", "2000")); got.status != http.StatusUnprocessableEntity {
 		t.Errorf("Start replay with a budget and no token = %d, want 422", got.status)
 	}
 	if len(tc.inv.runs) != 0 {
@@ -247,14 +272,14 @@ func TestARunWithABudgetFromOutside(t *testing.T) {
 		`data-card="budget"`, ">1,000 W<", ">Met<",
 		"Time to meet it", ">4 seconds<", "Readings over it", ">0 of 3<",
 		"Firm work kept", "Flexible work kept", "% of full power",
-		"This run followed a budget from outside. The fixed limits are worked out from the site&#39;s own supply and know nothing of the budget, so the comparison with them is not shown.",
 		"Not compared with a fixed limit: this run followed a budget from outside.")
-	saysNot(t, over, "Best fixed limit", "Full power", "three ways", "The two fixed limits", "Budget from outside in force:")
+	// No panel beside the chart: the Energy card says why.
+	saysNot(t, over, "data-ways", "Against a fixed limit", "so the comparison with them is not shown", "Best fixed limit", "Full power", "three ways", "The two fixed limits", "Budget from outside in force:")
 }
 
 func TestStoppingARunEndsItsBudget(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	if got := b.post("/replay/start", budgetFields(b, "13:00", "18:00", "1500")); got.status != http.StatusSeeOther {
+	if got := b.post("/replay/start", budgetFields(b, "14:00", "18:00", "1500")); got.status != http.StatusSeeOther {
 		t.Fatalf("Start replay = %d, want 303", got.status)
 	}
 	// The run starts at 14:00, inside the hours: the budget is handed in
