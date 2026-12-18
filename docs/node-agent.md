@@ -310,7 +310,7 @@ The script creates a cluster with two workers, installs the fake GPU operator wi
 
 [The demo](demo.md) does the same by hand.
 
-The `kind` workflow runs the same script on every pull request.
+The `kind` workflow runs the same script, but only when someone starts it by hand on GitHub: it no longer runs on pull requests.
 
 ### NVML on the kind cluster
 

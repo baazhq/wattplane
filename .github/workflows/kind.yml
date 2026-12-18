@@ -12,12 +12,15 @@
 # limit until the site goes dark. Last, runs the console's install command
 # in place of the manifest's node agents, and once more with a wrong token.
 # A job of its own runs replays from the console's Replay page.
+#
+# Turned off: GitHub no longer starts this on pull requests or on pushes to
+# main, because the jobs are too heavy to run every time. It runs only when
+# someone starts it by hand (Actions > kind > Run workflow). The same checks
+# run on a laptop with hack/kind-up.sh and the make demo targets.
 name: kind
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
