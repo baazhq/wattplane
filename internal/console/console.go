@@ -407,6 +407,10 @@ type page struct {
 	// such a site has no connection limit, and what WattPlane does then.
 	GridNow      []tile
 	LimitMissing string
+	// NotCreated is set on Overview while the site has no name: nobody
+	// has been through "Create your site". Sign-in leads there, but a
+	// browser that is signed in already opens Overview.
+	NotCreated bool
 	// BudgetNow is the Overview's line about a budget from outside that
 	// is in force while no replay runs. Empty with none.
 	BudgetNow string
@@ -496,6 +500,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 		// A replay's own budget is on the page of the running replay.
 		p.BudgetNow = s.budgetNow(r.Context())
 	}
+	p.NotCreated = p.settings != nil && p.settings[_keySiteName].GetValue() == ""
 	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
 		p.GridNow, p.LimitMissing = s.gridOverview(r.Context(), st)
 	}

@@ -791,3 +791,15 @@ func TestPagesEscapeWhatTheyAreTold(t *testing.T) {
 	wantWithout(t, "gpus", body, "<script>alert(1)", "<img src=x>")
 	wantContains(t, "gpus", body, "&lt;script&gt;alert(1)")
 }
+
+func TestOverviewSaysWhenTheSiteIsNotCreated(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+	wantContains(t, "Overview of a site with no name", b.get("/").body,
+		"This site has not been created yet", `href="/create-site"`)
+
+	tc.inv.mu.Lock()
+	tc.inv.stored["site.name"] = "Yard"
+	tc.inv.mu.Unlock()
+	wantWithout(t, "Overview of a site with a name", b.get("/").body, "This site has not been created yet")
+}
