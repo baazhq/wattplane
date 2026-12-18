@@ -264,6 +264,16 @@ One row per setting a person has stored, such as `agent.report_interval`. A sett
 | `value` | text | The value as written: a duration like `2s`, watts like `150`, a word like `autonomous`, or a time of day like `07:30`. The inventory manager checks it before storing it | A person |
 | `updated_at` | timestamptz | When it was last changed | The inventory manager's clock |
 
+## `running_settings`
+
+One row per setting whose value a program reported it is running with: today the site controller's `controller.` settings. It is the value in force in that program, whether it came from `settings`, the program's config file or its built-in default. The web console shows it for a setting with no stored value ([console.md](console.md#all-settings)). Written by `ReportRunningSettings`, which the controller calls when it starts and when a value changes; each report replaces the rows of the one before, and a setting with no value in force, such as `controller.hold_limit` when no limit is held, has no row.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `key` | text | The setting's name, as in `settings` | The site controller |
+| `value` | text | The value the program runs with, written as in `settings`. It can be one a person could not store, such as a poll interval below the lowest allowed, when the program's config file has it | The site controller |
+| `reported_at` | timestamptz | When the program first reported this value: it does not move while the value stays the same | The inventory manager's clock |
+
 ## `replay_runs`
 
 One row per replay started from the console. Written by `CreateRun` when the console starts one and by `UpdateRun` when it ends and when the console has the fixed limits to compare it with. At most one row has the outcome `running`. Rows are kept: nothing removes them.

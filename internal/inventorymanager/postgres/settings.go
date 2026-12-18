@@ -87,3 +87,64 @@ func (s *Store) UpdateSettings(ctx context.Context, now time.Time, set map[strin
 	}
 	return out, nil
 }
+
+// RunningSetting is the value of one setting that a program reported it is
+// running with.
+type RunningSetting struct {
+	Value string
+	// ReportedAt is when the program first reported this value.
+	ReportedAt time.Time
+}
+
+// RunningSettings returns every reported running value by key.
+func (s *Store) RunningSettings(ctx context.Context) (map[string]RunningSetting, error) {
+	rows, err := s.pool.Query(ctx, `SELECT key, value, reported_at FROM running_settings`)
+	if err != nil {
+		return nil, fmt.Errorf("read running settings: %w", err)
+	}
+	defer rows.Close()
+
+	out := make(map[string]RunningSetting)
+	for rows.Next() {
+		var (
+			key string
+			rs  RunningSetting
+		)
+		if err := rows.Scan(&key, &rs.Value, &rs.ReportedAt); err != nil {
+			return nil, fmt.Errorf("read running settings: %w", err)
+		}
+		out[key] = rs
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read running settings: %w", err)
+	}
+	return out, nil
+}
+
+// ReplaceRunningSettings makes values the running values of the keys that
+// start with prefix, in one transaction: each key of values is stored, and
+// every other row under prefix is removed. A value that is the one already
+// stored keeps its reported_at.
+func (s *Store) ReplaceRunningSettings(ctx context.Context, now time.Time, prefix string, values map[string]string) error {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx,
+			`DELETE FROM running_settings WHERE starts_with(key, $1) AND NOT (key = ANY($2))`, prefix, keys); err != nil {
+			return fmt.Errorf("remove running settings: %w", err)
+		}
+		for key, value := range values {
+			_, err := tx.Exec(ctx, `
+				INSERT INTO running_settings (key, value, reported_at) VALUES ($1, $2, $3)
+				ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, reported_at = EXCLUDED.reported_at
+				WHERE running_settings.value <> EXCLUDED.value`,
+				key, value, now)
+			if err != nil {
+				return fmt.Errorf("store running setting %s: %w", key, err)
+			}
+		}
+		return nil
+	})
+}

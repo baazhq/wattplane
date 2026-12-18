@@ -33,7 +33,7 @@ That account is for the kind cluster only. `hack/demo/check-console.sh` signs in
 | `/replay` | Choose a day to replay, and start it. While a replay runs it opens `/replay/run` |
 | `/replay/upload` | Bring your own data: upload a file of solar readings, see what the console found in it, and save it to replay |
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens the Overview |
-| `/settings` | The site's name and sizes, and the install command again |
+| `/settings` | The site's name and sizes, the install command again, and [every setting](#all-settings), read-only |
 
 On every page the sidebar shows the site's name ("Site" until it has one), how many GPUs on how many servers are listed, and "Controller running" while the site controller answers its `/healthz`, "Controller not answering" when it does not.
 
@@ -65,6 +65,36 @@ So sign-in opens `/create-site` while the site has no name, then `/gpus/add` whi
 **The site's name and sizes** are five settings of the settings store ([settings.md](settings.md#the-site)): `site.name`, `site.pv_peak`, `site.rated_ac`, `site.battery_capacity` and `site.battery_reserve`. "Create your site" fills the four sizes in from the simulator's `GET /site`, so that on kind nobody has to type them; the name is left empty. The pages take kW, kWh and percent and store watts, watt-hours and percent. Each size must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line; a form with a value that is not right stores nothing and says under each such field what is wanted.
 
 Settings shows the same five values. "Save changes" stores them; "Discard" opens the page again with the stored values. A change takes effect at the next replay: from then on the console sends the stored sizes with every `POST /replay` and `POST /hold`, in place of the simulator's own. A size that is not stored is the simulator's. The other values of the simulator's `replay.site`, such as the battery's charge and discharge power and the losses, stay as configured, and so do the controller's reserve margin and night allowance.
+
+### All settings
+
+Under the site form and the install command, Settings lists every setting of the site, read-only: there is no field, no button and nothing to send. They are changed with `wattplane-ctl settings` or in a program's config file ([settings.md](settings.md)).
+
+The list is built from what `ListSettings` answers, not from a list of keys in the console, so a setting added to the inventory manager shows with no change to the console. The settings are grouped by the first part of their key: **Site** (`site.`), **Controller** (`controller.`), **GPU agents** (`agent.` and `gpu.`) and **Inventory** (`inventory.`). A first part the console does not know gets a group of its own, named after it. Each row has:
+
+- **The setting**: its description, with the key under it in small type.
+- **The value in force**, written by its kind: a duration as `2 s`, `500 ms` or `1 min 30 s`, a power as `350 W` (`12.5 kW` from 10,000 W), an energy as `32 kWh`, a percentage or points of charge as `10%`, a time of day as `07:30`, a choice as its word. "None" where a setting has no value, such as `controller.hold_limit` with no limit held.
+- **Where it comes from**, in words:
+
+| The page says | When |
+|---|---|
+| Stored, changed 18 Dec 2026, 15:04 UTC | A value is stored (`value`, `updated_at`) |
+| Set by the replay that is running | A replay is running and the setting is one it stores for the run: `controller.battery_until`, `controller.ready_by`, `controller.hold_limit`, `controller.idle_release` and `controller.idle_after`. Also where the run took a stored value away |
+| Default | Nothing is stored and the value is the key's default |
+| From the site controller's config file | Nothing is stored and the controller reported a value that is not the key's default |
+| From the inventory manager's config file | Nothing is stored and the inventory manager's own config gives another value than its built-in default (`default_from_config`) |
+| Set in each agent's config file | Nothing is stored and no agent reports what it runs with. The value reads "Not known here", with the key's default under the words, marked as the default |
+| Nothing stored | The setting has no default, and none is stored |
+
+- **Allowed**: the range, such as `100 ms to 1 min` or `0 W or more`, or the choices, such as `off or on`. "Any" with no bound.
+
+**What the site controller runs with.** For a setting whose default is the controller's own config file (`default_from_flag`), the inventory manager does not know the value in force. So the controller tells it: on its first tick, and on any tick where a value has changed, it calls `ControlService.ReportRunningSettings` with the value of every `controller.` setting it is running with, whether that came from a stored value, its config file or its built-in default. The inventory manager keeps them in the table `running_settings` ([database.md](database.md#running_settings)) and hands them out with `ListSettings` as `running_value` and `running_reported_at`. A report that fails is made again on the next tick and does not fail the tick. The page says "Default" when the reported value is the key's default and "From the site controller's config file" when it is not; a config file that names the default value reads "Default" too. Before the controller's first report, for example with a controller of an earlier version, its settings read "Set in the site controller's config file", like the agents'.
+
+The node agents do not report yet. When they do, through `running_value` of the `agent.` settings, the page shows their values with no change to the console.
+
+**GPU power limits** is a small table under the list: one row for each GPU model in the fleet, with how many GPUs have it and its lowest, highest and safe limit. The safe limit is `gpu.safe_limit` fitted into the model's range when one is stored, and otherwise the model's own, or its lowest limit when it has none. GPUs of one model that take different limits get a row each.
+
+Neither part shows a token, a key or the database address: `ListSettings` holds none, and the install command above them is the only place the site's token is shown.
 
 **Add your GPU servers** lists the servers `ListNodes` gives: the GPUs of each by model, the range of limits per GPU, and "Reporting" or "Not reporting". With no server the table reads "Waiting for the first server". "Continue to data" opens the Replay page once one server reports; until then it is greyed out. The page shows [the install command](#the-install-command), as Settings does. "Copy" puts it on the clipboard, and is hidden where the browser has no clipboard.
 

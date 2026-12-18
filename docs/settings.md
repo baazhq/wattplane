@@ -207,6 +207,8 @@ A program's config file is what it starts with. A stored value takes its place f
 
 `ListSettings` says for each setting whether the default is applied by the inventory manager itself or is each program's own config file (`default_from_flag`). For the second kind the listed default is the key's default; a program whose config file has another value uses that value until a value is stored.
 
+The site controller reports the values it is running with (`ControlService.ReportRunningSettings`, when it starts and when one changes), and `ListSettings` gives them back as `running_value`, with `running_reported_at`. For the settings the inventory manager applies itself, `running_value` is the stored value or the default, and `default_from_config` says that the default is one from its own config file and not the one built in. The agents' own settings have no `running_value` yet. The web console shows all of it on Settings, read-only ([console.md](console.md#all-settings)).
+
 ## Values that must fit together
 
 `UpdateSettings` stores all the changes of one call or none. It turns down a value outside its range, and a set of values that do not fit together:

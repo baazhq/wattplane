@@ -491,7 +491,11 @@ func (s *Server) handleAddServersLive(w http.ResponseWriter, r *http.Request, _ 
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess session) {
-	p := s.newPage(r, sess, "settings", "Settings", nil)
+	f, fleetErr := s.fleet(r.Context())
+	if fleetErr != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", fleetErr)
+	}
+	p := s.newPage(r, sess, "settings", "Settings", &f)
 	settings, err := s.settings(r.Context())
 	if err != nil {
 		s.cfg.Logger.Printf("console: list settings: %v", err)
@@ -507,6 +511,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	p.Site = newSiteForm(siteOf(settings), site)
 	p.Site.NoHelp = true
 	p.Site.Saved = r.URL.Query().Get("saved") == "1"
+	p.All = s.allSettings(settings, f, fleetErr)
 	s.withInstall(r.Context(), &p)
 	s.render(w, http.StatusOK, s.pages["settings"], "layout", p)
 }
@@ -526,9 +531,33 @@ func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request, sess
 		form.Problem = "The changes could not be saved: the inventory manager did not take them. Try again."
 		status = http.StatusBadGateway
 	}
-	p := s.newPage(r, sess, "settings", "Settings", nil)
+	f, fleetErr := s.fleet(r.Context())
+	if fleetErr != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", fleetErr)
+	}
+	p := s.newPage(r, sess, "settings", "Settings", &f)
 	form.NoHelp = true
 	p.Site = form
+	// newPage read the settings again: nil if it could not.
+	if p.settings != nil {
+		p.All = s.allSettings(p.settings, f, fleetErr)
+	}
 	s.withInstall(r.Context(), &p)
 	s.render(w, status, s.pages["settings"], "layout", p)
+}
+
+// allSettings builds the read-only part of Settings from the settings and
+// the fleet as they were just read. fleetErr is why the fleet could not be
+// read, nil if it was.
+func (s *Server) allSettings(settings map[string]*inventoryv1.Setting, f fleet, fleetErr error) *allSettings {
+	all := newAllSettings(settings, s.live() != nil)
+	switch {
+	case fleetErr != nil:
+		all.ModelsProblem = "The inventory manager did not answer, so the GPUs cannot be listed. Reload the page to try again."
+	case f.GPUs == 0:
+		all.ModelsProblem = "No GPU server has reported yet."
+	default:
+		all.Models = newModelLimits(f, siteSafeLimitMW(settings))
+	}
+	return &all
 }

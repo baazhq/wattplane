@@ -20,6 +20,7 @@ The API is eight services, split by caller. A caller gets only the methods it ne
 | `ControlService` | site controller | `RecordSupplyReading` | Stores one tick's supply reading, or the error if the read failed |
 | | | `GetClusterSnapshot` | Returns every node and GPU, for the decision loop |
 | | | `RecordDecisions` | Stores limit changes and sets each GPU's wanted limit, all or nothing |
+| | | `ReportRunningSettings` | Keeps the value of every controller setting the controller is running with, for `ListSettings` to hand out |
 | `QueryService` | console backend, tools | `ListNodes` | Nodes with their GPUs |
 | | | `ListSupplyReadings` | Supply readings by time range, newest first, paged |
 | | | `ListDecisions` | Decisions by time range, node or GPU, newest first, paged |
@@ -143,6 +144,7 @@ The diagram shows the main columns. The SQL file has all of them, with comments.
 | `recommendations` | limit recommended for one GPU | `ReportSamples` (made and resolved), `DismissRecommendation` | Yes, on change only |
 | `control_state` | (single row) | `RecordSupplyReading` | No |
 | `settings` | setting a person has stored | `UpdateSettings` | No |
+| `running_settings` | setting whose value the site controller reported | `ReportRunningSettings` | No |
 
 ## How the three goals map to it
 

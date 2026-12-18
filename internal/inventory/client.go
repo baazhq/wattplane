@@ -2,7 +2,9 @@ package inventory
 
 import (
 	"context"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -263,4 +265,14 @@ func finite(v float64) float64 {
 		return 0
 	}
 	return v
+}
+
+// ReportRunningSettings implements RunningSettingsReporter.
+func (c *Client) ReportRunningSettings(ctx context.Context, values map[string]string) error {
+	req := &inventoryv1.ReportRunningSettingsRequest{}
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		req.Settings = append(req.Settings, &inventoryv1.RunningSetting{Key: key, Value: values[key]})
+	}
+	_, err := c.control.ReportRunningSettings(ctx, req)
+	return err
 }

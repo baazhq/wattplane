@@ -444,6 +444,32 @@ message Setting {
   repeated string choices = 9;
   // When the stored value was last changed. Unset if none is stored.
   google.protobuf.Timestamp updated_at = 10;
+  // The value the program that uses the setting is running with, as that
+  // program reported it, written as value is. The site controller reports
+  // its own with ReportRunningSettings; the inventory manager fills in the
+  // settings it applies itself. Empty if the program has not reported:
+  // with default_from_flag and no stored value, the value in force is then
+  // not known here.
+  string running_value = 12;
+  // When running_value was reported. Unset if it is empty, and for the
+  // settings the inventory manager applies itself.
+  google.protobuf.Timestamp running_reported_at = 13;
+  // True if default_value was set in the inventory manager's own config
+  // file or flags and is not the default built into it. Never true with
+  // default_from_flag.
+  bool default_from_config = 14;
+}
+
+// RunningSetting is the value of one setting that a program is running
+// with, whether it came from a stored value, the program's config file or
+// its built-in default.
+message RunningSetting {
+  // The setting's key, such as "controller.poll_interval".
+  string key = 1;
+  // The value, written as the setting's kind says. Empty for a setting
+  // with no value in force, such as controller.hold_limit when no limit
+  // is held.
+  string value = 2;
 }
 
 // AgentSettings is the settings a node agent follows, sent with every

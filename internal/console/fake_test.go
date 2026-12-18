@@ -37,6 +37,10 @@ type fakeInventory struct {
 	// settings that have one.
 	stored   map[string]string
 	defaults map[string]string
+	// described is settings listed with all a real inventory manager says
+	// of them: kind, description, range, running value. A stored value
+	// is put over each. Nil lists the bare keys only.
+	described []*inventoryv1.Setting
 	// settingsErr fails UpdateSettings and runsErr every call on runs.
 	settingsErr error
 	runsErr     error
@@ -136,9 +140,17 @@ func (f *fakeInventory) settingsLocked() []*inventoryv1.Setting {
 	for _, key := range _runSettings {
 		keys[key] = true
 	}
+	described := map[string]*inventoryv1.Setting{}
+	for _, st := range f.described {
+		described[st.GetKey()] = st
+		keys[st.GetKey()] = true
+	}
 	var out []*inventoryv1.Setting
 	for key := range keys {
 		st := &inventoryv1.Setting{Key: key, Value: f.defaults[key], DefaultValue: f.defaults[key]}
+		if d := described[key]; d != nil {
+			st = proto.Clone(d).(*inventoryv1.Setting)
+		}
 		if v, ok := f.stored[key]; ok {
 			st.Value, st.UpdatedAt = v, timestamppb.New(f.now())
 		}

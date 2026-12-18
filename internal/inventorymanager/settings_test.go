@@ -596,3 +596,113 @@ func TestIdleSettingsAreStoredAndReachTheController(t *testing.T) {
 		}
 	}
 }
+
+func running(pairs ...string) *inventoryv1.ReportRunningSettingsRequest {
+	req := &inventoryv1.ReportRunningSettingsRequest{}
+	for i := 0; i < len(pairs); i += 2 {
+		req.Settings = append(req.Settings, &inventoryv1.RunningSetting{Key: pairs[i], Value: pairs[i+1]})
+	}
+	return req
+}
+
+// What the controller reports it is running with is listed with each
+// setting, and a later report takes the place of the one before.
+func TestListSettingsShowsWhatTheControllerRunsWith(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	list := func() map[string]*inventoryv1.Setting {
+		t.Helper()
+		resp, err := h.sets.ListSettings(ctx, &inventoryv1.ListSettingsRequest{})
+		if err != nil {
+			t.Fatalf("list settings: %v", err)
+		}
+		return byKey(resp.GetSettings())
+	}
+
+	// Before any report: the controller's values are not known, the
+	// inventory manager's own are.
+	before := list()
+	if s := before["controller.reserve_margin"]; s.GetRunningValue() != "" || s.GetRunningReportedAt() != nil {
+		t.Errorf("reserve_margin before a report: running %q at %v", s.GetRunningValue(), s.GetRunningReportedAt())
+	}
+	for key, want := range map[string]string{"agent.report_interval": "2s", "inventory.node_stale_after": "5s", "inventory.limits_valid_for": "15s", "gpu.safe_limit": "0"} {
+		if s := before[key]; s.GetRunningValue() != want || s.GetRunningReportedAt() != nil || s.GetDefaultFromConfig() {
+			t.Errorf("%s: running %q at %v, from config %v; want %q", key, s.GetRunningValue(), s.GetRunningReportedAt(), s.GetDefaultFromConfig(), want)
+		}
+	}
+	// A setting with no default, and the agents' own, have none.
+	for _, key := range []string{"site.name", "controller.hold_limit", "agent.call_timeout"} {
+		if s := before[key]; s.GetRunningValue() != "" {
+			t.Errorf("%s: running %q, want none", key, s.GetRunningValue())
+		}
+	}
+
+	_, err := h.control.ReportRunningSettings(ctx, running(
+		"controller.reserve_margin", "10.0", "controller.poll_interval", "2s", "controller.hold_limit", "200",
+		// Below the lowest a person may store: still what it runs with.
+		"controller.inverter_timeout", "50ms",
+		// With no value in force, not the controller's, and unknown here.
+		"controller.battery_until", "", "agent.call_timeout", "9s", "controller.of_a_later_version", "1",
+	))
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	first := h.clock.Now()
+	after := list()
+	for key, want := range map[string]string{
+		"controller.reserve_margin": "10", "controller.poll_interval": "2s", "controller.hold_limit": "200", "controller.inverter_timeout": "50ms",
+		"controller.battery_until": "", "agent.call_timeout": "", "controller.idle_after": "",
+	} {
+		s := after[key]
+		if s.GetRunningValue() != want {
+			t.Errorf("%s: running %q, want %q", key, s.GetRunningValue(), want)
+		}
+		if at := s.GetRunningReportedAt(); (want != "") != (at != nil) || (at != nil && !at.AsTime().Equal(first)) {
+			t.Errorf("%s: reported at %v, want %v only with a value", key, at, first)
+		}
+		if s.GetValue() != "" || s.GetUpdatedAt() != nil {
+			t.Errorf("%s: a report stored the value %q", key, s.GetValue())
+		}
+	}
+
+	// The next report: one value changed, one the same, one gone.
+	h.clock.Advance(time.Minute)
+	if _, err := h.control.ReportRunningSettings(ctx, running("controller.reserve_margin", "12", "controller.poll_interval", "2s")); err != nil {
+		t.Fatalf("second report: %v", err)
+	}
+	after = list()
+	if s := after["controller.reserve_margin"]; s.GetRunningValue() != "12" || !s.GetRunningReportedAt().AsTime().Equal(h.clock.Now()) {
+		t.Errorf("reserve_margin after the change: %q at %v", s.GetRunningValue(), s.GetRunningReportedAt().AsTime())
+	}
+	if s := after["controller.poll_interval"]; s.GetRunningValue() != "2s" || !s.GetRunningReportedAt().AsTime().Equal(first) {
+		t.Errorf("poll_interval, not changed: %q at %v, want since %v", s.GetRunningValue(), s.GetRunningReportedAt().AsTime(), first)
+	}
+	if s := after["controller.hold_limit"]; s.GetRunningValue() != "" || s.GetRunningReportedAt() != nil {
+		t.Errorf("hold_limit, left out: still running %q", s.GetRunningValue())
+	}
+
+	// The inventory manager's own follow a stored value at once.
+	resp, err := h.sets.UpdateSettings(ctx, changes("inventory.node_stale_after", "9s"))
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if s := byKey(resp.GetSettings())["inventory.node_stale_after"]; s.GetRunningValue() != "9s" || s.GetDefaultValue() != "5s" {
+		t.Errorf("node_stale_after stored: running %q, default %q", s.GetRunningValue(), s.GetDefaultValue())
+	}
+	if s := byKey(resp.GetSettings())["controller.reserve_margin"]; s.GetRunningValue() != "12" {
+		t.Errorf("UpdateSettings lists reserve_margin running %q, want 12", s.GetRunningValue())
+	}
+
+	for name, req := range map[string]*inventoryv1.ReportRunningSettingsRequest{
+		"a key twice":   running("controller.margin", "1", "controller.margin", "2"),
+		"a long value":  running("controller.margin", strings.Repeat("9", 65)),
+		"a second line": running("controller.margin", "1\n2"),
+	} {
+		if _, err := h.control.ReportRunningSettings(ctx, req); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: %v, want INVALID_ARGUMENT", name, err)
+		}
+	}
+	if s := list()["controller.reserve_margin"]; s.GetRunningValue() != "12" {
+		t.Errorf("a refused report changed reserve_margin to %q", s.GetRunningValue())
+	}
+}

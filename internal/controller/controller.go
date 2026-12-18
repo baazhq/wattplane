@@ -33,6 +33,11 @@ type Config struct {
 	// stored in the settings whenever it changes. Zero means none is
 	// stored.
 	OnInverterTimeout func(time.Duration)
+	// InverterTimeout is how long one inverter request may take when no
+	// timeout is stored in the settings. The controller only reports it,
+	// as the controller.inverter_timeout it is running with; zero means
+	// it is not known and not reported.
+	InverterTimeout time.Duration
 	// SiteZone is the time zone the site keeps its clock in: a time of day
 	// in a setting is a time on that clock. Nil means UTC.
 	SiteZone *time.Location
@@ -112,6 +117,11 @@ type Server struct {
 	idle *idleTracker
 	// inverterTimeout is the timeout last handed to OnInverterTimeout.
 	inverterTimeout time.Duration
+	// reported is the settings last reported to the inventory as the ones
+	// the controller is running with, nil before the first report.
+	// reportFailing is true while reports fail, so that it is logged once.
+	reported      map[string]string
+	reportFailing bool
 	// failing is true while ticks fail, so that an outage of the inventory
 	// is logged when it starts and ends, not on every tick.
 	failing bool
@@ -416,6 +426,7 @@ func (s *Server) Step(ctx context.Context) error {
 	}
 	s.applySettings(cluster.Settings)
 	cfg = s.config()
+	s.reportRunning(callCtx, cfg)
 	s.logOutside(cfg, outside, missing, cluster, now)
 	switch l := &s.outsideLog; {
 	case gaveWay && !l.holdAside:

@@ -255,3 +255,13 @@ type Store interface {
 	// wanted for its GPU. readingID is the supply reading that caused them.
 	RecordDecisions(ctx context.Context, readingID int64, decisions []Decision) error
 }
+
+// RunningSettingsReporter is a Store that can also be told the settings
+// the controller is running with. The controller reports them when it
+// starts and when one changes; a Store without it is told nothing.
+type RunningSettingsReporter interface {
+	// ReportRunningSettings hands over the value of every controller
+	// setting in force, by its key, written the way the settings are
+	// stored. It takes the place of the report before it.
+	ReportRunningSettings(ctx context.Context, values map[string]string) error
+}

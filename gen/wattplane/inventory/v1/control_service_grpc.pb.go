@@ -19,9 +19,10 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ControlService_RecordSupplyReading_FullMethodName = "/wattplane.inventory.v1.ControlService/RecordSupplyReading"
-	ControlService_GetClusterSnapshot_FullMethodName  = "/wattplane.inventory.v1.ControlService/GetClusterSnapshot"
-	ControlService_RecordDecisions_FullMethodName     = "/wattplane.inventory.v1.ControlService/RecordDecisions"
+	ControlService_RecordSupplyReading_FullMethodName   = "/wattplane.inventory.v1.ControlService/RecordSupplyReading"
+	ControlService_GetClusterSnapshot_FullMethodName    = "/wattplane.inventory.v1.ControlService/GetClusterSnapshot"
+	ControlService_RecordDecisions_FullMethodName       = "/wattplane.inventory.v1.ControlService/RecordDecisions"
+	ControlService_ReportRunningSettings_FullMethodName = "/wattplane.inventory.v1.ControlService/ReportRunningSettings"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -39,6 +40,13 @@ type ControlServiceClient interface {
 	// RecordDecisions stores limit changes and sets each GPU's wanted limit.
 	// All of the decisions are stored, or none.
 	RecordDecisions(ctx context.Context, in *RecordDecisionsRequest, opts ...grpc.CallOption) (*RecordDecisionsResponse, error)
+	// ReportRunningSettings tells the inventory manager the value of every
+	// controller setting the site controller is running with. The controller
+	// calls it when it starts and whenever one of the values changes, not on
+	// every tick. ListSettings hands the values out as
+	// Setting.running_value, so that a console can show the value in force
+	// of a setting whose default is the controller's own config file.
+	ReportRunningSettings(ctx context.Context, in *ReportRunningSettingsRequest, opts ...grpc.CallOption) (*ReportRunningSettingsResponse, error)
 }
 
 type controlServiceClient struct {
@@ -79,6 +87,16 @@ func (c *controlServiceClient) RecordDecisions(ctx context.Context, in *RecordDe
 	return out, nil
 }
 
+func (c *controlServiceClient) ReportRunningSettings(ctx context.Context, in *ReportRunningSettingsRequest, opts ...grpc.CallOption) (*ReportRunningSettingsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportRunningSettingsResponse)
+	err := c.cc.Invoke(ctx, ControlService_ReportRunningSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -94,6 +112,13 @@ type ControlServiceServer interface {
 	// RecordDecisions stores limit changes and sets each GPU's wanted limit.
 	// All of the decisions are stored, or none.
 	RecordDecisions(context.Context, *RecordDecisionsRequest) (*RecordDecisionsResponse, error)
+	// ReportRunningSettings tells the inventory manager the value of every
+	// controller setting the site controller is running with. The controller
+	// calls it when it starts and whenever one of the values changes, not on
+	// every tick. ListSettings hands the values out as
+	// Setting.running_value, so that a console can show the value in force
+	// of a setting whose default is the controller's own config file.
+	ReportRunningSettings(context.Context, *ReportRunningSettingsRequest) (*ReportRunningSettingsResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -112,6 +137,9 @@ func (UnimplementedControlServiceServer) GetClusterSnapshot(context.Context, *Ge
 }
 func (UnimplementedControlServiceServer) RecordDecisions(context.Context, *RecordDecisionsRequest) (*RecordDecisionsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RecordDecisions not implemented")
+}
+func (UnimplementedControlServiceServer) ReportRunningSettings(context.Context, *ReportRunningSettingsRequest) (*ReportRunningSettingsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportRunningSettings not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -188,6 +216,24 @@ func _ControlService_RecordDecisions_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ReportRunningSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportRunningSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ReportRunningSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ReportRunningSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ReportRunningSettings(ctx, req.(*ReportRunningSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -206,6 +252,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RecordDecisions",
 			Handler:    _ControlService_RecordDecisions_Handler,
+		},
+		{
+			MethodName: "ReportRunningSettings",
+			Handler:    _ControlService_ReportRunningSettings_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

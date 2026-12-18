@@ -409,6 +409,9 @@ type page struct {
 	// Servers is set on "Add your GPU servers", Site on Settings.
 	Servers *serversView
 	Site    *siteForm
+	// All is the read-only list under the site form on Settings; nil
+	// when the settings could not be read.
+	All *allSettings
 	// Upload is set on "Bring your own data".
 	Upload *uploadPage
 	// Install is the command that adds GPU servers, set on "Add your GPU

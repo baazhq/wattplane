@@ -20,6 +20,14 @@ service ControlService {
   // RecordDecisions stores limit changes and sets each GPU's wanted limit.
   // All of the decisions are stored, or none.
   rpc RecordDecisions(RecordDecisionsRequest) returns (RecordDecisionsResponse);
+
+  // ReportRunningSettings tells the inventory manager the value of every
+  // controller setting the site controller is running with. The controller
+  // calls it when it starts and whenever one of the values changes, not on
+  // every tick. ListSettings hands the values out as
+  // Setting.running_value, so that a console can show the value in force
+  // of a setting whose default is the controller's own config file.
+  rpc ReportRunningSettings(ReportRunningSettingsRequest) returns (ReportRunningSettingsResponse);
 }
 
 message RecordSupplyReadingRequest {
@@ -52,3 +60,14 @@ message RecordDecisionsRequest {
 }
 
 message RecordDecisionsResponse {}
+
+message ReportRunningSettingsRequest {
+  // Every controller setting, each key once. The report takes the place of
+  // the one before: a controller setting that is left out, or has an empty
+  // value, has no running value afterwards. A key that is not a controller
+  // setting this inventory manager knows is ignored, so that a newer
+  // controller can report to an older inventory manager.
+  repeated RunningSetting settings = 1;
+}
+
+message ReportRunningSettingsResponse {}

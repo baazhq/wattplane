@@ -160,6 +160,31 @@ done
 rows
 echo "check-console: OK: ${WANT_GPUS} GPUs on ${WANT_SERVERS} servers, each with its pod and class"
 
+echo "== Check: Settings lists every setting, with the values the site controller reported it runs with"
+# setting_rows prints the rows of "All settings" on the page in
+# ${WORK}/body, one per line, without their markup.
+setting_rows() {
+  tr '\n' ' ' <"${WORK}/body" | sed 's/<\/tr>/\n/g' | grep 'data-setting="' \
+    | sed 's/<[^>]*>/ /g; s/&#39;/'"'"'/g' | tr -s ' ' | sed 's/^ //; s/ $//' || true
+}
+# The controller reports on its first tick; the kind manifest gives it a
+# reserve margin of 10 in its config file, and nothing stores one.
+want_row="controller.reserve_margin 10% From the site controller's config file"
+for _ in $(seq 1 30); do
+  code=$(status GET /settings)
+  setting_rows | grep -qF "${want_row}" && break
+  sleep 2
+done
+[[ "${code}" == "200" ]] || fail "GET /settings: status ${code}, want 200"
+setting_rows | grep -qF "${want_row}" \
+  || fail "Settings does not show \"${want_row}\" after a minute. Its controller rows: $(setting_rows | grep ' controller\.' | tr '\n' ';')"
+listed=$(setting_rows | wc -l)
+[[ "${listed}" -ge 28 ]] || fail "Settings lists ${listed} settings, want the 28 of this version or more"
+setting_rows | grep -qF "controller.poll_interval 2 s Default" \
+  || fail "Settings does not show the controller's poll interval as \"2 s Default\": $(setting_rows | grep -F 'controller.poll_interval')"
+grep -q 'GPU power limits' "${WORK}/body" || fail "Settings has no \"GPU power limits\" table"
+echo "check-console: OK: ${listed} settings on the page, the controller's as it reported them"
+
 echo "== Check: a changed class label shows on the page within a minute"
 was=$("${KCTL[@]}" -n demo get pod "${POD}" -o "jsonpath={.metadata.labels.wattplane\.baaz\.dev/class}")
 [[ "${was}" == "firm" ]] && now="flexible" || now="firm"

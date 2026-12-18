@@ -91,6 +91,9 @@ type gpu struct {
 	// enforces. HasSample is false before the first sample.
 	MinMW, MaxMW, LimitMW int64
 	HasSample             bool
+	// SafeMW is the GPU's own safe limit, zero when it has none: its
+	// lowest limit is then the safe one.
+	SafeMW int64
 	// Lowest is the lowest limit the GPU enforced in the last finished
 	// replay, such as "100 W". Empty when no replay has finished, or the
 	// GPU was not part of it.
@@ -156,7 +159,7 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 			info, sample := g.GetInfo(), g.GetSample()
 			row := gpu{
 				Index: info.GetIndex(), Server: s.Name, UUID: info.GetUuid(), Model: info.GetModel(),
-				MinMW: info.GetMinLimitMw(), MaxMW: info.GetMaxLimitMw(),
+				MinMW: info.GetMinLimitMw(), MaxMW: info.GetMaxLimitMw(), SafeMW: info.GetSafeLimitMw(),
 			}
 			f.GPUMinMW += row.MinMW
 			f.GPUMaxMW += row.MaxMW

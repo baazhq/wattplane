@@ -88,6 +88,9 @@ type settingDef struct {
 	// fromFlag is true if, with no stored value, each program uses its own
 	// start-up flag, of which def is the default.
 	fromFlag bool
+	// builtin is the default built into the inventory manager, for a
+	// setting whose def comes from its config. Empty for the others.
+	builtin string
 	// min and max bound the value. Empty means no bound. With above, the
 	// value must be above min, not at it. For a text setting max is the
 	// most characters.
@@ -104,7 +107,7 @@ func settingDefs(cfg Config) []settingDef {
 	percent := inventoryv1.SettingKind_SETTING_KIND_PERCENT
 	defs := []settingDef{
 		{
-			key: KeyAgentReportInterval, kind: duration, def: cfg.ReportInterval.String(), min: "100ms", max: "1m0s",
+			key: KeyAgentReportInterval, kind: duration, def: cfg.ReportInterval.String(), builtin: DefaultReportInterval.String(), min: "100ms", max: "1m0s",
 			desc: "How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time.",
 		},
 		{
@@ -131,11 +134,11 @@ func settingDefs(cfg Config) []settingDef {
 				"0 means each GPU model's own safe limit.",
 		},
 		{
-			key: KeyNodeStaleAfter, kind: duration, def: cfg.StaleAfter.String(), min: "100ms", max: "10m0s",
+			key: KeyNodeStaleAfter, kind: duration, def: cfg.StaleAfter.String(), builtin: DefaultStaleAfter.String(), min: "100ms", max: "10m0s",
 			desc: "How long after its last report a node counts as stale. Must be longer than " + KeyAgentReportInterval + ".",
 		},
 		{
-			key: KeyLimitsValidFor, kind: duration, def: cfg.LimitsValidFor.String(), min: "1s", max: "10m0s",
+			key: KeyLimitsValidFor, kind: duration, def: cfg.LimitsValidFor.String(), builtin: DefaultLimitsValidFor.String(), min: "1s", max: "10m0s",
 			desc: "How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit. " +
 				"Must be longer than " + KeyAgentReportInterval + " and " + KeyControllerPollInterval + ".",
 		},
@@ -645,7 +648,55 @@ func (s *Server) ListSettings(ctx context.Context, _ *inventoryv1.ListSettingsRe
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}
-	return &inventoryv1.ListSettingsResponse{Settings: s.describe(stored)}, nil
+	running, err := s.store.RunningSettings(ctx)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.ListSettingsResponse{Settings: s.describe(stored, running)}, nil
+}
+
+// _controllerPrefix starts the key of every setting the site controller
+// uses.
+const _controllerPrefix = "controller."
+
+// _maxRunningValue is the most bytes of a reported running value.
+const _maxRunningValue = 64
+
+// ReportRunningSettings implements ControlService.
+func (s *Server) ReportRunningSettings(ctx context.Context, req *inventoryv1.ReportRunningSettingsRequest) (*inventoryv1.ReportRunningSettingsResponse, error) {
+	values := make(map[string]string)
+	seen := make(map[string]struct{}, len(req.GetSettings()))
+	for _, rs := range req.GetSettings() {
+		key := rs.GetKey()
+		if _, dup := seen[key]; dup {
+			return nil, invalid("setting %s: reported twice", key)
+		}
+		seen[key] = struct{}{}
+
+		i := slices.IndexFunc(s.defs, func(d settingDef) bool { return d.key == key })
+		if i < 0 || !strings.HasPrefix(key, _controllerPrefix) {
+			// A setting of a later version, or not the controller's.
+			continue
+		}
+		value := strings.TrimSpace(rs.GetValue())
+		if value == "" {
+			continue
+		}
+		// A value from the controller's config file can be one the
+		// settings would not accept, such as a poll interval under the
+		// lowest. It is what the controller runs with, so it is kept as
+		// written.
+		if parsed, err := s.defs[i].parse(value); err == nil {
+			value = parsed
+		} else if len(value) > _maxRunningValue || strings.ContainsFunc(value, unicode.IsControl) {
+			return nil, invalid("setting %s: the running value is not one line of at most %d bytes", key, _maxRunningValue)
+		}
+		values[key] = value
+	}
+	if err := s.store.ReplaceRunningSettings(ctx, s.cfg.Now(), _controllerPrefix, values); err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.ReportRunningSettingsResponse{}, nil
 }
 
 // UpdateSettings implements SettingsService.
@@ -696,11 +747,18 @@ func (s *Server) UpdateSettings(ctx context.Context, req *inventoryv1.UpdateSett
 		return nil, toStatus(ctx, err)
 	}
 	s.setCurrent(stored)
-	return &inventoryv1.UpdateSettingsResponse{Settings: s.describe(stored)}, nil
+	// The running values are not part of the change: without them the
+	// answer is still every setting as stored.
+	running, err := s.store.RunningSettings(ctx)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.UpdateSettingsResponse{Settings: s.describe(stored, running)}, nil
 }
 
-// describe returns every setting with its stored value, for a person.
-func (s *Server) describe(stored map[string]postgres.StoredSetting) []*inventoryv1.Setting {
+// describe returns every setting with its stored value and the value the
+// program that uses it is running with, for a person.
+func (s *Server) describe(stored map[string]postgres.StoredSetting, running map[string]postgres.RunningSetting) []*inventoryv1.Setting {
 	out := make([]*inventoryv1.Setting, len(s.defs))
 	for i, d := range s.defs {
 		out[i] = &inventoryv1.Setting{
@@ -717,6 +775,19 @@ func (s *Server) describe(stored map[string]postgres.StoredSetting) []*inventory
 		if st, ok := stored[d.key]; ok {
 			out[i].Value = st.Value
 			out[i].UpdatedAt = timestamppb.New(st.UpdatedAt)
+		}
+		switch r, reported := running[d.key]; {
+		case reported:
+			out[i].RunningValue = r.Value
+			out[i].RunningReportedAt = timestamppb.New(r.ReportedAt)
+		case !d.fromFlag && d.def != "":
+			// Applied by this inventory manager: the stored value if it
+			// reads, as resolve has it, or the default.
+			out[i].RunningValue = d.def
+			if parsed, err := d.parse(out[i].Value); out[i].Value != "" && err == nil {
+				out[i].RunningValue = parsed
+			}
+			out[i].DefaultFromConfig = d.builtin != "" && d.def != d.builtin
 		}
 	}
 	return out

@@ -302,6 +302,91 @@ func (*RecordDecisionsResponse) Descriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{5}
 }
 
+type ReportRunningSettingsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Every controller setting, each key once. The report takes the place of
+	// the one before: a controller setting that is left out, or has an empty
+	// value, has no running value afterwards. A key that is not a controller
+	// setting this inventory manager knows is ignored, so that a newer
+	// controller can report to an older inventory manager.
+	Settings      []*RunningSetting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRunningSettingsRequest) Reset() {
+	*x = ReportRunningSettingsRequest{}
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRunningSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRunningSettingsRequest) ProtoMessage() {}
+
+func (x *ReportRunningSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRunningSettingsRequest.ProtoReflect.Descriptor instead.
+func (*ReportRunningSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ReportRunningSettingsRequest) GetSettings() []*RunningSetting {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+type ReportRunningSettingsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRunningSettingsResponse) Reset() {
+	*x = ReportRunningSettingsResponse{}
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRunningSettingsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRunningSettingsResponse) ProtoMessage() {}
+
+func (x *ReportRunningSettingsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRunningSettingsResponse.ProtoReflect.Descriptor instead.
+func (*ReportRunningSettingsResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{7}
+}
+
 var File_wattplane_inventory_v1_control_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_control_service_proto_rawDesc = "" +
@@ -320,11 +405,15 @@ const file_wattplane_inventory_v1_control_service_proto_rawDesc = "" +
 	"\x0eoutside_budget\x18\x04 \x01(\v2%.wattplane.inventory.v1.OutsideBudgetR\routsideBudget\"X\n" +
 	"\x16RecordDecisionsRequest\x12>\n" +
 	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\"\x19\n" +
-	"\x17RecordDecisionsResponse2\x81\x03\n" +
+	"\x17RecordDecisionsResponse\"b\n" +
+	"\x1cReportRunningSettingsRequest\x12B\n" +
+	"\bsettings\x18\x01 \x03(\v2&.wattplane.inventory.v1.RunningSettingR\bsettings\"\x1f\n" +
+	"\x1dReportRunningSettingsResponse2\x88\x04\n" +
 	"\x0eControlService\x12~\n" +
 	"\x13RecordSupplyReading\x122.wattplane.inventory.v1.RecordSupplyReadingRequest\x1a3.wattplane.inventory.v1.RecordSupplyReadingResponse\x12{\n" +
 	"\x12GetClusterSnapshot\x121.wattplane.inventory.v1.GetClusterSnapshotRequest\x1a2.wattplane.inventory.v1.GetClusterSnapshotResponse\x12r\n" +
-	"\x0fRecordDecisions\x12..wattplane.inventory.v1.RecordDecisionsRequest\x1a/.wattplane.inventory.v1.RecordDecisionsResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x0fRecordDecisions\x12..wattplane.inventory.v1.RecordDecisionsRequest\x1a/.wattplane.inventory.v1.RecordDecisionsResponse\x12\x84\x01\n" +
+	"\x15ReportRunningSettings\x124.wattplane.inventory.v1.ReportRunningSettingsRequest\x1a5.wattplane.inventory.v1.ReportRunningSettingsResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_control_service_proto_rawDescOnce sync.Once
@@ -338,39 +427,45 @@ func file_wattplane_inventory_v1_control_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_control_service_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
+var file_wattplane_inventory_v1_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_wattplane_inventory_v1_control_service_proto_goTypes = []any{
-	(*RecordSupplyReadingRequest)(nil),  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest
-	(*RecordSupplyReadingResponse)(nil), // 1: wattplane.inventory.v1.RecordSupplyReadingResponse
-	(*GetClusterSnapshotRequest)(nil),   // 2: wattplane.inventory.v1.GetClusterSnapshotRequest
-	(*GetClusterSnapshotResponse)(nil),  // 3: wattplane.inventory.v1.GetClusterSnapshotResponse
-	(*RecordDecisionsRequest)(nil),      // 4: wattplane.inventory.v1.RecordDecisionsRequest
-	(*RecordDecisionsResponse)(nil),     // 5: wattplane.inventory.v1.RecordDecisionsResponse
-	(*SupplyReading)(nil),               // 6: wattplane.inventory.v1.SupplyReading
-	(*timestamppb.Timestamp)(nil),       // 7: google.protobuf.Timestamp
-	(*Node)(nil),                        // 8: wattplane.inventory.v1.Node
-	(*ControllerSettings)(nil),          // 9: wattplane.inventory.v1.ControllerSettings
-	(*OutsideBudget)(nil),               // 10: wattplane.inventory.v1.OutsideBudget
-	(*Decision)(nil),                    // 11: wattplane.inventory.v1.Decision
+	(*RecordSupplyReadingRequest)(nil),    // 0: wattplane.inventory.v1.RecordSupplyReadingRequest
+	(*RecordSupplyReadingResponse)(nil),   // 1: wattplane.inventory.v1.RecordSupplyReadingResponse
+	(*GetClusterSnapshotRequest)(nil),     // 2: wattplane.inventory.v1.GetClusterSnapshotRequest
+	(*GetClusterSnapshotResponse)(nil),    // 3: wattplane.inventory.v1.GetClusterSnapshotResponse
+	(*RecordDecisionsRequest)(nil),        // 4: wattplane.inventory.v1.RecordDecisionsRequest
+	(*RecordDecisionsResponse)(nil),       // 5: wattplane.inventory.v1.RecordDecisionsResponse
+	(*ReportRunningSettingsRequest)(nil),  // 6: wattplane.inventory.v1.ReportRunningSettingsRequest
+	(*ReportRunningSettingsResponse)(nil), // 7: wattplane.inventory.v1.ReportRunningSettingsResponse
+	(*SupplyReading)(nil),                 // 8: wattplane.inventory.v1.SupplyReading
+	(*timestamppb.Timestamp)(nil),         // 9: google.protobuf.Timestamp
+	(*Node)(nil),                          // 10: wattplane.inventory.v1.Node
+	(*ControllerSettings)(nil),            // 11: wattplane.inventory.v1.ControllerSettings
+	(*OutsideBudget)(nil),                 // 12: wattplane.inventory.v1.OutsideBudget
+	(*Decision)(nil),                      // 13: wattplane.inventory.v1.Decision
+	(*RunningSetting)(nil),                // 14: wattplane.inventory.v1.RunningSetting
 }
 var file_wattplane_inventory_v1_control_service_proto_depIdxs = []int32{
-	6,  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
-	7,  // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
-	8,  // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
-	9,  // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
-	10, // 4: wattplane.inventory.v1.GetClusterSnapshotResponse.outside_budget:type_name -> wattplane.inventory.v1.OutsideBudget
-	11, // 5: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
-	0,  // 6: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
-	2,  // 7: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
-	4,  // 8: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
-	1,  // 9: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
-	3,  // 10: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
-	5,  // 11: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
-	9,  // [9:12] is the sub-list for method output_type
-	6,  // [6:9] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	8,  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
+	9,  // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
+	10, // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
+	11, // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
+	12, // 4: wattplane.inventory.v1.GetClusterSnapshotResponse.outside_budget:type_name -> wattplane.inventory.v1.OutsideBudget
+	13, // 5: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
+	14, // 6: wattplane.inventory.v1.ReportRunningSettingsRequest.settings:type_name -> wattplane.inventory.v1.RunningSetting
+	0,  // 7: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
+	2,  // 8: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
+	4,  // 9: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
+	6,  // 10: wattplane.inventory.v1.ControlService.ReportRunningSettings:input_type -> wattplane.inventory.v1.ReportRunningSettingsRequest
+	1,  // 11: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
+	3,  // 12: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
+	5,  // 13: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
+	7,  // 14: wattplane.inventory.v1.ControlService.ReportRunningSettings:output_type -> wattplane.inventory.v1.ReportRunningSettingsResponse
+	11, // [11:15] is the sub-list for method output_type
+	7,  // [7:11] is the sub-list for method input_type
+	7,  // [7:7] is the sub-list for extension type_name
+	7,  // [7:7] is the sub-list for extension extendee
+	0,  // [0:7] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_control_service_proto_init() }
@@ -385,7 +480,7 @@ func file_wattplane_inventory_v1_control_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_control_service_proto_rawDesc), len(file_wattplane_inventory_v1_control_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   6,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -100,6 +100,7 @@ func run() (err error) {
 		IdleAfter:         cfg.IdleAfter,
 
 		OutsideBudgetRequired: cfg.OutsideBudgetRequired,
+		InverterTimeout:       cfg.Inverters.Timeout,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
 				stored = cfg.Inverters.Timeout
