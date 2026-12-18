@@ -22,14 +22,42 @@ func WriteText(w io.Writer, s Summary, zone *time.Location) error {
 	}
 	p("site hours covered\t%.2f\t%s to %s\n", s.SiteHours,
 		s.SiteStart.In(zone).Format("2006-01-02 15:04"), s.SiteEnd.In(zone).Format("2006-01-02 15:04"))
-	p("dark time, site hours\t%.2f\n", s.DarkHours)
+	// A run on a grid connection has no dark time and no charge.
+	solar := s.Grid == nil || s.Grid.Readings < s.Readings
+	if solar {
+		p("dark time, site hours\t%.2f\n", s.DarkHours)
+	}
 	p("GPU energy delivered, kWh\t%.2f\n", s.GPUEnergyKWh)
 	for _, class := range classes(s) {
 		p("  %s\t%.2f\n", class, s.EnergyByClassKWh[class])
 	}
-	p("lowest charge\t%.1f%%\tat %s\n", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("2006-01-02 15:04"))
+	if solar {
+		p("lowest charge\t%.1f%%\tat %s\n", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("2006-01-02 15:04"))
+	}
 	p("limit changes\t%d\n", s.LimitChanges)
 	p("readings over budget\t%d\tof %d with a budget\n", s.OverBudget, s.BudgetReadings)
+	if g := s.Grid; g != nil {
+		limit := "none stored"
+		if g.ConnectionLimitMW > 0 {
+			limit = number(float64(g.ConnectionLimitMW)/1000) + " W"
+		}
+		p("connection limit\t%s\n", limit)
+		p("readings over the connection limit\t%d\tof %d with a limit\n", g.Over, g.Readings-g.NoLimit)
+		for _, o := range g.Spells {
+			readings := "readings"
+			if o.Readings == 1 {
+				readings = "reading"
+			}
+			p("  over from %s\t%s\t%d %s, at most %s W over\n", o.Start.In(zone).Format("2006-01-02 15:04"),
+				spellText(o.Duration()), o.Readings, readings, number(float64(o.PeakOverMW)/1000))
+		}
+		if g.NoLimit > 0 {
+			p("readings with no connection limit\t%d\n", g.NoLimit)
+		}
+		p("other load, kWh\t%.2f\n", g.OtherKWh)
+		p("spare energy, kWh\t%.2f\tthe connection limit less the other load\n", g.SpareKWh)
+		p("compute used, kWh\t%.2f\t%s of the spare energy\n", g.ComputeKWh, shareText(g.SharePct()))
+	}
 	if len(s.Budgets) > 0 {
 		// A table of its own, as the workloads are.
 		if err := tw.Flush(); err != nil {

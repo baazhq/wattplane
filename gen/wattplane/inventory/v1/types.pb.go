@@ -1538,8 +1538,8 @@ func (x *InverterReading) GetSiteTime() *timestamppb.Timestamp {
 }
 
 // SupplyReading is what the site could supply at one tick of the control
-// loop, summed over its inverters. A tick whose read failed has error set
-// and no numbers.
+// loop, summed over its inverters, or over its meters at a site on a grid
+// connection. A tick whose read failed has error set and no numbers.
 type SupplyReading struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Assigned by the inventory manager. Zero in a request.
@@ -1571,8 +1571,11 @@ type SupplyReading struct {
 	// if it was not worked out.
 	BudgetMw *int64 `protobuf:"varint,16,opt,name=budget_mw,json=budgetMw,proto3,oneof" json:"budget_mw,omitempty"`
 	// How the budget was set, as a short stable word: "supply",
-	// "battery_paced", "night_saving", "held", "outside" or
-	// "outside_missing". Empty if it was not said. "outside" means the budget
+	// "battery_paced", "night_saving", "held", "outside",
+	// "outside_missing" or "connection_limit_missing". Empty if it was not
+	// said. "connection_limit_missing" means the reading is a meter's and
+	// no connection limit is stored (site.connection_limit): nothing was
+	// handed out, so there is no budget_mw. "outside" means the budget
 	// from outside was lower than what the site's own supply allowed, so
 	// budget_mw is that budget. "outside_missing" means a budget from outside
 	// is required (controller.outside_budget_required) and none was in
@@ -1592,8 +1595,20 @@ type SupplyReading struct {
 	// budget_rule says which was.
 	OutsideBudgetId *int64 `protobuf:"varint,20,opt,name=outside_budget_id,json=outsideBudgetId,proto3,oneof" json:"outside_budget_id,omitempty"`
 	OutsideBudgetMw *int64 `protobuf:"varint,21,opt,name=outside_budget_mw,json=outsideBudgetMw,proto3,oneof" json:"outside_budget_mw,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// Set on the reading of a meter at a site on a grid connection, and
+	// only there: what the meter measured, the load that shares the
+	// connection with compute, in milliwatts, summed over the meters. The
+	// meter does not see compute. On such a reading available_now_mw is the
+	// connection limit less this, never below zero, and the solar and
+	// battery numbers are zero.
+	OtherLoadMw *int64 `protobuf:"varint,22,opt,name=other_load_mw,json=otherLoadMw,proto3,oneof" json:"other_load_mw,omitempty"`
+	// The connection's ceiling when a meter reading was taken, in
+	// milliwatts: the most compute and the other load may draw together
+	// (site.connection_limit). Unset on an inverter's reading, and on a
+	// meter's reading taken with no limit stored.
+	ConnectionLimitMw *int64 `protobuf:"varint,23,opt,name=connection_limit_mw,json=connectionLimitMw,proto3,oneof" json:"connection_limit_mw,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *SupplyReading) Reset() {
@@ -1769,6 +1784,20 @@ func (x *SupplyReading) GetOutsideBudgetId() int64 {
 func (x *SupplyReading) GetOutsideBudgetMw() int64 {
 	if x != nil && x.OutsideBudgetMw != nil {
 		return *x.OutsideBudgetMw
+	}
+	return 0
+}
+
+func (x *SupplyReading) GetOtherLoadMw() int64 {
+	if x != nil && x.OtherLoadMw != nil {
+		return *x.OtherLoadMw
+	}
+	return 0
+}
+
+func (x *SupplyReading) GetConnectionLimitMw() int64 {
+	if x != nil && x.ConnectionLimitMw != nil {
+		return *x.ConnectionLimitMw
 	}
 	return 0
 }
@@ -2546,8 +2575,13 @@ type ControllerSettings struct {
 	// GPU goes to its safe limit. Unset means none is stored: the controller
 	// keeps the value it was started with.
 	OutsideBudgetRequired *bool `protobuf:"varint,16,opt,name=outside_budget_required,json=outsideBudgetRequired,proto3,oneof" json:"outside_budget_required,omitempty"`
-	unknownFields         protoimpl.UnknownFields
-	sizeCache             protoimpl.SizeCache
+	// The ceiling of the site's grid connection, in milliwatts: the most
+	// compute and the other load may draw together (site.connection_limit).
+	// Unset means none is stored. The controller uses it on a meter's
+	// reading only.
+	ConnectionLimitMw *int64 `protobuf:"varint,17,opt,name=connection_limit_mw,json=connectionLimitMw,proto3,oneof" json:"connection_limit_mw,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2692,6 +2726,13 @@ func (x *ControllerSettings) GetOutsideBudgetRequired() bool {
 	return false
 }
 
+func (x *ControllerSettings) GetConnectionLimitMw() int64 {
+	if x != nil && x.ConnectionLimitMw != nil {
+		return *x.ConnectionLimitMw
+	}
+	return 0
+}
+
 var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
@@ -2813,7 +2854,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"capacityWh\x12\"\n" +
 	"\rmax_charge_mw\x18\v \x01(\x03R\vmaxChargeMw\x12(\n" +
 	"\x10max_discharge_mw\x18\f \x01(\x03R\x0emaxDischargeMw\x127\n" +
-	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xbe\a\n" +
+	"\tsite_time\x18\r \x01(\v2\x1a.google.protobuf.TimestampR\bsiteTime\"\xc6\b\n" +
 	"\rSupplyReading\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x123\n" +
 	"\aread_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\x12\x14\n" +
@@ -2839,7 +2880,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"recordedAt\x12'\n" +
 	"\rnight_need_wh\x18\x13 \x01(\x01H\x03R\vnightNeedWh\x88\x01\x01\x12/\n" +
 	"\x11outside_budget_id\x18\x14 \x01(\x03H\x04R\x0foutsideBudgetId\x88\x01\x01\x12/\n" +
-	"\x11outside_budget_mw\x18\x15 \x01(\x03H\x05R\x0foutsideBudgetMw\x88\x01\x01B\f\n" +
+	"\x11outside_budget_mw\x18\x15 \x01(\x03H\x05R\x0foutsideBudgetMw\x88\x01\x01\x12'\n" +
+	"\rother_load_mw\x18\x16 \x01(\x03H\x06R\votherLoadMw\x88\x01\x01\x123\n" +
+	"\x13connection_limit_mw\x18\x17 \x01(\x03H\aR\x11connectionLimitMw\x88\x01\x01B\f\n" +
 	"\n" +
 	"_usable_whB\x13\n" +
 	"\x11_battery_share_mwB\f\n" +
@@ -2847,7 +2890,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"_budget_mwB\x10\n" +
 	"\x0e_night_need_whB\x14\n" +
 	"\x12_outside_budget_idB\x14\n" +
-	"\x12_outside_budget_mw\"\x84\x03\n" +
+	"\x12_outside_budget_mwB\x10\n" +
+	"\x0e_other_load_mwB\x16\n" +
+	"\x14_connection_limit_mw\"\x84\x03\n" +
 	"\rOutsideBudget\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x1b\n" +
 	"\tbudget_mw\x18\x02 \x01(\x03R\bbudgetMw\x12;\n" +
@@ -2922,7 +2967,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xcd\a\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\x9a\b\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -2942,7 +2987,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x0eidle_below_pct\x18\x0e \x01(\x01H\x06R\fidleBelowPct\x88\x01\x01\x128\n" +
 	"\n" +
 	"idle_after\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\tidleAfter\x12;\n" +
-	"\x17outside_budget_required\x18\x10 \x01(\bH\aR\x15outsideBudgetRequired\x88\x01\x01B\f\n" +
+	"\x17outside_budget_required\x18\x10 \x01(\bH\aR\x15outsideBudgetRequired\x88\x01\x01\x123\n" +
+	"\x13connection_limit_mw\x18\x11 \x01(\x03H\bR\x11connectionLimitMw\x88\x01\x01B\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +
@@ -2951,7 +2997,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x14_night_allowance_pctB\x0f\n" +
 	"\r_idle_releaseB\x11\n" +
 	"\x0f_idle_below_pctB\x1a\n" +
-	"\x18_outside_budget_required*V\n" +
+	"\x18_outside_budget_requiredB\x16\n" +
+	"\x14_connection_limit_mw*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +

@@ -2,6 +2,7 @@ package inventorymanager_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,7 +73,10 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"inventory.node_stale_after":         "5s",
 		"site.battery_capacity":              "",
 		"site.battery_reserve":               "",
+		"site.connection_limit":              "",
+		"site.kind":                          "",
 		"site.name":                          "",
+		"site.other_load_peak":               "0",
 		"site.pv_peak":                       "",
 		"site.rated_ac":                      "",
 	}
@@ -704,5 +708,57 @@ func TestListSettingsShowsWhatTheControllerRunsWith(t *testing.T) {
 	}
 	if s := list()["controller.reserve_margin"]; s.GetRunningValue() != "12" {
 		t.Errorf("a refused report changed reserve_margin to %q", s.GetRunningValue())
+	}
+}
+
+func TestSiteKindAndConnectionLimitAreStoredAndTheLimitReachesTheController(t *testing.T) {
+	h := newHarness(t)
+
+	// Nothing stored: no kind, which is a solar and battery site, and no
+	// limit for the controller.
+	if cs := h.snapshot(t).GetSettings(); cs.ConnectionLimitMw != nil {
+		t.Errorf("controller settings with nothing stored: connection limit %d", cs.GetConnectionLimitMw())
+	}
+
+	after := byKey(h.update(t, "site.kind", "grid", "site.connection_limit", "3000", "site.other_load_peak", "4000.5"))
+	for key, want := range map[string]string{"site.kind": "grid", "site.connection_limit": "3000", "site.other_load_peak": "4000.5"} {
+		if got := after[key].GetValue(); got != want {
+			t.Errorf("%s: stored %q, want %q", key, got, want)
+		}
+	}
+	if s := after["site.kind"]; s.GetKind() != inventoryv1.SettingKind_SETTING_KIND_CHOICE || !slices.Equal(s.GetChoices(), []string{"grid", "solar_battery"}) {
+		t.Errorf("site.kind: kind %s, choices %q", s.GetKind(), s.GetChoices())
+	}
+	if s := after["site.connection_limit"]; s.GetMinValue() != "0" || !s.GetMinExclusive() {
+		t.Errorf("site.connection_limit: range %q exclusive %v, want above 0", s.GetMinValue(), s.GetMinExclusive())
+	}
+	if cs := h.snapshot(t).GetSettings(); cs.ConnectionLimitMw == nil || cs.GetConnectionLimitMw() != 3_000_000 {
+		t.Errorf("controller settings: connection limit %v, want 3,000,000 mW", cs.ConnectionLimitMw)
+	}
+
+	ctx := context.Background()
+	for name, tc := range map[string]struct{ key, value, want string }{
+		"no such kind":      {"site.kind", "wind", "is not one of"},
+		"no connection":     {"site.connection_limit", "0", "not above 0 W"},
+		"negative limit":    {"site.connection_limit", "-5", "not above 0 W"},
+		"negative peak":     {"site.other_load_peak", "-1", "below the lowest value"},
+		"peak not a number": {"site.other_load_peak", "lots", "not a power in watts"},
+	} {
+		_, err := h.sets.UpdateSettings(ctx, changes(tc.key, tc.value))
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(status.Convert(err).Message(), tc.want) {
+			t.Errorf("%s: err = %v, want InvalidArgument naming %q", name, err, tc.want)
+		}
+	}
+
+	// Back to a solar and battery site: the limit stays stored, and is
+	// sent, since the controller goes by the device it reads.
+	h.update(t, "site.kind", "solar_battery")
+	if cs := h.snapshot(t).GetSettings(); cs.GetConnectionLimitMw() != 3_000_000 {
+		t.Errorf("after the kind changed: connection limit %d, want it kept", cs.GetConnectionLimitMw())
+	}
+	// Taken away: the controller is sent none.
+	h.update(t, "site.connection_limit", "", "site.other_load_peak", "0")
+	if cs := h.snapshot(t).GetSettings(); cs.ConnectionLimitMw != nil {
+		t.Errorf("after the limit was removed: connection limit %d, want none", cs.GetConnectionLimitMw())
 	}
 }

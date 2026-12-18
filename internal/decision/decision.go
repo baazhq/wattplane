@@ -357,6 +357,11 @@ const (
 	ReasonOutsideMissing = "outside_budget_missing"
 )
 
+// ReasonConnectionLimitMissing is the reason of a decision that sends a
+// GPU to its safe limit because the supply is read from a meter and no
+// connection limit is stored.
+const ReasonConnectionLimitMissing = "connection_limit_missing"
+
 // Safe returns the decisions that bring every GPU of a live node to its
 // safe limit, as SafeLimitMW works it out, for the reason given. A GPU
 // already there gets no decision. The supply can be seen, so the decisions

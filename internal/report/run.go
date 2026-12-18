@@ -128,7 +128,16 @@ type Reading struct {
 	// force when the reading was taken: both nil where none was.
 	OutsideBudgetID *int64
 	OutsideBudgetMW *int64
+	// OtherLoadMW is what everything else on the connection drew, on a
+	// reading of a meter: nil on a reading of inverters. ConnectionLimitMW
+	// is the most the connection may carry, nil on a reading of inverters
+	// and where no limit was stored.
+	OtherLoadMW       *int64
+	ConnectionLimitMW *int64
 }
+
+// Meter reports whether the reading is of a meter on a grid connection.
+func (r *Reading) Meter() bool { return r.OtherLoadMW != nil }
 
 // Decision is one change of a GPU's limit.
 type Decision struct {
@@ -307,6 +316,7 @@ var _readings = table[Reading]{
 		"id", "read_at", "recorded_at", "site_time", "error", "available_now_mw", "pv_mw", "battery_mw", "load_mw",
 		"rated_ac_mw", "max_discharge_mw", "min_soc_pct", "max_reserve_pct", "usable_wh", "battery_share_mw",
 		"budget_mw", "budget_rule", "inverter_battery_states", "night_need_wh", "outside_budget_id", "outside_budget_mw",
+		"other_load_mw", "connection_limit_mw",
 	},
 	row: func(r *Reading) []string {
 		usable, need := "", ""
@@ -321,13 +331,14 @@ var _readings = table[Reading]{
 			intText(r.AvailableNowMW), intText(r.PVMW), intText(r.BatteryMW), intText(r.LoadMW), intText(r.RatedACMW),
 			intText(r.MaxDischargeMW), floatText(r.MinSoCPct), floatText(r.MaxReservePct), usable,
 			optInt(r.BatteryShareMW), optInt(r.BudgetMW), r.BudgetRule, strings.Join(r.BatteryStates, " "), need,
-			optInt(r.OutsideBudgetID), optInt(r.OutsideBudgetMW),
+			optInt(r.OutsideBudgetID), optInt(r.OutsideBudgetMW), optInt(r.OtherLoadMW), optInt(r.ConnectionLimitMW),
 		}
 	},
 	parse: func(f *fields) Reading {
 		var (
 			need               *float64
 			outsideID, outside *int64
+			other, ceiling     *int64
 		)
 		// An export made before a column was added has none.
 		if f.has("night_need_wh") {
@@ -336,8 +347,12 @@ var _readings = table[Reading]{
 		if f.has("outside_budget_id") {
 			outsideID, outside = f.optInt("outside_budget_id"), f.optInt("outside_budget_mw")
 		}
+		if f.has("other_load_mw") {
+			other, ceiling = f.optInt("other_load_mw"), f.optInt("connection_limit_mw")
+		}
 		return Reading{
 			NightNeedWh: need, OutsideBudgetID: outsideID, OutsideBudgetMW: outside,
+			OtherLoadMW: other, ConnectionLimitMW: ceiling,
 			ID: f.int("id"), ReadAt: f.time("read_at"), RecordedAt: f.time("recorded_at"), SiteTime: f.time("site_time"),
 			Error: f.text("error"), AvailableNowMW: f.int("available_now_mw"), PVMW: f.int("pv_mw"),
 			BatteryMW: f.int("battery_mw"), LoadMW: f.int("load_mw"), RatedACMW: f.int("rated_ac_mw"),

@@ -252,7 +252,7 @@ func (s *Server) follow(ctx context.Context, lr *liveRun) *liveRun {
 		if now.Sub(next.simDownSince) >= s.cfg.SimulatorGrace {
 			next.ending = &ending{inventoryv1.RunOutcome_RUN_OUTCOME_FAILED, "The simulator stopped answering."}
 		}
-	case !st.Running || st.Trace.Name != next.run.GetTrace():
+	case !st.Running || !playsRun(st, next.run):
 		next.ending = &ending{inventoryv1.RunOutcome_RUN_OUTCOME_FAILED, "The simulator stopped replaying this day."}
 	default:
 		next.simDownSince, next.state, next.stateOK = time.Time{}, st, true
@@ -289,6 +289,10 @@ func (s *Server) follow(ctx context.Context, lr *liveRun) *liveRun {
 // simulatorState asks the simulator how the replay stands. A run picked
 // up after a restart first reads its trace again.
 func (s *Server) simulatorState(ctx context.Context, lr *liveRun) (simState, error) {
+	if !lr.loaded && isGrid(lr.run) {
+		// A grid run has no trace to read again.
+		lr.sun, lr.loaded = sun{day: gridDay(lr.run.GetStartedAt().AsTime())}, true
+	}
 	if !lr.loaded {
 		d, err := s.dayByFile(ctx, lr.run.GetTrace())
 		if errors.Is(err, errNoTrace) {
@@ -411,7 +415,7 @@ func (s *Server) finish(ctx context.Context, lr *liveRun) {
 	}
 	s.cfg.Logger.Printf("console: run %d of %s ended: %s", id, lr.run.GetTrace(), outcomeText(lr.ending.outcome))
 	s.setLive(nil)
-	if lr.ending.outcome == inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED {
+	if lr.ending.outcome == inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED && !isGrid(lr.run) {
 		// What the run is compared with. The Overview asks again if this
 		// fails.
 		if _, err := s.compare(ctx, lr.run); err != nil {
@@ -463,7 +467,7 @@ func (s *Server) compare(ctx context.Context, run *inventoryv1.Run) (*inventoryv
 	}
 	h.simPlay, h.Speed, h.Start, h.DayScalePct = play, run.GetSpeed(), _replayStart, run.GetDayScalePct()
 	h.Site.RatedACW, h.Site.PVPeakW = run.GetSite().GetRatedAcW(), run.GetSite().GetPvPeakW()
-	h.Site.Battery.CapacityWh, h.Site.Battery.ReservePct = run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct()
+	h.Site.Battery = &simBattery{CapacityWh: run.GetSite().GetBatteryCapacityWh(), ReservePct: run.GetSite().GetBatteryReservePct()}
 
 	req := &inventoryv1.UpdateRunRequest{Id: run.GetId()}
 	if run.GetFullPower() == nil {
@@ -520,6 +524,13 @@ func numbersOf(sum report.Summary) *inventoryv1.RunNumbers {
 	}
 	if !sum.LowestChargeAt.IsZero() {
 		n.LowestChargeAt = timestamppb.New(sum.LowestChargeAt)
+	}
+	if g := sum.Grid; g != nil {
+		n.Grid = &inventoryv1.RunGridNumbers{
+			LimitReadings: int64(g.Readings - g.NoLimit), OverLimitReadings: int64(g.Over),
+			LongestOverSeconds: g.LongestSpell().Seconds(), SpareEnergyWh: g.SpareKWh * 1000,
+			ComputeEnergyWh: g.ComputeKWh * 1000, OtherEnergyWh: g.OtherKWh * 1000,
+		}
 	}
 	return n
 }
@@ -640,6 +651,14 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	if err != nil {
 		return fmt.Errorf("list nodes: %w", err)
 	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		return fmt.Errorf("list settings: %w", err)
+	}
+	if st := siteOf(settings); st.Grid() {
+		// A site on a grid connection replays no day of sun.
+		return s.startGrid(ctx, st, f, speed, idleRelease, budget)
+	}
 	site, err := s.siteSizes(ctx)
 	if err != nil {
 		return err
@@ -658,10 +677,8 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	case p.batteryUntil == "":
 		return &startError{"The site has no solar panel size. Set it in Settings."}
 	}
-	// A run on GPUs that do no work shows only their idle power. Some idle
-	// GPUs are fine: they are what idle release is for.
-	if below := s.idleBelowPct(ctx); f.working(below) == 0 {
-		return &startError{fmt.Sprintf("No GPU is working: no GPU with a pod reports use of %s%% or more, so the replay would only show GPUs at their idle power. Start work on the GPUs, then start the replay.", trim(below, 1))}
+	if err := s.working(ctx, f); err != nil {
+		return err
 	}
 	// The times are stored on the controller's clock.
 	zone, err := s.siteZone(ctx)
@@ -687,14 +704,6 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		{Key: _keyIdleRelease, Value: release},
 		{Key: _keyReadyBy, Value: d.onClock(p.readyBy, zone)},
 	}
-	// A replay left running by something else would give the run readings
-	// of another day.
-	if st, err := s.sim.state(ctx); err == nil && st.Running {
-		if err := s.sim.stop(ctx); err != nil {
-			return err
-		}
-	}
-
 	run := &inventoryv1.Run{
 		Trace: d.File, Title: d.Name, Speed: speed, Days: int32(d.Days), DayScalePct: d.Scales,
 		Site: &inventoryv1.RunSite{
@@ -704,6 +713,40 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		SettingsBefore: before, SettingsDuring: during,
 		Fleet:         s.runFleet(ctx, f),
 		OutsideBudget: budget,
+	}
+	return s.launch(ctx, run, p.sun, site.Battery.ReservePct+site.Battery.RestartMarginPct, func() (simReplay, error) {
+		play, err := s.playOf(ctx, d.File)
+		if err != nil {
+			return simReplay{}, err
+		}
+		req := simReplay{simPlay: play, Speed: speed, Start: _replayStart, DayScalePct: d.Scales}
+		req.Site.RatedACW, req.Site.PVPeakW = site.RatedACW, site.PVPeakW
+		req.Site.Battery = &simBattery{CapacityWh: site.Battery.CapacityWh, ReservePct: site.Battery.ReservePct}
+		return req, nil
+	})
+}
+
+// working refuses a run on GPUs that do no work, which would show only
+// their idle power. Some idle GPUs are fine: they are what idle release is
+// for.
+func (s *Server) working(ctx context.Context, f fleet) error {
+	if below := s.idleBelowPct(ctx); f.working(below) == 0 {
+		return &startError{fmt.Sprintf("No GPU is working: no GPU with a pod reports use of %s%% or more, so the replay would only show GPUs at their idle power. Start work on the GPUs, then start the replay.", trim(below, 1))}
+	}
+	return nil
+}
+
+// launch keeps a run, stores the settings it changes and starts the
+// simulator's replay of it. sn is what the pages draw of the run's day and
+// restartPct the charge above which a dark site comes back. replay makes
+// the request to the simulator. opMu is held.
+func (s *Server) launch(ctx context.Context, run *inventoryv1.Run, sn sun, restartPct float64, replay func() (simReplay, error)) error {
+	// A replay left running by something else would give the run readings
+	// of another day.
+	if st, err := s.sim.state(ctx); err == nil && st.Running {
+		if err := s.sim.stop(ctx); err != nil {
+			return err
+		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	resp, err := s.inv.CreateRun(cctx, &inventoryv1.CreateRunRequest{Run: run})
@@ -717,9 +760,12 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		return fmt.Errorf("keep the run: %w", err)
 	}
 	lr := &liveRun{
-		run: resp.GetRun(), sun: p.sun, loaded: true, data: &report.Run{},
-		restartPct: site.Battery.ReservePct + site.Battery.RestartMarginPct,
+		run: resp.GetRun(), sun: sn, loaded: true, data: &report.Run{},
+		restartPct: restartPct,
 		fetchedTo:  resp.GetRun().GetStartedAt().AsTime(),
+	}
+	if isGrid(lr.run) {
+		lr.sun = sun{day: gridDay(lr.run.GetStartedAt().AsTime())}
 	}
 	s.setLive(lr)
 
@@ -732,16 +778,26 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		s.finish(ctx, &failed)
 		return err
 	}
-	if err := s.storeSettings(ctx, during); err != nil {
-		return fail(fmt.Errorf("store the run's settings: %w", err))
-	}
-	play, err := s.playOf(ctx, d.File)
+	req, err := replay()
 	if err != nil {
 		return fail(err)
 	}
-	req := simReplay{simPlay: play, Speed: speed, Start: _replayStart, DayScalePct: d.Scales}
-	req.Site.RatedACW, req.Site.PVPeakW = site.RatedACW, site.PVPeakW
-	req.Site.Battery.CapacityWh, req.Site.Battery.ReservePct = site.Battery.CapacityWh, site.Battery.ReservePct
+	if isGrid(lr.run) {
+		// The simulator serves the meter before the run's settings are
+		// stored: a limit held to bring the GPUs under the connection
+		// limit (settle) stays held until the simulator serves the
+		// meter, and is let go by the run's settings.
+		if err := s.sim.start(ctx, req); err != nil {
+			return fail(err)
+		}
+		if err := s.storeSettings(ctx, run.GetSettingsDuring()); err != nil {
+			return fail(fmt.Errorf("store the run's settings: %w", err))
+		}
+		return nil
+	}
+	if err := s.storeSettings(ctx, run.GetSettingsDuring()); err != nil {
+		return fail(fmt.Errorf("store the run's settings: %w", err))
+	}
 	if err := s.sim.start(ctx, req); err != nil {
 		return fail(err)
 	}

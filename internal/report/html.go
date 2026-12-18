@@ -27,6 +27,8 @@ var (
 	_pv       = series{"pv", "PV"}
 	_noClass  = series{"noclass", "GPU power, no class"}
 	_charge   = series{"charge", "Charge"}
+	_other    = series{"other", "Other load"}
+	_limit    = series{"limit", "Connection limit"}
 )
 
 // chartPoint is one good reading as the charts show it. Powers are in
@@ -43,6 +45,11 @@ type chartPoint struct {
 	Flexible float64  `json:"flexible"`
 	NoClass  float64  `json:"noclass"`
 	Dark     bool     `json:"dark"`
+	// Other and Limit are the other load and the connection limit of a
+	// reading of a meter: nil on any other reading, and Limit where none
+	// was stored.
+	Other *float64 `json:"other"`
+	Limit *float64 `json:"limit"`
 }
 
 func (p *chartPoint) value(key string) (float64, bool) {
@@ -62,6 +69,16 @@ func (p *chartPoint) value(key string) (float64, bool) {
 			return 0, false
 		}
 		return *p.Budget, true
+	case _other.Key:
+		if p.Other == nil {
+			return 0, false
+		}
+		return *p.Other, true
+	case _limit.Key:
+		if p.Limit == nil {
+			return 0, false
+		}
+		return *p.Limit, true
 	}
 	return 0, false
 }
@@ -79,6 +96,14 @@ func chartPoints(run *Run, zone *time.Location) []chartPoint {
 		if p.Reading.BudgetMW != nil {
 			w := float64(*p.Reading.BudgetMW) / 1000
 			cp.Budget = &w
+		}
+		if p.Reading.OtherLoadMW != nil {
+			w := float64(*p.Reading.OtherLoadMW) / 1000
+			cp.Other = &w
+		}
+		if p.Reading.ConnectionLimitMW != nil {
+			w := float64(*p.Reading.ConnectionLimitMW) / 1000
+			cp.Limit = &w
 		}
 		if !p.Dark {
 			for _, sm := range p.GPUs {
@@ -256,9 +281,15 @@ type runView struct {
 	// Budgets is the run's budgets from outside, ready to show.
 	Budgets []budgetRow
 	Lowest  string
-	Charts  []chart
-	Points  []chartPoint
-	Sim     string
+	// Dark is the run's dark time. Empty, as Lowest is, for a run on a
+	// grid connection, which has neither.
+	Dark string
+	// Grid is the run's numbers about its connection limit: nil for a
+	// run that is not on a grid connection.
+	Grid   *gridView
+	Charts []chart
+	Points []chartPoint
+	Sim    string
 }
 
 // budgetRow is one budget from outside as the page shows it.
@@ -266,6 +297,40 @@ type budgetRow struct {
 	Name, Received, Ended, Watts, Met, Over string
 	FirmKWh, FlexibleKWh                    float64
 	FirmShare, FlexibleShare                string
+}
+
+// gridView is a run's GridSummary as the page shows it.
+type gridView struct {
+	Limit, Over, Spare, Compute, Other, Share string
+	NoLimit                                   int
+	Spells                                    []spellRow
+}
+
+// spellRow is one spell over the connection limit.
+type spellRow struct{ Start, End, Lasted, Readings, Peak string }
+
+func newGridView(g *GridSummary, zone *time.Location) *gridView {
+	v := &gridView{
+		Limit: "none stored", Over: fmt.Sprintf("%d of %d", g.Over, g.Readings-g.NoLimit),
+		Spare: fmt.Sprintf("%.2f", g.SpareKWh), Compute: fmt.Sprintf("%.2f", g.ComputeKWh),
+		Other: fmt.Sprintf("%.2f", g.OtherKWh), Share: shareText(g.SharePct()), NoLimit: g.NoLimit,
+	}
+	if g.ConnectionLimitMW > 0 {
+		v.Limit = number(float64(g.ConnectionLimitMW)/1000) + " W"
+	}
+	for _, o := range g.Spells {
+		v.Spells = append(v.Spells, spellRow{
+			Start: o.Start.In(zone).Format("2006-01-02 15:04"), End: o.End.In(zone).Format("2006-01-02 15:04"),
+			Lasted: spellText(o.Duration()), Readings: strconv.Itoa(o.Readings), Peak: number(float64(o.PeakOverMW) / 1000),
+		})
+	}
+	return v
+}
+
+// spellText writes how long a spell over the limit lasted, in site
+// minutes.
+func spellText(d time.Duration) string {
+	return strconv.FormatFloat(d.Minutes(), 'f', 1, 64) + " min"
 }
 
 type classEnergy struct {
@@ -280,6 +345,9 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 	views := make([]runView, len(runs))
 	// One power scale for every run, so the charts compare by eye.
 	var top float64
+	// solar and grid say whether any run has readings of inverters, and
+	// of a meter.
+	var solar, grid bool
 	all := make([][]chartPoint, len(runs))
 	for i, run := range runs {
 		all[i] = chartPoints(run, run.Meta.Zone())
@@ -288,6 +356,12 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 			top = math.Max(top, math.Max(p.PV, math.Max(p.Firm, math.Max(p.Flexible, p.NoClass))))
 			if i == 0 && p.Budget != nil {
 				top = math.Max(top, *p.Budget)
+			}
+			if p.Limit != nil {
+				top = math.Max(top, *p.Limit)
+			}
+			if p.Other != nil {
+				top = math.Max(top, *p.Other)
 			}
 		}
 	}
@@ -300,7 +374,15 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 		}
 		if s.Readings > 0 {
 			v.Start, v.End = s.SiteStart.In(zone).Format("2006-01-02 15:04"), s.SiteEnd.In(zone).Format("2006-01-02 15:04")
-			v.Lowest = fmt.Sprintf("%.1f%% at %s", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("15:04"))
+			if s.Grid == nil || s.Grid.Readings < s.Readings {
+				v.Dark = fmt.Sprintf("%.2f", s.DarkHours)
+				v.Lowest = fmt.Sprintf("%.1f%% at %s", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("15:04"))
+				solar = true
+			}
+		}
+		if s.Grid != nil {
+			v.Grid = newGridView(s.Grid, zone)
+			grid = true
 		}
 		for _, class := range classes(s) {
 			v.Classes = append(v.Classes, classEnergy{class, s.EnergyByClassKWh[class]})
@@ -320,7 +402,18 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 				gpu = append(gpu, g)
 			}
 		}
-		if len(points) > 0 {
+		switch {
+		case len(points) == 0:
+		case v.Grid != nil && v.Dark == "":
+			// A grid connection has no sun and no battery to draw.
+			lines := gpu
+			for _, l := range []series{_other, _budget, _limit} {
+				if has(points, l) {
+					lines = append(lines, l)
+				}
+			}
+			v.Charts = append(v.Charts, draw("Power on the connection over the site's day, in watts", "W", points, lines, _powerChartH, top, zone))
+		default:
 			if i == 0 {
 				lines := gpu
 				if has(points, _budget) {
@@ -336,7 +429,7 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 		}
 		views[i] = v
 	}
-	return _page.Execute(w, map[string]any{"Runs": views})
+	return _page.Execute(w, map[string]any{"Runs": views, "Solar": solar, "Grid": grid})
 }
 
 var _page = template.Must(template.New("report").Funcs(template.FuncMap{
@@ -362,14 +455,14 @@ var _page = template.Must(template.New("report").Funcs(template.FuncMap{
   color-scheme: light;
   --surface: #ffffff; --surface-2: #f6f6f6; --text: #191919; --text-2: #666666; --rule: #e3e3e3;
   --dark-band: #d9d9d9;
-  --firm: #257de0; --flexible: #f47230; --budget: #00b894; --pv: #f2a600; --noclass: #ee7fac; --charge: #257de0;
+  --firm: #257de0; --flexible: #f47230; --budget: #00b894; --pv: #f2a600; --noclass: #ee7fac; --charge: #257de0; --other: #7a6fd6; --limit: #c0392b;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     color-scheme: dark;
     --surface: #191919; --surface-2: #232323; --text: #efefef; --text-2: #9c9c9c; --rule: #383838;
     --dark-band: #3d3d3d;
-    --firm: #338ced; --flexible: #e76624; --budget: #00a888; --pv: #d28e05; --noclass: #e24d8b; --charge: #338ced;
+    --firm: #338ced; --flexible: #e76624; --budget: #00a888; --pv: #d28e05; --noclass: #e24d8b; --charge: #338ced; --other: #9186e8; --limit: #e05a4b;
   }
 }
 body { margin: 0; background: var(--surface); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -392,11 +485,13 @@ svg.plot { display: block; width: 100%; height: auto; outline-offset: 2px; }
 .cross { stroke: var(--text-2); stroke-width: 1; }
 .s-firm { stroke: var(--firm); } .s-flexible { stroke: var(--flexible); } .s-budget { stroke: var(--budget); }
 .s-pv { stroke: var(--pv); } .s-noclass { stroke: var(--noclass); } .s-charge { stroke: var(--charge); }
+.s-other { stroke: var(--other); } .s-limit { stroke: var(--limit); stroke-dasharray: 6 4; }
 .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 0 4px; padding: 0; list-style: none; font-size: 13px; color: var(--text); }
 .key { display: inline-block; width: 18px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
 .key.band { height: 10px; border: 0; background: var(--dark-band); }
 .k-firm { border-color: var(--firm); } .k-flexible { border-color: var(--flexible); } .k-budget { border-color: var(--budget); }
 .k-pv { border-color: var(--pv); } .k-noclass { border-color: var(--noclass); } .k-charge { border-color: var(--charge); }
+.k-other { border-color: var(--other); } .k-limit { border-color: var(--limit); }
 .tip { position: absolute; top: 8px; pointer-events: none; background: var(--surface); border: 1px solid var(--rule); border-radius: 6px;
   padding: 6px 10px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.12); white-space: nowrap; display: none; }
 .tip b { font-variant-numeric: tabular-nums; }
@@ -411,23 +506,25 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 <body>
 <main>
 <h1>WattPlane run report</h1>
-<p class="note">The sun is a recorded or made-up trace. The battery, the inverter and the GPUs are simulated. Times are the site's own clock.</p>
+{{if .Solar}}<p class="note">The sun is a recorded or made-up trace. The battery, the inverter and the GPUs are simulated. Times are the site's own clock.</p>{{end}}
+{{if .Grid}}<p class="note">On a grid connection the meter and the GPUs are simulated. The other load is what the meter reported. Times are the site's own clock.</p>{{end}}
 
 <h2>The numbers</h2>
 <div class="wide">
 <table>
 <thead><tr>
-  <th>Run</th><th>Site hours covered</th><th>Dark time, site hours</th><th>GPU energy delivered, kWh</th>
-  <th>By class, kWh</th><th>Lowest charge</th><th>Limit changes</th><th>Readings over budget</th>
+  <th>Run</th><th>Site hours covered</th>{{if .Solar}}<th>Dark time, site hours</th>{{end}}<th>GPU energy delivered, kWh</th>
+  <th>By class, kWh</th>{{if .Solar}}<th>Lowest charge</th>{{end}}{{if .Grid}}<th>Readings over the connection limit</th>{{end}}<th>Limit changes</th><th>Readings over budget</th>
 </tr></thead>
 <tbody>
-{{range .Runs}}<tr>
+{{$solar := .Solar}}{{$grid := .Grid}}{{range .Runs}}<tr>
   <td>{{.Summary.Label}}</td>
   <td>{{f2 .Summary.SiteHours}}</td>
-  <td>{{f2 .Summary.DarkHours}}</td>
+  {{if $solar}}<td>{{.Dark}}</td>{{end}}
   <td>{{f2 .Summary.GPUEnergyKWh}}</td>
   <td>{{range $i, $c := .Classes}}{{if $i}}, {{end}}{{$c.Class}} {{f2 $c.KWh}}{{end}}</td>
-  <td>{{.Lowest}}</td>
+  {{if $solar}}<td>{{.Lowest}}</td>{{end}}
+  {{if $grid}}<td>{{with .Grid}}{{.Over}}{{end}}</td>{{end}}
   <td>{{.Summary.LimitChanges}}</td>
   <td>{{.Summary.OverBudget}} of {{.Summary.BudgetReadings}}</td>
 </tr>
@@ -450,6 +547,26 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 </table>
 </div>
 <p class="note">Idle GPU-hours: {{f2 .Summary.IdleGPUHours}}. The GPUs drew {{f2 .Summary.IdleEnergyKWh}} kWh while idle. A GPU is idle while its use is below {{g .Summary.IdleBelowPct}}%. An idle GPU draws its idle power whatever its limit is.</p>
+{{end}}
+{{with .Grid}}
+<h3>The connection</h3>
+<div class="wide">
+<table>
+<thead><tr><th>Connection limit</th><th>Readings over it</th><th>Other load, kWh</th><th>Spare energy, kWh</th><th>Compute used, kWh</th><th>Share of the spare energy</th></tr></thead>
+<tbody><tr><td>{{.Limit}}</td><td>{{.Over}}</td><td>{{.Other}}</td><td>{{.Spare}}</td><td>{{.Compute}}</td><td>{{.Share}}</td></tr></tbody>
+</table>
+</div>
+{{if .Spells}}
+<div class="wide">
+<table>
+<thead><tr><th>Over the limit from</th><th>Until</th><th>Lasted</th><th>Readings</th><th>Most over it, W</th></tr></thead>
+<tbody>
+{{range .Spells}}<tr><td>{{.Start}}</td><td>{{.End}}</td><td>{{.Lasted}}</td><td>{{.Readings}}</td><td>{{.Peak}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{end}}
+<p class="note">A reading is over the connection limit when the other load, the servers' base power and the limits the GPUs enforced were together above it. A spell is the readings in a row that were, from the first of them to the next reading that was not. Spare energy is the connection limit less the other load, over the site's time. Compute is the GPUs and their servers' base power.{{if .NoLimit}} {{.NoLimit}} readings had no connection limit stored and count in none of these.{{end}}</p>
 {{end}}
 {{if .Budgets}}
 <h3>Budgets from outside</h3>
@@ -475,10 +592,13 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 <details>
 <summary>The readings behind the charts, as a table</summary>
 <div class="wide"><table>
-<thead><tr><th>Site time</th><th>PV, W</th><th>Budget, W</th><th>GPU firm, W</th><th>GPU flexible, W</th><th>GPU no class, W</th><th>Charge, %</th><th>Dark</th></tr></thead>
+{{if and .Grid (not .Dark)}}<thead><tr><th>Site time</th><th>Connection limit, W</th><th>Other load, W</th><th>Budget, W</th><th>GPU firm, W</th><th>GPU flexible, W</th><th>GPU no class, W</th></tr></thead>
+<tbody>
+{{range .Points}}<tr><td>{{.Clock}}</td><td>{{budget .Limit}}</td><td>{{budget .Other}}</td><td>{{budget .Budget}}</td><td>{{f0 .Firm}}</td><td>{{f0 .Flexible}}</td><td>{{f0 .NoClass}}</td></tr>
+{{end}}</tbody>{{else}}<thead><tr><th>Site time</th><th>PV, W</th><th>Budget, W</th><th>GPU firm, W</th><th>GPU flexible, W</th><th>GPU no class, W</th><th>Charge, %</th><th>Dark</th></tr></thead>
 <tbody>
 {{range .Points}}<tr><td>{{.Clock}}</td><td>{{f0 .PV}}</td><td>{{budget .Budget}}</td><td>{{f0 .Firm}}</td><td>{{f0 .Flexible}}</td><td>{{f0 .NoClass}}</td><td>{{f1 .Charge}}</td><td>{{if .Dark}}dark{{end}}</td></tr>
-{{end}}</tbody>
+{{end}}</tbody>{{end}}
 </table></div>
 </details>
 {{end}}

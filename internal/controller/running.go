@@ -30,7 +30,10 @@ const (
 )
 
 // runningSettings returns the value of every controller setting as cfg has
-// it, by key, written the way the settings are stored. A setting with no
+// it, by key, written the way the settings are stored. The connection
+// limit of a site on a grid connection (site.connection_limit) is not
+// among them: the controller has no value of its own for it, so the one it
+// runs with is always the one stored. A setting with no
 // value in force, such as a limit to hold when none is held, is left out.
 // inverterTimeout is the timeout stored in the settings, zero if none is.
 func runningSettings(cfg Config, inverterTimeout time.Duration) map[string]string {

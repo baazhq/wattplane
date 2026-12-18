@@ -114,7 +114,7 @@ func (s *Server) lastResult(ctx context.Context) (*result, error) {
 
 	s.resultMu.Lock()
 	defer s.resultMu.Unlock()
-	if run.GetFullPower() == nil || run.GetBestFixed() == nil {
+	if !isGrid(run) && (run.GetFullPower() == nil || run.GetBestFixed() == nil) {
 		// The simulator did not answer when the run finished: ask again,
 		// though not on every page.
 		if now := s.cfg.Now(); now.Sub(s.comparedAt) >= _compareEvery {
@@ -164,6 +164,15 @@ func (s *Server) loadSun(ctx context.Context, res *result) {
 	if res.hasSun {
 		return
 	}
+	if isGrid(res.run) {
+		// A grid run has no trace: its clock is all the pages need.
+		at := res.run.GetStartedAt().AsTime()
+		if len(res.points) > 0 {
+			at = res.points[0].SiteTime
+		}
+		res.sun, res.hasSun = sun{day: gridDay(at)}, true
+		return
+	}
 	d, err := s.dayByFile(ctx, res.run.GetTrace())
 	if err != nil {
 		s.cfg.Logger.Printf("console: run %d: its trace %s: %v", res.run.GetId(), res.run.GetTrace(), err)
@@ -191,6 +200,13 @@ type resultPage struct {
 	Chip string
 	// Headline and Line open the page.
 	Headline, Line string
+	// Kind is the kind of site the run was on, as the pill beside the
+	// headline names it: "Solar and battery" or "Grid connection".
+	Kind string
+	// Grid is the cards and the chart of a run on a grid connection, in
+	// place of the dark time, the lowest charge and the three charts.
+	// Nil for a run on a solar site.
+	Grid *gridResult
 
 	Dark     resultCard
 	DarkBars []bool
@@ -437,9 +453,13 @@ func daysWord(days int) string {
 // newResultPage works the Overview out from a finished run. simulated
 // says that the GPUs are simulated ones.
 func newResultPage(res *result, simulated bool) *resultPage {
+	if isGrid(res.run) {
+		return newGridResultPage(res, simulated)
+	}
 	run, sum := res.run, res.summary
 	days := int(run.GetDays())
 	view := &resultPage{
+		Kind:       _kindSolarName,
 		Chip:       "Replay of " + withArticle(lowerFirst(run.GetTitle())),
 		ChartTitle: "Power over the " + daysWord(days),
 		WaysTitle:  "The same " + daysWord(days) + ", three ways",
@@ -556,24 +576,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.Energy.Note = "The comparison with a fixed limit is not worked out yet."
 	}
 
-	// Energy to firm work.
-	firmWh := sum.EnergyByClassKWh[_classFirm] * 1000
-	flexWh := (sum.EnergyByClassKWh[_classFlexible] + sum.EnergyByClassKWh[report.ClassUnspecified]) * 1000
-	firmGPUs, flexGPUs := res.classes()
-	if firmGPUs > 0 && flexGPUs > 0 {
-		view.HasFirm = true
-		view.Firm = resultCard{Value: kwh(firmWh), Exact: fmt.Sprintf("%.2f", sum.EnergyByClassKWh[_classFirm])}
-		if flexWh > 0 {
-			view.Firm.Tag, view.Firm.TagKind = signed((firmWh/flexWh-1)*100)+" vs flexible", "blue"
-		}
-		view.Firm.Note = fmt.Sprintf("Flexible work got %s. Firm GPUs are slowed last and raised first.", kwh(flexWh))
-		// Each bar: the class's energy as a share of what its GPUs take
-		// at their highest limit for the whole run.
-		if most := run.GetFleet().GetGpuMaxW() * sum.SiteHours; most > 0 {
-			view.FirmShare = round1(math.Min(firmWh/(most*float64(firmGPUs)), 1) * 100)
-			view.FlexibleShare = round1(math.Min(flexWh/(most*float64(flexGPUs)), 1) * 100)
-		}
-	}
+	firmCard(view, res)
 
 	// Lowest battery charge.
 	reserve := run.GetSite().GetBatteryReservePct()
@@ -746,6 +749,30 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	}
 	view.Foot = strings.Join(foot, " ")
 	return view
+}
+
+// firmCard fills the card "Energy to firm work". It is left out when the
+// GPUs are of one class only.
+func firmCard(view *resultPage, res *result) {
+	run, sum := res.run, res.summary
+	firmWh := sum.EnergyByClassKWh[_classFirm] * 1000
+	flexWh := (sum.EnergyByClassKWh[_classFlexible] + sum.EnergyByClassKWh[report.ClassUnspecified]) * 1000
+	firmGPUs, flexGPUs := res.classes()
+	if firmGPUs == 0 || flexGPUs == 0 {
+		return
+	}
+	view.HasFirm = true
+	view.Firm = resultCard{Value: kwh(firmWh), Exact: fmt.Sprintf("%.2f", sum.EnergyByClassKWh[_classFirm])}
+	if flexWh > 0 {
+		view.Firm.Tag, view.Firm.TagKind = signed((firmWh/flexWh-1)*100)+" vs flexible", "blue"
+	}
+	view.Firm.Note = fmt.Sprintf("Flexible work got %s. Firm GPUs are slowed last and raised first.", kwh(flexWh))
+	// Each bar: the class's energy as a share of what its GPUs take at
+	// their highest limit for the whole run.
+	if most := run.GetFleet().GetGpuMaxW() * sum.SiteHours; most > 0 {
+		view.FirmShare = round1(math.Min(firmWh/(most*float64(firmGPUs)), 1) * 100)
+		view.FlexibleShare = round1(math.Min(flexWh/(most*float64(flexGPUs)), 1) * 100)
+	}
 }
 
 // _hoverPoints is about how many readings the pointer can show.

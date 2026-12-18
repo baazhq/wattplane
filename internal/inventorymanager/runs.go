@@ -44,14 +44,34 @@ func validateRun(run *inventoryv1.Run) error {
 		return invalid("run.speed: must be above zero")
 	case run.GetDays() < 1 || run.GetDays() > _maxRunDays:
 		return invalid("run.days: must be from 1 to %d", _maxRunDays)
-	case !positive(site.GetRatedAcW()):
-		return invalid("run.site.rated_ac_w: must be above zero")
-	case !positive(site.GetPvPeakW()):
-		return invalid("run.site.pv_peak_w: must be above zero")
-	case !positive(site.GetBatteryCapacityWh()):
-		return invalid("run.site.battery_capacity_wh: must be above zero")
-	case !(site.GetBatteryReservePct() >= 0 && site.GetBatteryReservePct() <= 100):
-		return invalid("run.site.battery_reserve_pct: must be from 0 to 100")
+	}
+	amount := func(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
+	switch site.GetKind() {
+	case "", SiteKindSolarBattery:
+		switch {
+		case !positive(site.GetRatedAcW()):
+			return invalid("run.site.rated_ac_w: must be above zero")
+		case !positive(site.GetPvPeakW()):
+			return invalid("run.site.pv_peak_w: must be above zero")
+		case !positive(site.GetBatteryCapacityWh()):
+			return invalid("run.site.battery_capacity_wh: must be above zero")
+		case !(site.GetBatteryReservePct() >= 0 && site.GetBatteryReservePct() <= 100):
+			return invalid("run.site.battery_reserve_pct: must be from 0 to 100")
+		case site.GetConnectionLimitW() != 0 || site.GetOtherLoadPeakW() != 0:
+			return invalid("run.site: only a run on a grid connection has a connection limit and an other load")
+		}
+	case SiteKindGrid:
+		// A grid site may have no connection limit stored: zero says so.
+		switch {
+		case !amount(site.GetConnectionLimitW()):
+			return invalid("run.site.connection_limit_w: must be zero or more")
+		case !amount(site.GetOtherLoadPeakW()):
+			return invalid("run.site.other_load_peak_w: must be zero or more")
+		case site.GetRatedAcW() != 0 || site.GetPvPeakW() != 0 || site.GetBatteryCapacityWh() != 0 || site.GetBatteryReservePct() != 0:
+			return invalid("run.site: a run on a grid connection has no inverter, panels or battery")
+		}
+	default:
+		return invalid("run.site.kind: must be %s or %s", SiteKindSolarBattery, SiteKindGrid)
 	}
 	if f := run.GetFleet(); f != nil {
 		switch {
@@ -119,6 +139,17 @@ func (s *Server) UpdateRun(ctx context.Context, req *inventoryv1.UpdateRunReques
 		} {
 			if !(v >= 0) || math.IsInf(v, 0) {
 				return nil, invalid("%s.%s: must be zero or more", name, field)
+			}
+		}
+	}
+	if g := req.GetNumbers().GetGrid(); g != nil {
+		for field, v := range map[string]float64{
+			"limit_readings": float64(g.GetLimitReadings()), "over_limit_readings": float64(g.GetOverLimitReadings()),
+			"longest_over_seconds": g.GetLongestOverSeconds(), "spare_energy_wh": g.GetSpareEnergyWh(),
+			"compute_energy_wh": g.GetComputeEnergyWh(), "other_energy_wh": g.GetOtherEnergyWh(),
+		} {
+			if !(v >= 0) || math.IsInf(v, 0) {
+				return nil, invalid("numbers.grid.%s: must be zero or more", field)
 			}
 		}
 	}

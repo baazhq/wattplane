@@ -48,8 +48,10 @@ type Reader interface {
 	Read(ctx context.Context) (Reading, error)
 }
 
-// Reading is one snapshot of an off-grid site's power and battery state.
-// BatteryW is positive when discharging and negative when charging.
+// Reading is one snapshot of a site's power source: an inverter's power and
+// battery state at a solar and battery site, or a meter's power at a site
+// on a grid connection. BatteryW is positive when discharging and negative
+// when charging.
 type Reading struct {
 	// Time is when the reading was taken. Zero if the reader did not stamp it.
 	Time time.Time `json:"time"`
@@ -68,6 +70,19 @@ type Reading struct {
 	CapacityWh    float64      `json:"capacity_wh"`
 	MaxChargeW    float64      `json:"max_charge_w"`
 	MaxDischargeW float64      `json:"max_discharge_w"`
+
+	// Meter is true for the reading of a meter at a site on a grid
+	// connection. The solar and battery fields above are then zero.
+	Meter bool `json:"meter,omitempty"`
+	// OtherLoadW is, for a meter reading, what the meter measures: the
+	// load that shares the connection with compute. The meter does not
+	// see compute.
+	OtherLoadW float64 `json:"other_load_w,omitempty"`
+	// ConnectionLimitW is, for a meter reading, the connection's ceiling:
+	// the most compute and the other load may draw together. A meter does
+	// not know it: it is a setting of the site, put on the reading by
+	// whoever holds the settings. Zero means none is known.
+	ConnectionLimitW float64 `json:"connection_limit_w,omitempty"`
 }
 
 // MarshalText writes the state's name, so JSON shows "discharging" not 3.
@@ -84,8 +99,19 @@ func (r Reading) UsableWhAboveReserve() float64 {
 	return (pct / 100.0) * r.CapacityWh
 }
 
-// AvailableNowW returns the maximum AC power available right now, capped by RatedACW.
+// AvailableNowW returns the maximum AC power available right now. For an
+// inverter that is the sun plus what the battery can give, capped by
+// RatedACW. For a meter it is the connection's ceiling less the other load,
+// never below zero, and zero while no ceiling is known. An other load
+// below zero, power fed into the connection, counts as none: the ceiling
+// is never raised.
 func (r Reading) AvailableNowW() float64 {
+	if r.Meter {
+		if r.ConnectionLimitW <= 0 {
+			return 0
+		}
+		return math.Max(r.ConnectionLimitW-math.Max(r.OtherLoadW, 0), 0)
+	}
 	discharge := 0.0
 	if r.SoCPct > r.ReservePct {
 		discharge = r.MaxDischargeW

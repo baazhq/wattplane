@@ -144,6 +144,14 @@ type Server struct {
 	// one is required and none is in force.
 	lastOutside    *inventory.OutsideBudget
 	outsideMissing bool
+	// connectionLimitMW is the ceiling of the grid connection that came
+	// with the last snapshot, zero when none is stored. limitMissing is
+	// true while the supply is a meter's and no ceiling is stored, and
+	// limitMissingLogged once that was logged. Only Step touches the
+	// last.
+	connectionLimitMW  int64
+	limitMissing       bool
+	limitMissingLogged bool
 	// outsideLog is what has been logged about the budget from outside, so
 	// that a change of state is logged once and not on every tick. Only
 	// Step touches it.
@@ -305,6 +313,9 @@ func (s *Server) Step(ctx context.Context) error {
 	)
 	switch {
 	case readErr != nil:
+	case sup.Meter:
+		// A grid connection has no battery to pace and no night: the
+		// reading's own figure is the budget.
 	case cfg.batteryUntil != nil:
 		// Worked out under a held limit too: it is the site's own budget
 		// on the ticks where the hold gives way to a budget from outside.
@@ -340,6 +351,11 @@ func (s *Server) Step(ctx context.Context) error {
 	s.mu.Lock()
 	if snapErr == nil {
 		s.lastOutside = cluster.OutsideBudget
+		// With no snapshot, the last ceiling known stays.
+		s.connectionLimitMW = 0
+		if l := cluster.Settings.ConnectionLimitMW; l != nil {
+			s.connectionLimitMW = *l
+		}
 	}
 	// With no snapshot, the last budget known stays in force until its
 	// end. A budget always ends: by this controller's clock too.
@@ -350,6 +366,9 @@ func (s *Server) Step(ctx context.Context) error {
 	// Required and not there: every GPU goes to its safe limit.
 	missing := cfg.OutsideBudgetRequired && outside == nil
 	s.outsideMissing = missing
+	// A meter knows the other load, not the ceiling: that is a setting, and
+	// what is available is worked out from the two here.
+	sup = sup.WithConnectionLimit(s.connectionLimitMW)
 	if readErr != nil {
 		s.lastReadErr = readErr
 	} else {
@@ -361,7 +380,11 @@ func (s *Server) Step(ctx context.Context) error {
 		s.lastReadErr = nil
 	}
 	staleSupply := !s.hasSupply || now.Sub(s.lastReadAt) > cfg.StaleAfter
-	activeSupply := s.lastSupply
+	// The last good reading under the ceiling of now.
+	activeSupply := s.lastSupply.WithConnectionLimit(s.connectionLimitMW)
+	// A meter and no ceiling: what the connection can carry is not known.
+	noLimit := s.hasSupply && activeSupply.Meter && activeSupply.ConnectionLimitMW <= 0
+	s.limitMissing = noLimit
 	// After a failed read the plan goes on with the last good reading and
 	// the budget worked out from it.
 	activeBudget := s.lastBudget
@@ -380,7 +403,7 @@ func (s *Server) Step(ctx context.Context) error {
 	// total fits again.
 	var heldTotalMW int64
 	gaveWay := false
-	if held != nil && outside != nil && !missing {
+	if held != nil && outside != nil && !missing && !noLimit {
 		heldTotalMW = HeldDrawMW(fleet, *held)
 		if heldTotalMW > outside.BudgetMW-max(cfg.DecisionOptions.MarginMW, 0) {
 			gaveWay = true
@@ -392,7 +415,8 @@ func (s *Server) Step(ctx context.Context) error {
 		cfg.Logger.Printf("inverter read failed (stale=%v): %v", staleSupply, readErr)
 	}
 
-	// What the reading says of the budget. Highest first: a required
+	// What the reading says of the budget. Highest first: a meter with no
+	// connection limit stored; a required
 	// budget from outside that is missing; a budget from outside that is
 	// lower than the site's own figure, or that a held limit gave way to;
 	// a held limit, which hands nothing out and so has no figure; the
@@ -401,6 +425,8 @@ func (s *Server) Step(ctx context.Context) error {
 	recorded := budget
 	switch {
 	case readErr != nil:
+	case noLimit:
+		recorded = &inventory.Budget{Rule: inventory.RuleConnectionLimitMissing}
 	case missing:
 		recorded = &inventory.Budget{Rule: inventory.RuleOutsideMissing}
 	case gaveWay:
@@ -415,6 +441,11 @@ func (s *Server) Step(ctx context.Context) error {
 		recorded = capWithOutside(budget, budget.BudgetMW, outside)
 	default:
 		recorded = capWithOutside(nil, sup.AvailableNowMW, outside)
+		if recorded == nil && sup.Meter {
+			// A meter's reading always says its budget: the ceiling less
+			// the other load.
+			recorded = &inventory.Budget{BudgetMW: sup.AvailableNowMW, Rule: inventory.RuleSupply}
+		}
 	}
 
 	readingID, err := s.inv.RecordSupply(callCtx, now, sup, recorded, outside, readErr)
@@ -428,6 +459,16 @@ func (s *Server) Step(ctx context.Context) error {
 	cfg = s.config()
 	s.reportRunning(callCtx, cfg)
 	s.logOutside(cfg, outside, missing, cluster, now)
+	switch {
+	case noLimit && !s.limitMissingLogged:
+		cfg.Logger.Printf("connection limit missing: the device read is a meter, and no connection limit is stored (site.connection_limit); what the connection can carry is not known, so every GPU goes to its safe limit until one is stored")
+		s.limitMissingLogged = true
+	case !noLimit && s.limitMissingLogged:
+		if activeSupply.Meter {
+			cfg.Logger.Printf("connection limit stored: %d W; limits follow what it leaves after the other load", activeSupply.ConnectionLimitMW/1000)
+		}
+		s.limitMissingLogged = false
+	}
 	switch l := &s.outsideLog; {
 	case gaveWay && !l.holdAside:
 		cfg.Logger.Printf("outside budget %d: the held limit would come to %d W with base power, over the budget of %d W less the margin; the hold is set aside and limits follow the budget until it ends or the held total fits",
@@ -455,10 +496,10 @@ func (s *Server) Step(ctx context.Context) error {
 	}
 	// A supply that cannot be seen sends every GPU to its safe limit
 	// through the plan below, whatever else is in force.
-	safe := missing && !staleSupply
+	safe := (missing || noLimit) && !staleSupply
 	holding := held != nil && !staleSupply && !safe
 	// A held limit is one limit on every GPU: idle GPUs keep it. So is
-	// the safe limit of a missing budget.
+	// the safe limit of a missing budget or a missing connection limit.
 	idle, released, woke := s.idle.observe(cluster, cfg, now, !holding && !safe)
 	for _, c := range released {
 		if c.gpu.Pod == "" {
@@ -475,7 +516,11 @@ func (s *Server) Step(ctx context.Context) error {
 	var decisions []inventory.Decision
 	if safe {
 		available := max(planSupply.AvailableNowMW-max(cfg.DecisionOptions.MarginMW, 0), 0)
-		decisions = decision.Safe(cluster, cfg.DecisionOptions.SafeLimitMW, available, decision.ReasonOutsideMissing, now)
+		reason := decision.ReasonOutsideMissing
+		if noLimit {
+			reason = decision.ReasonConnectionLimitMissing
+		}
+		decisions = decision.Safe(cluster, cfg.DecisionOptions.SafeLimitMW, available, reason, now)
 	} else if holding {
 		// One limit on every GPU. A supply that cannot be seen still sends
 		// every GPU to its safe limit, through the plan below.
@@ -696,6 +741,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	recent := append([]inventory.Decision(nil), s.recentDecisions...)
 	idleGPUs, wakingGPUs := s.idleGPUs, s.wakingGPUs
 	outside, outsideMissing := s.lastOutside, s.outsideMissing
+	limitMissing := s.limitMissing
 	s.mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -752,6 +798,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	}
 	if outsideMissing {
 		out["outside_budget_missing"] = true
+	}
+	// Only while the supply is a meter's and no connection limit is
+	// stored: every GPU is at its safe limit.
+	if limitMissing {
+		out["connection_limit_missing"] = true
 	}
 	_ = json.NewEncoder(w).Encode(out)
 }

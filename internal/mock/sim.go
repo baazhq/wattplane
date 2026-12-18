@@ -55,6 +55,9 @@ type SimConfig struct {
 	Unit uint8
 	// Logf, if not nil, gets a line when a replay starts or stops.
 	Logf func(format string, args ...any)
+	// Now, if not nil, is the clock a grid replay with no trace takes its
+	// date from. Nil means time.Now.
+	Now func() time.Time
 }
 
 // Sim is the mock inverter: it serves the scenarios, or a replay while one
@@ -160,6 +163,11 @@ func (s *Sim) StartReplay(cfg ReplayConfig) error {
 		defer close(done)
 		r.Run(ctx)
 	}()
+	if cfg.grid() {
+		s.logf("replay started: a grid connection with a limit of %g W and an other load of up to %g W, serving a meter; trace %q, date %s, start %s, speed %g",
+			cfg.Grid.ConnectionLimitW, cfg.Grid.OtherLoadPeakW, cfg.Trace.Name, cfg.Trace.Date, clockTime(int(cfg.Start.Seconds())), cfg.Speed)
+		return nil
+	}
 	s.logf("replay started: trace %q, date %s, start %s, speed %g, day scales %v",
 		cfg.Trace.Name, cfg.Trace.Date, clockTime(int(cfg.Start.Seconds())), cfg.Speed, cfg.DayScalePct)
 	return nil
@@ -190,6 +198,14 @@ func (s *Sim) endReplay() bool {
 		<-done
 	}
 	return running
+}
+
+// now is the simulator's clock.
+func (s *Sim) now() time.Time {
+	if s.cfg.Now != nil {
+		return s.cfg.Now()
+	}
+	return time.Now()
 }
 
 func (s *Sim) logf(format string, args ...any) {
@@ -430,10 +446,20 @@ type siteSizes struct {
 		CapacityWh *float64 `json:"capacity_wh"`
 		ReservePct *float64 `json:"reserve_pct"`
 	} `json:"battery"`
+	// The sizes of a site on a grid connection, for a grid replay. Neither
+	// has a configured value: left out, there is no ceiling, and the other
+	// load's peak is 0 W.
+	ConnectionLimitW *float64 `json:"connection_limit_w"`
+	OtherLoadPeakW   *float64 `json:"other_load_peak_w"`
 }
 
 // playRequest is what POST /replay and POST /hold share: what to play.
 type playRequest struct {
+	// Kind is the kind of site to play: "solar_battery", also when left
+	// out, or "grid". A grid replay needs no trace: with none it plays a
+	// day on which the other load is 0 W, on today's date and a UTC
+	// clock.
+	Kind string `json:"kind"`
 	// Trace is the file name of a trace of the trace directory, and
 	// TraceContent the content of a trace file. One of the two is given.
 	Trace        string `json:"trace"`
@@ -454,12 +480,22 @@ type playRequest struct {
 
 // config turns a request into what a replay plays.
 func (s *Sim) config(p playRequest) (ReplayConfig, error) {
-	if s.cfg.Site == nil {
+	grid := p.Kind == KindGrid
+	switch {
+	case p.Kind != "" && p.Kind != KindSolarBattery && !grid:
+		return ReplayConfig{}, fmt.Errorf("kind %q: want %q or %q", p.Kind, KindSolarBattery, KindGrid)
+	case s.cfg.Site == nil && !grid:
+		// A grid replay simulates no inverter and needs no site.
 		return ReplayConfig{}, errNoSite
 	}
-	cfg := ReplayConfig{Speed: s.cfg.Speed, Start: s.cfg.Start, Loop: true, DayScalePct: p.DayScalePct, Site: *s.cfg.Site, Unit: s.cfg.Unit}
+	cfg := ReplayConfig{Kind: p.Kind, Speed: s.cfg.Speed, Start: s.cfg.Start, Loop: true, DayScalePct: p.DayScalePct, Unit: s.cfg.Unit}
+	if s.cfg.Site != nil {
+		cfg.Site = *s.cfg.Site
+	}
 	var err error
 	switch {
+	case grid && p.Trace == "" && p.TraceContent == "":
+		cfg.Trace, err = NoOtherLoad(s.now().UTC().Format("2006-01-02"))
 	case p.Trace != "" && p.TraceContent != "":
 		return ReplayConfig{}, errors.New("trace and trace_content: give one of the two")
 	case p.Trace != "":
@@ -490,6 +526,10 @@ func (s *Sim) config(p playRequest) (ReplayConfig, error) {
 			if src != nil {
 				*dst = *src
 			}
+		}
+		if grid {
+			set(&cfg.Grid.ConnectionLimitW, sz.ConnectionLimitW)
+			set(&cfg.Grid.OtherLoadPeakW, sz.OtherLoadPeakW)
 		}
 		set(&cfg.Site.RatedACW, sz.RatedACW)
 		set(&cfg.Site.PVPeakW, sz.PVPeakW)
@@ -590,6 +630,10 @@ func (s *Sim) handleHold(w http.ResponseWriter, r *http.Request) {
 	var req holdRequest
 	if err := readBody(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.Kind == KindGrid {
+		writeError(w, http.StatusBadRequest, errors.New("hold: a fixed limit is played on a solar and battery site only: there is no fixed-limit comparison for a site on a grid connection"))
 		return
 	}
 	cfg, err := s.config(req.playRequest)

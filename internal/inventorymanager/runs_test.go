@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventorymanager"
 )
 
 const (
@@ -61,6 +62,8 @@ func TestRunIsStoredAndUpdated(t *testing.T) {
 		t.Fatalf("created run = %v", run)
 	}
 	want.Id, want.Outcome, want.StartedAt = run.GetId(), _running, run.GetStartedAt()
+	// A run stored with no kind is on a solar site.
+	want.Site.Kind = inventorymanager.SiteKindSolarBattery
 	if !proto.Equal(run, want) {
 		t.Errorf("created run\n got %v\nwant %v", run, want)
 	}
@@ -113,6 +116,58 @@ func TestRunIsStoredAndUpdated(t *testing.T) {
 
 	if listed := h.listRuns(t); len(listed) != 1 || !proto.Equal(listed[0], resp.GetRun()) {
 		t.Errorf("ListRuns = %v, want the one run", listed)
+	}
+}
+
+func TestRunOnAGridConnectionIsStoredWithItsNumbers(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	want := testRun()
+	want.Trace, want.Title = "no-other-load", "Nothing else on the connection"
+	want.Site = &inventoryv1.RunSite{Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: 3000, OtherLoadPeakW: 4000}
+	run := h.createRun(t, want)
+	want.Id, want.Outcome, want.StartedAt = run.GetId(), _running, run.GetStartedAt()
+	if !proto.Equal(run, want) {
+		t.Fatalf("created run\n got %v\nwant %v", run, want)
+	}
+
+	numbers := &inventoryv1.RunNumbers{
+		Readings: 120, GpuEnergyWh: 30000, FirmEnergyWh: 20000, FlexibleEnergyWh: 10000,
+		Grid: &inventoryv1.RunGridNumbers{
+			LimitReadings: 118, OverLimitReadings: 2, LongestOverSeconds: 600,
+			SpareEnergyWh: 72000, ComputeEnergyWh: 60000, OtherEnergyWh: 1200,
+		},
+	}
+	resp, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{
+		Id: run.GetId(), Outcome: inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED, Numbers: numbers,
+	})
+	if err != nil {
+		t.Fatalf("UpdateRun: %v", err)
+	}
+	if !proto.Equal(resp.GetRun().GetNumbers(), numbers) {
+		t.Errorf("numbers\n got %v\nwant %v", resp.GetRun().GetNumbers(), numbers)
+	}
+
+	// A grid site with no connection limit stored can still be run.
+	none := testRun()
+	none.Site = &inventoryv1.RunSite{Kind: inventorymanager.SiteKindGrid}
+	if got := h.createRun(t, none).GetSite(); got.GetConnectionLimitW() != 0 || got.GetKind() != inventorymanager.SiteKindGrid {
+		t.Errorf("site of a run with no connection limit = %v", got)
+	}
+
+	for name, site := range map[string]*inventoryv1.RunSite{
+		"a kind that is neither":        {Kind: "wind"},
+		"a grid run with a battery":     {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: 3000, BatteryCapacityWh: 100},
+		"a limit below zero":            {Kind: inventorymanager.SiteKindGrid, ConnectionLimitW: -1},
+		"a solar run with a grid limit": {RatedAcW: 5000, PvPeakW: 8000, BatteryCapacityWh: 20000, ConnectionLimitW: 3000},
+	} {
+		bad := testRun()
+		bad.Site = site
+		t.Run(name, func(t *testing.T) {
+			_, err := h.runs.CreateRun(ctx, &inventoryv1.CreateRunRequest{Run: bad})
+			wantCode(t, err, codes.InvalidArgument)
+		})
 	}
 }
 

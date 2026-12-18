@@ -234,6 +234,7 @@ func readingOf(r *inventoryv1.SupplyReading) Reading {
 		MaxReservePct: r.GetMaxReservePct(), UsableWh: r.UsableWh, BatteryShareMW: r.BatteryShareMw, BudgetMW: r.BudgetMw,
 		BudgetRule: r.GetBudgetRule(), NightNeedWh: r.NightNeedWh,
 		OutsideBudgetID: r.OutsideBudgetId, OutsideBudgetMW: r.OutsideBudgetMw,
+		OtherLoadMW: r.OtherLoadMw, ConnectionLimitMW: r.ConnectionLimitMw,
 	}
 	if r.GetSiteTime() != nil {
 		out.SiteTime = r.GetSiteTime().AsTime()

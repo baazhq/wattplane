@@ -38,8 +38,42 @@ const (
 	_chaStHolding     = 6
 )
 
+// The kinds of site a replay simulates. The empty kind is KindSolarBattery.
+const (
+	KindSolarBattery = "solar_battery"
+	KindGrid         = "grid"
+)
+
+// Grid is the fixed numbers of a site on a grid connection.
+type Grid struct {
+	// ConnectionLimitW is the connection's ceiling: the most compute and
+	// the other load may draw together. The simulator enforces nothing
+	// with it: it says what is left for compute and whether the site is
+	// over. Zero means none was given.
+	ConnectionLimitW float64 `json:"connection_limit_w"`
+	// OtherLoadPeakW is the most the other load draws: its draw at a
+	// load_fraction of 1.
+	OtherLoadPeakW float64 `json:"other_load_peak_w"`
+}
+
+// check reports whether the grid site's numbers make sense.
+func (g Grid) check() error {
+	switch {
+	case math.IsNaN(g.ConnectionLimitW) || math.IsInf(g.ConnectionLimitW, 0) || g.ConnectionLimitW < 0:
+		return errors.New("site.connection_limit_w: must not be negative")
+	case math.IsNaN(g.OtherLoadPeakW) || math.IsInf(g.OtherLoadPeakW, 0) || g.OtherLoadPeakW < 0:
+		return errors.New("site.other_load_peak_w: must not be negative")
+	}
+	return nil
+}
+
 // ReplayConfig says what a Replay plays.
 type ReplayConfig struct {
+	// Kind is the kind of site: KindSolarBattery, also when empty, or
+	// KindGrid. A solar and battery replay plays a solar trace on Site. A
+	// grid replay plays a day of other load on Grid, and serves a meter
+	// in place of the inverter.
+	Kind  string
 	Trace *Trace
 	// Speed is how many seconds of site time pass in one second of real
 	// time.
@@ -57,15 +91,24 @@ type ReplayConfig struct {
 	// scaled.
 	DayScalePct []float64
 	Site        Site
+	// Grid is the site of a grid replay. Site is not used by one.
+	Grid Grid
 	// Unit is the Modbus unit ID answered.
 	Unit uint8
 }
+
+// grid reports whether the replay is of a site on a grid connection.
+func (c ReplayConfig) grid() bool { return c.Kind == KindGrid }
 
 // Replay plays a solar trace forward as a mock hybrid inverter, each day
 // from that day's own rows:
 // a battery that fills and drains, and a load that the caller keeps up to
 // date with SetLoad. Its SunSpec registers are built from the state of the
 // moment on every read.
+//
+// A grid replay plays a day of other load forward as a mock meter on a
+// grid connection instead: the meter's power is the other load, and the
+// load the caller sets is compute, which the meter does not see.
 //
 // A replay answers nothing before its first step. Its start state has the
 // battery's charge but no powers yet: it would report no sun and no output,
@@ -75,6 +118,8 @@ type Replay struct {
 	cfg ReplayConfig
 	// The scale factors, fixed for the run.
 	dcwSF, wSF, ratedSF, capacitySF, chargeSF, dischargeSF int
+	// meterSF is the scale factor of the meter's power in a grid replay.
+	meterSF int
 
 	mu    sync.RWMutex
 	state DayState
@@ -94,6 +139,17 @@ func NewReplay(cfg ReplayConfig) (*Replay, error) {
 		return nil, errors.New("replay: speed: must be above zero")
 	case cfg.Start < 0 || cfg.Start >= 24*time.Hour:
 		return nil, errors.New("replay: start: must be a time of day")
+	}
+	switch {
+	case cfg.Kind != "" && cfg.Kind != KindSolarBattery && cfg.Kind != KindGrid:
+		return nil, fmt.Errorf("replay: kind %q: want %q or %q", cfg.Kind, KindSolarBattery, KindGrid)
+	case cfg.grid() && !cfg.Trace.Load:
+		return nil, errors.New("replay: a grid replay plays a day of other load, and this trace is a day of sun")
+	case !cfg.grid() && cfg.Trace.Load:
+		return nil, errors.New("replay: a solar and battery replay plays a day of sun, and this trace is a day of other load")
+	}
+	if cfg.grid() {
+		return newGridReplay(cfg)
 	}
 	if cfg.Trace.Days() > 1 && len(cfg.DayScalePct) > 0 {
 		return nil, errors.New("replay: day_scale_pct: a recording of several days cannot also be scaled")
@@ -127,6 +183,29 @@ func NewReplay(cfg ReplayConfig) (*Replay, error) {
 	fit(&r.chargeSF, "uint16", b.MaxChargeW)
 	fit(&r.dischargeSF, "uint16", b.MaxDischargeW)
 	if err != nil {
+		return nil, fmt.Errorf("replay: site: %w", err)
+	}
+	if _, err := r.registers(r.state); err != nil {
+		return nil, fmt.Errorf("replay: %w", err)
+	}
+	return r, nil
+}
+
+// newGridReplay checks the rest of a grid replay's cfg and returns the
+// replay at its start.
+func newGridReplay(cfg ReplayConfig) (*Replay, error) {
+	if len(cfg.DayScalePct) > 0 {
+		return nil, errors.New("replay: day_scale_pct: a day of other load is not scaled by day")
+	}
+	if err := cfg.Grid.check(); err != nil {
+		return nil, fmt.Errorf("replay: %w", err)
+	}
+	if cfg.Trace.Midnight().Before(_tmsEpoch) {
+		return nil, fmt.Errorf("replay: the trace's day %s is before 2000-01-01 UTC, where SunSpec timestamps start", cfg.Trace.Date)
+	}
+	r := &Replay{cfg: cfg, state: DayState{SiteSeconds: cfg.Start.Seconds()}}
+	var err error
+	if r.meterSF, err = sunspec.FitSF("int16", math.Max(cfg.Grid.OtherLoadPeakW, 1)); err != nil {
 		return nil, fmt.Errorf("replay: site: %w", err)
 	}
 	if _, err := r.registers(r.state); err != nil {
@@ -212,6 +291,19 @@ func (r *Replay) Step() {
 			return
 		}
 	}
+	if r.cfg.grid() {
+		// The meter measures the other load. Compute is what the caller
+		// set, and the connection serves it whatever the ceiling is: the
+		// simulator switches nothing off.
+		r.state = DayState{
+			SiteSeconds: from + seconds,
+			OtherLoadW:  r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Grid.OtherLoadPeakW,
+			LoadW:       r.loadW,
+			OutputW:     r.loadW,
+		}
+		r.stepped = true
+		return
+	}
 	// A step that crosses midnight takes the scale of the day it starts in.
 	sunW := r.cfg.Trace.MeanFraction(from, from+seconds) * r.cfg.Site.PVPeakW * (r.cfg.DayScale(r.cfg.Day(from)) / 100)
 	r.state = r.cfg.Site.step(r.state, seconds, sunW, r.loadW)
@@ -273,7 +365,29 @@ func (r *Replay) HandleInputRegisters(*modbus.InputRegistersRequest) ([]uint16, 
 // out as the hybrid inverters the site driver reads lay theirs out: model
 // 160 inputs 1 and 2 are the PV, 3 is the battery charging and 4 the
 // battery discharging.
+//
+// A grid replay's map is the marker, models 1, 203 and 160, and the end
+// block: the meter, whose total power is the other load, and one input of
+// model 160 that carries nothing but the site's clock, where the site
+// driver reads it on an inverter too. A meter model holds no clock.
 func (r *Replay) registers(st DayState) ([]uint16, error) {
+	if r.cfg.grid() {
+		tms := math.Floor(r.SiteTime(st).Sub(_tmsEpoch).Seconds())
+		return encodeModels([]modelValues{
+			{1, sunspec.Values{Points: map[string]any{
+				"Mn": "wattplane", "Md": "sim-meter", "Vr": "0.1.0", "SN": "SIM0001", "DA": int(r.cfg.Unit),
+			}}},
+			{203, sunspec.Values{Points: map[string]any{
+				"W": st.OtherLoadW, "W_SF": r.meterSF,
+			}}},
+			{160, sunspec.Values{
+				Points: map[string]any{"DCW_SF": 0, "N": 1},
+				Groups: map[string][]sunspec.Values{"module": {
+					{Points: map[string]any{"ID": 1, "IDStr": "Clock", "Tms": tms}},
+				}},
+			}},
+		})
+	}
 	site, b := r.cfg.Site, r.cfg.Site.Battery
 	charge, discharge := math.Max(-st.BatteryW, 0), math.Max(st.BatteryW, 0)
 	tms := math.Floor(r.SiteTime(st).Sub(_tmsEpoch).Seconds())
@@ -281,10 +395,7 @@ func (r *Replay) registers(st DayState) ([]uint16, error) {
 		return sunspec.Values{Points: map[string]any{"ID": id, "IDStr": name, "DCW": watts, "Tms": tms}}
 	}
 
-	models := []struct {
-		id     int
-		values sunspec.Values
-	}{
+	return encodeModels([]modelValues{
 		{1, sunspec.Values{Points: map[string]any{
 			"Mn": "wattplane", "Md": "sim-replay", "Vr": "0.1.0", "SN": "SIM0001", "DA": int(r.cfg.Unit),
 		}}},
@@ -311,8 +422,18 @@ func (r *Replay) registers(st DayState) ([]uint16, error) {
 				input(4, "Bat discharge", discharge),
 			}},
 		}},
-	}
+	})
+}
 
+// modelValues is one model of a register map and what it holds.
+type modelValues struct {
+	id     int
+	values sunspec.Values
+}
+
+// encodeModels builds a register map: the "SunS" marker, the models in
+// order, and the end block.
+func encodeModels(models []modelValues) ([]uint16, error) {
 	words := []uint16{0x5375, 0x6E53} // "SunS"
 	for _, m := range models {
 		def, ok := sunspec.Def(m.id)
@@ -368,9 +489,23 @@ type replayState struct {
 	// is scaled by on it.
 	Day         int     `json:"day"`
 	DayScalePct float64 `json:"day_scale_pct"`
-	Trace       struct {
+	// Kind is the kind of site the replay simulates: "solar_battery" or
+	// "grid".
+	Kind string `json:"kind"`
+	// The four below are of a grid replay only. ConnectionLimitW is the
+	// connection's ceiling, left out when the replay was given none.
+	// OtherLoadW is what the meter measures. LeftForComputeW is the
+	// ceiling less the other load, never below zero, and OverLimit is
+	// true while the other load and compute (load_w) together draw more
+	// than the ceiling; both are left out with no ceiling.
+	ConnectionLimitW *float64 `json:"connection_limit_w,omitempty"`
+	OtherLoadW       *float64 `json:"other_load_w,omitempty"`
+	LeftForComputeW  *float64 `json:"left_for_compute_w,omitempty"`
+	OverLimit        *bool    `json:"over_limit,omitempty"`
+	Trace            struct {
 		// Name is the trace's file name. Empty for a trace that came in
-		// the body of POST /replay.
+		// the body of POST /replay, and for the day with nothing else on
+		// the connection that a grid replay plays when it is given none.
 		Name        string  `json:"name"`
 		Source      string  `json:"source"`
 		Date        string  `json:"date"`
@@ -393,14 +528,25 @@ func (r *Replay) stateJSON() (replayState, bool) {
 		HoursDone:    (st.SiteSeconds - r.cfg.Start.Seconds()) / 3600,
 		PVAvailableW: st.PVAvailableW,
 		PVReportedW:  st.PVReportedW,
-		ChargePct:    r.cfg.Site.SoCPct(st),
 		BatteryW:     st.BatteryW,
 		LoadW:        st.LoadW,
 		Dark:         st.Dark,
 		Speed:        r.cfg.Speed,
 		Day:          r.cfg.Day(st.SiteSeconds),
+		Kind:         KindSolarBattery,
 	}
 	out.DayScalePct = r.cfg.DayScale(out.Day)
+	if r.cfg.grid() {
+		out.Kind = KindGrid
+		other := st.OtherLoadW
+		out.OtherLoadW = &other
+		if limit := r.cfg.Grid.ConnectionLimitW; limit > 0 {
+			left, over := math.Max(limit-other, 0), other+st.LoadW > limit
+			out.ConnectionLimitW, out.LeftForComputeW, out.OverLimit = &limit, &left, &over
+		}
+	} else {
+		out.ChargePct = r.cfg.Site.SoCPct(st)
+	}
 	t := r.cfg.Trace
 	out.Trace.Name, out.Trace.Source, out.Trace.Date, out.Trace.Clock = t.Name, t.Source, t.Date, t.Clock
 	out.Trace.StepSeconds, out.Trace.PeakMW = t.StepSeconds, t.PeakMW

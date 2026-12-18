@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-budget demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-budget demo-grid demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -110,6 +110,16 @@ demo-usage:
 # See docs/outside-budget.md.
 demo-budget:
 	hack/demo/check-budget.sh
+
+# A site on a grid connection: a meter in place of an inverter, a
+# connection limit of 3,000 W with nothing else on the connection, and
+# checks that no reading is over the limit, that a budget from outside is
+# met under it, and that a site with no limit stored is held at the safe
+# limit. Then a run from the console, and make demo on the site switched
+# back to solar. About 15 minutes and the time of make demo. Brings the
+# cluster up if it is not. See docs/grid-site.md.
+demo-grid:
+	hack/demo/check-grid.sh
 
 # One line per tick of the site controller, for a second terminal.
 demo-watch:

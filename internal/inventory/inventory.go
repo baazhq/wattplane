@@ -88,6 +88,10 @@ type Settings struct {
 	// OutsideBudgetRequired says whether every GPU goes to its safe limit
 	// while no budget from outside is in force.
 	OutsideBudgetRequired *bool
+	// ConnectionLimitMW is the ceiling of the site's grid connection: the
+	// most compute and the other load may draw together. Nil means none is
+	// stored. It is used on a meter's reading only.
+	ConnectionLimitMW *int64
 }
 
 // Budget is what the controller worked out it can hand out on one tick
@@ -102,9 +106,10 @@ type Budget struct {
 	// BudgetMW is what the plan hands out, before the margin comes off.
 	BudgetMW int64 `json:"budget_mw"`
 	// Rule names what set the budget: RuleSupply, RuleBatteryPaced,
-	// RuleNightSaving, RuleHeld, RuleOutside or RuleOutsideMissing. Under
-	// RuleHeld and RuleOutsideMissing no budget is worked out, and the
-	// numbers above are not stored.
+	// RuleNightSaving, RuleHeld, RuleOutside, RuleOutsideMissing or
+	// RuleConnectionLimitMissing. Under RuleHeld, RuleOutsideMissing and
+	// RuleConnectionLimitMissing no budget is worked out, and the numbers
+	// above are not stored.
 	Rule string `json:"budget_rule"`
 	// SiteRule is, under RuleOutside, the rule of the site's own budget
 	// that the budget from outside was lower than, or that ran with it
@@ -137,6 +142,10 @@ const (
 	// RuleOutsideMissing means a budget from outside is required and none
 	// was in force: nothing was handed out, so there is no budget.
 	RuleOutsideMissing = "outside_missing"
+	// RuleConnectionLimitMissing means the reading is a meter's and no
+	// connection limit is stored: what the connection can carry is not
+	// known, so nothing was handed out and there is no budget.
+	RuleConnectionLimitMissing = "connection_limit_missing"
 )
 
 // Class says how the work on a GPU takes a lower power limit.
@@ -244,7 +253,9 @@ type Store interface {
 	// which keeps the limits handed to agents in force. It returns the id
 	// given to the reading. budget is what the controller worked out from
 	// the reading, or nil if it worked nothing out: the battery is not
-	// paced and no budget from outside is the lower figure. outside is
+	// paced and no budget from outside is the lower figure. A meter's
+	// reading always has one: under RuleSupply it is the connection limit
+	// less the other load. outside is
 	// the budget from outside in force on the tick, or nil; it is stored
 	// with a failed read too.
 	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, outside *OutsideBudget, readErr error) (int64, error)

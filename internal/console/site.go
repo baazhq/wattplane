@@ -23,6 +23,17 @@ const (
 	_keySiteRatedAC = "site.rated_ac"
 	_keySiteBattery = "site.battery_capacity"
 	_keySiteReserve = "site.battery_reserve"
+	// What powers the site, and for a site on a grid connection the most
+	// the connection may carry, in watts.
+	_keySiteKind  = "site.kind"
+	_keySiteLimit = "site.connection_limit"
+	_keySitePeak  = "site.other_load_peak"
+)
+
+// The values of site.kind. A site with none stored is solar and battery.
+const (
+	_kindSolar = "solar_battery"
+	_kindGrid  = "grid"
 )
 
 // _siteNameMax is the most characters of a site's name, as the inventory
@@ -38,7 +49,15 @@ type siteSettings struct {
 	Name                                    string
 	PVPeakW, RatedACW, BatteryWh, Reserve   float64
 	hasPV, hasRated, hasBattery, hasReserve bool
+	// Kind is _kindSolar or _kindGrid. ConnectionLimitW is the limit of a
+	// grid connection, zero when none is stored, and OtherLoadPeakW the
+	// peak of everything else on it.
+	Kind                             string
+	ConnectionLimitW, OtherLoadPeakW float64
 }
+
+// Grid reports whether the site is on a grid connection.
+func (st siteSettings) Grid() bool { return st.Kind == _kindGrid }
 
 // siteOf reads the site's settings from every setting by its key.
 func siteOf(settings map[string]*inventoryv1.Setting) siteSettings {
@@ -51,6 +70,16 @@ func siteOf(settings map[string]*inventoryv1.Setting) siteSettings {
 	st.RatedACW, st.hasRated = number(_keySiteRatedAC)
 	st.BatteryWh, st.hasBattery = number(_keySiteBattery)
 	st.Reserve, st.hasReserve = number(_keySiteReserve)
+	st.Kind = _kindSolar
+	if settings[_keySiteKind].GetValue() == _kindGrid {
+		st.Kind = _kindGrid
+	}
+	if w, ok := number(_keySiteLimit); ok && w > 0 {
+		st.ConnectionLimitW = w
+	}
+	if w, ok := number(_keySitePeak); ok && w > 0 {
+		st.OtherLoadPeakW = w
+	}
 	return st
 }
 
@@ -204,8 +233,11 @@ func (s *Server) stepBarOf(ctx context.Context, settings map[string]*inventoryv1
 // stored, in kW, kWh and percent.
 type siteForm struct {
 	Name, PV, Inverter, Battery, Reserve string
+	// Kind is the power source chosen: _kindSolar or _kindGrid. Limit is
+	// the connection limit of a grid connection, in kW.
+	Kind, Limit string
 	// Errors holds a line for each field that is not right, by the
-	// field's id: site-name, pv, inv, batt and reserve.
+	// field's id: site-name, pv, inv, batt, reserve and limit.
 	Errors map[string]string
 	// Problem is a line for the whole form, such as an inventory manager
 	// that did not answer.
@@ -226,7 +258,10 @@ type siteInput struct {
 	Decimal bool
 }
 
-// Input returns the field id: site-name, pv, inv, batt or reserve.
+// Grid reports whether the form is of a site on a grid connection.
+func (f *siteForm) Grid() bool { return f.Kind == _kindGrid }
+
+// Input returns the field id: site-name, pv, inv, batt, reserve or limit.
 func (f *siteForm) Input(id string) siteInput {
 	in := siteInput{ID: id, Error: f.Errors[id], Help: id + "-help", Decimal: id != "site-name"}
 	switch id {
@@ -240,8 +275,11 @@ func (f *siteForm) Input(id string) siteInput {
 		in.Name, in.Value = "battery", f.Battery
 	case "reserve":
 		in.Name, in.Value = "reserve", f.Reserve
+	case "limit":
+		in.Name, in.Value = "limit", f.Limit
 	}
-	if f.NoHelp {
+	// The connection limit keeps its hint on Settings too.
+	if f.NoHelp && id != "limit" {
 		in.Help = ""
 	}
 	return in
@@ -253,7 +291,13 @@ func (f *siteForm) Input(id string) siteInput {
 func newSiteForm(st siteSettings, site simSite) *siteForm {
 	known := site.Battery.CapacityWh > 0
 	site = st.over(site)
-	f := &siteForm{Name: st.Name}
+	f := &siteForm{Name: st.Name, Kind: st.Kind}
+	if f.Kind == "" {
+		f.Kind = _kindSolar
+	}
+	if st.ConnectionLimitW > 0 {
+		f.Limit = number(st.ConnectionLimitW / 1000)
+	}
 	if site.PVPeakW > 0 {
 		f.PV = number(site.PVPeakW / 1000)
 	}
@@ -277,7 +321,13 @@ func number(v float64) string {
 
 // siteFormOf reads the form a person sent.
 func siteFormOf(r *http.Request) *siteForm {
+	kind := _kindSolar
+	if r.PostFormValue("kind") == _kindGrid {
+		kind = _kindGrid
+	}
 	return &siteForm{
+		Kind:     kind,
+		Limit:    strings.TrimSpace(r.PostFormValue("limit")),
 		Name:     strings.TrimSpace(r.PostFormValue("name")),
 		PV:       strings.TrimSpace(r.PostFormValue("pv")),
 		Inverter: strings.TrimSpace(r.PostFormValue("inverter")),
@@ -306,6 +356,19 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 		}
 		return v
 	}
+	if f.Grid() {
+		// One number describes a grid connection. The sizes of a solar
+		// site that are stored stay stored: the site may go back.
+		limit := above("limit", f.Limit, "kW")
+		if len(f.Errors) > 0 {
+			return nil
+		}
+		return []*inventoryv1.SettingChange{
+			{Key: _keySiteName, Value: f.Name},
+			{Key: _keySiteKind, Value: _kindGrid},
+			{Key: _keySiteLimit, Value: number(limit * 1000)},
+		}
+	}
 	pv := above("pv", f.PV, "kW")
 	inv := above("inv", f.Inverter, "kW")
 	batt := above("batt", f.Battery, "kWh")
@@ -318,6 +381,7 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 	}
 	return []*inventoryv1.SettingChange{
 		{Key: _keySiteName, Value: f.Name},
+		{Key: _keySiteKind, Value: _kindSolar},
 		{Key: _keySitePVPeak, Value: number(pv * 1000)},
 		{Key: _keySiteRatedAC, Value: number(inv * 1000)},
 		{Key: _keySiteBattery, Value: number(batt * 1000)},

@@ -19,7 +19,7 @@
   <div style="flex: 1 1 auto; box-sizing: border-box; width: 100%; max-width: 1080px; margin: 0 auto; padding: 44px 28px 56px; display: flex; flex-direction: column; gap: 24px">
     <div style="display: flex; flex-direction: column; gap: 8px">
       <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Create your site</h1>
-      <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">A site is one place where your GPUs run from the same power source. Name it, then tell WattPlane how big the power source is.</p>
+      <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">A site is one place where your GPUs run from the same power source. Name it, then tell WattPlane what powers it and how big that is.</p>
     </div>
     <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
       <form method="post" action="/create-site" novalidate style="flex: 2 1 520px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 24px 24px 20px; gap: 22px">
@@ -33,10 +33,23 @@
         </div>
         <div style="display: flex; flex-direction: column; gap: 16px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)">
           <div style="display: flex; flex-direction: column; gap: 6px">
-            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
-            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Solar panels and a battery. Four numbers describe it.</p>
+            <h2 id="power-source" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">What your GPUs run from.</p>
           </div>
-          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
+          <div role="radiogroup" aria-labelledby="power-source" data-site-kind style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px 12px">
+            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
+              <input type="radio" name="kind" value="solar_battery"{{if not .Form.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Solar and battery</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Solar panels and a battery. Four numbers describe it.</span></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
+              <input type="radio" name="kind" value="grid"{{if .Form.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Grid connection</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">A connection with a limit. One number describes it.</span></span>
+            </label>
+          </div>
+          <div data-kind-fields="grid"{{if not .Form.Grid}} hidden{{end}} style="max-width: 420px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="limit" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Connection limit, kW</label>{{template "site-input" (.Form.Input "limit")}}<div id="limit-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most your GPUs, servers and everything else on this connection may draw together.</div>{{template "site-error" (.Form.Input "limit")}}</div>
+          </div>
+          <div data-kind-fields="solar_battery"{{if .Form.Grid}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
             <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" (.Form.Input "pv")}}<div id="pv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most the panels make in full sun.</div>{{template "site-error" (.Form.Input "pv")}}</div>
             <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="inv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Inverter size, kW</label>{{template "site-input" (.Form.Input "inv")}}<div id="inv-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most power the site can deliver at one time.</div>{{template "site-error" (.Form.Input "inv")}}</div>
             <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="batt" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery size, kWh</label>{{template "site-input" (.Form.Input "batt")}}<div id="batt-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">How much energy the battery holds when full.</div>{{template "site-error" (.Form.Input "batt")}}</div>
@@ -50,13 +63,14 @@
       </form>
       <div style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
         <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What a site is</h2>
-        <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"></path></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">One power source</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">The solar panels and battery your GPUs run from.</div></div></div>
+        <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><circle cx="12" cy="12" r="4"></circle><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"></path></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">One power source</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">The solar panels and battery, or the grid connection, your GPUs run from.</div></div></div>
         <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><rect x="5" y="5" width="14" height="14" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">The GPU servers on it</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">You add them in the next step, with one command.</div></div></div>
         <div style="display: flex; gap: 12px; align-items: flex-start"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#5B8CFF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"></path><circle cx="16" cy="7" r="2.5"></circle><circle cx="10" cy="17" r="2.5"></circle></svg><div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">One set of power limits</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">WattPlane sets each GPU's power from what this site has.</div></div></div>
       </div>
     </div>
   </div>
 </div>
+<script src="/static/site.js"></script>
 </body>
 </html>
 {{end}}

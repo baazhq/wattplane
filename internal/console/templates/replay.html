@@ -1,12 +1,19 @@
 {{define "content"}}{{with .Choose}}      <div style="display: flex; flex-direction: column; gap: 8px">
-        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Choose a day to replay</h1>
-        <p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Pick a region and a day. WattPlane runs the site's GPUs through that day's sun and shows what the site would have done.</p>
+        {{if .Grid}}<h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Replay a day on the connection</h1>
+        <p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">WattPlane runs the site's GPUs through a day on its grid connection and shows whether the site stayed under the connection limit.</p>
+        {{else}}<h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Choose a day to replay</h1>
+        <p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Pick a region and a day. WattPlane runs the site's GPUs through that day's sun and shows what the site would have done.</p>{{end}}
         {{if .LastRun}}<p role="status" style="margin: 0; max-width: 92ch; font-size: 13px; line-height: 1.5; color: #8690A2">{{.LastRun}}</p>{{end}}
       </div>
       {{if .Problem}}<div role="alert" style="box-sizing: border-box; padding: 18px 22px; border: 1px solid rgba(255,143,143,0.4); border-radius: 12px; background: #0E131C; font-size: 15px; line-height: 1.55; color: #FF8F8F">{{.Problem}}</div>
       {{else}}<div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          <form id="choose" method="get" action="/replay" style="margin: 0; box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+          {{if .Grid}}<div data-grid-day style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 10px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">The day</h2>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.55; color: #A3ACB9">{{.GridLine}}</p>
+            {{if .GridWarning}}<p data-limit-missing role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08); font-size: 13.5px; line-height: 1.5">{{.GridWarning}}</p>{{end}}
+          </div>
+          {{else}}<form id="choose" method="get" action="/replay" style="margin: 0; box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Dataset</h2>
             <input type="hidden" name="speed" value="{{.Speed}}">
             {{if .Regions}}<div style="display: flex; flex-direction: column; gap: 8px">
@@ -35,7 +42,7 @@
               </a>
               <noscript><button type="submit" style="min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-family: inherit; font-size: 14px; cursor: pointer">Show this day</button></noscript>
             </div>
-          </form>
+          </form>{{end}}
           <div style="box-sizing: border-box; padding: 20px 20px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Run settings</h2>
             <div style="display: flex; flex-direction: column; gap: 8px">
@@ -62,7 +69,7 @@
               <div style="display: flex; flex-direction: column; gap: 8px; padding: 0 0 8px">
                 <label style="display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 4px 0 0; cursor: pointer">
                   <input type="checkbox" role="switch" name="budget" value="on"{{if .Budget.On}} checked{{end}}{{if .NoBudget}} disabled{{end}} aria-describedby="budget-note" style="margin: 2px 0 0; width: 18px; height: 18px; accent-color: #5B8CFF; flex: none">
-                  <span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 500">Apply a budget from outside</span><span id="budget-note" style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{if .NoBudget}}{{.NoBudget}}{{else}}Between the two times of every day of the run, the servers and their GPUs together may draw no more than this. WattPlane follows the lower of this and what the site can carry.{{end}}</span></span>
+                  <span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 500">Apply a budget from outside</span><span id="budget-note" style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{if .NoBudget}}{{.NoBudget}}{{else if .Grid}}Between the two times of the day, the servers and their GPUs together may draw no more than this. WattPlane follows the lower of this and what the connection has left.{{else}}Between the two times of every day of the run, the servers and their GPUs together may draw no more than this. WattPlane follows the lower of this and what the site can carry.{{end}}</span></span>
                 </label>
                 {{if not .NoBudget}}<div style="display: flex; flex-wrap: wrap; gap: 8px 12px; padding-left: 28px; font-size: 13px; color: #A3ACB9">
                   <label style="display: flex; flex-direction: column; gap: 4px">From<input type="time" name="budget_from" value="{{.Budget.From}}" style="box-sizing: border-box; min-height: 40px; width: 132px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 14px; color-scheme: dark"></label>
@@ -73,10 +80,10 @@
               <button type="submit"{{if .StartProblem}} aria-describedby="start-problem"{{end}} style="display: flex; align-items: center; justify-content: center; min-height: 46px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Start replay</button>
               {{if .StartProblem}}<div id="start-problem" role="alert" style="font-size: 12.5px; line-height: 1.5; color: #FF8F8F">{{.StartProblem}}</div>{{end}}
             </form>
-            <div style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{.Comparison}}</div>
+            {{if .Comparison}}<div style="font-size: 12.5px; line-height: 1.5; color: #8690A2">{{.Comparison}}</div>{{end}}
           </div>
         </div>
-        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+        {{if not .Grid}}<div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 24px">
             <div style="display: flex; flex-direction: column; gap: 5px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.Title}}</h2>
@@ -105,8 +112,9 @@
           {{template "sun-chart" .Chart}}
           {{if .Note}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.Note}}</p>{{end}}
         </div>
+        {{end}}
       </div>
-      <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Source}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>
+      {{if .Source}}      <p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: #8690A2">{{.Source}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: #A3ACB9; text-decoration: underline">Original dataset</a>{{end}}</p>{{end}}
       {{end}}
 {{end}}{{end}}
 

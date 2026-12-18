@@ -54,7 +54,9 @@ const _runColumns = `id, trace, title, speed, days, day_scale_pct, rated_ac_w, p
 	outcome, failure, settings_before, settings_during, readings, dark_seconds, gpu_energy_wh,
 	firm_energy_wh, flexible_energy_wh, lowest_charge_pct, lowest_charge_at, budget_readings,
 	over_budget_readings, fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
-	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw`
+	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w,
+	other_load_peak_w, limit_readings, over_limit_readings, longest_over_seconds, spare_energy_wh,
+	compute_energy_wh, other_energy_wh`
 
 func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	var (
@@ -73,14 +75,20 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		fullPower, bestFixed   []byte
 		budgetFrom, budgetTo   *int32
 		budgetMW               *int64
+		connectionLimit        *float64
+		limitReadings, overLim *int64
+		longestOver, spare     *float64
+		compute, other         *float64
 	)
 	if err := row.Scan(&r.Id, &r.Trace, &r.Title, &r.Speed, &r.Days, &r.DayScalePct, &r.Site.RatedAcW,
 		&r.Site.PvPeakW, &r.Site.BatteryCapacityWh, &r.Site.BatteryReservePct, &startedAt, &endedAt, &first,
 		&last, &outcome, &r.Failure, &before, &during, &readings, &dark, &energy, &firm, &flexible,
 		&lowest, &lowestAt, &budget, &over, &fleetGPUs, &baseW, &minW, &maxW, &marginPct, &fullPower,
-		&bestFixed, &budgetFrom, &budgetTo, &budgetMW); err != nil {
+		&bestFixed, &budgetFrom, &budgetTo, &budgetMW, &r.Site.Kind, &connectionLimit, &r.Site.OtherLoadPeakW,
+		&limitReadings, &overLim, &longestOver, &spare, &compute, &other); err != nil {
 		return nil, err
 	}
+	r.Site.ConnectionLimitW = deref(connectionLimit)
 	r.StartedAt = timestamppb.New(startedAt)
 	r.EndedAt, r.FirstSiteTime, r.LastSiteTime = stamp(endedAt), stamp(first), stamp(last)
 	r.Outcome = outcomeOf(outcome)
@@ -96,6 +104,12 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 			Readings: *readings, DarkSeconds: deref(dark), GpuEnergyWh: deref(energy), FirmEnergyWh: deref(firm),
 			FlexibleEnergyWh: deref(flexible), LowestChargePct: deref(lowest), LowestChargeAt: stamp(lowestAt),
 			BudgetReadings: deref(budget), OverBudgetReadings: deref(over),
+		}
+		if limitReadings != nil {
+			r.Numbers.Grid = &inventoryv1.RunGridNumbers{
+				LimitReadings: *limitReadings, OverLimitReadings: deref(overLim), LongestOverSeconds: deref(longestOver),
+				SpareEnergyWh: deref(spare), ComputeEnergyWh: deref(compute), OtherEnergyWh: deref(other),
+			}
 		}
 	}
 	if fleetGPUs != nil {
@@ -221,17 +235,28 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 	if b := run.GetOutsideBudget(); b != nil {
 		budgetFrom, budgetTo, budgetMW = &b.FromSeconds, &b.ToSeconds, &b.BudgetMw
 	}
+	// A run with no kind is on a solar site, and one with no connection
+	// limit keeps NULL.
+	kind := run.GetSite().GetKind()
+	if kind == "" {
+		kind = "solar_battery"
+	}
+	var connectionLimit *float64
+	if w := run.GetSite().GetConnectionLimitW(); w > 0 {
+		connectionLimit = &w
+	}
 	rows, err := s.pool.Query(ctx, `
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
 			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
-			budget_from_s, budget_to_s, budget_mw)
+			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20)
+			$18, $19, $20, $21, $22, $23)
 		RETURNING `+_runColumns,
 		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
 		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
-		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW)
+		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW,
+		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW())
 	if err != nil {
 		return nil, fmt.Errorf("create run: %w", err)
 	}
@@ -305,6 +330,7 @@ func (s *Store) UpdateRun(ctx context.Context, now time.Time, id int64, u RunUpd
 		}
 
 		n := u.Numbers
+		g := n.GetGrid()
 		var lowestAt *time.Time
 		if n.GetLowestChargeAt() != nil {
 			at := n.GetLowestChargeAt().AsTime()
@@ -325,13 +351,21 @@ func (s *Store) UpdateRun(ctx context.Context, now time.Time, id int64, u RunUpd
 				budget_readings = CASE WHEN $7 THEN $15 ELSE budget_readings END,
 				over_budget_readings = CASE WHEN $7 THEN $16 ELSE over_budget_readings END,
 				full_power = coalesce($17, full_power),
-				best_fixed = coalesce($18, best_fixed)
+				best_fixed = coalesce($18, best_fixed),
+				limit_readings = CASE WHEN $19 THEN $20 ELSE limit_readings END,
+				over_limit_readings = CASE WHEN $19 THEN $21 ELSE over_limit_readings END,
+				longest_over_seconds = CASE WHEN $19 THEN $22 ELSE longest_over_seconds END,
+				spare_energy_wh = CASE WHEN $19 THEN $23 ELSE spare_energy_wh END,
+				compute_energy_wh = CASE WHEN $19 THEN $24 ELSE compute_energy_wh END,
+				other_energy_wh = CASE WHEN $19 THEN $25 ELSE other_energy_wh END
 			WHERE id = $1
 			RETURNING `+_runColumns,
 			id, u.FirstSiteTime, u.LastSiteTime, _outcomeNames[outcome], endedAt, failure,
 			n != nil, n.GetReadings(), n.GetDarkSeconds(), n.GetGpuEnergyWh(), n.GetFirmEnergyWh(),
 			n.GetFlexibleEnergyWh(), n.GetLowestChargePct(), lowestAt, n.GetBudgetReadings(),
-			n.GetOverBudgetReadings(), fullPower, bestFixed)
+			n.GetOverBudgetReadings(), fullPower, bestFixed,
+			g != nil, g.GetLimitReadings(), g.GetOverLimitReadings(), g.GetLongestOverSeconds(),
+			g.GetSpareEnergyWh(), g.GetComputeEnergyWh(), g.GetOtherEnergyWh())
 		if err != nil {
 			return fmt.Errorf("update run %d: %w", id, err)
 		}

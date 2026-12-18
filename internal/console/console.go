@@ -88,6 +88,10 @@ type Config struct {
 	// SimulatorGrace is how long the simulator may fail to answer before
 	// a run that is going is ended as failed. Zero means 30 seconds.
 	SimulatorGrace time.Duration
+	// SettleFor is the longest a replay on a grid connection waits,
+	// before it starts, for the GPUs to come down under the connection
+	// limit. Zero means 15 seconds; below zero it does not wait.
+	SettleFor time.Duration
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 	// Logger receives one line per failed call. Nil means log.Default().
@@ -398,6 +402,11 @@ type page struct {
 	// Problem when the result could not be read.
 	Result  *resultPage
 	Problem string
+	// GridNow is the Overview's tiles on a site on a grid connection:
+	// the state the Running page's tiles show. LimitMissing says that
+	// such a site has no connection limit, and what WattPlane does then.
+	GridNow      []tile
+	LimitMissing string
 	// BudgetNow is the Overview's line about a budget from outside that
 	// is in force while no replay runs. Empty with none.
 	BudgetNow string
@@ -486,6 +495,9 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 	if s.live() == nil {
 		// A replay's own budget is on the page of the running replay.
 		p.BudgetNow = s.budgetNow(r.Context())
+	}
+	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
+		p.GridNow, p.LimitMissing = s.gridOverview(r.Context(), st)
 	}
 	s.render(w, http.StatusOK, s.pages["overview"], "layout", p)
 }

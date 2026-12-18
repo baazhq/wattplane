@@ -99,6 +99,10 @@ type testConsole struct {
 	marginPct    *float64
 	// zone is the site_time_zone the controller's /status gives.
 	zone string
+	// supply is the supply the controller's /status gives, nil for none,
+	// and limitMissing its connection_limit_missing.
+	supply       map[string]any
+	limitMissing bool
 	// idle is the idle_gpus the controller's /status gives.
 	idle []map[string]any
 	// budgets is the budget service the consoles are started with, and
@@ -163,7 +167,14 @@ func newTestConsole(t *testing.T) *testConsole {
 		if tc.marginPct != nil {
 			settings["reserve_margin_pct"] = *tc.marginPct
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"settings": settings, "idle_gpus": tc.idle})
+		out := map[string]any{"settings": settings, "idle_gpus": tc.idle}
+		if tc.supply != nil {
+			out["has_supply"], out["supply"] = true, tc.supply
+		}
+		if tc.limitMissing {
+			out["connection_limit_missing"] = true
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	tc.sim = &fakeSim{pvPeakW: 8000}
 	others.Handle("/sim/", http.StripPrefix("/sim", tc.sim.handler()))
@@ -190,7 +201,10 @@ func (tc *testConsole) start() {
 		DocsURL: "https://docs.example/", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
 		TokenKey: []byte(tc.tokenKey),
 		Budgets:  tc.budgetClient(),
-		Now:      tc.clock.Now, Logger: log.New(io.Discard, "", 0),
+		// The fake GPUs do not follow a held limit: no test waits for
+		// them. TestAGridRunStartsWithTheGPUsUnderTheLimit sets a wait.
+		SettleFor: -1,
+		Now:       tc.clock.Now, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {
 		tc.t.Fatal(err)

@@ -62,6 +62,11 @@ type Summary struct {
 	// Budgets is the budgets from outside that were in force during the
 	// run, oldest first. Empty for a run that had none.
 	Budgets []BudgetSummary
+	// Grid is the numbers of a run on a grid connection: nil for a run
+	// with no reading of a meter. Such a run has no dark time and no
+	// charge: DarkHours and LowestChargePct count the readings of
+	// inverters only.
+	Grid *GridSummary
 }
 
 // The reasons of the site controller's decisions about idle GPUs.
@@ -283,9 +288,13 @@ func Summarize(run *Run) Summary {
 		if p.dark && i+1 < len(tl) {
 			s.DarkHours += tl[i+1].site.Sub(p.site).Hours()
 		}
-		if p.r.MinSoCPct < s.LowestChargePct {
+		if !p.r.Meter() && p.r.MinSoCPct < s.LowestChargePct {
 			s.LowestChargePct, s.LowestChargeAt = p.r.MinSoCPct, p.site
 		}
+	}
+	if math.IsInf(s.LowestChargePct, 1) {
+		// Every reading was of a meter.
+		s.LowestChargePct = 0
 	}
 
 	s.IdleBelowPct = idleBelow(run)
@@ -346,6 +355,7 @@ func Summarize(run *Run) Summary {
 
 	s.wakes(run, tl, gpus)
 	totals := limitTotals(run, tl)
+	s.Grid = gridSummary(run, tl, gpus)
 	s.BudgetReadings, s.OverBudget = overBudget(tl, totals)
 	s.Budgets = outsideBudgets(run, tl, gpus, totals)
 	return s
@@ -445,35 +455,45 @@ func limitTotals(run *Run, tl timeline) []int64 {
 		}
 	}
 
+	base := basePower(run, tl)
+	totals := make([]int64, len(tl))
+	var nextDecision int
+	for i, p := range tl {
+		for ; nextDecision < len(decisions) && decisions[nextDecision].ReadingID <= p.r.ID; nextDecision++ {
+			limits[decisions[nextDecision].GPU] = decisions[nextDecision].NewLimitMW
+		}
+		totals[i] = base[i]
+		for _, mw := range limits {
+			totals[i] += mw
+		}
+	}
+	return totals
+}
+
+// basePower returns, for each reading of the timeline, the sum of the
+// nodes' base power as it was stored then, in milliwatts. A node's first
+// reading counts from the start of the run.
+func basePower(run *Run, tl timeline) []int64 {
 	power := make([]*NodePower, len(run.NodePower))
 	for i := range run.NodePower {
 		power[i] = &run.NodePower[i]
 	}
 	sort.SliceStable(power, func(i, j int) bool { return power[i].RecordedAt.Before(power[j].RecordedAt) })
-	// Each node's base power: its first reading until a later one is
-	// stored.
 	base := make(map[string]int64)
 	for _, p := range power {
 		if _, ok := base[p.Cluster+"/"+p.Node]; !ok {
 			base[p.Cluster+"/"+p.Node] = p.BasePowerMW
 		}
 	}
-
-	totals := make([]int64, len(tl))
-	var nextDecision, nextPower int
+	out := make([]int64, len(tl))
+	var next int
 	for i, p := range tl {
-		for ; nextDecision < len(decisions) && decisions[nextDecision].ReadingID <= p.r.ID; nextDecision++ {
-			limits[decisions[nextDecision].GPU] = decisions[nextDecision].NewLimitMW
-		}
-		for ; nextPower < len(power) && !power[nextPower].RecordedAt.After(p.r.RecordedAt); nextPower++ {
-			base[power[nextPower].Cluster+"/"+power[nextPower].Node] = power[nextPower].BasePowerMW
+		for ; next < len(power) && !power[next].RecordedAt.After(p.r.RecordedAt); next++ {
+			base[power[next].Cluster+"/"+power[next].Node] = power[next].BasePowerMW
 		}
 		for _, mw := range base {
-			totals[i] += mw
-		}
-		for _, mw := range limits {
-			totals[i] += mw
+			out[i] += mw
 		}
 	}
-	return totals
+	return out
 }

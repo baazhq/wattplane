@@ -124,6 +124,11 @@ type DayState struct {
 	LoadW float64
 	// OutputW is the AC power served: LoadW, or zero when dark.
 	OutputW float64
+
+	// OtherLoadW is, at a site on a grid connection, what the load that
+	// shares the connection with compute draws. Zero at a solar and
+	// battery site.
+	OtherLoadW float64
 }
 
 // SoCPct is the battery's charge as a percentage of its capacity.

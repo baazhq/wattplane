@@ -156,12 +156,14 @@ A tick whose read failed has `error` set and every number NULL.
 | `night_need_wh` | double precision, Wh | The energy the batteries should hold for the night the plan was looking at: the fleet's lowest draw over the hours the night still has to cover, plus `controller.night_allowance`, and at most 90% of what the batteries hold when full. NULL unless `controller.ready_by` is stored and the battery is paced | Site controller |
 | `outside_budget_id` | bigint | The [budget from outside](outside-budget.md) that was in force when the reading was taken: `outside_budgets.id`. Set whichever number won, the site's own or the budget's. NULL with none in force, and if the budget's row has since been deleted | Site controller, from the cluster snapshot |
 | `outside_budget_mw` | bigint, mW | That budget's watts, copied. NULL with none in force | Same |
+| `other_load_mw` | bigint, mW | On a reading of a meter, at [a site on a grid connection](grid-site.md): the load that shares the connection with compute, summed over the meters, and never below zero. NULL on an inverter's reading and on a failed read. On a meter's reading `available_now_mw` is `connection_limit_mw` less this, never below zero, the solar and battery columns are zero, and the reading has no rows in `inverter_readings` | Meter |
+| `connection_limit_mw` | bigint, mW | The connection's limit when the reading was taken: `site.connection_limit`. NULL on an inverter's reading, and on a meter's reading taken with no limit stored; `budget_rule` is then `connection_limit_missing` | Site controller, from the setting |
 
 `site_time`, the four budget columns and the two of the budget from outside can be NULL in a good reading and set in a failed one: they are outside the rule that a failed read has every number NULL.
 
 ## `inverter_readings`
 
-Each inverter's share of one supply reading: one row per inverter per good tick. Deleted with its supply reading. Written by `RecordSupplyReading`.
+Each inverter's share of one supply reading: one row per inverter per good tick. A reading of a meter has none. Deleted with its supply reading. Written by `RecordSupplyReading`.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
@@ -317,6 +319,15 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `budget_from_s` | integer, s | The time of day from which the run applies a [budget from outside](console.md#a-budget-from-outside), in seconds since midnight on the trace's clock. This and the two columns below are NULL for a run with none | Console, from the page |
 | `budget_to_s` | integer, s | The time of day at which that budget ends, after `budget_from_s` in the same day | Same |
 | `budget_mw` | bigint, mW | The budget the run hands in on each of its days | Same |
+| `site_kind` | text | The kind of site the run was replayed on: `solar_battery` or `grid`. A run stored before the column existed is `solar_battery` | Console, from `site.kind` when the run starts |
+| `connection_limit_w` | double precision, W | For a run on [a grid connection](grid-site.md): the connection limit it was replayed with. NULL for a solar run, and for a grid run started with no limit stored. A grid run has 0 in the four solar sizes above | Console, from `site.connection_limit` |
+| `other_load_peak_w` | double precision, W | The other load's peak the run was replayed with. 0 for a solar run | Console, from `site.other_load_peak` |
+| `limit_readings` | bigint | The meter's readings of the run taken with a connection limit. This and the five columns below are NULL for a solar run, and until a grid run has ended | Console, worked out by `internal/report` from the run's rows |
+| `over_limit_readings` | bigint | Those where the other load, the servers' base power and the limits the GPUs enforced came to more than the limit | Same |
+| `longest_over_seconds` | double precision, s | The site time of the longest run of such readings in a row. 0 with none | Same |
+| `spare_energy_wh` | double precision, Wh | The connection limit less the other load, over the run: what compute could have used | Same |
+| `compute_energy_wh` | double precision, Wh | What the GPUs and the servers' base power drew | Same |
+| `other_energy_wh` | double precision, Wh | What the other load drew | Same |
 
 ## `saved_traces`
 

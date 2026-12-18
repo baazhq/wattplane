@@ -27,7 +27,7 @@ That account is for the kind cluster only. `hack/demo/check-console.sh` signs in
 |---|---|
 | `/sign-in` | Sign in |
 | `/` | Overview: the result of the last replay that ran to its end. Until one has, it says that there is none yet |
-| `/create-site` | Create your site: the site's name and the four sizes of its power source. Only while the site has no name; after that it opens Settings |
+| `/create-site` | Create your site: the site's name, its power source and that source's sizes: four for solar and battery, one for [a grid connection](#a-site-on-a-grid-connection). Only while the site has no name; after that it opens Settings |
 | `/gpus/add` | Add your GPU servers: the install command and the servers found. The table reloads every 5 seconds |
 | `/gpus` | Every server and GPU the inventory manager lists: the GPU's model and range of limits, the pod on it as `namespace/name`, the pod's class, how much of the GPU is in use, whether it is working or idle, and the limit the GPU enforces now. The numbers reload every 5 seconds |
 | `/replay` | Choose a day to replay, and start it. While a replay runs it opens `/replay/run` |
@@ -62,7 +62,7 @@ Until a replay has run to its end, sign-in opens the first of these steps that i
 
 So sign-in opens `/create-site` while the site has no name, then `/gpus/add` while no server reports, then `/replay/run` while a run is going and `/replay` otherwise. A step is ticked when it is done, whichever page shows the bar: on kind the servers report before the site has a name, so "Add servers" is ticked on "Create your site". Once a run has finished the bar is gone for good and sign-in opens Overview. If the inventory manager does not answer, sign-in opens Overview and the pages show no bar.
 
-**The site's name and sizes** are five settings of the settings store ([settings.md](settings.md#the-site)): `site.name`, `site.pv_peak`, `site.rated_ac`, `site.battery_capacity` and `site.battery_reserve`. "Create your site" fills the four sizes in from the simulator's `GET /site`, so that on kind nobody has to type them; the name is left empty. The pages take kW, kWh and percent and store watts, watt-hours and percent. Each size must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line; a form with a value that is not right stores nothing and says under each such field what is wanted.
+**The site's name and sizes** are settings of the settings store, five for a solar and battery site ([settings.md](settings.md#the-site)): `site.name`, `site.pv_peak`, `site.rated_ac`, `site.battery_capacity` and `site.battery_reserve`. "Create your site" fills the four sizes in from the simulator's `GET /site`, so that on kind nobody has to type them; the name is left empty. The pages take kW, kWh and percent and store watts, watt-hours and percent. Each size must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line; a form with a value that is not right stores nothing and says under each such field what is wanted.
 
 Settings shows the same five values. "Save changes" stores them; "Discard" opens the page again with the stored values. A change takes effect at the next replay: from then on the console sends the stored sizes with every `POST /replay` and `POST /hold`, in place of the simulator's own. A size that is not stored is the simulator's. The other values of the simulator's `replay.site`, such as the battery's charge and discharge power and the losses, stay as configured, and so do the controller's reserve margin and night allowance.
 
@@ -206,6 +206,35 @@ On the page:
 **A run that followed a budget from outside is not compared with a fixed limit either.** The fixed limits are worked out from the site's own supply and know nothing of the budget. The Overview leaves the comparison's panel out, as for a run with idle GPUs, and its "Energy to the GPUs" card says "Not compared with a fixed limit: this run followed a budget from outside." It shows the card "Budget from outside" and the hours in force on the charts, see [A budget from outside](#a-budget-from-outside).
 
 Each card carries the number as `wattplane-ctl report` prints it in a `data-exact` attribute, which is what `hack/demo/check-console-replay.sh` compares.
+
+## A site on a grid connection
+
+A site can take its power from a grid connection in place of solar panels and a battery ([grid-site.md](grid-site.md)). The console shows such a site with its own words and numbers; a solar site's pages are as they were.
+
+**Create your site and Settings** ask for the "Power source", a choice of two: "Solar and battery" and "Grid connection". A grid connection has one number, "Connection limit, kW", with the help "The most your GPUs, servers and everything else on this connection may draw together." It must be above 0. The form stores `site.kind` and, for a grid connection, `site.connection_limit` in watts; a solar site stores `site.kind=solar_battery` with its four sizes. The sizes of the other kind stay stored, so switching back brings them up again. Changing the kind keeps the past runs: every run is kept with the kind it was replayed on, and the Overview and the Running page show it as a label, "Solar and battery" or "Grid connection".
+
+**Replay** has no list of days on a grid site. One line says what the day is: "This day has nothing else on the connection: the other load is 0 W from start to end, so the connection limit is all there is to share between the servers and their GPUs." Under it are the connection limit, the other load, and what the servers and GPUs draw at full power and at their lowest. The speed, the idle switch and the [budget window](#a-budget-from-outside) are the ones of a solar replay. A run starts at 14:00 and covers 24 site hours, on a UTC clock and today's date: the day is not a recording. During the run `controller.battery_until` and `controller.ready_by` are stored empty, since a grid connection has no battery to pace, and come back when it ends.
+
+**Before a grid run starts the console brings the GPUs under the limit.** Between replays the simulator plays a solar site, on which the GPUs can sit at limits the connection cannot carry: a run started from there would open with readings over the limit that say nothing about the day replayed. When the servers and the limits the GPUs enforce are together above the connection limit, "Start replay" stores `controller.hold_limit` at the GPUs' lowest limit and waits, at most 15 seconds, until they are at or under it or as low as they go. It then starts the simulator's replay and only after that stores the run's settings, which remove the hold. The limit held before the run comes back when it ends, like the run's other settings. With the fleet under the limit already, or no limit stored, nothing is held and the run starts at once.
+
+A grid site with no connection limit stored can still be replayed: the page says that none is stored, and the run shows every GPU at its safe limit.
+
+**Running** has four tiles in place of the sun and the battery: "Connection limit", "Other load", "Left for compute" (the limit less the other load) and "GPU power". They come from the site controller's newest reading. "What WattPlane is doing now" says what the connection leaves and where the GPUs are held to stay under it.
+
+**The result** has four cards:
+
+| Card | What it shows |
+|---|---|
+| Readings over the limit | "0 of N" with the tag "Stayed under", or the number that were over, how many spells they came in and how long the longest lasted. Over means that the other load, the servers and the limits the GPUs enforced were together above the connection limit at that reading |
+| Energy to GPUs | What the GPUs drew over the run, and under it what they take at full power for the whole run |
+| Energy to firm work | As on a solar run |
+| Share of spare power used | Of the energy the connection had left after the other load, the share the GPUs and their servers used |
+
+One chart, "Power on the connection", stacks the other load and compute under a line at the connection limit, with the hours of a budget from outside shaded. There are no Battery and Sun tabs, no comparison with a fixed limit and no empty panel in its place: a fixed limit is compared against a battery running out, which a grid connection does not have. The numbers are the ones `wattplane-ctl report` prints for the run ([report.md](report.md#a-run-on-a-grid-connection)), and are kept with the run ([database.md](database.md#replay_runs)).
+
+**The Overview** of a grid site shows, above the last result, the same state as the Running page's tiles, from the site controller's `/status`. When the controller reads a meter and no connection limit is stored, a line at the top says so: "No connection limit is stored for this site, so WattPlane cannot tell what the connection may carry and holds every GPU at its safe limit. Set the connection limit in Settings."
+
+`make demo-grid` checks these pages on the kind cluster, over HTTP ([demo.md](demo.md#a-site-on-a-grid-connection)).
 
 ## A budget from outside
 

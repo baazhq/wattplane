@@ -1,0 +1,124 @@
+package report
+
+import "time"
+
+// GridSummary is the numbers of a run on a grid connection: what the
+// meter's readings say about the connection limit and the power under it.
+type GridSummary struct {
+	// Readings is the good readings of a meter, and NoLimit how many of
+	// them had no connection limit: nothing can be said about those.
+	Readings int
+	NoLimit  int
+	// ConnectionLimitMW is the connection limit of the last reading that
+	// had one. Zero if none had.
+	ConnectionLimitMW int64
+	// Over is the readings at which the other load, the nodes' base power
+	// and the limits the GPUs enforced were together above the connection
+	// limit. Spells is the same readings as stretches of time, oldest
+	// first.
+	Over   int
+	Spells []OverSpell
+	// SpareKWh is the energy the connection had left once the other load
+	// was taken off its limit, over site time. ComputeKWh is what the
+	// GPUs and their nodes' base power drew in the same time. Neither
+	// counts a reading with no connection limit.
+	SpareKWh   float64
+	ComputeKWh float64
+	// OtherKWh is what the other load drew over the run.
+	OtherKWh float64
+}
+
+// OverSpell is one stretch of readings over the connection limit.
+type OverSpell struct {
+	// Start is the site time of its first reading. End is the site time
+	// of the first reading after it that was not over, or of the run's
+	// last reading if the run ended over the limit.
+	Start, End time.Time
+	Readings   int
+	// PeakOverMW is the most any of its readings was above the limit.
+	PeakOverMW int64
+}
+
+// Duration is how long the spell lasted, in site time.
+func (o OverSpell) Duration() time.Duration { return o.End.Sub(o.Start) }
+
+// SharePct is the share of the spare energy that compute used, in
+// percent. ok is false if the run had no spare energy.
+func (g GridSummary) SharePct() (pct float64, ok bool) {
+	return sharePct(g.ComputeKWh, g.SpareKWh, true)
+}
+
+// LongestSpell is the longest spell over the limit, or zero if none.
+func (g GridSummary) LongestSpell() time.Duration {
+	var longest time.Duration
+	for _, o := range g.Spells {
+		longest = max(longest, o.Duration())
+	}
+	return longest
+}
+
+// gridSummary works out the GridSummary of a run, or nil if the run has no
+// reading of a meter. gpus is the run's samples by GPU.
+func gridSummary(run *Run, tl timeline, gpus map[string][]*Sample) *GridSummary {
+	var g *GridSummary
+	base := basePower(run, tl)
+	var spell *OverSpell
+	end := func(at time.Time) {
+		if spell != nil {
+			spell.End = at
+			g.Spells = append(g.Spells, *spell)
+			spell = nil
+		}
+	}
+	for i, p := range tl {
+		if !p.r.Meter() {
+			if g != nil {
+				end(p.site)
+			}
+			continue
+		}
+		if g == nil {
+			g = &GridSummary{}
+		}
+		g.Readings++
+		other := max(*p.r.OtherLoadMW, 0)
+		var enforced, drawn int64
+		for _, samples := range gpus {
+			if sm := sampleAt(samples, p.r.RecordedAt); sm != nil {
+				enforced += sm.EnforcedLimitMW
+				drawn += sm.PowerDrawMW
+			}
+		}
+		// A reading stands until the next one.
+		var hours float64
+		if i+1 < len(tl) {
+			hours = tl[i+1].site.Sub(p.site).Hours()
+		}
+		g.OtherKWh += float64(other) / 1e6 * hours
+		if p.r.ConnectionLimitMW == nil {
+			g.NoLimit++
+			end(p.site)
+			continue
+		}
+		limit := *p.r.ConnectionLimitMW
+		g.ConnectionLimitMW = limit
+		g.SpareKWh += float64(max(limit-other, 0)) / 1e6 * hours
+		g.ComputeKWh += float64(base[i]+drawn) / 1e6 * hours
+
+		over := other + base[i] + enforced - limit
+		if over <= 0 {
+			end(p.site)
+			continue
+		}
+		g.Over++
+		if spell == nil {
+			spell = &OverSpell{Start: p.site}
+		}
+		spell.Readings++
+		spell.PeakOverMW = max(spell.PeakOverMW, over)
+	}
+	if g != nil {
+		end(tl[len(tl)-1].site)
+	}
+	return g
+}

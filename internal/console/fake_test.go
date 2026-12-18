@@ -344,6 +344,11 @@ type tick struct {
 	// limitW is the limit of every GPU, or with firmW set that of the
 	// flexible ones.
 	limitW, firmW int64
+	// meter makes the reading one of a meter on a grid connection, with
+	// otherW the other load and ceilingW the connection limit: zero for
+	// a site with none stored.
+	meter            bool
+	otherW, ceilingW float64
 }
 
 // record stores a tick: a supply reading, and a sample of every GPU that
@@ -365,8 +370,24 @@ func (f *fakeInventory) record(tk tick) {
 	if tk.nightNeed > 0 {
 		r.NightNeedWh = &tk.nightNeed
 	}
+	if tk.meter {
+		// A meter has no inverters, and its site no charge.
+		other := int64(tk.otherW * 1000)
+		r.Inverters, r.PvMw, r.LoadMw, r.MinSocPct, r.OtherLoadMw = nil, 0, 0, 0, &other
+		if tk.ceilingW > 0 {
+			ceiling := int64(tk.ceilingW * 1000)
+			left := max(ceiling-other, 0)
+			r.ConnectionLimitMw, r.AvailableNowMw, r.BudgetMw = &ceiling, left, &left
+		}
+	}
 	f.readings = append(f.readings, r)
 	for _, n := range nodes.GetNodes() {
+		if tk.meter {
+			f.power = append(f.power, &inventoryv1.NodePowerRecord{
+				Id: f.id(), NodeName: n.GetInfo().GetName(), ReadAt: now, RecordedAt: now,
+				BasePowerMw: n.GetInfo().GetBasePowerMw(),
+			})
+		}
 		for _, g := range n.GetGpus() {
 			limit := tk.limitW * 1000
 			if tk.firmW > 0 && g.GetSample().GetWorkloadClass() == inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM {
@@ -491,9 +512,13 @@ func (f *fakeSim) handler() http.Handler {
 			write(w, map[string]any{"running": false, "scenario": "midday_surplus"})
 			return
 		}
+		kind := f.replay.Kind
+		if kind == "" {
+			kind = _kindSolar
+		}
 		write(w, map[string]any{
 			"running": true, "site_time": f.siteTime, "pv_available_w": f.pvW, "charge_pct": f.chargePct,
-			"speed": f.replay.Speed, "trace": map[string]string{"name": f.replay.name()},
+			"speed": f.replay.Speed, "trace": map[string]string{"name": f.replay.name()}, "kind": kind,
 		})
 	})
 	mux.HandleFunc("GET /traces", func(w http.ResponseWriter, _ *http.Request) {

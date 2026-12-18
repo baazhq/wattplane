@@ -36,6 +36,9 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `site.rated_ac` | none | The inverter's rating, in watts, above 0: the most power the site can deliver at one time |
 | `site.battery_capacity` | none | What the battery holds when full, in watt-hours, above 0 |
 | `site.battery_reserve` | none | The share of the battery kept back and never used, in percent from 0 to 50 |
+| `site.kind` | none, which reads as `solar_battery` | The site's power source: `solar_battery`, solar panels and a battery behind an inverter, or `grid`, [a grid connection](grid-site.md) with a limit that compute shares with another load. The console goes by it. The site controller does not read it: it goes by the device it reads, an inverter or a meter |
+| `site.connection_limit` | none | The limit of a grid connection, in watts, above 0: the most the GPUs, the servers and everything else on the connection may draw together. On a meter's reading the controller hands out this less what the meter measures. With none stored and a meter read, every GPU goes to its safe limit. See [A grid connection](#a-grid-connection) |
+| `site.other_load_peak` | 0 | The most the other load on a grid connection draws, in watts, 0 or more. A replay scales a recorded day of other load to it. 0 means nothing else is on the connection |
 
 Durations are written like `2s`, `500ms` or `1m30s`. Powers are watts as a number, like `150`. A time of day is hours and minutes on a 24-hour clock, like `07:30`. A percentage, or a number of points of charge, is a number, like `10` or `2.5`. An energy is watt-hours as a number, like `32000`. A name is text with no line break and no space at either end.
 
@@ -43,7 +46,7 @@ The defaults named above are keys of each program's config file; see [Configurat
 
 ## The site
 
-The five `site.` settings are the site as the web console shows it: its name and the sizes of its power source. The console stores them from "Create your site" and Settings, and sends the four sizes with every replay and every calculated fixed limit it asks the simulator for ([console.md](console.md#the-first-visit)). No other program reads them: the controller reads the sizes from the inverters, as it would at a real site. None has a default; with no name stored the console asks for one after sign-in, and with no size stored the simulator's configured one is used.
+The `site.` settings are the site as the web console shows it: its name, the kind of its power source and that source's sizes. A solar and battery site has four sizes; [a grid connection](#a-grid-connection) has `site.kind`, `site.connection_limit` and `site.other_load_peak`. The console stores them from "Create your site" and Settings, and sends the four sizes with every replay and every calculated fixed limit it asks the simulator for ([console.md](console.md#the-first-visit)). No other program reads the name and the four solar sizes: the controller reads the sizes from the inverters, as it would at a real site. The connection limit is the one size the controller is sent, because a meter cannot report it. None has a default; with no name stored the console asks for one after sign-in, and with no size stored the simulator's configured one is used.
 
 ## Pacing the battery
 
@@ -176,6 +179,14 @@ In recommend mode the agents set no limit, so a released GPU's lower limit is ne
 The console's GPUs page shows each GPU's use and whether it is working, idle or released, a replay's log says when a GPU is released and when it wakes, and the Replay page has a switch that stores `controller.idle_release` for one run ([console.md](console.md#replaying-a-day)). `make demo-usage` runs the same three days with the setting off and on and sets the two side by side ([demo.md](demo.md#idle-gpus-give-up-their-power)).
 
 `controller.idle_after` counts on the controller's clock, and a replay plays a day in minutes. So for a replay the console stores `controller.idle_after` as 30 minutes of site time at the replay's speed (12.5 s when a day takes 10 minutes), never less than two controller ticks, and puts back what was stored when the run ends or is stopped.
+
+## A grid connection
+
+A site whose power comes through a grid connection has a meter in place of an inverter, and `site.connection_limit` in place of the sun and the battery ([grid-site.md](grid-site.md)). On a meter's reading the controller hands out the connection limit less the other load the meter measures, never less than zero. The reading's `budget_rule` is `supply`. The battery's settings, `controller.battery_until`, `controller.ready_by`, `controller.night_allowance` and `controller.reserve_margin`, do nothing on such a reading; every other setting works as on a solar site, a [budget from outside](#a-budget-from-outside) and a [held limit](#holding-one-limit) among them.
+
+While the controller reads a meter and no `site.connection_limit` is stored, every GPU goes to its safe limit: the reading's rule and the decisions' reason are `connection_limit_missing`. The controller logs it once.
+
+The controller is sent the connection limit whenever one is stored and uses it only on a meter's reading. `site.kind` tells the console which figures to ask for and which replay to start; a solar site with a connection limit stored behaves as one with none.
 
 ## A budget from outside
 

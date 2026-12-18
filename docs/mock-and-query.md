@@ -142,6 +142,29 @@ On the kind cluster the deployment starts on `sim.yaml` of the ConfigMap `wattpl
 
 The scenarios do not implement `Tms`, so with them the site controller stores no `site_time`.
 
+#### A grid connection
+
+`POST /replay` with `"kind": "grid"` plays a site on a grid connection ([grid-site.md](grid-site.md)) in place of the solar site:
+
+```json
+{"kind": "grid", "speed": 144, "start": "14:00", "site": {"connection_limit_w": 3000, "other_load_peak_w": 0}}
+```
+
+| Key | What it is |
+|---|---|
+| `kind` | `solar_battery`, also when left out, or `grid` |
+| `trace` | Not needed for a grid replay. With none the simulator plays a day on which the other load is 0 W from start to end, on today's date and a UTC clock |
+| `site.connection_limit_w` | The connection's limit, for `GET /state`. Left out, the site has none. The site controller does not get it from here: it reads `site.connection_limit` from the settings |
+| `site.other_load_peak_w` | The other load's peak, which a recorded day of other load is scaled to. Left out, 0 |
+
+While a grid replay runs the simulator serves a meter over Modbus, SunSpec model 203, whose total power is the other load, in place of the inverter, MPPT and storage models. It keeps one model 160 with a single input for `Tms`, the site's clock: a meter model has none. It needs no `replay:` block in the config file.
+
+`GET /state` of a grid replay has `kind: "grid"`, `connection_limit_w` (left out when the site has none), `other_load_w`, `left_for_compute_w` (the limit less the other load, never below zero) and `over_limit` (whether the other load and `load_w`, the load the simulator was last told, are together above the limit), with `site_time`, `hours_done` and `speed` as for any replay. The last two are left out with the limit when the site has none. The sun and battery numbers mean nothing in it, and `trace.name` is empty for the day with no trace. A solar replay's state has `kind: "solar_battery"`.
+
+`POST /hold` refuses a grid replay: the best fixed limit is found against a battery running out.
+
+`POST /replay/stop` ends it, and the simulator serves the solar scenario again.
+
 ### The real day
 
 Every trace in `testdata/traces/` that the console lists is made from real data: recorded in Australia and in Helsinki, or worked out by PVGIS from weather records for Central Asia. The seven calculated clear-sky days (`calculated-*.csv`, made with pvlib for Helsinki, Tashkent and Almaty) are no longer shipped. A file with `# kind: calculated` is still read, by the simulator and by the console, which calls it "Calculated": someone may bring one. The console's tests keep a small one in `internal/console/testdata/`.

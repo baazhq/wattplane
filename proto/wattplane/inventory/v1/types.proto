@@ -260,8 +260,8 @@ message InverterReading {
 }
 
 // SupplyReading is what the site could supply at one tick of the control
-// loop, summed over its inverters. A tick whose read failed has error set
-// and no numbers.
+// loop, summed over its inverters, or over its meters at a site on a grid
+// connection. A tick whose read failed has error set and no numbers.
 message SupplyReading {
   // Assigned by the inventory manager. Zero in a request.
   int64 id = 1;
@@ -292,8 +292,11 @@ message SupplyReading {
   // if it was not worked out.
   optional int64 budget_mw = 16;
   // How the budget was set, as a short stable word: "supply",
-  // "battery_paced", "night_saving", "held", "outside" or
-  // "outside_missing". Empty if it was not said. "outside" means the budget
+  // "battery_paced", "night_saving", "held", "outside",
+  // "outside_missing" or "connection_limit_missing". Empty if it was not
+  // said. "connection_limit_missing" means the reading is a meter's and
+  // no connection limit is stored (site.connection_limit): nothing was
+  // handed out, so there is no budget_mw. "outside" means the budget
   // from outside was lower than what the site's own supply allowed, so
   // budget_mw is that budget. "outside_missing" means a budget from outside
   // is required (controller.outside_budget_required) and none was in
@@ -313,6 +316,18 @@ message SupplyReading {
   // budget_rule says which was.
   optional int64 outside_budget_id = 20;
   optional int64 outside_budget_mw = 21;
+  // Set on the reading of a meter at a site on a grid connection, and
+  // only there: what the meter measured, the load that shares the
+  // connection with compute, in milliwatts, summed over the meters. The
+  // meter does not see compute. On such a reading available_now_mw is the
+  // connection limit less this, never below zero, and the solar and
+  // battery numbers are zero.
+  optional int64 other_load_mw = 22;
+  // The connection's ceiling when a meter reading was taken, in
+  // milliwatts: the most compute and the other load may draw together
+  // (site.connection_limit). Unset on an inverter's reading, and on a
+  // meter's reading taken with no limit stored.
+  optional int64 connection_limit_mw = 23;
 }
 
 // OutsideBudget is a power budget a system outside WattPlane handed in
@@ -541,4 +556,9 @@ message ControllerSettings {
   // GPU goes to its safe limit. Unset means none is stored: the controller
   // keeps the value it was started with.
   optional bool outside_budget_required = 16;
+  // The ceiling of the site's grid connection, in milliwatts: the most
+  // compute and the other load may draw together (site.connection_limit).
+  // Unset means none is stored. The controller uses it on a meter's
+  // reading only.
+  optional int64 connection_limit_mw = 17;
 }

@@ -21,7 +21,7 @@ The inventory manager's address is the `-inventory` flag before `export`, as for
 | File | Rows |
 |---|---|
 | `run.json` | The label, the real start and end, and the simulator's `/state` |
-| `supply_readings.csv` | Every supply reading read in the window, with its budget columns and `inverter_battery_states`: each inverter's battery state by name, separated by spaces |
+| `supply_readings.csv` | Every supply reading read in the window, with its budget columns and `inverter_battery_states`: each inverter's battery state by name, separated by spaces. Its last two columns, `other_load_mw` and `connection_limit_mw`, are set on a meter's reading. An export made before they were added still loads, as a solar run |
 | `decisions.csv` | Every decision made in the window |
 | `gpu_samples.csv` | Every GPU sample stored in the window. Its last two columns, `pod_namespace` and `pod_name`, are the pod that was using the GPU: empty if none was. An export made before these columns were added still loads, with no pod on any sample |
 | `node_power.csv` | Every node power reading stored in the window |
@@ -78,6 +78,34 @@ budget from outside  received          ended             watts  met after  readi
 | Firm and flexible, kWh | What the firm GPUs and the others drew while it was in force, in site time, counting nothing while the site was dark. A GPU with no class counts as flexible, as in the plan |
 | Of full power | That energy as a share of what the same GPUs would have drawn at their highest limits, from `gpus.csv`. A dash for an export without that file |
 
+### A run on a grid connection
+
+A run whose readings are a meter's, at [a site on a grid connection](grid-site.md), has no dark time and no charge: the two lines are left out. It has these in their place:
+
+```
+connection limit                    3,000 W
+readings over the connection limit  3          of 6 with a limit
+  over from 2000-03-20 10:00        120.0 min  2 readings, at most 350 W over
+  over from 2000-03-20 13:00        0.0 min    1 reading, at most 400 W over
+other load, kWh                     9.70
+spare energy, kWh                   5.30  the connection limit less the other load
+compute used, kWh                   4.15  78.3% of the spare energy
+```
+
+These are the numbers of a run of six readings an hour apart, made up for the tests (`internal/report/grid_test.go`), in which the site goes over its limit twice. The second spell is the run's last reading, so it has no length.
+
+| Number | How it is worked out |
+|---|---|
+| Connection limit | The limit of the run's last reading that has one. "none stored" when no reading has |
+| Readings over the connection limit | Of the meter's readings with a limit: those where `other_load_mw`, the nodes' base power and the limits the GPUs enforced, from the samples stored with the reading, came to more than `connection_limit_mw`. Every such reading counts; none is left out or averaged away |
+| The rows under it | One for each run of such readings in a row: its start on the site's clock, how long it lasted, from its first reading to the next reading that was not over, or to the run's last reading, its readings, and the most it was over by |
+| Readings with no connection limit | Printed when there are any: the meter's readings taken with no limit stored |
+| Other load | `other_load_mw` times the site time until the next reading |
+| Spare energy | `connection_limit_mw` less `other_load_mw`, never below zero, over the same time. Nothing for a reading with no limit |
+| Compute used | The nodes' base power plus what the GPUs drew, and its share of the spare energy. It counts the servers, not the GPUs alone, because the spare power has to carry both |
+
+A run with both kinds of reading, one during which the site's kind was changed, prints the solar lines and these.
+
 ### Energy by workload
 
 A run whose samples name pods prints a second list under the numbers, largest energy first, and one line of totals:
@@ -120,7 +148,8 @@ One file for one or more runs. It carries its own styles, charts and script and 
 - the numbers above for every run, in one table;
 - for each run with pods, "Where the energy went": the list of workloads and the idle GPU-hours;
 - for each run with budgets from outside, their table, with a note on how each column is counted;
-- for the first run, a chart over the site's time of day of the PV, the budget and the GPU power by class, and a chart of the battery's charge;
+- for each run on a grid connection, "The connection": the numbers above and every spell over the limit;
+- for the first run, a chart over the site's time of day of the PV, the budget and the GPU power by class, and a chart of the battery's charge. For a run on a grid connection the chart has the other load and the connection limit in place of the PV, and there is no chart of charge;
 - for each other run, its GPU power by class with its dark periods shaded;
 - behind every chart, the readings as a table, and the simulator's state.
 

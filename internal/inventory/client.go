@@ -54,9 +54,10 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 		if budget != nil {
 			reading.BudgetRule = budget.Rule
 			switch {
-			case budget.Rule == RuleHeld || budget.Rule == RuleOutsideMissing:
-			case budget.Rule == RuleOutside && budget.SiteRule == "":
-				// The battery is not paced: only the budget itself.
+			case budget.Rule == RuleHeld || budget.Rule == RuleOutsideMissing || budget.Rule == RuleConnectionLimitMissing:
+			case budget.Rule == RuleOutside && budget.SiteRule == "", supply.Meter:
+				// The battery is not paced, or there is none: only the
+				// budget itself.
 				reading.BudgetMw = &budget.BudgetMW
 			default:
 				reading.UsableWh = &budget.UsableWh
@@ -65,7 +66,18 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 				reading.NightNeedWh = budget.NightNeedWh
 			}
 		}
+		if supply.Meter {
+			reading.OtherLoadMw = &supply.OtherLoadMW
+			if supply.ConnectionLimitMW > 0 {
+				reading.ConnectionLimitMw = &supply.ConnectionLimitMW
+			}
+		}
 		for i, r := range supply.Inverters {
+			if r.Meter {
+				// A meter is no inverter: its number is the reading's
+				// other_load_mw.
+				continue
+			}
 			inv := &inventoryv1.InverterReading{
 				Inverter:       c.inverterName(i),
 				BatteryState:   inventoryv1.BatteryState(r.BatteryState),
@@ -217,6 +229,7 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.IdleRelease = s.IdleRelease
 		out.IdleBelowPct = s.IdleBelowPct
 		out.OutsideBudgetRequired = s.OutsideBudgetRequired
+		out.ConnectionLimitMW = s.ConnectionLimitMw
 	}
 	if d := s.GetIdleAfter(); d != nil {
 		v := d.AsDuration()

@@ -39,7 +39,7 @@ func checkPercent(field string, v float64) error {
 }
 
 // _budgetRules is the words a supply reading's budget_rule takes.
-var _budgetRules = []string{"supply", "battery_paced", "night_saving", "held", "outside", "outside_missing"}
+var _budgetRules = []string{"supply", "battery_paced", "night_saving", "held", "outside", "outside_missing", "connection_limit_missing"}
 
 // checkClass rejects a workload class this version does not know.
 func checkClass(field string, c inventoryv1.WorkloadClass) error {
@@ -180,6 +180,10 @@ func validateSupplyReading(r *inventoryv1.SupplyReading) error {
 		return invalid("reading.battery_share_mw: must not be negative")
 	case r.GetBudgetMw() < 0:
 		return invalid("reading.budget_mw: must not be negative")
+	case r.ConnectionLimitMw != nil && r.GetConnectionLimitMw() <= 0:
+		return invalid("reading.connection_limit_mw: must be above zero")
+	case r.ConnectionLimitMw != nil && r.OtherLoadMw == nil:
+		return invalid("reading.connection_limit_mw: only a meter's reading, one with other_load_mw, has a connection limit")
 	case r.GetBudgetRule() != "" && !slices.Contains(_budgetRules, r.GetBudgetRule()):
 		return invalid("reading.budget_rule: %q is not one of %q", r.GetBudgetRule(), _budgetRules)
 	}

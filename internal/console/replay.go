@@ -53,6 +53,12 @@ type choosePage struct {
 	Budget   budgetForm
 	NoBudget string
 
+	// Grid is true on a site on a grid connection, whose page has no
+	// list of days: GridLine says what the day is, and GridWarning that
+	// the site has no connection limit. Both empty on a solar site.
+	Grid                  bool
+	GridLine, GridWarning string
+
 	Title, Subtitle string
 	// DrawLegend names the dashed line.
 	DrawLegend string
@@ -135,6 +141,14 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 	p.Choose = view
 	s.withSteps(ctx, &p, f, _stepChooseData)
 
+	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
+		// A site on a grid connection has no days to choose from.
+		fillChooseGrid(view, st, f, parseSpeed(speed))
+		s.chooseSwitches(r, &p, view, problem)
+		s.render(w, status, s.pages["replay"], "layout", p)
+		return
+	}
+
 	days, err := s.days(ctx)
 	var site simSite
 	if err == nil {
@@ -161,6 +175,13 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 		return
 	}
 	fillChoose(view, days, pl, parseSpeed(speed))
+	s.chooseSwitches(r, &p, view, problem)
+	s.render(w, status, s.pages["replay"], "layout", p)
+}
+
+// chooseSwitches fills the Replay page's two switches and the line under
+// "Start replay". problem is why a start failed, empty if none did.
+func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, problem string) {
 	view.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
 	view.Budget = budgetForm{From: _budgetFromDefault, To: _budgetToDefault, Watts: _budgetWattsDefault}
 	if s.cfg.Budgets == nil {
@@ -174,7 +195,6 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 	if problem != "" {
 		view.StartProblem = problem
 	}
-	s.render(w, status, s.pages["replay"], "layout", p)
 }
 
 // parseSpeed returns the offered speed a form named, or the default.

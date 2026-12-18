@@ -184,7 +184,8 @@ func TestARunExportedBeforeBudgetsWereKeptLoads(t *testing.T) {
 	if err := Write(dir, withBudgets()); err != nil {
 		t.Fatal(err)
 	}
-	// Such an export has neither file, and no columns for the budget.
+	// Such an export has neither file, and no columns for the budget or
+	// for the meter that came after it.
 	for _, file := range []string{FileGPUs, FileOutsideBudgets} {
 		if err := os.Remove(filepath.Join(dir, file)); err != nil {
 			t.Fatal(err)
@@ -194,7 +195,7 @@ func TestARunExportedBeforeBudgetsWereKeptLoads(t *testing.T) {
 	rows := readCSV(t, path)
 	var old bytes.Buffer
 	for _, row := range rows {
-		old.WriteString(strings.Join(row[:len(row)-2], ",") + "\n")
+		old.WriteString(strings.Join(row[:len(row)-4], ",") + "\n")
 	}
 	if err := os.WriteFile(path, old.Bytes(), 0o644); err != nil {
 		t.Fatal(err)

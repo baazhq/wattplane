@@ -60,6 +60,13 @@ type simState struct {
 	Trace        struct {
 		Name string `json:"name"`
 	} `json:"trace"`
+	// Kind is "solar_battery" or "grid". The three below are of a grid
+	// replay: ConnectionLimitW and LeftForComputeW are nil when the
+	// replay was given no connection limit.
+	Kind             string   `json:"kind"`
+	ConnectionLimitW *float64 `json:"connection_limit_w"`
+	OtherLoadW       *float64 `json:"other_load_w"`
+	LeftForComputeW  *float64 `json:"left_for_compute_w"`
 }
 
 // simPlay names the day POST /replay and POST /hold play: a file of the
@@ -82,17 +89,27 @@ func (p simPlay) name() string {
 // simReplay is the body of the simulator's POST /replay.
 type simReplay struct {
 	simPlay
+	// Kind is the kind of site to play. Left out: solar and battery.
+	Kind        string    `json:"kind,omitempty"`
 	Speed       float64   `json:"speed"`
 	Start       string    `json:"start"`
 	DayScalePct []float64 `json:"day_scale_pct,omitempty"`
-	Site        struct {
-		RatedACW float64 `json:"rated_ac_w"`
-		PVPeakW  float64 `json:"pv_peak_w"`
-		Battery  struct {
-			CapacityWh float64 `json:"capacity_wh"`
-			ReservePct float64 `json:"reserve_pct"`
-		} `json:"battery"`
+	// Site is the sizes of the site: the first three of a solar site,
+	// the last two of a site on a grid connection. A connection limit
+	// left out plays a connection with none.
+	Site struct {
+		RatedACW         float64     `json:"rated_ac_w,omitempty"`
+		PVPeakW          float64     `json:"pv_peak_w,omitempty"`
+		Battery          *simBattery `json:"battery,omitempty"`
+		ConnectionLimitW *float64    `json:"connection_limit_w,omitempty"`
+		OtherLoadPeakW   *float64    `json:"other_load_peak_w,omitempty"`
 	} `json:"site"`
+}
+
+// simBattery is the battery's sizes as POST /replay takes them.
+type simBattery struct {
+	CapacityWh float64 `json:"capacity_wh"`
+	ReservePct float64 `json:"reserve_pct"`
 }
 
 // sim calls the simulator's HTTP routes.

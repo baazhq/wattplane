@@ -378,6 +378,31 @@ To watch the same thing from the console, turn on "Apply a budget from outside" 
 
 **What this run may claim.** WattPlane brought compute under a budget it was handed within seconds, kept it there, slowed flexible work first, and went back to the site's own budget when it ended. Say nothing about what the budget is for: the demo's 2,000 W is a number, not a grid signal or a price. The fixed-limit comparison of `make demo` does not apply to a run with a budget: fixed limits are worked out from the site's own supply.
 
+### A site on a grid connection
+
+The demos above play a site with solar panels and a battery. `make demo-grid` plays one whose power comes through a grid connection with a limit ([grid-site.md](grid-site.md)):
+
+```sh
+make demo-grid    # about 15 minutes and the time of make demo; brings the cluster up first if it is not
+```
+
+It runs the all-busy workloads, stores `site.kind=grid`, and starts replays of a grid day on the simulator, which then serves a meter in place of the inverter. The day has nothing else on the connection: the other load is 0 W from start to end. What the fleet draws at full power, about 3,300 W, and at its lowest, about 1,300 W, is read from the fleet, not written in the script. It checks:
+
+1. with a connection limit of 3,000 W, below the fleet's full draw: no reading is over the limit, every firm GPU is at its highest limit and the flexible GPUs share the rest;
+2. the same with a budget from outside of 2,000 W from 09:00 to 12:00 on the site's clock: the budget is met, no reading is over it, and the limits rise again after 12:00;
+3. with a connection limit of 5,000 W, above the fleet's full draw: every GPU is at its highest limit;
+4. with no connection limit stored: every GPU goes to its safe limit with the reason `connection_limit_missing`, the site controller's log says why once, and the console's Overview says why;
+5. switched back to solar and battery, with the connection limit still stored: `make demo` passes as before;
+6. from the console alone, over HTTP: a grid site of 3 kW is stored, a run with a budget of 2,000 W from 09:00 to 12:00 is started and runs to its end, and the Overview shows its result.
+
+Checks 1 and 2 are one run of nine site hours from 06:00, four minutes. Checks 3 and 4 hold the site at 12:00 by playing the day at the speed of a real clock. Check 5 runs last because it takes longest; `WATTPLANE_DEMO_GRID_SOLAR=skip make demo-grid` leaves it out.
+
+One thing about the simulated site shows in the run. Between replays the simulator plays the solar site again, on which the GPUs go to their highest limit, above this connection's 3,000 W. A grid run that started from there would open with readings over the limit that say nothing about the day. So the run of checks 1 and 2 starts with every GPU held at its lowest limit and lets go once the first reading of the meter is in, and the console does the same before a run it starts ([console.md](console.md#a-site-on-a-grid-connection)).
+
+It writes the run's report to `out/demo-grid/report.html` and `out/demo-grid/grid.txt`. At the end it puts the site's settings back as they were, ends any budget and stops the replay.
+
+**What this run may claim.** With a connection limit below the fleet's full draw, WattPlane kept the servers and GPUs under it at every reading, gave firm work full power and shared the rest among flexible work, and followed a lower budget from outside while one was in force. The day has no other load, so it says nothing yet about a connection that something else draws on.
+
 ### What the demo may claim
 
 - The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).

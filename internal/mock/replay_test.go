@@ -364,6 +364,7 @@ func TestReplayStateOverHTTP(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{
+		"kind":           "solar_battery",
 		"running":        true,
 		"hours_done":     1.0,
 		"site_time":      "2000-03-20T15:00:00+10:00",

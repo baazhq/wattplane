@@ -15,10 +15,23 @@
             </div>
             <div style="display: flex; flex-direction: column; gap: 16px; padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)">
               <div style="display: flex; flex-direction: column; gap: 6px">
-                <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
-                <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Solar panels and a battery.</p>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
+            <h2 id="power-source" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Power source</h2>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">What your GPUs run from.</p>
+          </div>
+          <div role="radiogroup" aria-labelledby="power-source" data-site-kind style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px 12px">
+            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
+              <input type="radio" name="kind" value="solar_battery"{{if not .Site.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Solar and battery</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">Solar panels and a battery. Four numbers describe it.</span></span>
+            </label>
+            <label style="display: flex; align-items: flex-start; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.14); cursor: pointer">
+              <input type="radio" name="kind" value="grid"{{if .Site.Grid}} checked{{end}} style="margin: 2px 0 0; width: 16px; height: 16px; accent-color: #5B8CFF; flex: none">
+              <span style="display: flex; flex-direction: column; gap: 2px"><span style="font-size: 14px; font-weight: 600">Grid connection</span><span style="font-size: 12.5px; line-height: 1.45; color: #8690A2">A connection with a limit. One number describes it.</span></span>
+            </label>
+          </div>
+          <div data-kind-fields="grid"{{if not .Site.Grid}} hidden{{end}} style="max-width: 420px">
+            <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="limit" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Connection limit, kW</label>{{template "site-input" (.Site.Input "limit")}}<div id="limit-help" style="font-size: 12.5px; line-height: 1.45; color: #8690A2">The most your GPUs, servers and everything else on this connection may draw together.</div>{{template "site-error" (.Site.Input "limit")}}</div>
+          </div>
+          <div data-kind-fields="solar_battery"{{if .Site.Grid}} hidden{{end}} style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 18px 16px">
               <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="pv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Solar panels at peak, kW</label>{{template "site-input" (.Site.Input "pv")}}{{template "site-error" (.Site.Input "pv")}}</div>
               <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="inv" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Inverter size, kW</label>{{template "site-input" (.Site.Input "inv")}}{{template "site-error" (.Site.Input "inv")}}</div>
               <div style="display: flex; flex-direction: column; gap: 7px; min-width: 0"><label for="batt" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Battery size, kWh</label>{{template "site-input" (.Site.Input "batt")}}{{template "site-error" (.Site.Input "batt")}}</div>
@@ -44,6 +57,7 @@
         </div>
         <div style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What each number does</h2>
+          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Connection limit</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">On a grid connection, the most everything on it may draw together. WattPlane keeps the GPUs and servers under what the rest leaves.</div></div>
           <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Solar panels at peak</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Scales the solar data to the size of your panels.</div></div>
           <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Inverter size</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Caps the power the site can deliver at one time.</div></div>
           <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Battery size</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Decides how long the site can run after dark.</div></div>
@@ -113,4 +127,4 @@
       {{end}}
 {{end}}
 
-{{define "scripts"}}<script src="/static/copy.js"></script>{{end}}
+{{define "scripts"}}<script src="/static/copy.js"></script><script src="/static/site.js"></script>{{end}}

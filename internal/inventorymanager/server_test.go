@@ -1473,3 +1473,48 @@ func TestListSamplesGivesThePodAnAgentReported(t *testing.T) {
 		t.Errorf("pods by GPU = %v, want demo/work-1 on GPU-a and none on GPU-b", pods)
 	}
 }
+
+// A meter's reading keeps the other load and the connection limit, and a
+// connection limit is only taken with a meter's reading.
+func TestRecordSupplyReadingOfAMeter(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	meter := &inventoryv1.SupplyReading{
+		ReadAt: timestamppb.New(_t0), AvailableNowMw: 2_000_000, BudgetMw: proto.Int64(2_000_000), BudgetRule: "supply",
+		OtherLoadMw: proto.Int64(4_000_000), ConnectionLimitMw: proto.Int64(6_000_000),
+	}
+	meterID := h.recordReading(t, meter)
+	h.clock.Advance(2 * time.Second)
+	// No limit stored: the other load alone, and the rule that says so.
+	bare := &inventoryv1.SupplyReading{
+		ReadAt: timestamppb.New(h.clock.Now()), OtherLoadMw: proto.Int64(0), BudgetRule: "connection_limit_missing",
+	}
+	bareID := h.recordReading(t, bare)
+
+	resp, err := h.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{})
+	if err != nil {
+		t.Fatalf("list supply readings: %v", err)
+	}
+	if len(resp.GetReadings()) != 2 {
+		t.Fatalf("got %d readings, want 2", len(resp.GetReadings()))
+	}
+	for i, want := range []*inventoryv1.SupplyReading{bare, meter} {
+		want = proto.Clone(want).(*inventoryv1.SupplyReading)
+		want.Id, want.RecordedAt = []int64{bareID, meterID}[i], want.GetReadAt()
+		if got := resp.GetReadings()[i]; !proto.Equal(got, want) {
+			t.Errorf("reading %d = %v, want %v", i, got, want)
+		}
+	}
+
+	for name, r := range map[string]*inventoryv1.SupplyReading{
+		"a limit of zero":           {OtherLoadMw: proto.Int64(0), ConnectionLimitMw: proto.Int64(0)},
+		"a limit on an inverter's":  {PvMw: 1000, ConnectionLimitMw: proto.Int64(3_000_000)},
+		"a rule that is not a rule": {OtherLoadMw: proto.Int64(0), BudgetRule: "connection"},
+	} {
+		_, err := h.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: r})
+		if status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: err = %v, want InvalidArgument", name, err)
+		}
+	}
+}

@@ -22,6 +22,7 @@
 
 {{define "head"}}          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
             <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Replay running</h1>
+            {{if .Kind}}<span data-run-kind style="font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #C9D0DB; white-space: nowrap">{{.Kind}}</span>{{end}}
             {{if .SiteTime}}<span style="display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(91,140,255,0.15); color: #9DB8FF"><span aria-hidden="true" style="width: 7px; height: 7px; border-radius: 50%; background: #5B8CFF"></span>Site time {{.SiteTime}}</span>{{end}}
           </div>
           <div style="display: flex; flex-direction: column; gap: 8px">
@@ -36,26 +37,12 @@
         {{if .Budget}}<p data-budget role="status" style="margin: 0; max-width: 92ch; font-size: 13.5px; line-height: 1.55; color: #A3ACB9">{{.Budget}}</p>{{end}}
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
-        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
-          <div style="font-size: 13px; color: #A3ACB9">Sun now</div>
-          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Sun}}</div>
-          <div style="font-size: 13px; color: #8690A2">{{.SunNote}}</div>
+        {{range .Tiles}}<div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">{{.Label}}</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Value}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.Note}}</div>
         </div>
-        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
-          <div style="font-size: 13px; color: #A3ACB9">Battery</div>
-          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Battery}}</div>
-          <div style="font-size: 13px; color: #8690A2">{{.BatteryNote}}</div>
-        </div>
-        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
-          <div style="font-size: 13px; color: #A3ACB9">GPU power</div>
-          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.GPUPower}}</div>
-          <div style="font-size: 13px; color: #8690A2">{{.GPUPowerNote}}</div>
-        </div>
-        <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
-          <div style="font-size: 13px; color: #A3ACB9">Time without power</div>
-          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Dark}}</div>
-          <div style="font-size: 13px; color: #8690A2">{{.DarkNote}}</div>
-        </div>
+        {{end}}
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
         <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">

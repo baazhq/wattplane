@@ -1,10 +1,30 @@
 {{define "content"}}{{if .BudgetNow}}      <p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(61,214,140,0.3); background: rgba(61,214,140,0.06); font-size: 14px; line-height: 1.5">{{.BudgetNow}}</p>
+{{end}}{{if .LimitMissing}}      <p data-limit-missing role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08); font-size: 14px; line-height: 1.5">{{.LimitMissing}}</p>
+{{end}}{{if .GridNow}}      <div data-grid-now style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
+        {{range .GridNow}}<div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">
+          <div style="font-size: 13px; color: #A3ACB9">{{.Label}}</div>
+          <div style="font-size: 28px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Value}}</div>
+          <div style="font-size: 13px; color: #8690A2">{{.Note}}</div>
+        </div>
+        {{end}}
+      </div>
 {{end}}{{if .Result}}{{with .Result}}      <div style="display: flex; flex-direction: column; gap: 8px">
-        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Headline}}</h1>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px">
+          <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Headline}}</h1>
+          {{if .Kind}}<span data-run-kind style="font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #C9D0DB; white-space: nowrap">{{.Kind}}</span>{{end}}
+        </div>
         {{if .Line}}<p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">{{.Line}}</p>{{end}}
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
-        <div data-card="dark" data-exact="{{.Dark.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+        {{if .Grid}}<div data-card="over" data-exact="{{.Grid.Over.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Readings over the limit</div>
+            {{template "tag" .Grid.Over}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Grid.Over.Value}}</div>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Grid.Over.Note}}</div>
+        </div>
+        {{else}}<div data-card="dark" data-exact="{{.Dark.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
             <div style="font-size: 13px; color: #A3ACB9">Time without power</div>
             {{template "tag" .Dark}}
@@ -12,7 +32,7 @@
           <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Dark.Value}}</div>
           <div aria-hidden="true" style="display: flex; gap: 2px; height: 28px; align-items: stretch">{{range .DarkBars}}<span style="flex: 1; border-radius: 2px; background: {{if .}}rgba(255,122,122,0.75){{else}}rgba(61,214,140,0.5){{end}}"></span>{{end}}</div>
           <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Dark.Note}}</div>
-        </div>
+        </div>{{end}}
         <div data-card="energy" data-exact="{{.Energy.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
             <div style="font-size: 13px; color: #A3ACB9">Energy to the GPUs</div>
@@ -34,7 +54,18 @@
           </div>
           <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Firm.Note}}</div>
         </div>
-        {{end}}<div data-card="charge" data-exact="{{.Charge.Exact}}" data-at-utc="{{.Charge.At}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+        {{end}}{{if .Grid}}<div data-card="share" data-exact="{{.Grid.Share.Exact}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+            <div style="font-size: 13px; color: #A3ACB9">Share of spare power used</div>
+            {{template "tag" .Grid.Share}}
+          </div>
+          <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Grid.Share.Value}}</div>
+          <div aria-hidden="true" style="display: flex; flex-direction: column; height: 28px; justify-content: center">
+            <span style="display: block; height: 8px; border-radius: 4px; background: rgba(255,255,255,0.07)"><span style="display: block; width: {{.Grid.SharePct}}%; height: 100%; border-radius: 4px; background: #5B8CFF"></span></span>
+          </div>
+          <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Grid.Share.Note}}</div>
+        </div>
+        {{else}}<div data-card="charge" data-exact="{{.Charge.Exact}}" data-at-utc="{{.Charge.At}}" style="box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
             <div style="font-size: 13px; color: #A3ACB9">Lowest battery charge</div>
             {{template "tag" .Charge}}
@@ -42,7 +73,7 @@
           <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Charge.Value}}</div>
           <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 28px; overflow: visible"><line x1="0" y1="{{.ReserveY}}" x2="100" y2="{{.ReserveY}}" stroke="#8690A2" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>{{if .Charge.Spark}}<path d="{{.Charge.Spark}}" fill="none" stroke="#FFB938" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>{{end}}</svg>
           <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Charge.Note}}</div>
-        </div>
+        </div>{{end}}
         {{with .Budget}}<div data-card="budget" style="grid-column: 1 / -1; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-wrap: wrap; gap: 14px 40px">
           <div style="flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
@@ -59,7 +90,40 @@
         </div>
         {{end}}      </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
-        <div id="result-charts" data-points="{{.Hover}}" style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+        {{if .Grid}}<div id="grid-chart" style="flex: 1 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 10px; border-radius: 2px; background: rgba(145,134,232,0.55)"></span>Other load</div>
+              <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 10px; border-radius: 2px; background: rgba(91,140,255,0.55)"></span>Servers and GPUs</div>
+              {{if .Grid.Chart.HasLimit}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #FF8F8F"></span>{{.Grid.Chart.LimitText}}</div>{{end}}
+              {{if .BudgetBands}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 10px; border-radius: 2px; background: rgba(61,214,140,0.18); border: 1px solid rgba(61,214,140,0.35)"></span>Budget from outside in force</div>{{end}}
+            </div>
+          </div>
+          {{with .Grid.Chart}}<div style="overflow-x: auto">
+            <div style="min-width: 520px; box-sizing: border-box; padding-top: 8px; display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 8px 10px">
+              <div aria-hidden="true" style="position: relative; height: 280px; font-size: 12px; color: #8690A2">
+                {{range .YLabels}}<span style="position: absolute; right: 0; top: {{.At}}%; transform: translateY(-50%)">{{.Text}}</span>
+                {{end}}
+              </div>
+              <div style="position: relative; height: 280px">
+                {{range $.Result.BudgetBands}}<div data-budget-band aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: rgba(61,214,140,0.07); border-left: 1px solid rgba(61,214,140,0.35); border-right: 1px solid rgba(61,214,140,0.35)"></div>
+                {{end}}{{range .YLabels}}{{if lt .At 100.0}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid #1B2230"></div>
+                {{end}}{{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
+                  {{if .OtherArea}}<path data-area="other" d="{{.OtherArea}}" fill="#9186E8" fill-opacity="0.4"></path>{{end}}
+                  {{if .ComputeArea}}<path data-area="compute" d="{{.ComputeArea}}" fill="#5B8CFF" fill-opacity="0.4"></path>{{end}}
+                  <line x1="0" y1="240" x2="1000" y2="240" stroke="#2E3644" stroke-width="1" vector-effect="non-scaling-stroke"></line>
+                  {{if .OtherLine}}<path d="{{.OtherLine}}" fill="none" stroke="#9186E8" stroke-width="1.75" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>{{end}}
+                  {{if .TotalLine}}<path d="{{.TotalLine}}" fill="none" stroke="#5B8CFF" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>{{end}}
+                  {{if .HasLimit}}<line data-limit x1="0" y1="{{.LimitY}}" x2="1000" y2="{{.LimitY}}" stroke="#FF8F8F" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"></line>{{end}}
+                </svg>
+              </div>
+              <div aria-hidden="true"></div>
+              <div style="display: flex; justify-content: space-between; font-size: 12px; color: #8690A2">{{range $.Result.Axis}}<span>{{.Text}}</span>{{end}}</div>
+            </div>
+          </div>{{end}}
+        </div>
+        {{else}}<div id="result-charts" data-points="{{.Hover}}" style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
             <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
@@ -110,7 +174,7 @@
             </div>
           </div>
           {{end}}
-        </div>
+        </div>{{end}}
         {{if .Compared}}<div data-ways style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.WaysTitle}}</h2>
           <table class="ends-card" style="width: 100%; border-collapse: collapse; font-size: 14px">
@@ -177,14 +241,14 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="#9DB8FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 24px; height: 24px"><circle cx="12" cy="12" r="9"></circle><path d="M10 8.5l6 3.5-6 3.5z"></path></svg>
         </div>
         <h2 style="margin: 0; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em">No replay yet</h2>
-        <p style="margin: 0; max-width: 54ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Run a day of solar data through this site's GPUs. You will see whether the site stayed up through the night, and how much energy the GPUs got.</p>
-        <a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600; margin-top: 8px">Choose a day to replay</a>
+        <p style="margin: 0; max-width: 54ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">{{if .GridNow}}Run a day through this site's GPUs. You will see whether the site stayed under its connection limit, and how much energy the GPUs got.{{else}}Run a day of solar data through this site's GPUs. You will see whether the site stayed up through the night, and how much energy the GPUs got.{{end}}</p>
+        <a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600; margin-top: 8px">{{if .GridNow}}Start a replay{{else}}Choose a day to replay{{end}}</a>
       </div>
-      <div style="display: flex; flex-wrap: wrap; gap: 16px">
+      {{if not .GridNow}}      <div style="display: flex; flex-wrap: wrap; gap: 16px">
         <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Time without power</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Hours the GPUs were dark, if any.</div></div>
         <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Energy to the GPUs</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Compared with one fixed power limit.</div></div>
         <div style="flex: 1 1 220px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 16px 18px; gap: 4px"><div style="font-weight: 600">Power over the day</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">GPU power, battery and sun, hour by hour.</div></div>
-      </div>
+      </div>{{end}}
 {{end}}{{end}}
 
 {{define "tag"}}{{if .Tag}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; {{if eq .TagKind "good"}}background: rgba(61,214,140,0.13); color: #3DD68C{{else if eq .TagKind "bad"}}background: rgba(255,122,122,0.14); color: #FF8F8F{{else if eq .TagKind "blue"}}background: rgba(91,140,255,0.15); color: #9DB8FF{{else}}background: rgba(255,255,255,0.08); color: #C9D0DB{{end}}">{{.Tag}}</span>{{end}}{{end}}

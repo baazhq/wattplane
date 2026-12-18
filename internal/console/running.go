@@ -46,6 +46,12 @@ type runningPage struct {
 	Battery, BatteryNote   string
 	GPUPower, GPUPowerNote string
 	Dark, DarkNote         string
+	// Tiles is the four tiles the page shows: the four above on a solar
+	// site, and the connection's on a grid connection.
+	Tiles []tile
+	// Kind is the kind of site the run is on, as the pill beside the
+	// title names it.
+	Kind string
 
 	Chart   powerChart
 	Moments []moment
@@ -185,12 +191,25 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		GPUPower:     kw(float64(f.GPUDrawMW) / 1000),
 		GPUPowerNote: fmt.Sprintf("Of %s at full power", kw(float64(f.GPUMaxMW)/1000)),
 	}
-	if lr.loaded {
+	grid := isGrid(lr.run)
+	view.Kind = kindName(lr.run)
+	if lr.loaded && !grid {
 		view.Name = d.Name + ", " + d.Date.Format("2 Jan 2006")
 		if d.Days > 1 {
 			view.Name = d.Name
 		}
 	}
+	// The tiles are worked out last, whichever way the page is left.
+	defer func() {
+		if grid {
+			view.Tiles = gridRunTiles(lr, f)
+			return
+		}
+		view.Tiles = []tile{
+			{"Sun now", view.Sun, view.SunNote}, {"Battery", view.Battery, view.BatteryNote},
+			{"GPU power", view.GPUPower, view.GPUPowerNote}, {"Time without power", view.Dark, view.DarkNote},
+		}
+	}()
 	if lr.ending != nil {
 		view.Ending = "The replay is ending."
 	}
@@ -228,6 +247,15 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	view.HoursDone = int(done)
 	view.Progress = round1(done / lr.hours() * 100)
 
+	if grid {
+		if started {
+			view.Doing = gridDoing(last, f)
+			view.Moments = gridMoments(lr, f)
+			view.Budget = runBudgetLine(lr)
+		}
+		view.Chart = newPowerChart(lr, f, first, started)
+		return view
+	}
 	if lr.stateOK {
 		view.Sun = kw(lr.state.PVAvailableW)
 		view.Battery = trim(lr.state.ChargePct, 0) + "%"

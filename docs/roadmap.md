@@ -27,6 +27,8 @@ Everything in this milestone runs on a laptop: a local Kubernetes cluster, fake 
 
 **Built ahead of its milestone, on the simulated site:** 1.6, a power target for a set time, which the product vision places in milestone 3. A system outside WattPlane says how much all of compute may use and until when: a [power budget from outside](outside-budget.md). The controller plans with the lower of that and the site's own supply, and reports back whether and how fast it was met. `make demo-budget` runs it on the local cluster ([demo.md](demo.md#a-budget-from-outside)). Still to come for 1.6: a site with no inverter, where this budget is the only number; an HTTP front; real GPUs.
 
+**Built ahead of its place in this list, on the simulated site:** 1.4, more GPUs on one connection (step 4). A site whose power comes through [a grid connection](grid-site.md) has a meter and a connection limit: the controller hands out the limit less what else the connection carries, so the GPUs use what the connection leaves and the total stays under it. The report counts every reading over the limit. `make demo-grid` runs it on the local cluster ([demo.md](demo.md#a-site-on-a-grid-connection)). Still to come for 1.4: recorded days of other load, a limit worked out from a breaker, a real meter and real GPUs.
+
 ### Step 0 in detail
 
 1. Housekeeping: docs, lint, code conventions.

@@ -55,6 +55,11 @@ type Trace struct {
 	// PeakMW is the output, in megawatts, that the fractions are of.
 	PeakMW float64
 
+	// Load is true for a day of the other load on a grid connection: the
+	// fractions are then of that load's peak, not of a solar array's
+	// rating.
+	Load bool
+
 	// midnight is the start of Date on the trace's clock.
 	midnight time.Time
 	// fractions has one value per step, from midnight of Date, for every
@@ -283,4 +288,30 @@ func (t *Trace) Series(points int) ([]float64, error) {
 		out[i] = t.MeanFraction(float64(i)*part, float64(i+1)*part)
 	}
 	return out, nil
+}
+
+// _noOtherLoadSource is the source a day with nothing else on the
+// connection names: it is no recording.
+const _noOtherLoadSource = "nothing else on the connection: the other load is 0 W all day"
+
+// NoOtherLoad is the day a grid replay plays when it is given no trace: a
+// day on which nothing else draws on the connection, so the other load is
+// 0 W from midnight to midnight and the connection limit is all there is.
+// It is not a recording and holds no made-up curve: its one value is zero.
+// date is the day, as YYYY-MM-DD, and the clock is UTC.
+func NoOtherLoad(date string) (*Trace, error) {
+	midnight, err := time.Parse("2006-01-02 -07:00", date+" +00:00")
+	if err != nil {
+		return nil, fmt.Errorf("date %q: want a date such as 2000-03-20", date)
+	}
+	return &Trace{
+		Fields:      map[string]string{"source": _noOtherLoadSource, "date": date, "clock": "+00:00", "step_seconds": strconv.Itoa(_secondsPerDay)},
+		Source:      _noOtherLoadSource,
+		Date:        date,
+		Clock:       "+00:00",
+		StepSeconds: _secondsPerDay,
+		Load:        true,
+		midnight:    midnight,
+		fractions:   []float64{0},
+	}, nil
 }

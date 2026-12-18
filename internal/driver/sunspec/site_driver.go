@@ -56,6 +56,12 @@ type Layout struct {
 	// in seconds since 2000-01-01 UTC as SunSpec counts time. A device
 	// that does not report it gives a zero Reading.SiteTime.
 	SiteTime PointRef
+
+	// Meter says the device is a meter on a grid connection, not an
+	// inverter: its reading is a meter reading, with OtherLoadW the power
+	// the meter measures.
+	Meter      bool
+	OtherLoadW []Term
 }
 
 // _sunspecEpoch is where SunSpec's time points count seconds from.
@@ -92,6 +98,36 @@ func HybridMPPTLayout() Layout {
 	}
 }
 
+// _meterModel is the SunSpec model of a three-phase wye meter, and
+// _inverterModel that of a three-phase inverter.
+const (
+	_meterModel    = 203
+	_inverterModel = 103
+)
+
+// MeterLayout is the layout of a meter on a grid connection: model 203,
+// a three-phase wye meter, whose total real power W is the load the meter
+// measures. The site's clock is read where HybridMPPTLayout reads it, from
+// model 160, when the device has one: a meter model holds no clock.
+func MeterLayout() Layout {
+	return Layout{
+		Name:       "meter",
+		Meter:      true,
+		OtherLoadW: []Term{plus(_meterModel, 0, "W")},
+		SiteTime:   PointRef{Model: 160, Instance: 1, Point: "Tms"},
+	}
+}
+
+// LayoutFor chooses the layout by the models the device has: MeterLayout
+// for a device with a meter model and no inverter model, HybridMPPTLayout
+// for every other.
+func LayoutFor(dev *Device) Layout {
+	if dev != nil && dev.Model(_meterModel) != nil && dev.Model(_inverterModel) == nil {
+		return MeterLayout()
+	}
+	return HybridMPPTLayout()
+}
+
 // Reading builds a site.Reading from a decoded device. Every point a term
 // names must be present and valid. Reading.Time is left zero. Reading.SiteTime
 // is the layout's SiteTime point when the device holds a valid one, and zero
@@ -100,7 +136,7 @@ func (l Layout) Reading(dev *Device) (site.Reading, error) {
 	if dev == nil {
 		return site.Reading{}, errors.New("sunspec: nil device")
 	}
-	var r site.Reading
+	r := site.Reading{Meter: l.Meter}
 	fields := []struct {
 		dst   *float64
 		terms []Term
@@ -114,6 +150,7 @@ func (l Layout) Reading(dev *Device) (site.Reading, error) {
 		{dst: &r.CapacityWh, terms: l.CapacityWh},
 		{dst: &r.MaxChargeW, terms: l.MaxChargeW},
 		{dst: &r.MaxDischargeW, terms: l.MaxDischargeW},
+		{dst: &r.OtherLoadW, terms: l.OtherLoadW},
 	}
 	for _, f := range fields {
 		for _, t := range f.terms {
@@ -179,35 +216,41 @@ func batteryState(chaSt int64) site.BatteryState {
 	}
 }
 
-// FromDevice builds a site.Reading from a decoded device using
-// HybridMPPTLayout.
+// FromDevice builds a site.Reading from a decoded device, using the layout
+// LayoutFor chooses for it.
 func FromDevice(dev *Device) (site.Reading, error) {
-	return HybridMPPTLayout().Reading(dev)
+	return LayoutFor(dev).Reading(dev)
 }
 
-// SiteReader implements site.Reader for a SunSpec hybrid inverter.
+// SiteReader implements site.Reader for a SunSpec hybrid inverter or a
+// SunSpec meter.
 type SiteReader struct {
-	r      Reader
-	layout Layout
+	r Reader
+	// layout is the layout every read uses, nil to choose it on each read
+	// by the models the device has.
+	layout *Layout
 	now    func() time.Time
 }
 
-// NewSiteReader wraps a SunSpec Reader (such as *Client) as a site.Reader
-// using HybridMPPTLayout.
+// NewSiteReader wraps a SunSpec Reader (such as *Client) as a site.Reader.
+// Each read uses the layout LayoutFor chooses for the device as it is
+// then: one address serves a hybrid inverter or a meter, and a device that
+// changes from one to the other is followed.
 func NewSiteReader(r Reader) *SiteReader {
-	return NewSiteReaderWithLayout(r, HybridMPPTLayout())
+	return &SiteReader{r: r, now: time.Now}
 }
 
-// NewSiteReaderWithLayout is NewSiteReader for another register layout.
+// NewSiteReaderWithLayout is NewSiteReader with one register layout for
+// every read.
 func NewSiteReaderWithLayout(r Reader, l Layout) *SiteReader {
-	return &SiteReader{r: r, layout: l, now: time.Now}
+	return &SiteReader{r: r, layout: &l, now: time.Now}
 }
 
 // Read scans the SunSpec device and extracts a normalized site.Reading. Its
-// Time is this program's clock at the read. Its SiteTime is the inverter's
-// own clock when the inverter reports one (model 160 Tms of input 1 on
-// HybridMPPTLayout), and zero when it does not: whoever needs the time at
-// the site then falls back on Time.
+// Time is this program's clock at the read. Its SiteTime is the device's
+// own clock when the device reports one (model 160 Tms of input 1 on both
+// layouts), and zero when it does not: whoever needs the time at the site
+// then falls back on Time.
 func (s *SiteReader) Read(ctx context.Context) (site.Reading, error) {
 	if err := ctx.Err(); err != nil {
 		return site.Reading{}, err
@@ -216,7 +259,11 @@ func (s *SiteReader) Read(ctx context.Context) (site.Reading, error) {
 	if err != nil {
 		return site.Reading{}, err
 	}
-	reading, err := s.layout.Reading(dev)
+	layout := LayoutFor(dev)
+	if s.layout != nil {
+		layout = *s.layout
+	}
+	reading, err := layout.Reading(dev)
 	if err != nil {
 		return site.Reading{}, err
 	}

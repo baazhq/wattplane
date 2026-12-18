@@ -53,6 +53,17 @@ const (
 	KeySiteRatedAC         = "site.rated_ac"
 	KeySiteBatteryCapacity = "site.battery_capacity"
 	KeySiteBatteryReserve  = "site.battery_reserve"
+	// The kind of the site's power source, and the sizes of a site on a
+	// grid connection. The site controller reads the connection limit.
+	KeySiteKind            = "site.kind"
+	KeySiteConnectionLimit = "site.connection_limit"
+	KeySiteOtherLoadPeak   = "site.other_load_peak"
+)
+
+// The words of the site.kind setting.
+const (
+	SiteKindSolarBattery = "solar_battery"
+	SiteKindGrid         = "grid"
 )
 
 // The words of the agent.limit_mode setting.
@@ -220,8 +231,9 @@ func settingDefs(cfg Config) []settingDef {
 	return defs
 }
 
-// siteDefs returns the settings of the site. None has a default: a site
-// has no name and no sizes until a person gives them.
+// siteDefs returns the settings of the site. A site has no name and no
+// sizes until a person gives them: only the other load's peak has a
+// default.
 func siteDefs() []settingDef {
 	watts := inventoryv1.SettingKind_SETTING_KIND_WATTS
 	return []settingDef{
@@ -244,6 +256,22 @@ func siteDefs() []settingDef {
 		{
 			key: KeySiteBatteryReserve, kind: inventoryv1.SettingKind_SETTING_KIND_PERCENT, min: "0", max: "50",
 			desc: "The share of the battery kept back and never used, in percent.",
+		},
+		{
+			key: KeySiteKind, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
+			choices: []string{SiteKindGrid, SiteKindSolarBattery},
+			desc: "The site's power source: \"" + SiteKindSolarBattery + "\" is solar panels and a battery behind an inverter, \"" + SiteKindGrid +
+				"\" is a grid connection with a ceiling that compute shares with another load. With none stored the site is a solar and battery site. " +
+				"The console asks for the figures of the kind and starts replays of it. The site controller does not read it: it goes by the device it reads, an inverter or a meter.",
+		},
+		{
+			key: KeySiteConnectionLimit, kind: watts, min: "0", above: true,
+			desc: "The ceiling of a grid connection, in watts: the most the GPUs, the servers and everything else on the connection may draw together. " +
+				"On a meter's reading the site controller hands out this less what the meter measures. With none stored and a meter read, every GPU goes to its safe limit.",
+		},
+		{
+			key: KeySiteOtherLoadPeak, kind: watts, def: "0", min: "0",
+			desc: "The most the other load on a grid connection draws, in watts. A replay scales a recorded day of other load to it. 0 means nothing else is on the connection.",
 		},
 	}
 }
@@ -559,6 +587,7 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		on := v == _outsideRequiredOn
 		e.controller.OutsideBudgetRequired = &on
 	}
+	e.controller.ConnectionLimitMw = ownWatts(KeySiteConnectionLimit)
 	readyBy, hasReadyBy := value(KeyControllerReadyBy)
 	if hasReadyBy {
 		e.controller.ReadyBy = readyBy

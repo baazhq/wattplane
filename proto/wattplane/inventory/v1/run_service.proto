@@ -51,12 +51,40 @@ enum RunOutcome {
 
 // RunSite is the sizes of the site a run replayed.
 message RunSite {
-  // The inverter's rating and the solar panels' peak, in watts.
+  // The inverter's rating and the solar panels' peak, in watts. All four
+  // sizes of a solar site are zero for a run on a grid connection.
   double rated_ac_w = 1;
   double pv_peak_w = 2;
   // The battery's capacity in watt-hours and its reserve in percent.
   double battery_capacity_wh = 3;
   double battery_reserve_pct = 4;
+  // What powers the site: "solar_battery" or "grid". Empty means
+  // "solar_battery".
+  string kind = 5;
+  // The most a grid connection may carry, in watts. Zero for a solar
+  // site, and for a grid site that had no limit stored.
+  double connection_limit_w = 6;
+  // What everything else on a grid connection draws at its peak, in
+  // watts.
+  double other_load_peak_w = 7;
+}
+
+// RunGridNumbers is what a run on a grid connection came to.
+message RunGridNumbers {
+  // The good readings that had a connection limit, and those of them
+  // where the other load, the nodes' base power and the limits the GPUs
+  // enforced were together above it.
+  int64 limit_readings = 1;
+  int64 over_limit_readings = 2;
+  // The longest stretch of readings over the limit, in seconds of site
+  // time.
+  double longest_over_seconds = 3;
+  // The energy the connection had left once the other load was taken off
+  // its limit, what the GPUs and the nodes' base power drew of it, and
+  // what the other load drew, in watt-hours.
+  double spare_energy_wh = 4;
+  double compute_energy_wh = 5;
+  double other_energy_wh = 6;
 }
 
 // RunNumbers is what a run came to, worked out when it ended.
@@ -77,6 +105,9 @@ message RunNumbers {
   // limits were above it.
   int64 budget_readings = 8;
   int64 over_budget_readings = 9;
+  // The numbers of a run on a grid connection. Unset for a solar site,
+  // whose dark time and lowest charge a grid run leaves at zero.
+  RunGridNumbers grid = 10;
 }
 
 // RunFleet is the fleet a run was replayed on, as the comparison with fixed
