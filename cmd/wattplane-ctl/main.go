@@ -1,11 +1,15 @@
 // Command wattplane-ctl shows and changes the settings stored in the
-// inventory manager, switches the scenario of the mock inverter, and
-// exports a run and reports on it.
+// inventory manager, sets the budget from outside, switches the scenario
+// of the mock inverter, and exports a run and reports on it.
 //
 //	wattplane-ctl settings                       list every setting
 //	wattplane-ctl set gpu.safe_limit=150         store a value
 //	wattplane-ctl set agent.report_interval=1s agent.limit_mode=autonomous
 //	wattplane-ctl set gpu.safe_limit=            remove the stored value
+//	wattplane-ctl budget set 2000W --for 10m --source demo
+//	                                             compute may use 2,000 W for ten minutes
+//	wattplane-ctl budget clear                   end the budget in force
+//	wattplane-ctl budget status [--json]         the budget, what compute draws, whether it is met
 //	wattplane-ctl scenario                       show the mock inverter's scenarios
 //	wattplane-ctl scenario at_reserve            switch the mock inverter to one
 //	wattplane-ctl export -from T -label NAME -out DIR [-to T] [-sim-url URL]
@@ -15,6 +19,9 @@
 //
 // A change to a setting reaches the node agents and the site controller
 // with their next call to the inventory manager. Nothing is restarted.
+//
+// The budget commands need $WATTPLANE_BUDGET_TOKEN, the inventory
+// manager's budget token.
 package main
 
 import (
@@ -70,7 +77,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	simURL := fs.String("sim", envOr(_simEnv, "http://localhost:8020"),
 		"URL of the mock inverter's HTTP control (default: $"+_simEnv+", then http://localhost:8020)")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | budget set|clear|status ... | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -113,6 +120,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			}
 			return printSettings(out, resp.GetSettings())
 		})
+	case "budget":
+		return budget(ctx, out, *inventoryAddr, rest[1:])
 	case "scenario":
 		if len(rest) > 2 {
 			return errors.New("scenario takes at most one scenario ID")
@@ -126,7 +135,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.Usage()
 		return errors.New("no command")
 	default:
-		return fmt.Errorf("unknown command %q: want settings, set, scenario, export or report", cmd)
+		return fmt.Errorf("unknown command %q: want settings, set, budget, scenario, export or report", cmd)
 	}
 }
 

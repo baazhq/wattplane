@@ -18,6 +18,8 @@ import (
 type fakeSource struct {
 	readings []*inventoryv1.SupplyReading
 	samples  []*inventoryv1.GpuSampleRecord
+	nodes    []*inventoryv1.Node
+	budgets  []*inventoryv1.OutsideBudget
 	page     int
 	calls    int
 	err      error
@@ -62,6 +64,14 @@ func (f *fakeSource) ListSamples(context.Context, *inventoryv1.ListSamplesReques
 
 func (f *fakeSource) ListNodePower(context.Context, *inventoryv1.ListNodePowerRequest, ...grpc.CallOption) (*inventoryv1.ListNodePowerResponse, error) {
 	return &inventoryv1.ListNodePowerResponse{}, nil
+}
+
+func (f *fakeSource) ListNodes(context.Context, *inventoryv1.ListNodesRequest, ...grpc.CallOption) (*inventoryv1.ListNodesResponse, error) {
+	return &inventoryv1.ListNodesResponse{Nodes: f.nodes}, nil
+}
+
+func (f *fakeSource) ListOutsideBudgets(context.Context, *inventoryv1.ListOutsideBudgetsRequest, ...grpc.CallOption) (*inventoryv1.ListOutsideBudgetsResponse, error) {
+	return &inventoryv1.ListOutsideBudgetsResponse{Budgets: f.budgets}, nil
 }
 
 // stored is a source with n readings, 10 real seconds and one site hour

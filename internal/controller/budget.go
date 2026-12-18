@@ -137,6 +137,68 @@ func LowestDrawMW(cluster inventory.ClusterSnapshot) int64 {
 	return mw
 }
 
+// EnforcedLimitMW is what compute is limited to now: the base power of
+// every node plus the limit each of its GPUs enforces, by its latest
+// sample. A stale node counts with the limits it last reported. A budget
+// from outside is met when this is at or under it.
+func EnforcedLimitMW(cluster inventory.ClusterSnapshot) int64 {
+	var mw int64
+	for _, n := range cluster.Nodes {
+		mw += n.BasePowerMW
+		for _, g := range n.GPUs {
+			mw += g.EnforcedLimitMW
+		}
+	}
+	return mw
+}
+
+// capWithOutside puts a budget from outside over what the site's own
+// supply allows. ownMW is what the plan would hand out without it, and own
+// the site's own budget that figure came from, nil when the battery is not
+// paced. It returns the budget of the tick: own itself, when there is no
+// budget from outside or it is not the lower figure, and otherwise a
+// budget of that many milliwatts under RuleOutside. The lowest number
+// wins: the budget from outside never raises what is handed out.
+func capWithOutside(own *inventory.Budget, ownMW int64, outside *inventory.OutsideBudget) *inventory.Budget {
+	if outside == nil || outside.BudgetMW >= ownMW {
+		return own
+	}
+	return underOutside(own, outside.BudgetMW)
+}
+
+// underOutside is the budget of a tick that a budget from outside decides:
+// budgetMW under RuleOutside, with what the site's own budget own, nil
+// when the battery is not paced, says of the battery.
+func underOutside(own *inventory.Budget, budgetMW int64) *inventory.Budget {
+	b := inventory.Budget{BudgetMW: budgetMW, Rule: inventory.RuleOutside}
+	if own != nil {
+		b.UsableWh, b.BatteryShareMW, b.NightNeedWh, b.SiteRule = own.UsableWh, own.BatteryShareMW, own.NightNeedWh, own.Rule
+	}
+	return &b
+}
+
+// HeldDrawMW is what compute is limited to when every GPU is held at
+// holdMW: the base power of every live node plus the held limit of every
+// GPU on one, fitted into the range the GPU accepts. A held limit gives
+// way to a budget from outside that this total, plus the margin, is over.
+func HeldDrawMW(cluster inventory.ClusterSnapshot, holdMW int64) int64 {
+	var mw int64
+	for _, n := range cluster.Nodes {
+		if n.Status == inventory.NodeStale {
+			continue
+		}
+		mw += n.BasePowerMW
+		for _, g := range n.GPUs {
+			held := max(holdMW, g.MinLimitMW)
+			if g.MaxLimitMW > 0 {
+				held = min(held, g.MaxLimitMW)
+			}
+			mw += held
+		}
+	}
+	return mw
+}
+
 // PaceDayAndNight works out the budget of one tick when the batteries are
 // paced. With no ReadyBy it is PaceBattery. With one, the day gets a rule
 // too: the batteries should hold the night's energy by then.

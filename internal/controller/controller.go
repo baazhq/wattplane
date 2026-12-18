@@ -53,8 +53,14 @@ type Config struct {
 	IdleRelease  bool
 	IdleBelowPct float64
 	IdleAfter    time.Duration
-	Logger       *log.Logger
-	Now          func() time.Time
+	// OutsideBudgetRequired says what happens with no budget from outside
+	// in force: false, limits follow the site's own supply; true, every
+	// GPU goes to its safe limit until a budget arrives. Also the
+	// controller.outside_budget_required setting. A budget in force caps
+	// what the plan hands out either way.
+	OutsideBudgetRequired bool
+	Logger                *log.Logger
+	Now                   func() time.Time
 
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
@@ -122,7 +128,16 @@ type Server struct {
 	lastBudget *inventory.Budget
 	// lastHeldMW is the limit held when lastSupply was read, nil when none
 	// was.
-	lastHeldMW      *int64
+	lastHeldMW *int64
+	// lastOutside is the budget from outside that came with the last
+	// snapshot, nil when none was in force. outsideMissing is true while
+	// one is required and none is in force.
+	lastOutside    *inventory.OutsideBudget
+	outsideMissing bool
+	// outsideLog is what has been logged about the budget from outside, so
+	// that a change of state is logged once and not on every tick. Only
+	// Step touches it.
+	outsideLog      outsideLog
 	lastCluster     inventory.ClusterSnapshot
 	recentDecisions []inventory.Decision
 	// idleGPUs and wakingGPUs are the idle tracker's GPUs after the last
@@ -187,6 +202,9 @@ func (s *Server) applySettings(set inventory.Settings) {
 	if set.IdleAfter != nil {
 		cfg.IdleAfter = *set.IdleAfter
 	}
+	if set.OutsideBudgetRequired != nil {
+		cfg.OutsideBudgetRequired = *set.OutsideBudgetRequired
+	}
 	if set.ReadyBy != "" {
 		if ready, err := ParseTimeOfDay(set.ReadyBy); err == nil {
 			cfg.readyBy = &ready
@@ -235,6 +253,13 @@ func (s *Server) applySettings(set inventory.Settings) {
 		cfg.Logger.Printf("settings: idle GPUs keep their power again; it is shared by class only")
 	}
 
+	switch {
+	case cfg.OutsideBudgetRequired && !old.OutsideBudgetRequired:
+		cfg.Logger.Printf("settings: a budget from outside is required: with none in force every GPU goes to its safe limit")
+	case !cfg.OutsideBudgetRequired && old.OutsideBudgetRequired:
+		cfg.Logger.Printf("settings: a budget from outside is not required any more: with none in force limits follow the site's own supply")
+	}
+
 	if old.PollInterval != cfg.PollInterval || old.StaleAfter != cfg.StaleAfter || old.DecisionOptions != cfg.DecisionOptions ||
 		old.ReserveMarginPct != cfg.ReserveMarginPct {
 		o := cfg.DecisionOptions
@@ -249,11 +274,12 @@ func (s *Server) applySettings(set inventory.Settings) {
 	}
 }
 
-// Step runs one control tick: read the supply and record it in the
-// inventory, read the cluster from the inventory, plan, and record the
-// per-GPU decisions. Recording the supply is also the controller's
-// heartbeat: it keeps the limits handed to agents in force, so a tick that
-// cannot reach the inventory renews nothing.
+// Step runs one control tick: read the supply, read the cluster from the
+// inventory, record the supply in it, plan, and record the per-GPU
+// decisions. Recording the supply is also the controller's heartbeat: it
+// keeps the limits handed to agents in force, so a tick that cannot reach
+// the inventory renews nothing. A tick whose snapshot fails still records
+// its reading.
 func (s *Server) Step(ctx context.Context) error {
 	cfg := s.config()
 	now := cfg.Now()
@@ -269,12 +295,9 @@ func (s *Server) Step(ctx context.Context) error {
 	)
 	switch {
 	case readErr != nil:
-	case cfg.holdLimitMW != nil:
-		// A held limit hands nothing out: there is no budget, only the
-		// rule's name on the reading.
-		budget = &inventory.Budget{Rule: inventory.RuleHeld}
-		heldMW = cfg.holdLimitMW
 	case cfg.batteryUntil != nil:
+		// Worked out under a held limit too: it is the site's own budget
+		// on the ticks where the hold gives way to a budget from outside.
 		at := sup.SiteTime
 		if at.IsZero() {
 			at = now
@@ -290,8 +313,33 @@ func (s *Server) Step(ctx context.Context) error {
 		}, at.In(cfg.SiteZone))
 		budget = &b
 	}
+	if readErr == nil {
+		heldMW = cfg.holdLimitMW
+	}
+
+	callCtx, cancel := context.WithTimeout(ctx, max(2*cfg.PollInterval, _minCallTimeout))
+	defer cancel()
+
+	// The cluster is read before the reading is stored, because the
+	// budget from outside comes with it and the reading says which one
+	// was in force. A budget so takes effect on the first tick after the
+	// inventory manager received it. The settings that come with the
+	// snapshot are still applied after the reading is stored.
+	cluster, snapErr := s.inv.Snapshot(callCtx)
 
 	s.mu.Lock()
+	if snapErr == nil {
+		s.lastOutside = cluster.OutsideBudget
+	}
+	// With no snapshot, the last budget known stays in force until its
+	// end. A budget always ends: by this controller's clock too.
+	if s.lastOutside != nil && !s.lastOutside.ValidUntil.After(now) {
+		s.lastOutside = nil
+	}
+	outside := s.lastOutside
+	// Required and not there: every GPU goes to its safe limit.
+	missing := cfg.OutsideBudgetRequired && outside == nil
+	s.outsideMissing = missing
 	if readErr != nil {
 		s.lastReadErr = readErr
 	} else {
@@ -307,45 +355,100 @@ func (s *Server) Step(ctx context.Context) error {
 	// After a failed read the plan goes on with the last good reading and
 	// the budget worked out from it.
 	activeBudget := s.lastBudget
-	activeHeldMW := s.lastHeldMW
+	held := s.lastHeldMW
+	// The fleet the held total is added up over: this tick's, or the last
+	// one read when this tick's snapshot failed.
+	fleet := cluster
+	if snapErr != nil {
+		fleet = s.lastCluster
+	}
 	s.mu.Unlock()
+
+	// A held limit gives way to a budget from outside it does not fit
+	// under: the hold is set aside for the tick, and the normal plan runs
+	// under the budget. It comes back when the budget ends or the held
+	// total fits again.
+	var heldTotalMW int64
+	gaveWay := false
+	if held != nil && outside != nil && !missing {
+		heldTotalMW = HeldDrawMW(fleet, *held)
+		if heldTotalMW > outside.BudgetMW-max(cfg.DecisionOptions.MarginMW, 0) {
+			gaveWay = true
+			held = nil
+		}
+	}
 
 	if readErr != nil && ctx.Err() == nil {
 		cfg.Logger.Printf("inverter read failed (stale=%v): %v", staleSupply, readErr)
 	}
 
-	callCtx, cancel := context.WithTimeout(ctx, max(2*cfg.PollInterval, _minCallTimeout))
-	defer cancel()
+	// What the reading says of the budget. Highest first: a required
+	// budget from outside that is missing; a budget from outside that is
+	// lower than the site's own figure, or that a held limit gave way to;
+	// a held limit, which hands nothing out and so has no figure; the
+	// site's own. The reading always says which budget from outside was in
+	// force.
+	recorded := budget
+	switch {
+	case readErr != nil:
+	case missing:
+		recorded = &inventory.Budget{Rule: inventory.RuleOutsideMissing}
+	case gaveWay:
+		ownMW := sup.AvailableNowMW
+		if budget != nil {
+			ownMW = budget.BudgetMW
+		}
+		recorded = underOutside(budget, min(ownMW, outside.BudgetMW))
+	case held != nil:
+		recorded = &inventory.Budget{Rule: inventory.RuleHeld}
+	case budget != nil:
+		recorded = capWithOutside(budget, budget.BudgetMW, outside)
+	default:
+		recorded = capWithOutside(nil, sup.AvailableNowMW, outside)
+	}
 
-	readingID, err := s.inv.RecordSupply(callCtx, now, sup, budget, readErr)
+	readingID, err := s.inv.RecordSupply(callCtx, now, sup, recorded, outside, readErr)
 	if err != nil {
 		return fmt.Errorf("record supply reading: %w", err)
 	}
-
-	cluster, err := s.inv.Snapshot(callCtx)
-	if err != nil {
-		return fmt.Errorf("read cluster snapshot: %w", err)
+	if snapErr != nil {
+		return fmt.Errorf("read cluster snapshot: %w", snapErr)
 	}
 	s.applySettings(cluster.Settings)
 	cfg = s.config()
-
-	// The limit is held on the ticks whose reading says so: like the
-	// budget, a change of hold_limit takes effect one tick after the tick
-	// that reads it.
-	var held *int64
-	if activeBudget != nil && activeBudget.Rule == inventory.RuleHeld {
-		held = activeHeldMW
+	s.logOutside(cfg, outside, missing, cluster, now)
+	switch l := &s.outsideLog; {
+	case gaveWay && !l.holdAside:
+		cfg.Logger.Printf("outside budget %d: the held limit would come to %d W with base power, over the budget of %d W less the margin; the hold is set aside and limits follow the budget until it ends or the held total fits",
+			outside.ID, heldTotalMW/1000, outside.BudgetMW/1000)
+		l.holdAside = true
+	case !gaveWay && l.holdAside:
+		if held != nil && !missing {
+			cfg.Logger.Printf("the held limit is back: every GPU is held at %d W again", *held/1000)
+		}
+		l.holdAside = false
 	}
 
-	// With a budget, the plan hands out the budget where it would hand out
-	// what the inverters can supply now. The margin still comes off it.
+	// With a budget of the site's own, the plan hands out the budget where
+	// it would hand out what the inverters can supply now. The margin
+	// still comes off it. A held limit follows no supply.
 	planSupply := activeSupply
-	if activeBudget != nil && activeBudget.Rule != inventory.RuleHeld {
+	if activeBudget != nil && held == nil {
 		planSupply.AvailableNowMW = activeBudget.BudgetMW
 	}
-	holding := held != nil && !staleSupply
-	// A held limit is one limit on every GPU: idle GPUs keep it.
-	idle, released, woke := s.idle.observe(cluster, cfg, now, !holding)
+	// The lowest number wins: a budget from outside caps what the plan
+	// hands out, on every path, and never raises it.
+	outsideLower := outside != nil && outside.BudgetMW < planSupply.AvailableNowMW
+	if outsideLower {
+		planSupply.AvailableNowMW = outside.BudgetMW
+	}
+	// A supply that cannot be seen sends every GPU to its safe limit
+	// through the plan below, whatever else is in force.
+	safe := missing && !staleSupply
+	holding := held != nil && !staleSupply && !safe
+	// A held limit is one limit on every GPU: idle GPUs keep it. So is
+	// the safe limit of a missing budget.
+	idle, released, woke := s.idle.observe(cluster, cfg, now, !holding && !safe)
 	for _, c := range released {
 		if c.gpu.Pod == "" {
 			cfg.Logger.Printf("idle node=%s/%s gpu=%s: no pod uses it; it gives up its power", c.cluster, c.node, c.gpu.UUID)
@@ -359,7 +462,10 @@ func (s *Server) Step(ctx context.Context) error {
 	}
 
 	var decisions []inventory.Decision
-	if holding {
+	if safe {
+		available := max(planSupply.AvailableNowMW-max(cfg.DecisionOptions.MarginMW, 0), 0)
+		decisions = decision.Safe(cluster, cfg.DecisionOptions.SafeLimitMW, available, decision.ReasonOutsideMissing, now)
+	} else if holding {
 		// One limit on every GPU. A supply that cannot be seen still sends
 		// every GPU to its safe limit, through the plan below.
 		available := max(planSupply.AvailableNowMW-max(cfg.DecisionOptions.MarginMW, 0), 0)
@@ -370,7 +476,18 @@ func (s *Server) Step(ctx context.Context) error {
 			return err
 		}
 	}
-	if activeBudget != nil && (activeBudget.Rule == inventory.RuleBatteryPaced || activeBudget.Rule == inventory.RuleNightSaving) {
+	// The reason of a decision says which figure it was made on: the
+	// budget from outside when that was the lower one, otherwise the
+	// site's own rule when the battery is paced.
+	why := ""
+	switch {
+	case safe || holding:
+	case outsideLower || gaveWay:
+		why = decision.ReasonOutsideBudget
+	case activeBudget != nil && (activeBudget.Rule == inventory.RuleBatteryPaced || activeBudget.Rule == inventory.RuleNightSaving):
+		why = activeBudget.Rule
+	}
+	if why != "" {
 		for i := range decisions {
 			// A decision made because a GPU is idle, or woke, keeps
 			// saying so.
@@ -378,7 +495,7 @@ func (s *Server) Step(ctx context.Context) error {
 				continue
 			}
 			if !decisions[i].Stale {
-				decisions[i].Reason = activeBudget.Rule
+				decisions[i].Reason = why
 			}
 		}
 	}
@@ -412,6 +529,64 @@ func (s *Server) Step(ctx context.Context) error {
 	s.mu.Unlock()
 
 	return nil
+}
+
+// outsideLog is what Step has logged about the budget from outside.
+type outsideLog struct {
+	// id is the budget last logged as received, zero when none is in
+	// force. met and below say whether it was logged as met, and as below
+	// the lowest compute can go.
+	id         int64
+	met, below bool
+	// missing is true once a required budget was logged as missing.
+	missing bool
+	// holdAside is true once a held limit was logged as set aside for
+	// the budget.
+	holdAside bool
+}
+
+// logOutside logs a change of state of the budget from outside, once:
+// received, met, ended, missing. cluster is this tick's snapshot: a budget
+// is met when base power plus the limits the GPUs enforce is at or under
+// it.
+func (s *Server) logOutside(cfg Config, outside *inventory.OutsideBudget, missing bool, cluster inventory.ClusterSnapshot, now time.Time) {
+	l := &s.outsideLog
+	switch {
+	case outside != nil && outside.ID != l.id:
+		from := ""
+		if outside.Source != "" {
+			from = fmt.Sprintf(" from %q", outside.Source)
+		}
+		cfg.Logger.Printf("outside budget %d received%s: compute may use %d W until %s; the lowest number wins, so it only ever lowers the limits",
+			outside.ID, from, outside.BudgetMW/1000, outside.ValidUntil.UTC().Format(time.RFC3339))
+		*l = outsideLog{id: outside.ID}
+	case outside == nil && l.id != 0:
+		after := "limits follow the site's own supply again"
+		if missing {
+			after = "one is required, so every GPU goes to its safe limit"
+		}
+		cfg.Logger.Printf("outside budget %d ended: %s", l.id, after)
+		*l = outsideLog{missing: missing}
+	case missing && !l.missing:
+		cfg.Logger.Printf("outside budget missing: one is required (controller.outside_budget_required) and none is in force; every GPU goes to its safe limit until one arrives")
+		l.missing = true
+	case !missing:
+		l.missing = false
+	}
+	if outside == nil || l.met {
+		return
+	}
+	limitMW := EnforcedLimitMW(cluster)
+	switch lowestMW := LowestDrawMW(cluster); {
+	case limitMW <= outside.BudgetMW:
+		cfg.Logger.Printf("outside budget %d met: base power plus the limits the GPUs enforce is %d W, %s after it was received",
+			outside.ID, limitMW/1000, max(now.Sub(outside.ReceivedAt), 0).Round(100*time.Millisecond))
+		l.met = true
+	case outside.BudgetMW < lowestMW && !l.below:
+		cfg.Logger.Printf("outside budget %d is below the lowest compute can go, %d W: every GPU goes to its lowest limit, and nothing is switched off",
+			outside.ID, lowestMW/1000)
+		l.below = true
+	}
 }
 
 // ClassTotal is the GPUs of one workload class, added up.
@@ -509,6 +684,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	cluster := s.lastCluster
 	recent := append([]inventory.Decision(nil), s.recentDecisions...)
 	idleGPUs, wakingGPUs := s.idleGPUs, s.wakingGPUs
+	outside, outsideMissing := s.lastOutside, s.outsideMissing
 	s.mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -525,6 +701,8 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"idle_release":       cfg.IdleRelease,
 		"idle_below_pct":     cfg.IdleBelowPct,
 		"idle_after":         cfg.IdleAfter.String(),
+
+		"outside_budget_required": cfg.OutsideBudgetRequired,
 	}
 	if cfg.batteryUntil != nil {
 		settings["battery_until"] = cfg.batteryUntil.String()
@@ -552,9 +730,17 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"waking_gpus": wakingGPUs,
 	}
 	// Only while the battery is paced: the budget worked out from the
-	// supply above.
+	// supply above. It is the site's own: a budget from outside is a cap
+	// on top of it.
 	if budget != nil {
 		out["budget"] = budget
+	}
+	// Only while one is in force: the budget from outside.
+	if outside != nil && outside.ValidUntil.After(now) {
+		out["outside_budget"] = outside
+	}
+	if outsideMissing {
+		out["outside_budget_missing"] = true
 	}
 	_ = json.NewEncoder(w).Encode(out)
 }

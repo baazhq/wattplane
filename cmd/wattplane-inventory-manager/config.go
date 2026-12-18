@@ -18,6 +18,10 @@ const (
 	// kind cluster. It comes from a Secret, so the config file has no key
 	// for it.
 	_agentTokenEnv = "WATTPLANE_AGENT_TOKEN" //nolint:gosec // the name of a variable, not a token
+	// _budgetTokenEnv is the token every BudgetService call must carry:
+	// what a system outside WattPlane sets the site's power budget with.
+	// It comes from a Secret too. Without it BudgetService takes no call.
+	_budgetTokenEnv = "WATTPLANE_BUDGET_TOKEN" //nolint:gosec // the name of a variable, not a token
 )
 
 // config is everything the inventory manager is told at start-up: the file
@@ -36,6 +40,8 @@ type config struct {
 
 	// agentToken is $WATTPLANE_AGENT_TOKEN; empty when it is not set.
 	agentToken string
+	// budgetToken is $WATTPLANE_BUDGET_TOKEN; empty when it is not set.
+	budgetToken string
 }
 
 type databaseConfig struct {
@@ -116,6 +122,9 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	}
 	if token, ok := getenv(_agentTokenEnv); ok {
 		cfg.agentToken = strings.TrimSpace(token)
+	}
+	if token, ok := getenv(_budgetTokenEnv); ok {
+		cfg.budgetToken = strings.TrimSpace(token)
 	}
 	if cfg.Database.url == "" {
 		return config{}, errors.New("no database: set database.url_file in the config file, $" + _databaseURLEnv + " or -database-url")

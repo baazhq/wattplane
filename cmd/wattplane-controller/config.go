@@ -39,6 +39,9 @@ type config struct {
 	IdleRelease  bool          `yaml:"idle_release"`
 	IdleBelowPct float64       `yaml:"idle_below_pct"`
 	IdleAfter    time.Duration `yaml:"idle_after"`
+	// OutsideBudgetRequired says whether every GPU goes to its safe limit
+	// while no budget from outside is in force.
+	OutsideBudgetRequired bool `yaml:"outside_budget_required"`
 }
 
 type siteConfig struct {
@@ -101,6 +104,7 @@ func loadConfig(args []string) (config, error) {
 	fs.BoolVar(&f.IdleRelease, "idle-release", def.IdleRelease, "idle GPUs give up their power: each goes to its lowest limit, and what it held is shared among the working GPUs")
 	fs.Float64Var(&f.IdleBelowPct, "idle-below-pct", def.IdleBelowPct, "a GPU whose use is below this, in percent from 0 to 100, is idle")
 	fs.DurationVar(&f.IdleAfter, "idle-after", def.IdleAfter, "how long a GPU must stay idle before it gives up its power")
+	fs.BoolVar(&f.OutsideBudgetRequired, "outside-budget-required", def.OutsideBudgetRequired, "with no budget from outside in force, every GPU goes to its safe limit until one arrives")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
 	}
@@ -152,6 +156,8 @@ func loadConfig(args []string) (config, error) {
 			cfg.IdleBelowPct = f.IdleBelowPct
 		case "idle-after":
 			cfg.IdleAfter = f.IdleAfter
+		case "outside-budget-required":
+			cfg.OutsideBudgetRequired = f.OutsideBudgetRequired
 		}
 	})
 

@@ -23,6 +23,8 @@ const (
 	FileGPUSamples     = "gpu_samples.csv"
 	FileNodePower      = "node_power.csv"
 	FileSettings       = "settings.csv"
+	FileGPUs           = "gpus.csv"
+	FileOutsideBudgets = "outside_budgets.csv"
 )
 
 // BatteryEmpty is the battery state an inverter reports when the battery
@@ -38,6 +40,50 @@ type Run struct {
 	Samples   []Sample
 	NodePower []NodePower
 	Settings  []Setting
+	// GPUs is the GPUs the inventory held when the run was read, with the
+	// range of limits each accepts. Empty in a run exported before they
+	// were kept.
+	GPUs []GPU
+	// Budgets is the budgets from outside that were in force at some
+	// moment of the run, oldest first.
+	Budgets []OutsideBudget
+}
+
+// GPU is one GPU as the inventory held it when the run was read.
+type GPU struct {
+	Cluster    string
+	Node       string
+	UUID       string
+	Model      string
+	MinLimitMW int64
+	MaxLimitMW int64
+}
+
+// OutsideBudget is one budget a system outside WattPlane handed in. Its
+// times are real time, on the inventory manager's clock.
+type OutsideBudget struct {
+	ID         int64
+	BudgetMW   int64
+	Source     string
+	ReceivedAt time.Time
+	ValidUntil time.Time
+	// ClearedAt, ReplacedAt and FirstMetAt are zero if it was not
+	// cleared, no later budget took its place, and it was never met.
+	ClearedAt  time.Time
+	ReplacedAt time.Time
+	FirstMetAt time.Time
+}
+
+// EndedAt is when the budget stopped being in force: the earliest of its
+// end, when it was cleared and when a later one took its place.
+func (b OutsideBudget) EndedAt() time.Time {
+	end := b.ValidUntil
+	for _, t := range []time.Time{b.ClearedAt, b.ReplacedAt} {
+		if !t.IsZero() && t.Before(end) {
+			end = t
+		}
+	}
+	return end
 }
 
 // Meta is run.json.
@@ -78,6 +124,10 @@ type Reading struct {
 	NightNeedWh *float64
 	// BatteryStates is each inverter's battery state, by name.
 	BatteryStates []string
+	// OutsideBudgetID and OutsideBudgetMW are the budget from outside in
+	// force when the reading was taken: both nil where none was.
+	OutsideBudgetID *int64
+	OutsideBudgetMW *int64
 }
 
 // Decision is one change of a GPU's limit.
@@ -256,7 +306,7 @@ var _readings = table[Reading]{
 	header: []string{
 		"id", "read_at", "recorded_at", "site_time", "error", "available_now_mw", "pv_mw", "battery_mw", "load_mw",
 		"rated_ac_mw", "max_discharge_mw", "min_soc_pct", "max_reserve_pct", "usable_wh", "battery_share_mw",
-		"budget_mw", "budget_rule", "inverter_battery_states", "night_need_wh",
+		"budget_mw", "budget_rule", "inverter_battery_states", "night_need_wh", "outside_budget_id", "outside_budget_mw",
 	},
 	row: func(r *Reading) []string {
 		usable, need := "", ""
@@ -271,17 +321,24 @@ var _readings = table[Reading]{
 			intText(r.AvailableNowMW), intText(r.PVMW), intText(r.BatteryMW), intText(r.LoadMW), intText(r.RatedACMW),
 			intText(r.MaxDischargeMW), floatText(r.MinSoCPct), floatText(r.MaxReservePct), usable,
 			optInt(r.BatteryShareMW), optInt(r.BudgetMW), r.BudgetRule, strings.Join(r.BatteryStates, " "), need,
+			optInt(r.OutsideBudgetID), optInt(r.OutsideBudgetMW),
 		}
 	},
 	parse: func(f *fields) Reading {
-		var need *float64
-		// An export made before the column was added has none.
+		var (
+			need               *float64
+			outsideID, outside *int64
+		)
+		// An export made before a column was added has none.
 		if f.has("night_need_wh") {
 			need = f.optFloat("night_need_wh")
 		}
+		if f.has("outside_budget_id") {
+			outsideID, outside = f.optInt("outside_budget_id"), f.optInt("outside_budget_mw")
+		}
 		return Reading{
-			NightNeedWh: need,
-			ID:          f.int("id"), ReadAt: f.time("read_at"), RecordedAt: f.time("recorded_at"), SiteTime: f.time("site_time"),
+			NightNeedWh: need, OutsideBudgetID: outsideID, OutsideBudgetMW: outside,
+			ID: f.int("id"), ReadAt: f.time("read_at"), RecordedAt: f.time("recorded_at"), SiteTime: f.time("site_time"),
 			Error: f.text("error"), AvailableNowMW: f.int("available_now_mw"), PVMW: f.int("pv_mw"),
 			BatteryMW: f.int("battery_mw"), LoadMW: f.int("load_mw"), RatedACMW: f.int("rated_ac_mw"),
 			MaxDischargeMW: f.int("max_discharge_mw"), MinSoCPct: f.float("min_soc_pct"),
@@ -385,6 +442,48 @@ var _settings = table[Setting]{
 	},
 }
 
+var _gpus = table[GPU]{
+	file:   FileGPUs,
+	header: []string{"cluster", "node_name", "gpu_uuid", "model", "min_limit_mw", "max_limit_mw"},
+	row: func(g *GPU) []string {
+		return []string{g.Cluster, g.Node, g.UUID, g.Model, intText(g.MinLimitMW), intText(g.MaxLimitMW)}
+	},
+	parse: func(f *fields) GPU {
+		return GPU{
+			Cluster: f.text("cluster"), Node: f.text("node_name"), UUID: f.text("gpu_uuid"), Model: f.text("model"),
+			MinLimitMW: f.int("min_limit_mw"), MaxLimitMW: f.int("max_limit_mw"),
+		}
+	},
+}
+
+var _budgets = table[OutsideBudget]{
+	file:   FileOutsideBudgets,
+	header: []string{"id", "budget_mw", "source", "received_at", "valid_until", "cleared_at", "replaced_at", "first_met_at"},
+	row: func(b *OutsideBudget) []string {
+		return []string{
+			intText(b.ID), intText(b.BudgetMW), b.Source, timeText(b.ReceivedAt), timeText(b.ValidUntil),
+			timeText(b.ClearedAt), timeText(b.ReplacedAt), timeText(b.FirstMetAt),
+		}
+	},
+	parse: func(f *fields) OutsideBudget {
+		return OutsideBudget{
+			ID: f.int("id"), BudgetMW: f.int("budget_mw"), Source: f.text("source"), ReceivedAt: f.time("received_at"),
+			ValidUntil: f.time("valid_until"), ClearedAt: f.time("cleared_at"), ReplacedAt: f.time("replaced_at"),
+			FirstMetAt: f.time("first_met_at"),
+		}
+	},
+}
+
+// readIfThere is read for a file that an export made before the file was
+// added does not have: no rows then.
+func (t table[T]) readIfThere(dir string) ([]T, error) {
+	rows, err := t.read(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	return rows, err
+}
+
 func (t table[T]) write(dir string, rows []T) (err error) {
 	f, err := os.Create(filepath.Join(dir, t.file))
 	if err != nil {
@@ -453,6 +552,8 @@ func Write(dir string, run *Run) error {
 		_samples.write(dir, run.Samples),
 		_nodePower.write(dir, run.NodePower),
 		_settings.write(dir, run.Settings),
+		_gpus.write(dir, run.GPUs),
+		_budgets.write(dir, run.Budgets),
 	)
 }
 
@@ -479,6 +580,12 @@ func Load(dir string) (*Run, error) {
 		return nil, err
 	}
 	if run.Settings, err = _settings.read(dir); err != nil {
+		return nil, err
+	}
+	if run.GPUs, err = _gpus.readIfThere(dir); err != nil {
+		return nil, err
+	}
+	if run.Budgets, err = _budgets.readIfThere(dir); err != nil {
 		return nil, err
 	}
 	return run, nil

@@ -48,6 +48,8 @@ limits_valid_for: 15s
 
 Every `AgentService` call must carry the site's token, which the console makes ([console.md](console.md#the-install-command)). `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
 
+Every `BudgetService` call must carry the budget token: `$WATTPLANE_BUDGET_TOKEN`, from a Secret, with no key in the file. With it a system outside WattPlane hands in a [power budget](outside-budget.md#the-budget-token). It must not be the same as `$WATTPLANE_AGENT_TOKEN`: the inventory manager does not start if it is. Without it the inventory manager takes no budget.
+
 ## Site controller
 
 `wattplane-controller -config controller.yaml`
@@ -72,6 +74,7 @@ night_allowance_pct: 0
 idle_release: false
 idle_below_pct: 5
 idle_after: 5m
+outside_budget_required: false
 ```
 
 | Key | Default | What it does | Flag | Also a setting |
@@ -92,6 +95,7 @@ idle_after: 5m
 | `idle_release` | `false` | `true`: [idle GPUs give up their power](settings.md#idle-gpus) to the GPUs that are working | `-idle-release` | `controller.idle_release` (`on` or `off`) |
 | `idle_below_pct` | `5` | A GPU whose use is below this, in percent from 0 to 100, is idle | `-idle-below-pct` | `controller.idle_below` |
 | `idle_after` | `5m` | How long a GPU must stay idle before it gives up its power | `-idle-after` | `controller.idle_after` |
+| `outside_budget_required` | `false` | `true`: with no [budget from outside](outside-budget.md#a-budget-that-is-required) in force, every GPU goes to its safe limit until one arrives | `-outside-budget-required` | `controller.outside_budget_required` (`on` or `off`) |
 
 ## Node agent
 
@@ -226,6 +230,8 @@ timeout: 3s
 `$WATTPLANE_CONSOLE_SESSION_KEY`, from the same Secret, signs the session cookies. It has no key in the file. [console.md](console.md#sign-in) says what each of the three does.
 
 `$WATTPLANE_CONSOLE_TOKEN_KEY`, from the same Secret, makes the site's token. It is required, at least 32 characters, and must not change: the agents run with the token it made. [console.md](console.md#the-install-command) says how.
+
+`$WATTPLANE_BUDGET_TOKEN`, the inventory manager's budget token from its Secret, lets a replay [apply a budget from outside](console.md#a-budget-from-outside). It is optional: without it that switch is off.
 
 ## Settings with no config key
 

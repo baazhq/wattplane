@@ -40,6 +40,10 @@ message GetClusterSnapshotResponse {
   // The settings in force. A change made in the settings reaches the
   // controller here, on its next tick, with no restart.
   ControllerSettings settings = 3;
+  // The budget from outside in force at captured_at. Unset if none is. A
+  // budget set through BudgetService reaches the controller here, on its
+  // next tick.
+  OutsideBudget outside_budget = 4;
 }
 
 message RecordDecisionsRequest {

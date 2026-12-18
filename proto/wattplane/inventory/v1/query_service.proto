@@ -26,6 +26,24 @@ service QueryService {
   // ListNodePower returns the stored history of node power readings,
   // newest first by the time each was stored.
   rpc ListNodePower(ListNodePowerRequest) returns (ListNodePowerResponse);
+
+  // ListOutsideBudgets returns the budgets from outside that were in force
+  // at some moment of a window, oldest first: the history of what
+  // BudgetService received. It needs no token; setting a budget does.
+  rpc ListOutsideBudgets(ListOutsideBudgetsRequest) returns (ListOutsideBudgetsResponse);
+}
+
+message ListOutsideBudgetsRequest {
+  // Only budgets still in force at or after this time. Unset means no
+  // lower bound.
+  google.protobuf.Timestamp start_time = 1;
+  // Only budgets received before this time. Unset means no upper bound.
+  google.protobuf.Timestamp end_time = 2;
+}
+
+message ListOutsideBudgetsResponse {
+  // At most the 1000 received last.
+  repeated OutsideBudget budgets = 1;
 }
 
 message ListNodesRequest {

@@ -29,8 +29,12 @@ func NewClient(control inventoryv1.ControlServiceClient, inverters []string) *Cl
 }
 
 // RecordSupply implements Store.
-func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, readErr error) (int64, error) {
+func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, outside *OutsideBudget, readErr error) (int64, error) {
 	reading := &inventoryv1.SupplyReading{ReadAt: timestamppb.New(at)}
+	if outside != nil {
+		reading.OutsideBudgetId = &outside.ID
+		reading.OutsideBudgetMw = &outside.BudgetMW
+	}
 	if readErr != nil {
 		reading.Error = readErr.Error()
 	} else {
@@ -47,7 +51,12 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 		}
 		if budget != nil {
 			reading.BudgetRule = budget.Rule
-			if budget.Rule != RuleHeld {
+			switch {
+			case budget.Rule == RuleHeld || budget.Rule == RuleOutsideMissing:
+			case budget.Rule == RuleOutside && budget.SiteRule == "":
+				// The battery is not paced: only the budget itself.
+				reading.BudgetMw = &budget.BudgetMW
+			default:
 				reading.UsableWh = &budget.UsableWh
 				reading.BatteryShareMw = &budget.BatteryShareMW
 				reading.BudgetMw = &budget.BudgetMW
@@ -103,6 +112,15 @@ func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
 		CapturedAt: resp.GetCapturedAt().AsTime(),
 		Nodes:      make([]Node, len(resp.GetNodes())),
 		Settings:   settingsOf(resp.GetSettings()),
+	}
+	if b := resp.GetOutsideBudget(); b != nil {
+		snap.OutsideBudget = &OutsideBudget{
+			ID:         b.GetId(),
+			BudgetMW:   b.GetBudgetMw(),
+			ReceivedAt: b.GetReceivedAt().AsTime(),
+			ValidUntil: b.GetValidUntil().AsTime(),
+			Source:     b.GetSource(),
+		}
 	}
 	for i, n := range resp.GetNodes() {
 		info := n.GetInfo()
@@ -196,6 +214,7 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.NightAllowancePct = s.NightAllowancePct
 		out.IdleRelease = s.IdleRelease
 		out.IdleBelowPct = s.IdleBelowPct
+		out.OutsideBudgetRequired = s.OutsideBudgetRequired
 	}
 	if d := s.GetIdleAfter(); d != nil {
 		v := d.AsDuration()

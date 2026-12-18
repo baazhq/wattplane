@@ -95,6 +95,8 @@ A trace whose rows cover several days is a recording of its run: N + 1 days of r
 
 **Release power from idle GPUs.** The switch above "Start replay" decides `controller.idle_release` for the run: on stores `on`, off stores `off`, whatever is stored. It opens as the setting is stored. The console does not choose the workloads: what runs on the GPUs is what the cluster runs. On kind, `hack/demo/usage.sh mixed` applies the mixed workloads and `hack/demo/usage.sh` changes their use through the site's day ([demo.md](demo.md#idle-gpus-give-up-their-power)).
 
+**Apply a budget from outside.** The switch under the idle one has two times of day and a number of watts. See [A budget from outside](#a-budget-from-outside).
+
 **Start replay** does this, in order:
 
 1. Refuses if a run is going: one replay at a time. A replay that something else left running on the simulator is stopped first.
@@ -102,6 +104,8 @@ A trace whose rows cover several days is a recording of its run: N + 1 days of r
 3. Stores `controller.hold_limit` as empty, `controller.battery_until` as the quarter hour at or after the trace first reaches the fleet's full draw, and `controller.ready_by` by the rule of [settings.md](settings.md#ready-for-the-night). Both times come from the trace at 100%, also when later days are scaled: a site's settings are made for a clear day. For the recorded day on the kind cluster they are 07:30 and 14:30. A day that never reaches the fleet's full draw stores `battery_until` as the quarter hour at or after its highest sun and no `ready_by`; so does a day whose rule gives a `ready_by` less than an hour after `battery_until`. Then the day rule stays off.
 4. Stores `controller.idle_release` as the switch says, and `controller.idle_after` as 30 minutes of site time at the run's speed, never less than two controller ticks ([settings.md](settings.md#idle-gpus)).
 5. Starts the simulator's replay at 14:00 with full batteries, as the demo does.
+
+A run with a budget from outside keeps its two times and its watts too, and hands the budget in later, when the replayed day reaches the first time.
 
 **The times are stored on the controller's clock.** The two times are worked out on the trace's own clock, its `# clock` line, and the controller reads them on its `site.time_zone`, which its `GET /status` gives. The console stores the time of day the same moment has on the controller's clock: 08:00 of a Tashkent day (`+05:00`) is stored as 13:00 for a controller on `Australia/Brisbane`. This was the smaller of the two changes the brief offered; the other was a stored time-zone setting. If the controller does not answer, the run does not start. `hack/demo/check-console-regions.sh` (`make console-regions`, the workflow's job `console-regions`, about 55 minutes) checks the regions and their order, which days have the warning, that the week under snow says so, and replays a run of three days on each clock other than Australia's to its end at speed 288: `fmi-helsinki-2017-06-22-3-days-recorded.csv` (`+02:00`), `pvgis-tashkent-2023-06-15-3-days-weather.csv` (`+05:00`) and `pvgis-almaty-2023-06-02-3-days-weather.csv` (`+06:00`), with the `battery_until` each stores worked out again from the first day of its file and its clock.
 
@@ -117,6 +121,8 @@ On the running page:
 - The sun at a reading is the trace's, on the site's solar peak. What the inverters report is what the site took, which is less than the sun gives when the batteries are full.
 - The charge "the night needs" is the reading's night need as a share of the batteries' capacity, plus the reserve and the controller's reserve margin. The margin is the one the controller's `GET /status` gives, so a margin set in its config file counts.
 - "Battery" is "Holding steady" when the charge moved less than half a point an hour over the last 30 site minutes and is not full.
+
+- While a budget from outside is in force, one more line under "What WattPlane is doing now" gives its watts, its source, when it ends on the site's clock and whether it is met. "What has happened" has a line when a budget arrives, when it is met, with the seconds that took, and when it ends.
 
 After a run was stopped or failed, the Replay page says so in one line. A run that reached its end shows on the Overview.
 
@@ -167,7 +173,41 @@ On the page:
 
 **A run with idle GPUs is not compared with a fixed limit.** `POST /hold` takes every GPU to work all the time, at its limit. So when a run had idle GPU-hours, from 0.05, the least the figure shows as more than none, the Overview leaves out "Best fixed limit", "Full power", the percentage on "Energy to the GPUs" and the dashed line, and says: "The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown." The card also says what the idle GPUs drew, and that a lower limit saves no energy on an idle GPU: the gain of releasing it is the power handed to working GPUs.
 
+**A run that followed a budget from outside is not compared with a fixed limit either.** The fixed limits are worked out from the site's own supply and know nothing of the budget. The Overview says so in their place, and shows the card "Budget from outside" and the hours in force on the charts, see [A budget from outside](#a-budget-from-outside).
+
 Each card carries the number as `wattplane-ctl report` prints it in a `data-exact` attribute, which is what `hack/demo/check-console-replay.sh` compares.
+
+## A budget from outside
+
+A replay can follow a [power budget from outside](outside-budget.md), with the console in the place of the other system. There is no page for it: it is one switch and a few lines on the pages a replay already has.
+
+**On the Replay page**, "Apply a budget from outside" has "From" and "To", two times of day on the trace's clock, and "Watts". It opens off, with 11:00, 14:00 and 2000. "To" must be after "From" in the same day, and the watts zero or more: "Start replay" says so and starts nothing otherwise.
+
+**During the run** the console hands the budget in itself, through `BudgetService.SetBudget` with the source `replay`:
+
+- when the replayed day reaches "From", on every day of the run;
+- with an end that is what is left until "To" on the site's clock, at the run's speed: three site hours are 75 seconds when a day takes ten minutes. This is the same turning of site time into real time as for `controller.idle_after`. The budget then ends by itself;
+- once for each day. A console that restarts inside the hours finds its budget and hands in no second one;
+- and it ends the budget with `ClearBudget` if the run is stopped, or fails, inside the hours.
+
+The console watches a run every 2 seconds, so the budget arrives up to a tick after "From" on the site's clock: about five site minutes late when a day takes ten minutes. It ends at "To".
+
+A budget is the last one received. One that something else set before the hours is replaced by the run's, and one set during them replaces the run's.
+
+**The console needs the budget token** for this: `$WATTPLANE_BUDGET_TOKEN`, the inventory manager's ([outside-budget.md](outside-budget.md#the-budget-token)). The kind cluster gives it the token. Without it the switch is shown off with a line that says why, and a start with the switch on is refused.
+
+**On the running page**, the line and the log lines described [above](#replaying-a-day).
+
+**On the result**:
+
+- every chart shades the hours each budget was in force, from the reading nearest its receipt to the one nearest its end;
+- the chart of GPU power has a dotted line over those hours at what the budget left for the GPUs: the budget less what the servers draw without their GPUs;
+- the card "Budget from outside" has the watts, the site times in force, the time to meet it in real seconds, the readings over it of those taken under it, and what firm and flexible work kept: the energy their GPUs drew while it was in force, as a share of what they would have drawn at their highest limits. The tag is "Met" when every budget was met and no reading was over one. With several budgets, one for each day of a run, the card counts them together;
+- the comparison with the fixed limits is left out, with a line that says why.
+
+The numbers are the report's ([report.md](report.md#budgets-from-outside)).
+
+**On the Overview, outside a run**, one line at the top says when a budget from outside is in force: its watts, its source and when it ends on the controller's clock. It reads the budgets with `ListOutsideBudgets`, which needs no token.
 
 ## Sign-in
 

@@ -28,6 +28,7 @@ func testRun() *inventoryv1.Run {
 		},
 		SettingsDuring: []*inventoryv1.SettingChange{{Key: "controller.battery_until", Value: "07:15"}},
 		Fleet:          &inventoryv1.RunFleet{Gpus: 6, BaseW: 400, GpuMinW: 90, GpuMaxW: 300, ReserveMarginPct: 5},
+		OutsideBudget:  &inventoryv1.RunBudget{FromSeconds: 11 * 3600, ToSeconds: 14 * 3600, BudgetMw: 2_000_000},
 	}
 }
 
@@ -126,6 +127,9 @@ func TestRunKeepsTheFixedLimitsItIsComparedWith(t *testing.T) {
 	if run.GetFleet() != nil || run.GetFullPower() != nil || run.GetBestFixed() != nil {
 		t.Fatalf("a run stored without a fleet = %v", run)
 	}
+	if b := run.GetOutsideBudget(); b.GetFromSeconds() != 11*3600 || b.GetToSeconds() != 14*3600 || b.GetBudgetMw() != 2_000_000 {
+		t.Fatalf("the run's budget from outside = %v", b)
+	}
 	if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{Id: run.GetId(), Outcome: _finished}); err != nil {
 		t.Fatalf("UpdateRun: %v", err)
 	}
@@ -200,6 +204,12 @@ func TestRunRequestsAreChecked(t *testing.T) {
 		"a scale over 100": func(r *inventoryv1.Run) { r.DayScalePct = []float64{100, 101} },
 		"no site":          func(r *inventoryv1.Run) { r.Site = nil },
 		"reserve over 100": func(r *inventoryv1.Run) { r.Site.BatteryReservePct = 101 },
+		"a budget that ends before it starts": func(r *inventoryv1.Run) {
+			r.OutsideBudget = &inventoryv1.RunBudget{FromSeconds: 3600, ToSeconds: 3600, BudgetMw: 1}
+		},
+		"a budget below zero": func(r *inventoryv1.Run) {
+			r.OutsideBudget = &inventoryv1.RunBudget{FromSeconds: 0, ToSeconds: 3600, BudgetMw: -1}
+		},
 		"a setting twice": func(r *inventoryv1.Run) {
 			r.SettingsBefore = append(r.SettingsBefore, r.SettingsBefore[0])
 		},

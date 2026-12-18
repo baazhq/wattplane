@@ -49,6 +49,7 @@ func run() error {
 		StaleAfter:     c.NodeStaleAfter,
 		LimitsValidFor: c.LimitsValidFor,
 		AgentToken:     c.agentToken,
+		BudgetToken:    c.budgetToken,
 	}
 	if err := cfg.Check(); err != nil {
 		return err
@@ -82,6 +83,11 @@ func run() error {
 	inv.Register(srv)
 	if c.agentToken != "" {
 		log.Printf("agents may also use the token of $%s", _agentTokenEnv)
+	}
+	if c.budgetToken != "" {
+		log.Printf("a budget from outside is taken from calls that carry the token of $%s", _budgetTokenEnv)
+	} else {
+		log.Printf("no $%s: no budget from outside is taken", _budgetTokenEnv)
 	}
 	healthSrv := health.NewServer()
 	healthpb.RegisterHealthServer(srv, healthSrv)

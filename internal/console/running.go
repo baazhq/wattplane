@@ -38,6 +38,9 @@ type runningPage struct {
 	// Ending says that the run is being ended. Empty while it goes.
 	Ending string
 	Doing  string
+	// Budget is the line about the budget from outside in force now.
+	// Empty with none.
+	Budget string
 
 	Sun, SunNote           string
 	Battery, BatteryNote   string
@@ -249,6 +252,7 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		}
 		view.Doing = doingNow(lr, last, f, margin)
 		view.Moments = moments(lr, f)
+		view.Budget = runBudgetLine(lr)
 	}
 	view.Chart = newPowerChart(lr, f, first, started)
 	return view
@@ -488,6 +492,9 @@ func moments(lr *liveRun, f fleet) []moment {
 	}
 	for _, im := range idleMoments(lr, f) {
 		add(im.point, im.title, im.text)
+	}
+	for _, bm := range budgetMoments(lr) {
+		add(report.Point{SiteTime: bm.at}, bm.title, bm.text)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {

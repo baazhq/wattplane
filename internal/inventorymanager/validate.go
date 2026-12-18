@@ -39,7 +39,7 @@ func checkPercent(field string, v float64) error {
 }
 
 // _budgetRules is the words a supply reading's budget_rule takes.
-var _budgetRules = []string{"supply", "battery_paced", "night_saving", "held"}
+var _budgetRules = []string{"supply", "battery_paced", "night_saving", "held", "outside", "outside_missing"}
 
 // checkClass rejects a workload class this version does not know.
 func checkClass(field string, c inventoryv1.WorkloadClass) error {
@@ -159,8 +159,15 @@ func validateSupplyReading(r *inventoryv1.SupplyReading) error {
 	if err := checkTime("reading.site_time", r.GetSiteTime()); err != nil {
 		return err
 	}
+	switch {
+	case r.GetOutsideBudgetMw() < 0:
+		return invalid("reading.outside_budget_mw: must not be negative")
+	case (r.OutsideBudgetId == nil) != (r.OutsideBudgetMw == nil):
+		return invalid("reading.outside_budget_id and reading.outside_budget_mw: both or neither")
+	}
 	if r.GetError() != "" {
-		// A failed read has no numbers; any that were sent are not stored.
+		// A failed read has no numbers but the budget from outside; any
+		// others that were sent are not stored.
 		return nil
 	}
 

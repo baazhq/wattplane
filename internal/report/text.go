@@ -30,6 +30,20 @@ func WriteText(w io.Writer, s Summary, zone *time.Location) error {
 	p("lowest charge\t%.1f%%\tat %s\n", s.LowestChargePct, s.LowestChargeAt.In(zone).Format("2006-01-02 15:04"))
 	p("limit changes\t%d\n", s.LimitChanges)
 	p("readings over budget\t%d\tof %d with a budget\n", s.OverBudget, s.BudgetReadings)
+	if len(s.Budgets) > 0 {
+		// A table of its own, as the workloads are.
+		if err := tw.Flush(); err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintln(w)
+		p("budget from outside\treceived\tended\twatts\tmet after\treadings over it\tfirm, kWh\tof full power\tflexible, kWh\tof full power\n")
+		for _, b := range s.Budgets {
+			p("  %s\t%s\t%s\t%s\t%s\t%d of %d\t%.2f\t%s\t%.2f\t%s\n", b.Name(),
+				b.ReceivedSite.In(zone).Format("2006-01-02 15:04"), b.EndedText(zone, "2006-01-02 15:04"),
+				number(float64(b.BudgetMW)/1000), b.MetText(), b.Over, b.Readings,
+				b.FirmKWh, shareText(b.FirmSharePct()), b.FlexibleKWh, shareText(b.FlexibleSharePct()))
+		}
+	}
 	if len(s.Workloads) == 0 {
 		return tw.Flush()
 	}

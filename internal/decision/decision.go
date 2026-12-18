@@ -345,6 +345,49 @@ func Hold(cluster inventory.ClusterSnapshot, holdMW, availableMW int64, now time
 	return out
 }
 
+// The reasons of the decisions made because of a budget from outside.
+const (
+	// ReasonOutsideBudget is the reason of a decision made on a tick where
+	// a budget from outside was lower than what the site's own supply
+	// allowed.
+	ReasonOutsideBudget = "outside_budget"
+	// ReasonOutsideMissing is the reason of a decision that sends a GPU to
+	// its safe limit because a budget from outside is required and none is
+	// in force.
+	ReasonOutsideMissing = "outside_budget_missing"
+)
+
+// Safe returns the decisions that bring every GPU of a live node to its
+// safe limit, as SafeLimitMW works it out, for the reason given. A GPU
+// already there gets no decision. The supply can be seen, so the decisions
+// are not marked stale. availableMW is recorded with each decision.
+func Safe(cluster inventory.ClusterSnapshot, siteSafeMW, availableMW int64, reason string, now time.Time) []inventory.Decision {
+	var out []inventory.Decision
+	for _, n := range cluster.Nodes {
+		if n.Status == inventory.NodeStale {
+			continue
+		}
+		for _, g := range n.GPUs {
+			target := SafeLimitMW(g, siteSafeMW)
+			if g.CurrentLimitMW() == target {
+				continue
+			}
+			out = append(out, inventory.Decision{
+				Time:            now,
+				Cluster:         n.Cluster,
+				Node:            n.Name,
+				GPUUUID:         g.UUID,
+				Class:           g.Class,
+				OldLimitMW:      g.CurrentLimitMW(),
+				NewLimitMW:      target,
+				Reason:          reason,
+				AvailableSiteMW: availableMW,
+			})
+		}
+	}
+	return out
+}
+
 // allocateMW hands poolMW out to the GPUs, in four steps:
 //
 //  1. Every GPU gets its lowest limit.

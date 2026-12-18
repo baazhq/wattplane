@@ -63,6 +63,7 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	key := strings.Repeat("s", 40)
 	cfg, err := loadConfig([]string{"-config", path}, env(map[string]string{
 		_emailEnv: " operator@example.com\n", _passwordHashEnv: hash + "\n", _sessionKeyEnv: key,
+		_budgetTokenEnv: " budget-token\n",
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -80,7 +81,10 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	if string(cfg.tokenKey) != _tokenKey {
 		t.Errorf("token key %q, want the environment's", cfg.tokenKey)
 	}
-	cfg.sessionKey, cfg.tokenKey = nil, nil
+	if cfg.budgetToken != "budget-token" {
+		t.Errorf("budget token %q, want the environment's", cfg.budgetToken)
+	}
+	cfg.sessionKey, cfg.tokenKey, cfg.budgetToken = nil, nil, ""
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("config:\n%+v\nwant:\n%+v", cfg, want)
 	}

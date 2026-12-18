@@ -55,6 +55,8 @@ type harness struct {
 	sets    inventoryv1.SettingsServiceClient
 	runs    inventoryv1.RunServiceClient
 	sites   inventoryv1.SiteServiceClient
+	// budgets carries the budget token.
+	budgets inventoryv1.BudgetServiceClient
 	// dial makes another connection to the same server.
 	dial func(t *testing.T, opts ...grpc.DialOption) *grpc.ClientConn
 }
@@ -63,13 +65,16 @@ type harness struct {
 // Config.AgentToken.
 const _agentToken = "wp_test-agent-token"
 
+// _budgetToken is the server's Config.BudgetToken.
+const _budgetToken = "test-budget-token"
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 
 	store := postgrestest.Open(t)
 	clk := &clock{now: _t0}
 
-	inv := inventorymanager.New(store, inventorymanager.Config{Now: clk.Now, AgentToken: _agentToken})
+	inv := inventorymanager.New(store, inventorymanager.Config{Now: clk.Now, AgentToken: _agentToken, BudgetToken: _budgetToken})
 	srv := grpc.NewServer(grpc.UnaryInterceptor(inv.Interceptor()))
 	inv.Register(srv)
 	lis := bufconn.Listen(1 << 20)
@@ -109,6 +114,7 @@ func newHarness(t *testing.T) *harness {
 		sets:    inventoryv1.NewSettingsServiceClient(conn),
 		runs:    inventoryv1.NewRunServiceClient(conn),
 		sites:   inventoryv1.NewSiteServiceClient(conn),
+		budgets: inventoryv1.NewBudgetServiceClient(dial(t, grpc.WithPerRPCCredentials(sitetoken.Credentials(_budgetToken)))),
 		dial:    dial,
 	}
 }

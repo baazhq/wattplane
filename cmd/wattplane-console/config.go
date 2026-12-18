@@ -25,6 +25,9 @@ const (
 	// token need the console to keep it: a new key makes a token the
 	// inventory manager does not know.
 	_tokenKeyEnv = "WATTPLANE_CONSOLE_TOKEN_KEY"
+	// The inventory manager's budget token: with it a replay can apply a
+	// budget from outside. Without it that switch is off.
+	_budgetTokenEnv = "WATTPLANE_BUDGET_TOKEN" //nolint:gosec // the name of a variable, not a token
 
 	// The shortest session key taken.
 	_minSessionKey = 32
@@ -62,6 +65,9 @@ type config struct {
 	sessionKey []byte
 	// tokenKey makes the site's token: $WATTPLANE_CONSOLE_TOKEN_KEY.
 	tokenKey []byte
+	// budgetToken is $WATTPLANE_BUDGET_TOKEN. Empty: a replay cannot
+	// apply a budget from outside.
+	budgetToken string
 }
 
 type signInConfig struct {
@@ -153,6 +159,9 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	}
 	if key, ok := getenv(_tokenKeyEnv); ok {
 		cfg.tokenKey = []byte(strings.TrimSpace(key))
+	}
+	if token, ok := getenv(_budgetTokenEnv); ok {
+		cfg.budgetToken = strings.TrimSpace(token)
 	}
 
 	switch {

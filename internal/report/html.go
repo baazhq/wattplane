@@ -253,10 +253,19 @@ type runView struct {
 	Start   string
 	End     string
 	Classes []classEnergy
+	// Budgets is the run's budgets from outside, ready to show.
+	Budgets []budgetRow
 	Lowest  string
 	Charts  []chart
 	Points  []chartPoint
 	Sim     string
+}
+
+// budgetRow is one budget from outside as the page shows it.
+type budgetRow struct {
+	Name, Received, Ended, Watts, Met, Over string
+	FirmKWh, FlexibleKWh                    float64
+	FirmShare, FlexibleShare                string
 }
 
 type classEnergy struct {
@@ -295,6 +304,14 @@ func WriteHTML(w io.Writer, runs []*Run) error {
 		}
 		for _, class := range classes(s) {
 			v.Classes = append(v.Classes, classEnergy{class, s.EnergyByClassKWh[class]})
+		}
+		for _, b := range s.Budgets {
+			v.Budgets = append(v.Budgets, budgetRow{
+				Name: b.Name(), Received: b.ReceivedSite.In(zone).Format("2006-01-02 15:04"), Ended: b.EndedText(zone, "2006-01-02 15:04"),
+				Watts: number(float64(b.BudgetMW) / 1000), Met: b.MetText(), Over: fmt.Sprintf("%d of %d", b.Over, b.Readings),
+				FirmKWh: b.FirmKWh, FlexibleKWh: b.FlexibleKWh,
+				FirmShare: shareText(b.FirmSharePct()), FlexibleShare: shareText(b.FlexibleSharePct()),
+			})
 		}
 
 		var gpu []series
@@ -433,6 +450,18 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 </table>
 </div>
 <p class="note">Idle GPU-hours: {{f2 .Summary.IdleGPUHours}}. The GPUs drew {{f2 .Summary.IdleEnergyKWh}} kWh while idle. A GPU is idle while its use is below {{g .Summary.IdleBelowPct}}%. An idle GPU draws its idle power whatever its limit is.</p>
+{{end}}
+{{if .Budgets}}
+<h3>Budgets from outside</h3>
+<div class="wide">
+<table>
+<thead><tr><th>Budget</th><th>Received</th><th>Ended</th><th>Watts</th><th>Met after</th><th>Readings over it</th><th>Firm GPUs, kWh</th><th>Of full power</th><th>Flexible GPUs, kWh</th><th>Of full power</th></tr></thead>
+<tbody>
+{{range .Budgets}}<tr><td>{{.Name}}</td><td>{{.Received}}</td><td>{{.Ended}}</td><td>{{.Watts}}</td><td>{{.Met}}</td><td>{{.Over}}</td><td>{{f2 .FirmKWh}}</td><td>{{.FirmShare}}</td><td>{{f2 .FlexibleKWh}}</td><td>{{.FlexibleShare}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+<p class="note">A budget from outside is what another system said all of compute may use, the servers' base power plus the GPUs, until a time. It is a cap on top of the site's own supply: the lower number wins. Received and ended are on the site's clock. "Met after" is real time, from when the budget was received to when base power plus the limits the GPUs enforce was first at or under it. A reading is over it when base power plus the sum of the GPUs' limits was above it. The energy is what the GPUs drew while it was in force, and the share is of what the same GPUs would have drawn at their highest limits.</p>
 {{end}}
 {{range .Charts}}
 <h3>{{.Title}}</h3>

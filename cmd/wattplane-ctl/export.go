@@ -89,8 +89,8 @@ func export(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 	if err := report.Write(*dir, run); err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(out, "%s: %d supply readings, %d decisions, %d GPU samples, %d node power readings, %d settings in %s\n",
-		*label, len(run.Readings), len(run.Decisions), len(run.Samples), len(run.NodePower), len(run.Settings), *dir)
+	_, err = fmt.Fprintf(out, "%s: %d supply readings, %d decisions, %d GPU samples, %d node power readings, %d settings, %d GPUs, %d budgets from outside in %s\n",
+		*label, len(run.Readings), len(run.Decisions), len(run.Samples), len(run.NodePower), len(run.Settings), len(run.GPUs), len(run.Budgets), *dir)
 	return err
 }
 

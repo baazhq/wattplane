@@ -129,6 +129,9 @@ type liveRun struct {
 	// simDownSince is when the simulator first failed to answer, zero
 	// while it answers.
 	simDownSince time.Time
+	// budgetUntil is the real time the budget from outside that the run
+	// last handed in ends at. Zero before the first.
+	budgetUntil time.Time
 	// ending is set once the run has to end, and says how.
 	ending *ending
 }
@@ -254,10 +257,14 @@ func (s *Server) follow(ctx context.Context, lr *liveRun) *liveRun {
 	default:
 		next.simDownSince, next.state, next.stateOK = time.Time{}, st, true
 	}
+	fresh := err == nil && next.ending == nil
 
 	if err := s.readRows(ctx, &next, now); err != nil {
 		s.cfg.Logger.Printf("console: run %d: read its rows: %v", next.run.GetId(), err)
 		return &next
+	}
+	if fresh {
+		s.applyBudget(ctx, &next, now)
 	}
 	first, ok := next.first()
 	if !ok {
@@ -328,6 +335,8 @@ func (s *Server) readRows(ctx context.Context, lr *liveRun, now time.Time) error
 		Decisions: append([]report.Decision(nil), lr.data.Decisions...),
 		Samples:   append([]report.Sample(nil), lr.data.Samples...),
 		NodePower: append([]report.NodePower(nil), lr.data.NodePower...),
+		Budgets:   append([]report.OutsideBudget(nil), lr.data.Budgets...),
+		GPUs:      lr.data.GPUs,
 	}
 	data.Merge(more)
 	data.Meta.To = now
@@ -344,6 +353,7 @@ func (s *Server) readRows(ctx context.Context, lr *liveRun, now time.Time) error
 // tick. opMu is held.
 func (s *Server) finish(ctx context.Context, lr *liveRun) {
 	id := lr.run.GetId()
+	s.clearBudget(ctx, lr)
 	if err := s.sim.stop(ctx); err != nil {
 		// A simulator that is gone replays nothing; one that comes back
 		// starts from its config file.
@@ -611,9 +621,14 @@ func (e *startError) Error() string { return e.text }
 // start starts a replay of a day at a speed: it keeps the run, stores the
 // run's settings and starts the simulator's replay. idleRelease is the
 // Replay page's switch: whether idle GPUs give up their power in the run.
-func (s *Server) start(ctx context.Context, file string, speed float64, idleRelease bool) error {
+// budget is the budget from outside the run applies on each of its days,
+// nil for none.
+func (s *Server) start(ctx context.Context, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
+	if budget != nil && s.cfg.Budgets == nil {
+		return &startError{_noBudgetToken}
+	}
 	if err := s.resume(ctx); err != nil {
 		return err
 	}
@@ -682,7 +697,8 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 			BatteryCapacityWh: site.Battery.CapacityWh, BatteryReservePct: site.Battery.ReservePct,
 		},
 		SettingsBefore: before, SettingsDuring: during,
-		Fleet: s.runFleet(ctx, f),
+		Fleet:         s.runFleet(ctx, f),
+		OutsideBudget: budget,
 	}
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	resp, err := s.inv.CreateRun(cctx, &inventoryv1.CreateRunRequest{Run: run})

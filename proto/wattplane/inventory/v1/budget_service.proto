@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// BudgetService is what a system outside WattPlane calls to say how much
+// power compute may use: a site power controller, a building's energy
+// system, charging software. The budget covers every server's base power
+// plus its GPUs. It is a cap on top of what the site's own supply allows:
+// it can lower the limits, never raise them above what the supply gives.
+//
+// Every call must carry the budget token, as the gRPC metadata
+// "authorization: Bearer <token>". The token is part of the inventory
+// manager's configuration. It is not the site's token: a GPU server cannot
+// set the site's budget.
+service BudgetService {
+  // SetBudget stores a budget and makes it the one in force. The budget
+  // before it is not in force any more and does not come back.
+  rpc SetBudget(SetBudgetRequest) returns (SetBudgetResponse);
+
+  // ClearBudget ends the budget in force now. With none in force it does
+  // nothing.
+  rpc ClearBudget(ClearBudgetRequest) returns (ClearBudgetResponse);
+
+  // GetBudgetStatus says what a site system needs to plan with: the
+  // budget in force, what compute draws and is limited to now, the lowest
+  // it can go, and whether and how fast the budget was met.
+  rpc GetBudgetStatus(GetBudgetStatusRequest) returns (GetBudgetStatusResponse);
+}
+
+message SetBudgetRequest {
+  // What compute may use, in milliwatts. Required; zero or more.
+  optional int64 budget_mw = 1;
+  // When the budget ends: exactly one of the two. A budget always ends,
+  // and lasts 24 hours at most. The sender renews it with another
+  // SetBudget.
+  oneof end {
+    // How long the budget lasts from when the inventory manager receives
+    // it.
+    google.protobuf.Duration valid_for = 2;
+    // The time the budget ends.
+    google.protobuf.Timestamp valid_until = 3;
+  }
+  // Who sent it, as short free text such as "demo": at most 64
+  // characters, on one line.
+  string source = 4;
+}
+
+message SetBudgetResponse {
+  // The budget as stored, with its id.
+  OutsideBudget budget = 1;
+}
+
+message GetBudgetStatusRequest {}
+
+message GetBudgetStatusResponse {
+  // When the inventory manager worked this out.
+  google.protobuf.Timestamp captured_at = 1;
+  // The budget in force. Unset if none is.
+  OutsideBudget budget = 2;
+  // What compute draws now: every server's base power plus what its GPUs
+  // drew at their latest samples.
+  int64 draw_mw = 3;
+  // What compute is limited to now: every server's base power plus the
+  // limits its GPUs enforce. A limit the site controller asked for and
+  // the agent has not applied yet does not count.
+  int64 limit_mw = 4;
+  // The lowest compute can go with limits alone: the base power of every
+  // server that reports plus the lowest limit of each of its GPUs.
+  // WattPlane switches nothing off to get below it.
+  int64 lowest_mw = 5;
+  // True when a budget is in force and limit_mw is at or under it.
+  bool met = 6;
+  // How long the budget in force took to be met first, from when it was
+  // received: budget.first_met_at less budget.received_at. Unset if it
+  // has not been met, or none is in force.
+  google.protobuf.Duration time_to_meet = 7;
+  // True when the budget in force is below lowest_mw: it cannot be met
+  // with limits alone. Every GPU is put at its lowest limit.
+  bool below_lowest = 8;
+}
+
+message ClearBudgetRequest {}
+
+message ClearBudgetResponse {
+  // The budget that was ended. Unset if none was in force.
+  OutsideBudget budget = 1;
+}

@@ -69,6 +69,10 @@ type Config struct {
 	// only a hash of: with the same key the console shows the same token
 	// after a restart. At least 32 bytes.
 	TokenKey []byte
+	// Budgets hands a replay's budget from outside to the inventory
+	// manager's BudgetService, with the budget token. Nil: the console
+	// has no token, and a replay cannot apply a budget.
+	Budgets Budgets
 	// Timeout bounds one call to another program. Zero means 3 seconds.
 	Timeout time.Duration
 	// HTTPClient makes the calls to the simulator and the controller. Nil
@@ -393,6 +397,9 @@ type page struct {
 	// Problem when the result could not be read.
 	Result  *resultPage
 	Problem string
+	// BudgetNow is the Overview's line about a budget from outside that
+	// is in force while no replay runs. Empty with none.
+	BudgetNow string
 	// Steps is the bar of the first steps, on the pages of those steps
 	// until a run has finished. AddServers puts "Add servers" in the top
 	// bar, on GPUs.
@@ -471,6 +478,10 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 		p.Problem = "The inventory manager did not answer, so the last replay's result cannot be shown. Reload the page to try again."
 	case res != nil:
 		p.Result = newResultPage(res, s.cfg.SimulatedGPUs)
+	}
+	if s.live() == nil {
+		// A replay's own budget is on the page of the running replay.
+		p.BudgetNow = s.budgetNow(r.Context())
 	}
 	s.render(w, http.StatusOK, s.pages["overview"], "layout", p)
 }

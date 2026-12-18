@@ -26,6 +26,12 @@ type fleetStore struct {
 	// pending are the limits decided on the last tick, not yet enforced.
 	pending   map[string]int64
 	decisions []inventory.Decision
+	// outside is the budget from outside in force, sent with every
+	// snapshot.
+	outside *inventory.OutsideBudget
+	// budgets and outsides are what each reading was stored with.
+	budgets  []*inventory.Budget
+	outsides []*inventory.OutsideBudget
 }
 
 func newFleetStore() *fleetStore {
@@ -55,8 +61,10 @@ func (f *fleetStore) gpu(uuid string) *inventory.GPU {
 	panic("no GPU " + uuid)
 }
 
-func (f *fleetStore) RecordSupply(context.Context, time.Time, site.Supply, *inventory.Budget, error) (int64, error) {
-	return 1, nil
+func (f *fleetStore) RecordSupply(_ context.Context, _ time.Time, _ site.Supply, budget *inventory.Budget, outside *inventory.OutsideBudget, _ error) (int64, error) {
+	f.budgets = append(f.budgets, budget)
+	f.outsides = append(f.outsides, outside)
+	return int64(len(f.budgets)), nil
 }
 
 // Snapshot is the fleet as the agents last reported it: the limits decided
@@ -66,7 +74,7 @@ func (f *fleetStore) Snapshot(context.Context) (inventory.ClusterSnapshot, error
 		f.gpu(uuid).EnforcedLimitMW = mw
 	}
 	clear(f.pending)
-	snap := inventory.ClusterSnapshot{Settings: f.settings}
+	snap := inventory.ClusterSnapshot{Settings: f.settings, OutsideBudget: f.outside}
 	for _, n := range f.nodes {
 		n.GPUs = append([]inventory.GPU(nil), n.GPUs...)
 		snap.Nodes = append(snap.Nodes, n)

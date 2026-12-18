@@ -230,6 +230,11 @@ type resultPage struct {
 	// them is then left out and NoCompare says so in its place.
 	HadIdle   bool
 	NoCompare string
+	// Budget is the card "Budget from outside" and BudgetBands the hours
+	// each budget was in force, on the charts. Nil and empty for a run
+	// that had none.
+	Budget      *budgetCard
+	BudgetBands []budgetBand
 	// Workloads is the card "Where the energy went": each workload's
 	// energy, largest first. IdleGPUHours is the figure above the list
 	// and IdleNote the line under it.
@@ -446,6 +451,14 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%. The GPUs drew %s while idle: an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU. The gain is that the power it held goes to working GPUs.",
 			trim(sum.IdleBelowPct, 1), kwh(sum.IdleEnergyKWh*1000))
 	}
+	if len(sum.Budgets) > 0 {
+		// Nor beside a run that followed a budget from outside, which the
+		// fixed limits know nothing of.
+		view.NoCompare = _noCompareBudget
+		full, best = nil, nil
+		view.WaysTitle = "Against a fixed limit"
+		view.Budget = newBudgetCard(sum.Budgets, res.timeText)
+	}
 	hasFull, hasBest := full.GetFound(), best.GetFound()
 	gpuWh := sum.GPUEnergyKWh * 1000
 
@@ -530,6 +543,8 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.Energy.Note = fmt.Sprintf("Against %s with the best fixed limit.", kwh(best.GetGpuEnergyWh()))
 	case best != nil:
 		view.Energy.Note = "No fixed limit keeps this site up, so there is none to compare with."
+	case len(sum.Budgets) > 0:
+		view.Energy.Note = "Not compared with a fixed limit: this run followed a budget from outside."
 	case view.HadIdle:
 		view.Energy.Note = "Not compared with a fixed limit: this run had idle GPUs."
 	default:
@@ -590,6 +605,10 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		gpu.HasFlat, gpu.Flat = true, round1(_chartH-bestKW/gpuTop*_chartH)
 		gpu.FlatLegend, gpu.FlatValue = "Best fixed limit", trim(bestKW, 2)+" kW"
 		gpu.Description += fmt.Sprintf(" The best fixed limit holds %s kilowatts throughout.", trim(bestKW, 2))
+	}
+	view.BudgetBands = budgetBands(sum.Budgets, at, run.GetFleet().GetBaseW(), gpuTop)
+	if len(view.BudgetBands) > 0 {
+		gpu.Description += " The hours a budget from outside was in force are shaded, with a dotted line at what the budget left for the GPUs."
 	}
 	battery := resultChart{
 		Key: "battery", Name: "Battery", Legend: "Battery charge", Colour: "#FFB938", Top: 100, Unit: "%",
@@ -685,7 +704,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		}
 		return "Stayed up", false
 	}
-	if !view.HadIdle {
+	if view.NoCompare == "" {
 		w := way{Name: "WattPlane", Energy: kwh(gpuWh), Strong: true}
 		w.Tag, w.Bad = stayed(sum.DarkHours)
 		view.Ways = append(view.Ways, w)

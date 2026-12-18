@@ -51,6 +51,14 @@ type fakeInventory struct {
 	siteToken *inventoryv1.SiteToken
 	tokenErr  error
 	ensures   int
+	// budgets is every budget from outside received, oldest first.
+	budgets []*inventoryv1.OutsideBudget
+}
+
+func (f *fakeInventory) ListOutsideBudgets(context.Context, *inventoryv1.ListOutsideBudgetsRequest, ...grpc.CallOption) (*inventoryv1.ListOutsideBudgetsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &inventoryv1.ListOutsideBudgetsResponse{Budgets: append([]*inventoryv1.OutsideBudget(nil), f.budgets...)}, nil
 }
 
 func newFakeInventory(nodes *fakeNodes, now func() time.Time) *fakeInventory {

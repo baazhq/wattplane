@@ -454,6 +454,72 @@ func (x *RunHold) GetLowestChargePct() float64 {
 	return 0
 }
 
+// RunBudget is the budget from outside that a run applies on each of its
+// days: the console sets it when the replayed day reaches from and lets it
+// end at to.
+type RunBudget struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The times of day the budget is in force between, on the trace's
+	// clock, in seconds since midnight. to_seconds is after from_seconds.
+	FromSeconds int32 `protobuf:"varint,1,opt,name=from_seconds,json=fromSeconds,proto3" json:"from_seconds,omitempty"`
+	ToSeconds   int32 `protobuf:"varint,2,opt,name=to_seconds,json=toSeconds,proto3" json:"to_seconds,omitempty"`
+	// What all of compute may draw between them, in milliwatts.
+	BudgetMw      int64 `protobuf:"varint,3,opt,name=budget_mw,json=budgetMw,proto3" json:"budget_mw,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RunBudget) Reset() {
+	*x = RunBudget{}
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RunBudget) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RunBudget) ProtoMessage() {}
+
+func (x *RunBudget) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RunBudget.ProtoReflect.Descriptor instead.
+func (*RunBudget) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *RunBudget) GetFromSeconds() int32 {
+	if x != nil {
+		return x.FromSeconds
+	}
+	return 0
+}
+
+func (x *RunBudget) GetToSeconds() int32 {
+	if x != nil {
+		return x.ToSeconds
+	}
+	return 0
+}
+
+func (x *RunBudget) GetBudgetMw() int64 {
+	if x != nil {
+		return x.BudgetMw
+	}
+	return 0
+}
+
 // Run is one replay started from the console.
 type Run struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -493,15 +559,18 @@ type Run struct {
 	// The same days with every GPU held at its highest limit, and at the
 	// best fixed limit: the highest one that keeps the site up. Unset until
 	// the console has asked the simulator, after the run has finished.
-	FullPower     *RunHold `protobuf:"bytes,18,opt,name=full_power,json=fullPower,proto3" json:"full_power,omitempty"`
-	BestFixed     *RunHold `protobuf:"bytes,19,opt,name=best_fixed,json=bestFixed,proto3" json:"best_fixed,omitempty"`
+	FullPower *RunHold `protobuf:"bytes,18,opt,name=full_power,json=fullPower,proto3" json:"full_power,omitempty"`
+	BestFixed *RunHold `protobuf:"bytes,19,opt,name=best_fixed,json=bestFixed,proto3" json:"best_fixed,omitempty"`
+	// The budget from outside the run applies on each of its days. Unset for
+	// a run with none.
+	OutsideBudget *RunBudget `protobuf:"bytes,20,opt,name=outside_budget,json=outsideBudget,proto3" json:"outside_budget,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Run) Reset() {
 	*x = Run{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -513,7 +582,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -526,7 +595,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *Run) GetId() int64 {
@@ -662,6 +731,13 @@ func (x *Run) GetBestFixed() *RunHold {
 	return nil
 }
 
+func (x *Run) GetOutsideBudget() *RunBudget {
+	if x != nil {
+		return x.OutsideBudget
+	}
+	return nil
+}
+
 type CreateRunRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The run to store. Its id, times, outcome, failure, numbers and holds
@@ -673,7 +749,7 @@ type CreateRunRequest struct {
 
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +761,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +774,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateRunRequest) GetRun() *Run {
@@ -717,7 +793,7 @@ type CreateRunResponse struct {
 
 func (x *CreateRunResponse) Reset() {
 	*x = CreateRunResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -729,7 +805,7 @@ func (x *CreateRunResponse) String() string {
 func (*CreateRunResponse) ProtoMessage() {}
 
 func (x *CreateRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -742,7 +818,7 @@ func (x *CreateRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunResponse.ProtoReflect.Descriptor instead.
 func (*CreateRunResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{6}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *CreateRunResponse) GetRun() *Run {
@@ -775,7 +851,7 @@ type UpdateRunRequest struct {
 
 func (x *UpdateRunRequest) Reset() {
 	*x = UpdateRunRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -787,7 +863,7 @@ func (x *UpdateRunRequest) String() string {
 func (*UpdateRunRequest) ProtoMessage() {}
 
 func (x *UpdateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -800,7 +876,7 @@ func (x *UpdateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRunRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRunRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{7}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *UpdateRunRequest) GetId() int64 {
@@ -868,7 +944,7 @@ type UpdateRunResponse struct {
 
 func (x *UpdateRunResponse) Reset() {
 	*x = UpdateRunResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -880,7 +956,7 @@ func (x *UpdateRunResponse) String() string {
 func (*UpdateRunResponse) ProtoMessage() {}
 
 func (x *UpdateRunResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -893,7 +969,7 @@ func (x *UpdateRunResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRunResponse.ProtoReflect.Descriptor instead.
 func (*UpdateRunResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{8}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdateRunResponse) GetRun() *Run {
@@ -916,7 +992,7 @@ type ListRunsRequest struct {
 
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -928,7 +1004,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -941,7 +1017,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{9}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListRunsRequest) GetOutcomes() []RunOutcome {
@@ -967,7 +1043,7 @@ type ListRunsResponse struct {
 
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[10]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -979,7 +1055,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[10]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -992,7 +1068,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{10}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListRunsResponse) GetRuns() []*Run {
@@ -1023,7 +1099,7 @@ type SavedTrace struct {
 
 func (x *SavedTrace) Reset() {
 	*x = SavedTrace{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[11]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1035,7 +1111,7 @@ func (x *SavedTrace) String() string {
 func (*SavedTrace) ProtoMessage() {}
 
 func (x *SavedTrace) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[11]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1048,7 +1124,7 @@ func (x *SavedTrace) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SavedTrace.ProtoReflect.Descriptor instead.
 func (*SavedTrace) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{11}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *SavedTrace) GetId() int64 {
@@ -1096,7 +1172,7 @@ type SaveTraceRequest struct {
 
 func (x *SaveTraceRequest) Reset() {
 	*x = SaveTraceRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[12]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1108,7 +1184,7 @@ func (x *SaveTraceRequest) String() string {
 func (*SaveTraceRequest) ProtoMessage() {}
 
 func (x *SaveTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[12]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1121,7 +1197,7 @@ func (x *SaveTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveTraceRequest.ProtoReflect.Descriptor instead.
 func (*SaveTraceRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{12}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *SaveTraceRequest) GetTrace() *SavedTrace {
@@ -1141,7 +1217,7 @@ type SaveTraceResponse struct {
 
 func (x *SaveTraceResponse) Reset() {
 	*x = SaveTraceResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[13]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1153,7 +1229,7 @@ func (x *SaveTraceResponse) String() string {
 func (*SaveTraceResponse) ProtoMessage() {}
 
 func (x *SaveTraceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[13]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1166,7 +1242,7 @@ func (x *SaveTraceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SaveTraceResponse.ProtoReflect.Descriptor instead.
 func (*SaveTraceResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{13}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *SaveTraceResponse) GetTrace() *SavedTrace {
@@ -1184,7 +1260,7 @@ type ListTracesRequest struct {
 
 func (x *ListTracesRequest) Reset() {
 	*x = ListTracesRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[14]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1196,7 +1272,7 @@ func (x *ListTracesRequest) String() string {
 func (*ListTracesRequest) ProtoMessage() {}
 
 func (x *ListTracesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[14]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1209,7 +1285,7 @@ func (x *ListTracesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTracesRequest.ProtoReflect.Descriptor instead.
 func (*ListTracesRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{14}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{15}
 }
 
 type ListTracesResponse struct {
@@ -1221,7 +1297,7 @@ type ListTracesResponse struct {
 
 func (x *ListTracesResponse) Reset() {
 	*x = ListTracesResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[15]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1233,7 +1309,7 @@ func (x *ListTracesResponse) String() string {
 func (*ListTracesResponse) ProtoMessage() {}
 
 func (x *ListTracesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[15]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1246,7 +1322,7 @@ func (x *ListTracesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTracesResponse.ProtoReflect.Descriptor instead.
 func (*ListTracesResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{15}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *ListTracesResponse) GetTraces() []*SavedTrace {
@@ -1265,7 +1341,7 @@ type GetTraceRequest struct {
 
 func (x *GetTraceRequest) Reset() {
 	*x = GetTraceRequest{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[16]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1277,7 +1353,7 @@ func (x *GetTraceRequest) String() string {
 func (*GetTraceRequest) ProtoMessage() {}
 
 func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[16]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1290,7 +1366,7 @@ func (x *GetTraceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceRequest.ProtoReflect.Descriptor instead.
 func (*GetTraceRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{16}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *GetTraceRequest) GetId() int64 {
@@ -1309,7 +1385,7 @@ type GetTraceResponse struct {
 
 func (x *GetTraceResponse) Reset() {
 	*x = GetTraceResponse{}
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[17]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1321,7 +1397,7 @@ func (x *GetTraceResponse) String() string {
 func (*GetTraceResponse) ProtoMessage() {}
 
 func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[17]
+	mi := &file_wattplane_inventory_v1_run_service_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1334,7 +1410,7 @@ func (x *GetTraceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTraceResponse.ProtoReflect.Descriptor instead.
 func (*GetTraceResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{17}
+	return file_wattplane_inventory_v1_run_service_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *GetTraceResponse) GetTrace() *SavedTrace {
@@ -1379,7 +1455,12 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\x05hours\x18\x04 \x01(\x05R\x05hours\x12!\n" +
 	"\fdark_seconds\x18\x05 \x01(\x01R\vdarkSeconds\x12\"\n" +
 	"\rgpu_energy_wh\x18\x06 \x01(\x01R\vgpuEnergyWh\x12*\n" +
-	"\x11lowest_charge_pct\x18\a \x01(\x01R\x0flowestChargePct\"\xaa\a\n" +
+	"\x11lowest_charge_pct\x18\a \x01(\x01R\x0flowestChargePct\"j\n" +
+	"\tRunBudget\x12!\n" +
+	"\ffrom_seconds\x18\x01 \x01(\x05R\vfromSeconds\x12\x1d\n" +
+	"\n" +
+	"to_seconds\x18\x02 \x01(\x05R\ttoSeconds\x12\x1b\n" +
+	"\tbudget_mw\x18\x03 \x01(\x03R\bbudgetMw\"\xf4\a\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05trace\x18\x02 \x01(\tR\x05trace\x12\x14\n" +
@@ -1403,7 +1484,8 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\n" +
 	"full_power\x18\x12 \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tfullPower\x12>\n" +
 	"\n" +
-	"best_fixed\x18\x13 \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tbestFixed\"A\n" +
+	"best_fixed\x18\x13 \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tbestFixed\x12H\n" +
+	"\x0eoutside_budget\x18\x14 \x01(\v2!.wattplane.inventory.v1.RunBudgetR\routsideBudget\"A\n" +
 	"\x10CreateRunRequest\x12-\n" +
 	"\x03run\x18\x01 \x01(\v2\x1b.wattplane.inventory.v1.RunR\x03run\"B\n" +
 	"\x11CreateRunResponse\x12-\n" +
@@ -1475,77 +1557,79 @@ func file_wattplane_inventory_v1_run_service_proto_rawDescGZIP() []byte {
 }
 
 var file_wattplane_inventory_v1_run_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_wattplane_inventory_v1_run_service_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_wattplane_inventory_v1_run_service_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_wattplane_inventory_v1_run_service_proto_goTypes = []any{
 	(RunOutcome)(0),               // 0: wattplane.inventory.v1.RunOutcome
 	(*RunSite)(nil),               // 1: wattplane.inventory.v1.RunSite
 	(*RunNumbers)(nil),            // 2: wattplane.inventory.v1.RunNumbers
 	(*RunFleet)(nil),              // 3: wattplane.inventory.v1.RunFleet
 	(*RunHold)(nil),               // 4: wattplane.inventory.v1.RunHold
-	(*Run)(nil),                   // 5: wattplane.inventory.v1.Run
-	(*CreateRunRequest)(nil),      // 6: wattplane.inventory.v1.CreateRunRequest
-	(*CreateRunResponse)(nil),     // 7: wattplane.inventory.v1.CreateRunResponse
-	(*UpdateRunRequest)(nil),      // 8: wattplane.inventory.v1.UpdateRunRequest
-	(*UpdateRunResponse)(nil),     // 9: wattplane.inventory.v1.UpdateRunResponse
-	(*ListRunsRequest)(nil),       // 10: wattplane.inventory.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),      // 11: wattplane.inventory.v1.ListRunsResponse
-	(*SavedTrace)(nil),            // 12: wattplane.inventory.v1.SavedTrace
-	(*SaveTraceRequest)(nil),      // 13: wattplane.inventory.v1.SaveTraceRequest
-	(*SaveTraceResponse)(nil),     // 14: wattplane.inventory.v1.SaveTraceResponse
-	(*ListTracesRequest)(nil),     // 15: wattplane.inventory.v1.ListTracesRequest
-	(*ListTracesResponse)(nil),    // 16: wattplane.inventory.v1.ListTracesResponse
-	(*GetTraceRequest)(nil),       // 17: wattplane.inventory.v1.GetTraceRequest
-	(*GetTraceResponse)(nil),      // 18: wattplane.inventory.v1.GetTraceResponse
-	(*timestamppb.Timestamp)(nil), // 19: google.protobuf.Timestamp
-	(*SettingChange)(nil),         // 20: wattplane.inventory.v1.SettingChange
+	(*RunBudget)(nil),             // 5: wattplane.inventory.v1.RunBudget
+	(*Run)(nil),                   // 6: wattplane.inventory.v1.Run
+	(*CreateRunRequest)(nil),      // 7: wattplane.inventory.v1.CreateRunRequest
+	(*CreateRunResponse)(nil),     // 8: wattplane.inventory.v1.CreateRunResponse
+	(*UpdateRunRequest)(nil),      // 9: wattplane.inventory.v1.UpdateRunRequest
+	(*UpdateRunResponse)(nil),     // 10: wattplane.inventory.v1.UpdateRunResponse
+	(*ListRunsRequest)(nil),       // 11: wattplane.inventory.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),      // 12: wattplane.inventory.v1.ListRunsResponse
+	(*SavedTrace)(nil),            // 13: wattplane.inventory.v1.SavedTrace
+	(*SaveTraceRequest)(nil),      // 14: wattplane.inventory.v1.SaveTraceRequest
+	(*SaveTraceResponse)(nil),     // 15: wattplane.inventory.v1.SaveTraceResponse
+	(*ListTracesRequest)(nil),     // 16: wattplane.inventory.v1.ListTracesRequest
+	(*ListTracesResponse)(nil),    // 17: wattplane.inventory.v1.ListTracesResponse
+	(*GetTraceRequest)(nil),       // 18: wattplane.inventory.v1.GetTraceRequest
+	(*GetTraceResponse)(nil),      // 19: wattplane.inventory.v1.GetTraceResponse
+	(*timestamppb.Timestamp)(nil), // 20: google.protobuf.Timestamp
+	(*SettingChange)(nil),         // 21: wattplane.inventory.v1.SettingChange
 }
 var file_wattplane_inventory_v1_run_service_proto_depIdxs = []int32{
-	19, // 0: wattplane.inventory.v1.RunNumbers.lowest_charge_at:type_name -> google.protobuf.Timestamp
+	20, // 0: wattplane.inventory.v1.RunNumbers.lowest_charge_at:type_name -> google.protobuf.Timestamp
 	1,  // 1: wattplane.inventory.v1.Run.site:type_name -> wattplane.inventory.v1.RunSite
-	19, // 2: wattplane.inventory.v1.Run.started_at:type_name -> google.protobuf.Timestamp
-	19, // 3: wattplane.inventory.v1.Run.ended_at:type_name -> google.protobuf.Timestamp
-	19, // 4: wattplane.inventory.v1.Run.first_site_time:type_name -> google.protobuf.Timestamp
-	19, // 5: wattplane.inventory.v1.Run.last_site_time:type_name -> google.protobuf.Timestamp
+	20, // 2: wattplane.inventory.v1.Run.started_at:type_name -> google.protobuf.Timestamp
+	20, // 3: wattplane.inventory.v1.Run.ended_at:type_name -> google.protobuf.Timestamp
+	20, // 4: wattplane.inventory.v1.Run.first_site_time:type_name -> google.protobuf.Timestamp
+	20, // 5: wattplane.inventory.v1.Run.last_site_time:type_name -> google.protobuf.Timestamp
 	0,  // 6: wattplane.inventory.v1.Run.outcome:type_name -> wattplane.inventory.v1.RunOutcome
-	20, // 7: wattplane.inventory.v1.Run.settings_before:type_name -> wattplane.inventory.v1.SettingChange
-	20, // 8: wattplane.inventory.v1.Run.settings_during:type_name -> wattplane.inventory.v1.SettingChange
+	21, // 7: wattplane.inventory.v1.Run.settings_before:type_name -> wattplane.inventory.v1.SettingChange
+	21, // 8: wattplane.inventory.v1.Run.settings_during:type_name -> wattplane.inventory.v1.SettingChange
 	2,  // 9: wattplane.inventory.v1.Run.numbers:type_name -> wattplane.inventory.v1.RunNumbers
 	3,  // 10: wattplane.inventory.v1.Run.fleet:type_name -> wattplane.inventory.v1.RunFleet
 	4,  // 11: wattplane.inventory.v1.Run.full_power:type_name -> wattplane.inventory.v1.RunHold
 	4,  // 12: wattplane.inventory.v1.Run.best_fixed:type_name -> wattplane.inventory.v1.RunHold
-	5,  // 13: wattplane.inventory.v1.CreateRunRequest.run:type_name -> wattplane.inventory.v1.Run
-	5,  // 14: wattplane.inventory.v1.CreateRunResponse.run:type_name -> wattplane.inventory.v1.Run
-	19, // 15: wattplane.inventory.v1.UpdateRunRequest.first_site_time:type_name -> google.protobuf.Timestamp
-	19, // 16: wattplane.inventory.v1.UpdateRunRequest.last_site_time:type_name -> google.protobuf.Timestamp
-	0,  // 17: wattplane.inventory.v1.UpdateRunRequest.outcome:type_name -> wattplane.inventory.v1.RunOutcome
-	2,  // 18: wattplane.inventory.v1.UpdateRunRequest.numbers:type_name -> wattplane.inventory.v1.RunNumbers
-	4,  // 19: wattplane.inventory.v1.UpdateRunRequest.full_power:type_name -> wattplane.inventory.v1.RunHold
-	4,  // 20: wattplane.inventory.v1.UpdateRunRequest.best_fixed:type_name -> wattplane.inventory.v1.RunHold
-	5,  // 21: wattplane.inventory.v1.UpdateRunResponse.run:type_name -> wattplane.inventory.v1.Run
-	0,  // 22: wattplane.inventory.v1.ListRunsRequest.outcomes:type_name -> wattplane.inventory.v1.RunOutcome
-	5,  // 23: wattplane.inventory.v1.ListRunsResponse.runs:type_name -> wattplane.inventory.v1.Run
-	19, // 24: wattplane.inventory.v1.SavedTrace.saved_at:type_name -> google.protobuf.Timestamp
-	12, // 25: wattplane.inventory.v1.SaveTraceRequest.trace:type_name -> wattplane.inventory.v1.SavedTrace
-	12, // 26: wattplane.inventory.v1.SaveTraceResponse.trace:type_name -> wattplane.inventory.v1.SavedTrace
-	12, // 27: wattplane.inventory.v1.ListTracesResponse.traces:type_name -> wattplane.inventory.v1.SavedTrace
-	12, // 28: wattplane.inventory.v1.GetTraceResponse.trace:type_name -> wattplane.inventory.v1.SavedTrace
-	6,  // 29: wattplane.inventory.v1.RunService.CreateRun:input_type -> wattplane.inventory.v1.CreateRunRequest
-	8,  // 30: wattplane.inventory.v1.RunService.UpdateRun:input_type -> wattplane.inventory.v1.UpdateRunRequest
-	10, // 31: wattplane.inventory.v1.RunService.ListRuns:input_type -> wattplane.inventory.v1.ListRunsRequest
-	13, // 32: wattplane.inventory.v1.RunService.SaveTrace:input_type -> wattplane.inventory.v1.SaveTraceRequest
-	15, // 33: wattplane.inventory.v1.RunService.ListTraces:input_type -> wattplane.inventory.v1.ListTracesRequest
-	17, // 34: wattplane.inventory.v1.RunService.GetTrace:input_type -> wattplane.inventory.v1.GetTraceRequest
-	7,  // 35: wattplane.inventory.v1.RunService.CreateRun:output_type -> wattplane.inventory.v1.CreateRunResponse
-	9,  // 36: wattplane.inventory.v1.RunService.UpdateRun:output_type -> wattplane.inventory.v1.UpdateRunResponse
-	11, // 37: wattplane.inventory.v1.RunService.ListRuns:output_type -> wattplane.inventory.v1.ListRunsResponse
-	14, // 38: wattplane.inventory.v1.RunService.SaveTrace:output_type -> wattplane.inventory.v1.SaveTraceResponse
-	16, // 39: wattplane.inventory.v1.RunService.ListTraces:output_type -> wattplane.inventory.v1.ListTracesResponse
-	18, // 40: wattplane.inventory.v1.RunService.GetTrace:output_type -> wattplane.inventory.v1.GetTraceResponse
-	35, // [35:41] is the sub-list for method output_type
-	29, // [29:35] is the sub-list for method input_type
-	29, // [29:29] is the sub-list for extension type_name
-	29, // [29:29] is the sub-list for extension extendee
-	0,  // [0:29] is the sub-list for field type_name
+	5,  // 13: wattplane.inventory.v1.Run.outside_budget:type_name -> wattplane.inventory.v1.RunBudget
+	6,  // 14: wattplane.inventory.v1.CreateRunRequest.run:type_name -> wattplane.inventory.v1.Run
+	6,  // 15: wattplane.inventory.v1.CreateRunResponse.run:type_name -> wattplane.inventory.v1.Run
+	20, // 16: wattplane.inventory.v1.UpdateRunRequest.first_site_time:type_name -> google.protobuf.Timestamp
+	20, // 17: wattplane.inventory.v1.UpdateRunRequest.last_site_time:type_name -> google.protobuf.Timestamp
+	0,  // 18: wattplane.inventory.v1.UpdateRunRequest.outcome:type_name -> wattplane.inventory.v1.RunOutcome
+	2,  // 19: wattplane.inventory.v1.UpdateRunRequest.numbers:type_name -> wattplane.inventory.v1.RunNumbers
+	4,  // 20: wattplane.inventory.v1.UpdateRunRequest.full_power:type_name -> wattplane.inventory.v1.RunHold
+	4,  // 21: wattplane.inventory.v1.UpdateRunRequest.best_fixed:type_name -> wattplane.inventory.v1.RunHold
+	6,  // 22: wattplane.inventory.v1.UpdateRunResponse.run:type_name -> wattplane.inventory.v1.Run
+	0,  // 23: wattplane.inventory.v1.ListRunsRequest.outcomes:type_name -> wattplane.inventory.v1.RunOutcome
+	6,  // 24: wattplane.inventory.v1.ListRunsResponse.runs:type_name -> wattplane.inventory.v1.Run
+	20, // 25: wattplane.inventory.v1.SavedTrace.saved_at:type_name -> google.protobuf.Timestamp
+	13, // 26: wattplane.inventory.v1.SaveTraceRequest.trace:type_name -> wattplane.inventory.v1.SavedTrace
+	13, // 27: wattplane.inventory.v1.SaveTraceResponse.trace:type_name -> wattplane.inventory.v1.SavedTrace
+	13, // 28: wattplane.inventory.v1.ListTracesResponse.traces:type_name -> wattplane.inventory.v1.SavedTrace
+	13, // 29: wattplane.inventory.v1.GetTraceResponse.trace:type_name -> wattplane.inventory.v1.SavedTrace
+	7,  // 30: wattplane.inventory.v1.RunService.CreateRun:input_type -> wattplane.inventory.v1.CreateRunRequest
+	9,  // 31: wattplane.inventory.v1.RunService.UpdateRun:input_type -> wattplane.inventory.v1.UpdateRunRequest
+	11, // 32: wattplane.inventory.v1.RunService.ListRuns:input_type -> wattplane.inventory.v1.ListRunsRequest
+	14, // 33: wattplane.inventory.v1.RunService.SaveTrace:input_type -> wattplane.inventory.v1.SaveTraceRequest
+	16, // 34: wattplane.inventory.v1.RunService.ListTraces:input_type -> wattplane.inventory.v1.ListTracesRequest
+	18, // 35: wattplane.inventory.v1.RunService.GetTrace:input_type -> wattplane.inventory.v1.GetTraceRequest
+	8,  // 36: wattplane.inventory.v1.RunService.CreateRun:output_type -> wattplane.inventory.v1.CreateRunResponse
+	10, // 37: wattplane.inventory.v1.RunService.UpdateRun:output_type -> wattplane.inventory.v1.UpdateRunResponse
+	12, // 38: wattplane.inventory.v1.RunService.ListRuns:output_type -> wattplane.inventory.v1.ListRunsResponse
+	15, // 39: wattplane.inventory.v1.RunService.SaveTrace:output_type -> wattplane.inventory.v1.SaveTraceResponse
+	17, // 40: wattplane.inventory.v1.RunService.ListTraces:output_type -> wattplane.inventory.v1.ListTracesResponse
+	19, // 41: wattplane.inventory.v1.RunService.GetTrace:output_type -> wattplane.inventory.v1.GetTraceResponse
+	36, // [36:42] is the sub-list for method output_type
+	30, // [30:36] is the sub-list for method input_type
+	30, // [30:30] is the sub-list for extension type_name
+	30, // [30:30] is the sub-list for extension extendee
+	0,  // [0:30] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_run_service_proto_init() }
@@ -1560,7 +1644,7 @@ func file_wattplane_inventory_v1_run_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_run_service_proto_rawDesc), len(file_wattplane_inventory_v1_run_service_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

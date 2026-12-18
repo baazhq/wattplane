@@ -37,12 +37,18 @@ func (s *Server) EnsureSiteToken(ctx context.Context, req *inventoryv1.EnsureSit
 
 // Interceptor returns what checks the site token of every AgentService
 // call: a call without a token, or with one that is neither the site's
-// nor Config.AgentToken, fails with UNAUTHENTICATED. Calls to the other
-// services pass unchecked.
+// nor Config.AgentToken, fails with UNAUTHENTICATED. A BudgetService call
+// must carry Config.BudgetToken, and no other token is taken for it. Calls
+// to the other services pass unchecked.
 func (s *Server) Interceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		if strings.HasPrefix(info.FullMethod, _agentMethods) {
 			if err := s.checkToken(ctx); err != nil {
+				return nil, err
+			}
+		}
+		if strings.HasPrefix(info.FullMethod, _budgetMethods) {
+			if err := s.checkBudgetToken(ctx); err != nil {
 				return nil, err
 			}
 		}

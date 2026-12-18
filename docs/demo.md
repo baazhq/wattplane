@@ -342,6 +342,42 @@ At the end it removes the settings, stops the replay and runs the all-busy workl
 
 **What this run may claim.** An idle GPU draws its idle power whatever its limit, 35 W for these simulated GPUs, so the idle GPUs' energy is the same in both runs. Releasing them saves no energy. The gain is that the power the site held for them goes to GPUs that work: more work from the same site power. Do not compare either run with a fixed limit: that comparison takes every GPU to work all the time.
 
+### A budget from outside
+
+The demos above let WattPlane work its budget out from the site's own supply. `make demo-budget` hands it one from outside ([outside-budget.md](outside-budget.md)):
+
+```sh
+make demo-budget    # about 15 minutes; brings the cluster up first if it is not
+```
+
+It runs the all-busy workloads and replays the recorded day (`aemo-solar-2019-09-07.csv`) once, for 24 site hours from 10:00, ten minutes, with the battery paced as in `make demo`: `controller.battery_until=07:30` and `controller.ready_by=14:30`. When the site's clock reaches 11:00 it sets a budget of 2,000 W that ends at 14:00 on that clock, about 75 seconds later:
+
+```sh
+wattplane-ctl budget set 2000W --for 75s --source demo
+```
+
+What the fleet draws at full power, about 3,300 W, and at its lowest, about 1,300 W, is read from the fleet, not written in the script. It checks:
+
+1. within 15 seconds of real time of the budget's receipt, base power plus the limits the GPUs enforce is at or under 2,000 W;
+2. no reading taken while the budget was in force is over it;
+3. the flexible GPUs are at their lowest limit before any firm GPU is lowered, and no firm GPU is lower than a flexible one;
+4. the decisions carry the reason `outside_budget`, and the readings the budget's id;
+5. after 14:00 the limits rise again, and the reasons are the site's own;
+6. `wattplane-ctl budget status` says the budget is met, and how long that took.
+
+Then it holds the site at 11:00, when the sun carries every GPU, by replaying the day at the speed of a real clock, and checks:
+
+7. a budget of 500 W, below the fleet's lowest draw, puts every GPU at its lowest limit; the status says it is below the lowest, and nothing is switched off;
+8. with `controller.outside_budget_required=on` and no budget, every GPU goes to the safe limit with the reason `outside_budget_missing`, and a budget raises them again;
+9. with every GPU held at its highest limit (`controller.hold_limit`), a budget of 2,000 W sets the hold aside: compute is limited to 2,000 W or less, and when the budget ends every GPU is back at the held limit;
+10. a call with no token, and a call with the agents' token, are both refused. Each is made from a pod of its own, because `wattplane-ctl` takes the token from its environment.
+
+It writes the run's report to `out/demo-budget/report.html` and `out/demo-budget/budget.txt`, with [the budget's row](report.md#budgets-from-outside). At the end it removes the settings, ends any budget and stops the replay, so the scenarios are back.
+
+To watch the same thing from the console, turn on "Apply a budget from outside" on the Replay page ([console.md](console.md#a-budget-from-outside)).
+
+**What this run may claim.** WattPlane brought compute under a budget it was handed within seconds, kept it there, slowed flexible work first, and went back to the site's own budget when it ended. Say nothing about what the budget is for: the demo's 2,000 W is a number, not a grid signal or a price. The fixed-limit comparison of `make demo` does not apply to a run with a budget: fixed limits are worked out from the site's own supply.
+
 ### What the demo may claim
 
 - The sun is a real recorded day: AEMO's 4-second readings of an Australian solar plant ([third-party.md](third-party.md)). The battery, the inverter and the GPUs are simulated. The day's readings are as recorded; the time of day they are placed at was worked out from the sun, because the recording has holes ([mock-and-query.md](mock-and-query.md#the-real-day)).

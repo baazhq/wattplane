@@ -154,7 +154,11 @@ type GetClusterSnapshotResponse struct {
 	Nodes      []*Node                `protobuf:"bytes,2,rep,name=nodes,proto3" json:"nodes,omitempty"`
 	// The settings in force. A change made in the settings reaches the
 	// controller here, on its next tick, with no restart.
-	Settings      *ControllerSettings `protobuf:"bytes,3,opt,name=settings,proto3" json:"settings,omitempty"`
+	Settings *ControllerSettings `protobuf:"bytes,3,opt,name=settings,proto3" json:"settings,omitempty"`
+	// The budget from outside in force at captured_at. Unset if none is. A
+	// budget set through BudgetService reaches the controller here, on its
+	// next tick.
+	OutsideBudget *OutsideBudget `protobuf:"bytes,4,opt,name=outside_budget,json=outsideBudget,proto3" json:"outside_budget,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -206,6 +210,13 @@ func (x *GetClusterSnapshotResponse) GetNodes() []*Node {
 func (x *GetClusterSnapshotResponse) GetSettings() *ControllerSettings {
 	if x != nil {
 		return x.Settings
+	}
+	return nil
+}
+
+func (x *GetClusterSnapshotResponse) GetOutsideBudget() *OutsideBudget {
+	if x != nil {
+		return x.OutsideBudget
 	}
 	return nil
 }
@@ -300,12 +311,13 @@ const file_wattplane_inventory_v1_control_service_proto_rawDesc = "" +
 	"\areading\x18\x01 \x01(\v2%.wattplane.inventory.v1.SupplyReadingR\areading\"I\n" +
 	"\x1bRecordSupplyReadingResponse\x12*\n" +
 	"\x11supply_reading_id\x18\x01 \x01(\x03R\x0fsupplyReadingId\"\x1b\n" +
-	"\x19GetClusterSnapshotRequest\"\xd5\x01\n" +
+	"\x19GetClusterSnapshotRequest\"\xa3\x02\n" +
 	"\x1aGetClusterSnapshotResponse\x12;\n" +
 	"\vcaptured_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"capturedAt\x122\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\x12F\n" +
-	"\bsettings\x18\x03 \x01(\v2*.wattplane.inventory.v1.ControllerSettingsR\bsettings\"X\n" +
+	"\bsettings\x18\x03 \x01(\v2*.wattplane.inventory.v1.ControllerSettingsR\bsettings\x12L\n" +
+	"\x0eoutside_budget\x18\x04 \x01(\v2%.wattplane.inventory.v1.OutsideBudgetR\routsideBudget\"X\n" +
 	"\x16RecordDecisionsRequest\x12>\n" +
 	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\"\x19\n" +
 	"\x17RecordDecisionsResponse2\x81\x03\n" +
@@ -338,25 +350,27 @@ var file_wattplane_inventory_v1_control_service_proto_goTypes = []any{
 	(*timestamppb.Timestamp)(nil),       // 7: google.protobuf.Timestamp
 	(*Node)(nil),                        // 8: wattplane.inventory.v1.Node
 	(*ControllerSettings)(nil),          // 9: wattplane.inventory.v1.ControllerSettings
-	(*Decision)(nil),                    // 10: wattplane.inventory.v1.Decision
+	(*OutsideBudget)(nil),               // 10: wattplane.inventory.v1.OutsideBudget
+	(*Decision)(nil),                    // 11: wattplane.inventory.v1.Decision
 }
 var file_wattplane_inventory_v1_control_service_proto_depIdxs = []int32{
 	6,  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
 	7,  // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
 	8,  // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
 	9,  // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
-	10, // 4: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
-	0,  // 5: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
-	2,  // 6: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
-	4,  // 7: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
-	1,  // 8: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
-	3,  // 9: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
-	5,  // 10: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
-	8,  // [8:11] is the sub-list for method output_type
-	5,  // [5:8] is the sub-list for method input_type
-	5,  // [5:5] is the sub-list for extension type_name
-	5,  // [5:5] is the sub-list for extension extendee
-	0,  // [0:5] is the sub-list for field type_name
+	10, // 4: wattplane.inventory.v1.GetClusterSnapshotResponse.outside_budget:type_name -> wattplane.inventory.v1.OutsideBudget
+	11, // 5: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
+	0,  // 6: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
+	2,  // 7: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
+	4,  // 8: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
+	1,  // 9: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
+	3,  // 10: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
+	5,  // 11: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
+	9,  // [9:12] is the sub-list for method output_type
+	6,  // [6:9] is the sub-list for method input_type
+	6,  // [6:6] is the sub-list for extension type_name
+	6,  // [6:6] is the sub-list for extension extendee
+	0,  // [0:6] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_control_service_proto_init() }

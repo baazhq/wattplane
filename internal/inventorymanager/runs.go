@@ -67,6 +67,16 @@ func validateRun(run *inventoryv1.Run) error {
 			return invalid("run.fleet.reserve_margin_pct: must be from 0 to 100")
 		}
 	}
+	if b := run.GetOutsideBudget(); b != nil {
+		switch {
+		case b.GetFromSeconds() < 0 || b.GetFromSeconds() >= 86400:
+			return invalid("run.outside_budget.from_seconds: must be a time of day")
+		case b.GetToSeconds() <= b.GetFromSeconds() || b.GetToSeconds() > 86400:
+			return invalid("run.outside_budget.to_seconds: must be after from_seconds, and in the same day")
+		case b.GetBudgetMw() < 0:
+			return invalid("run.outside_budget.budget_mw: must not be below zero")
+		}
+	}
 	for i, pct := range run.GetDayScalePct() {
 		if !(pct >= 0 && pct <= 100) {
 			return invalid("run.day_scale_pct[%d]: must be from 0 to 100", i)

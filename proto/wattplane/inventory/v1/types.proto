@@ -292,7 +292,12 @@ message SupplyReading {
   // if it was not worked out.
   optional int64 budget_mw = 16;
   // How the budget was set, as a short stable word: "supply",
-  // "battery_paced", "night_saving" or "held". Empty if it was not said.
+  // "battery_paced", "night_saving", "held", "outside" or
+  // "outside_missing". Empty if it was not said. "outside" means the budget
+  // from outside was lower than what the site's own supply allowed, so
+  // budget_mw is that budget. "outside_missing" means a budget from outside
+  // is required (controller.outside_budget_required) and none was in
+  // force: nothing was handed out, so there is no budget_mw.
   string budget_rule = 17;
   // When the inventory manager stored the reading, by its own clock: the
   // clock the history of GPU samples and node power is stamped with too.
@@ -302,6 +307,40 @@ message SupplyReading {
   // looking at, in watt-hours. Unset unless a time to be ready for the
   // night by is stored (controller.ready_by) and the battery is paced.
   optional double night_need_wh = 19;
+  // The budget from outside in force when the reading was taken: its id
+  // and what it allowed, in milliwatts. Both unset if none was in force.
+  // They are set whether or not that budget was the lower figure:
+  // budget_rule says which was.
+  optional int64 outside_budget_id = 20;
+  optional int64 outside_budget_mw = 21;
+}
+
+// OutsideBudget is a power budget a system outside WattPlane handed in
+// through BudgetService: how much all of compute may use, every server's
+// base power plus its GPUs, until a time. The budget in force is the last
+// one received, until it ends or is cleared.
+message OutsideBudget {
+  // Assigned by the inventory manager.
+  int64 id = 1;
+  // What compute may use, in milliwatts.
+  int64 budget_mw = 2;
+  // When the inventory manager received it.
+  google.protobuf.Timestamp received_at = 3;
+  // When it ends.
+  google.protobuf.Timestamp valid_until = 4;
+  // Who sent it, in the sender's words.
+  string source = 5;
+  // When ClearBudget ended it. Unset if it was not cleared.
+  google.protobuf.Timestamp cleared_at = 6;
+  // When it was first met while it was in force: when every server's base
+  // power plus the limits its GPUs enforce was at or under it. The
+  // inventory manager looks at each report of an agent. Unset if it has
+  // not been met.
+  google.protobuf.Timestamp first_met_at = 7;
+  // When a later budget was received and took its place. Unset if none
+  // did. A budget stops being in force at the earliest of valid_until,
+  // cleared_at and replaced_at.
+  google.protobuf.Timestamp replaced_at = 8;
 }
 
 // Decision is one change of one GPU's power limit.
@@ -313,7 +352,8 @@ message Decision {
   string gpu_uuid = 4;
   int64 old_limit_mw = 5;
   int64 new_limit_mw = 6;
-  // Why, as a short stable word such as "supply_follow" or "supply_stale".
+  // Why, as a short stable word such as "supply_follow", "supply_stale" or
+  // "outside_budget".
   string reason = 7;
   // The site power the decision was computed from, after the margin.
   int64 available_site_mw = 8;
@@ -471,4 +511,8 @@ message ControllerSettings {
   // How long a GPU must stay idle before it gives up its power. Unset as
   // above.
   google.protobuf.Duration idle_after = 15;
+  // Whether a budget from outside is required: with none in force, every
+  // GPU goes to its safe limit. Unset means none is stored: the controller
+  // keeps the value it was started with.
+  optional bool outside_budget_required = 16;
 }

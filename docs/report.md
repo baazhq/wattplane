@@ -25,6 +25,8 @@ The inventory manager's address is the `-inventory` flag before `export`, as for
 | `decisions.csv` | Every decision made in the window |
 | `gpu_samples.csv` | Every GPU sample stored in the window. Its last two columns, `pod_namespace` and `pod_name`, are the pod that was using the GPU: empty if none was. An export made before these columns were added still loads, with no pod on any sample |
 | `node_power.csv` | Every node power reading stored in the window |
+| `gpus.csv` | The GPUs as they are at the export, removed ones too: cluster, node, UUID, model, and the lowest and highest limit each accepts |
+| `outside_budgets.csv` | Every [budget from outside](outside-budget.md) that was in force at some time in the window: id, watts, source, when it was received, its end, and when it was cleared, replaced by a later one, and first met |
 | `settings.csv` | Every setting as it stood at the export: key, stored value, default, when it was stored |
 
 Times are RFC 3339 in UTC, powers are in milliwatts as in the database, and an empty cell is a NULL. Rows are oldest first.
@@ -56,6 +58,25 @@ A run replayed faster than real time has two clocks. Everything is counted on th
 | Lowest charge | The lowest `min_soc_pct`, and the site time of the first reading that had it |
 | Limit changes | The decisions that changed a GPU's limit |
 | Readings over budget | Of the readings that have a `budget_mw`: those where the nodes' base power plus the sum of the limits wanted for the GPUs, once the decisions made on that reading count, was above it. This must be zero |
+
+### Budgets from outside
+
+A run in which a [budget from outside](outside-budget.md) was in force has one more table, a row for each budget that at least one good reading was taken under. A run with none has nothing new.
+
+```
+budget from outside  received          ended             watts  met after  readings over it  firm, kWh  of full power  flexible, kWh  of full power
+  12 (demo)          2019-09-07 11:02  2019-09-07 14:00  2,000  3.9 s      0 of 37           3.21       78.6%          1.17           28.6%
+```
+
+| Column | How it is worked out |
+|---|---|
+| The name | The budget's id and, in brackets, its source |
+| Received, ended | The site time of the reading stored nearest to the moment the budget was received, and to the moment it stopped being in force: its end, or before it when it was cleared or a later budget took its place. "in force at the end" for one that outlasted the run |
+| Watts | What all of compute could use: base power and GPUs together |
+| Met after | Real seconds from its receipt to the first time base power plus the limits the GPUs enforce was at or under it, as the inventory manager stamped it. "never met" if it never was. This is real time also in a replay: a replay runs the site's clock faster, not the control loop |
+| Readings over it | Of the good readings that carry its id: those where the nodes' base power plus the sum of the limits wanted for the GPUs, once the decisions made on that reading count, was above it |
+| Firm and flexible, kWh | What the firm GPUs and the others drew while it was in force, in site time, counting nothing while the site was dark. A GPU with no class counts as flexible, as in the plan |
+| Of full power | That energy as a share of what the same GPUs would have drawn at their highest limits, from `gpus.csv`. A dash for an export without that file |
 
 ### Energy by workload
 
@@ -98,6 +119,7 @@ One file for one or more runs. It carries its own styles, charts and script and 
 
 - the numbers above for every run, in one table;
 - for each run with pods, "Where the energy went": the list of workloads and the idle GPU-hours;
+- for each run with budgets from outside, their table, with a note on how each column is counted;
 - for the first run, a chart over the site's time of day of the PV, the budget and the GPU power by class, and a chart of the battery's charge;
 - for each other run, its GPU power by class with its dark periods shaded;
 - behind every chart, the readings as a table, and the simulator's state.

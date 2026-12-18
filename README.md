@@ -64,6 +64,7 @@ make kind-up
 | [Database reference](docs/database.md) | Every table and column: what it holds, its unit and where the value comes from |
 | [Configuration](docs/configuration.md) | The config file of each program, every key and flag, and where secrets and settings go |
 | [Settings](docs/settings.md) | Every setting, how it is stored and how to change it while everything runs |
+| [A power budget from outside](docs/outside-budget.md) | A system outside WattPlane says how much compute may use and until when: the calls, the token, what the controller does and `make demo-budget` |
 | [Run reports](docs/report.md) | Exporting a run to files, the numbers of a run and the HTML report |
 | [Node agent](docs/node-agent.md) | Discovery, reports, power limits, the fall to the safe limit, base power from the BMC and the config file |
 | [Node agent Helm chart](docs/node-agent-chart.md) | The chart the console's install command installs, its values, `make chart` and what publishing would take |

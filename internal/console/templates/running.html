@@ -33,6 +33,7 @@
 {{define "body"}}      <div style="box-sizing: border-box; padding: 18px 22px; border: 1px solid rgba(91,140,255,0.35); border-radius: 12px; background: rgba(91,140,255,0.07); display: flex; flex-direction: column; gap: 6px">
         <div style="font-size: 13px; font-weight: 600; color: #9DB8FF">What WattPlane is doing now</div>
         <p style="margin: 0; max-width: 92ch; font-size: 15px; line-height: 1.55">{{.Doing}}</p>
+        {{if .Budget}}<p data-budget role="status" style="margin: 0; max-width: 92ch; font-size: 13.5px; line-height: 1.55; color: #A3ACB9">{{.Budget}}</p>{{end}}
       </div>
       <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 16px">
         <div style="box-sizing: border-box; padding: 16px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 8px">

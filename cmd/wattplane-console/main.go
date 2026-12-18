@@ -29,6 +29,7 @@ import (
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/console"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
 const _shutdownTimeout = 5 * time.Second
@@ -71,6 +72,21 @@ func run(args []string) (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 
+	// The budget service takes its own token, on a connection of its own:
+	// no other call carries it.
+	var budgets console.Budgets
+	if cfg.budgetToken != "" {
+		budgetConn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithPerRPCCredentials(sitetoken.Credentials(cfg.budgetToken)))
+		if err != nil {
+			return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
+		}
+		defer func() { err = errors.Join(err, budgetConn.Close()) }()
+		budgets = inventoryv1.NewBudgetServiceClient(budgetConn)
+	} else {
+		logger.Printf("no $%s: a replay cannot apply a budget from outside", _budgetTokenEnv)
+	}
+
 	srv, err := console.New(inventory{
 		QueryServiceClient:    inventoryv1.NewQueryServiceClient(conn),
 		SettingsServiceClient: inventoryv1.NewSettingsServiceClient(conn),
@@ -87,6 +103,7 @@ func run(args []string) (err error) {
 		AgentChart:     cfg.AgentChart,
 		AgentInventory: cfg.AgentInventory,
 		TokenKey:       cfg.tokenKey,
+		Budgets:        budgets,
 		Timeout:        cfg.Timeout,
 		Logger:         logger,
 	})

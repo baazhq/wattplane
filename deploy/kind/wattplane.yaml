@@ -84,6 +84,19 @@ metadata:
 stringData:
   token: kind-only-agent-token
 ---
+# The token a call must carry to set or read the budget from outside
+# (BudgetService): what a site system hands WattPlane a power budget with.
+# Development only: a real site keeps its own token in this Secret. It is
+# never the agents' token.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-budget-token
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+stringData:
+  token: kind-only-budget-token
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -125,6 +138,9 @@ spec:
             - name: WATTPLANE_AGENT_TOKEN
               valueFrom:
                 secretKeyRef: {name: wattplane-agent-token, key: token}
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-budget-token, key: token}
           ports:
             - containerPort: 9090
           readinessProbe:
@@ -548,6 +564,11 @@ spec:
             - name: WATTPLANE_CONSOLE_TOKEN_KEY
               valueFrom:
                 secretKeyRef: {name: wattplane-console, key: token-key}
+            # With the budget token a replay can apply a budget from
+            # outside, as any system outside WattPlane would.
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-budget-token, key: token}
           ports:
             - containerPort: 8090
           readinessProbe:

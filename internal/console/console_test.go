@@ -101,6 +101,10 @@ type testConsole struct {
 	zone string
 	// idle is the idle_gpus the controller's /status gives.
 	idle []map[string]any
+	// budgets is the budget service the consoles are started with, and
+	// noBudgetToken starts the next one without it.
+	budgets       *fakeBudgets
+	noBudgetToken bool
 	// tokenKey is the key the next console started makes the site's
 	// token with.
 	tokenKey string
@@ -185,6 +189,7 @@ func (tc *testConsole) start() {
 		SimulatorURL: tc.others + "/sim", ControllerURL: tc.others + "/controller/",
 		DocsURL: "https://docs.example/", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
 		TokenKey: []byte(tc.tokenKey),
+		Budgets:  tc.budgetClient(),
 		Now:      tc.clock.Now, Logger: log.New(io.Discard, "", 0),
 	})
 	if err != nil {

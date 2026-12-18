@@ -1,4 +1,5 @@
-{{define "content"}}{{if .Result}}{{with .Result}}      <div style="display: flex; flex-direction: column; gap: 8px">
+{{define "content"}}{{if .BudgetNow}}      <p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(61,214,140,0.3); background: rgba(61,214,140,0.06); font-size: 14px; line-height: 1.5">{{.BudgetNow}}</p>
+{{end}}{{if .Result}}{{with .Result}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Headline}}</h1>
         {{if .Line}}<p style="margin: 0; max-width: 64ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">{{.Line}}</p>{{end}}
       </div>
@@ -42,7 +43,21 @@
           <svg viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true" style="display: block; width: 100%; height: 28px; overflow: visible"><line x1="0" y1="{{.ReserveY}}" x2="100" y2="{{.ReserveY}}" stroke="#8690A2" stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke"></line>{{if .Charge.Spark}}<path d="{{.Charge.Spark}}" fill="none" stroke="#FFB938" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"></path>{{end}}</svg>
           <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Charge.Note}}</div>
         </div>
-      </div>
+        {{with .Budget}}<div data-card="budget" style="grid-column: 1 / -1; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-wrap: wrap; gap: 14px 40px">
+          <div style="flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+              <div style="font-size: 13px; color: #A3ACB9">Budget from outside</div>
+              {{template "tag" .}}
+            </div>
+            <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Value}}</div>
+            <div style="font-size: 13px; line-height: 1.45; color: #8690A2">{{.Note}}</div>
+          </div>
+          <div style="flex: 3 1 420px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0 32px; align-content: start; font-size: 13.5px">
+            {{range .Rows}}<div style="display: flex; flex-direction: column; gap: 4px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,0.06)"><span style="font-size: 12.5px; color: #8690A2">{{.Label}}</span><span style="font-weight: 500">{{.Value}}</span></div>
+            {{end}}
+          </div>
+        </div>
+        {{end}}      </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch">
         <div id="result-charts" data-points="{{.Hover}}" style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
@@ -56,6 +71,7 @@
             {{range $i, $c := .Charts}}<div data-legend="{{$c.Key}}"{{if $i}} hidden{{end}} style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
               <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: {{$c.Colour}}"></span>{{$c.Legend}}</div>
               {{if $c.HasFlat}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #8690A2"></span>{{$c.FlatLegend}}</div>{{end}}
+              {{if $.Result.BudgetBands}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 10px; border-radius: 2px; background: rgba(61,214,140,0.18); border: 1px solid rgba(61,214,140,0.45)"></span>Budget from outside in force</div>{{if eq $c.Key "gpu"}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dotted #3DD68C"></span>What it left for the GPUs</div>{{end}}{{end}}
             </div>
             {{end}}
           </div>
@@ -67,6 +83,7 @@
               </div>
               <div data-plot style="position: relative; height: 280px">
                 {{range $.Result.Nights}}<div aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: rgba(255,255,255,0.035)"></div>
+                {{end}}{{range $.Result.BudgetBands}}<div data-budget-band aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: rgba(61,214,140,0.07); border-left: 1px solid rgba(61,214,140,0.35); border-right: 1px solid rgba(61,214,140,0.35)"></div>
                 {{end}}{{range $c.YLabels}}{{if lt .At 100.0}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid #1B2230"></div>
                 {{end}}{{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{$c.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
                   <defs>
@@ -78,6 +95,7 @@
                   {{if $c.Area}}<path d="{{$c.Area}}" fill="url(#fill-{{$c.Key}})"></path>{{end}}
                   <line x1="0" y1="240" x2="1000" y2="240" stroke="#2E3644" stroke-width="1" vector-effect="non-scaling-stroke"></line>
                   {{if $c.HasFlat}}<line x1="0" y1="{{$c.Flat}}" x2="1000" y2="{{$c.Flat}}" stroke="#8690A2" stroke-width="1.5" stroke-dasharray="5 5" vector-effect="non-scaling-stroke"></line>{{end}}
+{{if eq $c.Key "gpu"}}{{range $.Result.BudgetBands}}<line data-budget-line x1="{{.X1}}" y1="{{.Y}}" x2="{{.X2}}" y2="{{.Y}}" stroke="#3DD68C" stroke-width="1.75" stroke-dasharray="2 4" vector-effect="non-scaling-stroke"></line>{{end}}{{end}}
                   {{if $c.Line}}<path d="{{$c.Line}}" fill="none" stroke="{{$c.Colour}}" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>{{end}}
                 </svg>
                 {{range $.Result.Nights}}<div style="position: absolute; left: calc({{.Left}}% + 8px); top: 8px; font-size: 12px; color: #8690A2">{{.Name}}</div>

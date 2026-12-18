@@ -23,11 +23,14 @@ type Source interface {
 	ListDecisions(ctx context.Context, in *inventoryv1.ListDecisionsRequest, opts ...grpc.CallOption) (*inventoryv1.ListDecisionsResponse, error)
 	ListSamples(ctx context.Context, in *inventoryv1.ListSamplesRequest, opts ...grpc.CallOption) (*inventoryv1.ListSamplesResponse, error)
 	ListNodePower(ctx context.Context, in *inventoryv1.ListNodePowerRequest, opts ...grpc.CallOption) (*inventoryv1.ListNodePowerResponse, error)
+	ListNodes(ctx context.Context, in *inventoryv1.ListNodesRequest, opts ...grpc.CallOption) (*inventoryv1.ListNodesResponse, error)
+	ListOutsideBudgets(ctx context.Context, in *inventoryv1.ListOutsideBudgetsRequest, opts ...grpc.CallOption) (*inventoryv1.ListOutsideBudgetsResponse, error)
 }
 
 // Fetch reads what the inventory manager stored from from to to, both in
-// real time, as a run: every row of the window, oldest first. It reads no
-// settings; AddSettings does.
+// real time, as a run: every row of the window, oldest first, the budgets
+// from outside that were in force in it, and the GPUs as they are now. It
+// reads no settings; AddSettings does.
 func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 	run := &Run{Meta: Meta{From: from, To: to}}
 	start, end := timestamppb.New(from), timestamppb.New(to)
@@ -104,8 +107,46 @@ func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 			break
 		}
 	}
+	budgets, err := src.ListOutsideBudgets(ctx, &inventoryv1.ListOutsideBudgetsRequest{StartTime: start, EndTime: end})
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range budgets.GetBudgets() {
+		run.Budgets = append(run.Budgets, budgetOf(b))
+	}
+	// A GPU that was removed since still has samples in the run.
+	nodes, err := src.ListNodes(ctx, &inventoryv1.ListNodesRequest{IncludeRemovedGpus: true})
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes.GetNodes() {
+		for _, g := range n.GetGpus() {
+			info := g.GetInfo()
+			run.GPUs = append(run.GPUs, GPU{
+				Cluster: n.GetInfo().GetCluster(), Node: n.GetInfo().GetName(), UUID: info.GetUuid(), Model: info.GetModel(),
+				MinLimitMW: info.GetMinLimitMw(), MaxLimitMW: info.GetMaxLimitMw(),
+			})
+		}
+	}
 	run.sort()
 	return run, nil
+}
+
+func budgetOf(b *inventoryv1.OutsideBudget) OutsideBudget {
+	out := OutsideBudget{
+		ID: b.GetId(), BudgetMW: b.GetBudgetMw(), Source: b.GetSource(),
+		ReceivedAt: b.GetReceivedAt().AsTime(), ValidUntil: b.GetValidUntil().AsTime(),
+	}
+	if b.GetClearedAt() != nil {
+		out.ClearedAt = b.GetClearedAt().AsTime()
+	}
+	if b.GetReplacedAt() != nil {
+		out.ReplacedAt = b.GetReplacedAt().AsTime()
+	}
+	if b.GetFirstMetAt() != nil {
+		out.FirstMetAt = b.GetFirstMetAt().AsTime()
+	}
+	return out
 }
 
 // sort puts the rows oldest first. The lists are newest first.
@@ -114,6 +155,8 @@ func (run *Run) sort() {
 	sort.SliceStable(run.Decisions, func(i, j int) bool { return run.Decisions[i].ID < run.Decisions[j].ID })
 	sort.SliceStable(run.Samples, func(i, j int) bool { return run.Samples[i].ID < run.Samples[j].ID })
 	sort.SliceStable(run.NodePower, func(i, j int) bool { return run.NodePower[i].ID < run.NodePower[j].ID })
+	sort.SliceStable(run.Budgets, func(i, j int) bool { return run.Budgets[i].ID < run.Budgets[j].ID })
+	sort.SliceStable(run.GPUs, func(i, j int) bool { return run.GPUs[i].UUID < run.GPUs[j].UUID })
 }
 
 // Merge adds the rows of more that run does not hold yet, and moves the
@@ -124,6 +167,12 @@ func (run *Run) Merge(more *Run) {
 	run.Decisions = merge(run.Decisions, more.Decisions, func(d *Decision) int64 { return d.ID })
 	run.Samples = merge(run.Samples, more.Samples, func(s *Sample) int64 { return s.ID })
 	run.NodePower = merge(run.NodePower, more.NodePower, func(p *NodePower) int64 { return p.ID })
+	// A budget changes after it is stored, when it is met, cleared or
+	// replaced, and so may a GPU: the later read stands for both.
+	run.Budgets = mergeBudgets(run.Budgets, more.Budgets)
+	if len(more.GPUs) > 0 {
+		run.GPUs = more.GPUs
+	}
 	if more.Meta.To.After(run.Meta.To) {
 		run.Meta.To = more.Meta.To
 	}
@@ -143,6 +192,25 @@ func merge[T any](have, more []T, id func(*T) int64) []T {
 		}
 	}
 	return have
+}
+
+// mergeBudgets returns the budgets of have and more, each once, as more
+// has it when both do.
+func mergeBudgets(have, more []OutsideBudget) []OutsideBudget {
+	if len(more) == 0 {
+		return have
+	}
+	later := make(map[int64]bool, len(more))
+	for _, b := range more {
+		later[b.ID] = true
+	}
+	out := make([]OutsideBudget, 0, len(have)+len(more))
+	for _, b := range have {
+		if !later[b.ID] {
+			out = append(out, b)
+		}
+	}
+	return append(out, more...)
 }
 
 // AddSettings sets the run's settings to those given, as ListSettings
@@ -165,6 +233,7 @@ func readingOf(r *inventoryv1.SupplyReading) Reading {
 		RatedACMW: r.GetRatedAcMw(), MaxDischargeMW: r.GetMaxDischargeMw(), MinSoCPct: r.GetMinSocPct(),
 		MaxReservePct: r.GetMaxReservePct(), UsableWh: r.UsableWh, BatteryShareMW: r.BatteryShareMw, BudgetMW: r.BudgetMw,
 		BudgetRule: r.GetBudgetRule(), NightNeedWh: r.NightNeedWh,
+		OutsideBudgetID: r.OutsideBudgetId, OutsideBudgetMW: r.OutsideBudgetMw,
 	}
 	if r.GetSiteTime() != nil {
 		out.SiteTime = r.GetSiteTime().AsTime()

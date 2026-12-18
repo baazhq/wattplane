@@ -54,7 +54,7 @@ const _runColumns = `id, trace, title, speed, days, day_scale_pct, rated_ac_w, p
 	outcome, failure, settings_before, settings_during, readings, dark_seconds, gpu_energy_wh,
 	firm_energy_wh, flexible_energy_wh, lowest_charge_pct, lowest_charge_at, budget_readings,
 	over_budget_readings, fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
-	full_power, best_fixed`
+	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw`
 
 func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	var (
@@ -71,12 +71,14 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		baseW, minW, maxW      *float64
 		marginPct              *float64
 		fullPower, bestFixed   []byte
+		budgetFrom, budgetTo   *int32
+		budgetMW               *int64
 	)
 	if err := row.Scan(&r.Id, &r.Trace, &r.Title, &r.Speed, &r.Days, &r.DayScalePct, &r.Site.RatedAcW,
 		&r.Site.PvPeakW, &r.Site.BatteryCapacityWh, &r.Site.BatteryReservePct, &startedAt, &endedAt, &first,
 		&last, &outcome, &r.Failure, &before, &during, &readings, &dark, &energy, &firm, &flexible,
 		&lowest, &lowestAt, &budget, &over, &fleetGPUs, &baseW, &minW, &maxW, &marginPct, &fullPower,
-		&bestFixed); err != nil {
+		&bestFixed, &budgetFrom, &budgetTo, &budgetMW); err != nil {
 		return nil, err
 	}
 	r.StartedAt = timestamppb.New(startedAt)
@@ -107,6 +109,11 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	}
 	if r.BestFixed, err = holdOf(bestFixed); err != nil {
 		return nil, err
+	}
+	if budgetMW != nil {
+		r.OutsideBudget = &inventoryv1.RunBudget{
+			FromSeconds: deref(budgetFrom), ToSeconds: deref(budgetTo), BudgetMw: *budgetMW,
+		}
 	}
 	return r, nil
 }
@@ -206,15 +213,25 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 	if f := run.GetFleet(); f != nil {
 		fleetGPUs, baseW, minW, maxW, marginPct = &f.Gpus, &f.BaseW, &f.GpuMinW, &f.GpuMaxW, &f.ReserveMarginPct
 	}
+	// So does a run with no budget from outside its three.
+	var (
+		budgetFrom, budgetTo *int32
+		budgetMW             *int64
+	)
+	if b := run.GetOutsideBudget(); b != nil {
+		budgetFrom, budgetTo, budgetMW = &b.FromSeconds, &b.ToSeconds, &b.BudgetMw
+	}
 	rows, err := s.pool.Query(ctx, `
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
-			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17)
+			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
+			budget_from_s, budget_to_s, budget_mw)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
+			$18, $19, $20)
 		RETURNING `+_runColumns,
 		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
 		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
-		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct)
+		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW)
 	if err != nil {
 		return nil, fmt.Errorf("create run: %w", err)
 	}

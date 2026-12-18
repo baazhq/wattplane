@@ -59,6 +59,9 @@ type Summary struct {
 	Wakes               int
 	LongestWakeMinutes  float64
 	LongestWakeWorkload string
+	// Budgets is the budgets from outside that were in force during the
+	// run, oldest first. Empty for a run that had none.
+	Budgets []BudgetSummary
 }
 
 // The reasons of the site controller's decisions about idle GPUs.
@@ -342,7 +345,9 @@ func Summarize(run *Run) Summary {
 	})
 
 	s.wakes(run, tl, gpus)
-	s.BudgetReadings, s.OverBudget = overBudget(run, tl)
+	totals := limitTotals(run, tl)
+	s.BudgetReadings, s.OverBudget = overBudget(tl, totals)
+	s.Budgets = outsideBudgets(run, tl, gpus, totals)
 	return s
 }
 
@@ -399,8 +404,24 @@ func samplesByGPU(run *Run) map[string][]*Sample {
 // overBudget counts the readings that have a budget, and those of them
 // where the nodes' base power plus the sum of the limits wanted for the
 // GPUs, once the decisions made on the reading are counted, was above the
-// budget.
-func overBudget(run *Run, tl timeline) (withBudget, over int) {
+// budget. totals is limitTotals of the same timeline.
+func overBudget(tl timeline, totals []int64) (withBudget, over int) {
+	for i, p := range tl {
+		if p.r.BudgetMW == nil {
+			continue
+		}
+		withBudget++
+		if totals[i] > *p.r.BudgetMW {
+			over++
+		}
+	}
+	return withBudget, over
+}
+
+// limitTotals returns, for each reading of the timeline, the nodes' base
+// power plus the sum of the limits wanted for the GPUs once the decisions
+// made on the reading are counted, in milliwatts.
+func limitTotals(run *Run, tl timeline) []int64 {
 	// The limit each GPU starts the run with: what its first decision
 	// changed it from, or with no decision what its first sample says.
 	limits := make(map[string]int64)
@@ -438,28 +459,21 @@ func overBudget(run *Run, tl timeline) (withBudget, over int) {
 		}
 	}
 
+	totals := make([]int64, len(tl))
 	var nextDecision, nextPower int
-	for _, p := range tl {
+	for i, p := range tl {
 		for ; nextDecision < len(decisions) && decisions[nextDecision].ReadingID <= p.r.ID; nextDecision++ {
 			limits[decisions[nextDecision].GPU] = decisions[nextDecision].NewLimitMW
 		}
 		for ; nextPower < len(power) && !power[nextPower].RecordedAt.After(p.r.RecordedAt); nextPower++ {
 			base[power[nextPower].Cluster+"/"+power[nextPower].Node] = power[nextPower].BasePowerMW
 		}
-		if p.r.BudgetMW == nil {
-			continue
-		}
-		withBudget++
-		var total int64
 		for _, mw := range base {
-			total += mw
+			totals[i] += mw
 		}
 		for _, mw := range limits {
-			total += mw
-		}
-		if total > *p.r.BudgetMW {
-			over++
+			totals[i] += mw
 		}
 	}
-	return withBudget, over
+	return totals
 }

@@ -98,6 +98,8 @@ func run() (err error) {
 		IdleRelease:       cfg.IdleRelease,
 		IdleBelowPct:      cfg.IdleBelowPct,
 		IdleAfter:         cfg.IdleAfter,
+
+		OutsideBudgetRequired: cfg.OutsideBudgetRequired,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {
 				stored = cfg.Inverters.Timeout

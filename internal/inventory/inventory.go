@@ -32,6 +32,20 @@ type ClusterSnapshot struct {
 	// Settings is the controller settings stored in the inventory, read
 	// with every snapshot.
 	Settings Settings `json:"-"`
+	// OutsideBudget is the budget from outside in force when the snapshot
+	// was taken. Nil if none is.
+	OutsideBudget *OutsideBudget `json:"-"`
+}
+
+// OutsideBudget is a power budget a system outside WattPlane handed to the
+// inventory manager: what all of compute may use, every server's base
+// power plus its GPUs, until a time.
+type OutsideBudget struct {
+	ID         int64     `json:"id"`
+	BudgetMW   int64     `json:"budget_mw"`
+	ReceivedAt time.Time `json:"received_at"`
+	ValidUntil time.Time `json:"valid_until"`
+	Source     string    `json:"source,omitempty"`
 }
 
 // Settings is the controller's settings as stored in the inventory. A zero
@@ -71,10 +85,14 @@ type Settings struct {
 	// IdleAfter is how long a GPU must stay idle before it gives up its
 	// power.
 	IdleAfter *time.Duration
+	// OutsideBudgetRequired says whether every GPU goes to its safe limit
+	// while no budget from outside is in force.
+	OutsideBudgetRequired *bool
 }
 
 // Budget is what the controller worked out it can hand out on one tick
-// when it paces the battery, stored with the tick's supply reading.
+// when it paces the battery or a budget from outside caps the supply,
+// stored with the tick's supply reading.
 type Budget struct {
 	// UsableWh is the batteries' energy above their reserve and the
 	// reserve margin.
@@ -84,9 +102,16 @@ type Budget struct {
 	// BudgetMW is what the plan hands out, before the margin comes off.
 	BudgetMW int64 `json:"budget_mw"`
 	// Rule names what set the budget: RuleSupply, RuleBatteryPaced,
-	// RuleNightSaving or RuleHeld. Under RuleHeld no budget is worked out,
-	// and the numbers above are not stored.
+	// RuleNightSaving, RuleHeld, RuleOutside or RuleOutsideMissing. Under
+	// RuleHeld and RuleOutsideMissing no budget is worked out, and the
+	// numbers above are not stored.
 	Rule string `json:"budget_rule"`
+	// SiteRule is, under RuleOutside, the rule of the site's own budget
+	// that the budget from outside was lower than, or that ran with it
+	// while a held limit was set aside. Empty if the site
+	// worked none out, because the battery is not paced: UsableWh and
+	// BatteryShareMW are not stored then.
+	SiteRule string `json:"site_rule,omitempty"`
 	// NightNeedWh is the energy the batteries should hold for the night
 	// the plan was looking at. Nil unless a time to be ready by is stored.
 	NightNeedWh *float64 `json:"night_need_wh,omitempty"`
@@ -106,6 +131,12 @@ const (
 	// RuleHeld means one limit was held on every GPU: nothing was handed
 	// out, so there is no budget.
 	RuleHeld = "held"
+	// RuleOutside means a budget from outside was lower than what the
+	// site's own supply allowed: the budget is that one.
+	RuleOutside = "outside"
+	// RuleOutsideMissing means a budget from outside is required and none
+	// was in force: nothing was handed out, so there is no budget.
+	RuleOutsideMissing = "outside_missing"
 )
 
 // Class says how the work on a GPU takes a lower power limit.
@@ -206,15 +237,19 @@ type Decision struct {
 }
 
 // Store is what the control loop needs from the cluster inventory, once per
-// tick and in this order.
+// tick: the snapshot first, then the reading, then the decisions.
 type Store interface {
 	// RecordSupply stores the tick's supply reading, or readErr if the
 	// read failed, and tells the inventory that the controller is alive,
 	// which keeps the limits handed to agents in force. It returns the id
 	// given to the reading. budget is what the controller worked out from
-	// the reading, or nil if it does not pace the battery.
-	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, readErr error) (int64, error)
-	// Snapshot returns every node and GPU, with the controller's settings.
+	// the reading, or nil if it worked nothing out: the battery is not
+	// paced and no budget from outside is the lower figure. outside is
+	// the budget from outside in force on the tick, or nil; it is stored
+	// with a failed read too.
+	RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *Budget, outside *OutsideBudget, readErr error) (int64, error)
+	// Snapshot returns every node and GPU, with the controller's settings
+	// and the budget from outside in force.
 	Snapshot(ctx context.Context) (ClusterSnapshot, error)
 	// RecordDecisions stores limit changes and makes each one the limit
 	// wanted for its GPU. readingID is the supply reading that caused them.

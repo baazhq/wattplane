@@ -238,3 +238,35 @@ func TestHoldPutsEveryLiveGPUAtOneLimitFittedIntoItsRange(t *testing.T) {
 		t.Errorf("held at 900 W with every GPU at its highest 600 W: %d decisions, want none", len(high))
 	}
 }
+
+func TestSafePutsEveryLiveGPUAtItsSafeLimit(t *testing.T) {
+	now := time.Unix(1700000000, 0)
+	snap := defaultCluster()
+	// One GPU is already there, and node-b is stale.
+	snap.Nodes[0].GPUs[1].DesiredLimitMW = 150_000
+	snap.Nodes[1].Status = inventory.NodeStale
+
+	got := Safe(snap, 0, 2_000_000, ReasonOutsideMissing, now)
+	if len(got) != 3 {
+		t.Fatalf("%d decisions, want 3: node-a's GPUs that are not at their safe limit", len(got))
+	}
+	for _, d := range got {
+		if d.Node != "node-a" || d.OldLimitMW != 600_000 || d.NewLimitMW != 150_000 || d.Reason != "outside_budget_missing" ||
+			d.Stale || d.AvailableSiteMW != 2_000_000 || !d.Time.Equal(now) {
+			t.Errorf("decision %+v", d)
+		}
+	}
+
+	// The site's safe limit is fitted into each GPU's range, as when the
+	// supply is stale: 200 W for node-a, and node-b's lowest, 300 W.
+	snap = defaultCluster()
+	for _, d := range Safe(snap, 200_000, 0, ReasonOutsideMissing, now) {
+		want := int64(200_000)
+		if d.Node == "node-b" {
+			want = 300_000
+		}
+		if d.NewLimitMW != want {
+			t.Errorf("gpu %s on %s: %d mW, want %d", d.GPUUUID, d.Node, d.NewLimitMW, want)
+		}
+	}
+}

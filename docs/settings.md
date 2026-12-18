@@ -29,7 +29,8 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.idle_release` | the controller's `idle_release` (`off`) | `off` or `on`: whether idle GPUs give up their power. `off` shares the power by class only. See [Idle GPUs](#idle-gpus) |
 | `controller.idle_below` | the controller's `idle_below_pct` (5) | A GPU whose use is below this, in percent from 0 to 100, is idle |
 | `controller.idle_after` | the controller's `idle_after` (5m) | How long a GPU must stay idle before it gives up its power, on the controller's own clock, like `controller.raise_cooldown`. A GPU that no pod uses gives it up at once |
-| `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. With none, limits follow the supply |
+| `controller.outside_budget_required` | the controller's `outside_budget_required` (`off`) | `off` or `on`: whether the site runs only under a [budget from outside](outside-budget.md). `on`: while none is in force, every GPU goes to its safe limit. `off`: with none, limits follow the site's own supply |
+| `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the site's supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. It gives way to a budget from outside it does not fit under. With none, limits follow the supply |
 | `site.name` | none | The site's name, from 1 to 60 characters on one line. See [the site](#the-site) |
 | `site.pv_peak` | none | The most the solar panels make in full sun, in watts, above 0 |
 | `site.rated_ac` | none | The inverter's rating, in watts, above 0: the most power the site can deliver at one time |
@@ -107,7 +108,7 @@ The reading's `budget_rule` is `night_saving` on every tick where the usable ene
 
 Because the budget is never below the lowest draw, a reading is no longer over its budget at the end of a night whose usable energy ran out early ([the reserve margin](#the-reserve-margin)).
 
-`controller.margin` still comes off the budget, `controller.hold_limit` still wins over everything, and a changed `controller.ready_by` takes effect a tick later, as `controller.battery_until` does. With no `controller.ready_by` stored, nothing of this applies: every budget is what pacing gives.
+`controller.margin` still comes off the budget, `controller.hold_limit` still wins over the site's own rules ([what wins](#holding-one-limit)), and a changed `controller.ready_by` takes effect a tick later, as `controller.battery_until` does. With no `controller.ready_by` stored, nothing of this applies: every budget is what pacing gives.
 
 One thing to expect: at `battery_until`, after a night that drained the batteries, the day starts well short of the night need. The GPUs are held at or near their lowest limits through the morning, and come up as the batteries fill.
 
@@ -176,13 +177,29 @@ The console's GPUs page shows each GPU's use and whether it is working, idle or 
 
 `controller.idle_after` counts on the controller's clock, and a replay plays a day in minutes. So for a replay the console stores `controller.idle_after` as 30 minutes of site time at the replay's speed (12.5 s when a day takes 10 minutes), never less than two controller ticks, and puts back what was stored when the run ends or is stopped.
 
+## A budget from outside
+
+A system outside WattPlane can hand it a power budget with an end time, through the inventory manager's `BudgetService`. The controller then plans with the lower of that budget and the site's own, whichever rule set the site's own. [outside-budget.md](outside-budget.md) has the calls, the token and what is recorded.
+
+The budget itself is not a setting: it comes and ends by itself. The one setting is `controller.outside_budget_required`. With it `on` and no budget in force, the controller decides the safe limit for every GPU of a live node, with the reason `outside_budget_missing`, and the reading's `budget_rule` is `outside_missing`. A budget that arrives lifts that on the next tick. A change of the setting takes effect on the tick after the one that reads it, like the others.
+
 ## Holding one limit
 
-While `controller.hold_limit` is stored, the controller decides that limit for every GPU of a live node, fitted into the GPU's range, with the reason `held`. It does not look at the supply to do so, and it wins over `controller.battery_until`. The supply is still read and stored on every tick; the reading's `budget_rule` is `held`, and `usable_wh`, `battery_share_mw` and `budget_mw` are NULL, because nothing was handed out.
+While `controller.hold_limit` is stored, the controller decides that limit for every GPU of a live node, fitted into the GPU's range, with the reason `held`. It does not look at the supply to do so, and it wins over the site's own rules: `controller.battery_until`, `controller.ready_by` and the supply itself. The supply is still read and stored on every tick; the reading's `budget_rule` is `held`, and `usable_wh`, `battery_share_mw` and `budget_mw` are NULL, because nothing was handed out.
 
 This is for the comparison runs of the demo: the same day with every GPU at one fixed limit. A site held at a limit its supply cannot carry runs its battery down to the reserve and goes dark.
 
-Two things stay as they are. A supply that cannot be seen for `controller.supply_stale_after` still sends every GPU to its safe limit, with the reason `supply_stale`. And, as with the budget, a change of `controller.hold_limit` takes effect on the tick after the one that reads it.
+A held limit gives way to a [budget from outside](outside-budget.md) that it does not fit under. While a limit is held and a budget is in force, the controller adds up the base power of every live node and the held limit of every GPU, each fitted into the GPU's range. If that total is at or under the budget less `controller.margin`, the limit is held as always. If it is over, the hold is set aside for that tick: the normal plan runs under the budget, the reading's `budget_rule` is `outside` and the decisions' reason is `outside_budget`. The normal plan takes the lower of the budget and the site's own figure, so the limits then follow the supply too where that is lower. The hold comes back on the tick the budget has ended or the held total fits again. The controller logs each change once.
+
+What wins, highest first:
+
+1. a supply that cannot be seen: every GPU goes to its safe limit;
+2. a budget from outside that is required and missing (`controller.outside_budget_required`): the same;
+3. a budget from outside;
+4. a held limit;
+5. the site's own rules.
+
+A supply that cannot be seen for `controller.supply_stale_after` sends every GPU to its safe limit, with the reason `supply_stale`. And, as with the site's own budget, a change of `controller.hold_limit` takes effect on the tick after the one that reads it.
 
 ## The config file and stored values
 
@@ -207,6 +224,8 @@ wattplane-ctl set gpu.safe_limit=150          # store a value
 wattplane-ctl set agent.report_interval=1s inventory.node_stale_after=3s
 wattplane-ctl set gpu.safe_limit=             # remove the stored value
 ```
+
+`wattplane-ctl budget set`, `budget clear` and `budget status` hand in, end and show a [budget from outside](outside-budget.md#setting-a-budget).
 
 `-inventory` or `$WATTPLANE_INVENTORY` names the inventory manager; the default is `localhost:9090`. On the kind cluster:
 

@@ -364,7 +364,9 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 
 // RecordSupplyReading stores one tick's supply reading with its inverters,
 // or only the error if the read failed, and notes that the site controller
-// is alive. It returns the id given to the reading.
+// is alive. It returns the id given to the reading. The id of a budget from
+// outside that is not stored is left out, not refused: a reading that is
+// turned down renews no limits.
 func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inventoryv1.SupplyReading) (int64, error) {
 	var id int64
 
@@ -373,9 +375,9 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 
 		if r.GetError() != "" {
 			err := tx.QueryRow(ctx, `
-				INSERT INTO supply_readings (read_at, recorded_at, error, site_time)
-				VALUES ($1, $2, $3, $4) RETURNING id`,
-				readAt, now, r.GetError(), timeOrNull(r.GetSiteTime())).Scan(&id)
+				INSERT INTO supply_readings (read_at, recorded_at, error, site_time, outside_budget_id, outside_budget_mw)
+				VALUES ($1, $2, $3, $4, (SELECT id FROM outside_budgets WHERE id = $5), $6) RETURNING id`,
+				readAt, now, r.GetError(), timeOrNull(r.GetSiteTime()), r.OutsideBudgetId, r.OutsideBudgetMw).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert failed supply reading: %w", err)
 			}
@@ -383,12 +385,14 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 			err := tx.QueryRow(ctx, `
 				INSERT INTO supply_readings (read_at, recorded_at, available_now_mw, pv_mw,
 					battery_mw, load_mw, rated_ac_mw, max_discharge_mw, min_soc_pct, max_reserve_pct,
-					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule, night_need_wh)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, ''), $16) RETURNING id`,
+					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule, night_need_wh,
+					outside_budget_id, outside_budget_mw)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, ''), $16,
+					(SELECT id FROM outside_budgets WHERE id = $17), $18) RETURNING id`,
 				readAt, now, r.GetAvailableNowMw(), r.GetPvMw(), r.GetBatteryMw(), r.GetLoadMw(),
 				r.GetRatedAcMw(), r.GetMaxDischargeMw(), r.GetMinSocPct(), r.GetMaxReservePct(),
 				timeOrNull(r.GetSiteTime()), r.UsableWh, r.BatteryShareMw, r.BudgetMw, r.GetBudgetRule(),
-				r.NightNeedWh,
+				r.NightNeedWh, r.OutsideBudgetId, r.OutsideBudgetMw,
 			).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert supply reading: %w", err)

@@ -69,6 +69,9 @@ type testSite struct {
 	agent    inventoryv1.AgentServiceClient
 	query    inventoryv1.QueryServiceClient
 	settings inventoryv1.SettingsServiceClient
+	// budgets sets the budget from outside. The test's server checks no
+	// token.
+	budgets inventoryv1.BudgetServiceClient
 	// firm is the GPUs whose agent reports firm work, by UUID. The others
 	// are reported with no class.
 	firm map[string]bool
@@ -107,6 +110,7 @@ func newTestSite(t *testing.T) *testSite {
 		agent:    inventoryv1.NewAgentServiceClient(conn),
 		query:    inventoryv1.NewQueryServiceClient(conn),
 		settings: inventoryv1.NewSettingsServiceClient(conn),
+		budgets:  inventoryv1.NewBudgetServiceClient(conn),
 	}
 	s.registerNode(t, "node-a", "GPU-A", 4, 150_000)
 	s.registerNode(t, "node-b", "GPU-B", 2, 300_000)

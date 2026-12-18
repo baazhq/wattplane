@@ -37,6 +37,7 @@ night_allowance_pct: 12.5
 idle_release: true
 idle_below_pct: 2.5
 idle_after: 90s
+outside_budget_required: true
 `
 
 func TestEveryInputComesFromTheFile(t *testing.T) {
@@ -64,6 +65,8 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 		IdleRelease:       true,
 		IdleBelowPct:      2.5,
 		IdleAfter:         90 * time.Second,
+
+		OutsideBudgetRequired: true,
 	}
 	if !reflect.DeepEqual(cfg, want) {
 		t.Errorf("got  %+v\nwant %+v", cfg, want)
@@ -72,14 +75,14 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	// A flag that is given wins over the file.
 	cfg, err = loadConfig([]string{
 		"-config", path, "-addrs= a:1 , b:2,", "-margin-w=0", "-unit=1", "-reserve-margin-pct=12",
-		"-idle-release=false", "-idle-below-pct=10", "-idle-after=1m",
+		"-idle-release=false", "-idle-below-pct=10", "-idle-after=1m", "-outside-budget-required=false",
 	})
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
 	if !reflect.DeepEqual(cfg.Inverters.Addresses, []string{"a:1", "b:2"}) || cfg.MarginWatts != 0 ||
 		cfg.Inverters.Unit != 1 || cfg.PollInterval != time.Second || cfg.ReserveMarginPct != 12 ||
-		cfg.IdleRelease || cfg.IdleBelowPct != 10 || cfg.IdleAfter != time.Minute {
+		cfg.IdleRelease || cfg.IdleBelowPct != 10 || cfg.IdleAfter != time.Minute || cfg.OutsideBudgetRequired {
 		t.Errorf("with flags: %+v", cfg)
 	}
 
@@ -88,6 +91,9 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	cfg, err = loadConfig(nil)
 	if err != nil {
 		t.Fatalf("load: %v", err)
+	}
+	if cfg.OutsideBudgetRequired {
+		t.Error("defaults: a budget from outside is required, want not")
 	}
 	if cfg.IdleRelease || cfg.IdleBelowPct != 5 || cfg.IdleAfter != 5*time.Minute {
 		t.Errorf("defaults: idle release %v, below %v%%, after %s, want off, 5%% and 5m", cfg.IdleRelease, cfg.IdleBelowPct, cfg.IdleAfter)

@@ -84,6 +84,16 @@ func TestAgentTokenComesFromTheEnvironment(t *testing.T) {
 	}
 }
 
+func TestBudgetTokenComesFromTheEnvironment(t *testing.T) {
+	cfg, err := loadConfig(nil, env(map[string]string{_databaseURLEnv: "postgres://env", _budgetTokenEnv: " budget-dev \n"}))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if cfg.budgetToken != "budget-dev" || cfg.agentToken != "" {
+		t.Errorf("budget token %q, agent token %q, want budget-dev and none", cfg.budgetToken, cfg.agentToken)
+	}
+}
+
 func TestBadConfigIsTurnedDown(t *testing.T) {
 	db := map[string]string{_databaseURLEnv: "postgres://env"}
 	for name, tt := range map[string]struct {

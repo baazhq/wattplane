@@ -1,7 +1,8 @@
 // Package inventorymanager implements the inventory manager's gRPC API: the
-// AgentService, ControlService, QueryService, RecommendationService,
-// RunService, SettingsService and SiteService of wattplane.inventory.v1.
-// Every AgentService call must carry the site's token: see Interceptor.
+// AgentService, BudgetService, ControlService, QueryService,
+// RecommendationService, RunService, SettingsService and SiteService of
+// wattplane.inventory.v1. Every AgentService call must carry the site's
+// token, and every BudgetService call the budget token: see Interceptor.
 //
 // The server checks each request, applies the settings that depend on time
 // (node staleness, how long limits stay valid) and leaves the SQL to the
@@ -61,13 +62,18 @@ type Config struct {
 	// for a cluster whose agents start before a site exists, such as the
 	// kind cluster. Empty: only the site's token.
 	AgentToken string
+	// BudgetToken is the token every BudgetService call must carry: what
+	// a system outside WattPlane sets the site's power budget with. It is
+	// never the agents' token. Empty: BudgetService takes no call.
+	BudgetToken string
 	// Now is the clock. Nil means time.Now.
 	Now func() time.Time
 }
 
-// Server implements the seven inventory services on one database.
+// Server implements the eight inventory services on one database.
 type Server struct {
 	inventoryv1.UnimplementedAgentServiceServer
+	inventoryv1.UnimplementedBudgetServiceServer
 	inventoryv1.UnimplementedControlServiceServer
 	inventoryv1.UnimplementedQueryServiceServer
 	inventoryv1.UnimplementedRecommendationServiceServer
@@ -82,10 +88,14 @@ type Server struct {
 	cache settingsCache
 	// agentTokenHash is the SHA-256 of Config.AgentToken; nil without one.
 	agentTokenHash []byte
+	// budgetTokenHash is the SHA-256 of Config.BudgetToken; nil without
+	// one.
+	budgetTokenHash []byte
 }
 
 var (
 	_ inventoryv1.AgentServiceServer   = (*Server)(nil)
+	_ inventoryv1.BudgetServiceServer  = (*Server)(nil)
 	_ inventoryv1.ControlServiceServer = (*Server)(nil)
 	_ inventoryv1.QueryServiceServer   = (*Server)(nil)
 
@@ -124,13 +134,18 @@ func New(store *postgres.Store, cfg Config) *Server {
 	if cfg.AgentToken != "" {
 		srv.agentTokenHash = sitetoken.Hash(cfg.AgentToken)
 	}
+	if cfg.BudgetToken != "" {
+		srv.budgetTokenHash = sitetoken.Hash(cfg.BudgetToken)
+	}
 	return srv
 }
 
-// Register adds the seven services to a gRPC server. The server must be
-// made with Interceptor, or AgentService takes calls without a token.
+// Register adds the eight services to a gRPC server. The server must be
+// made with Interceptor, or AgentService and BudgetService take calls
+// without a token.
 func (s *Server) Register(r grpc.ServiceRegistrar) {
 	inventoryv1.RegisterAgentServiceServer(r, s)
+	inventoryv1.RegisterBudgetServiceServer(r, s)
 	inventoryv1.RegisterControlServiceServer(r, s)
 	inventoryv1.RegisterQueryServiceServer(r, s)
 	inventoryv1.RegisterRecommendationServiceServer(r, s)
@@ -181,6 +196,9 @@ func (s *Server) ReportSamples(ctx context.Context, req *inventoryv1.ReportSampl
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}
+	// The report may be the one that shows the budget from outside met.
+	// A failure to note it is not the agent's: its report is stored.
+	_, _, _ = s.noteBudgetMet(ctx, now)
 	if !res.NodeKnown {
 		// No limits and a zero validity: an agent the inventory does not
 		// know holds its GPUs at the safe limit until it has registered.
@@ -246,10 +264,15 @@ func (s *Server) GetClusterSnapshot(ctx context.Context, _ *inventoryv1.GetClust
 	if err != nil {
 		return nil, err
 	}
+	budget, err := s.store.OutsideBudgetInForce(ctx, now)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
 	return &inventoryv1.GetClusterSnapshotResponse{
-		CapturedAt: timestamppb.New(now),
-		Nodes:      nodes,
-		Settings:   set.controller,
+		CapturedAt:    timestamppb.New(now),
+		Nodes:         nodes,
+		Settings:      set.controller,
+		OutsideBudget: budget,
 	}, nil
 }
 

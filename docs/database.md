@@ -152,10 +152,12 @@ A tick whose read failed has `error` set and every number NULL.
 | `usable_wh` | double precision, Wh | Battery energy stored above the reserve and the reserve margin (`controller.reserve_margin`), summed over the inverters. NULL when the battery is not paced: when no `controller.battery_until` setting is stored, or a limit is held (`controller.hold_limit`) | Site controller, from the inverter readings |
 | `battery_share_mw` | bigint, mW | The battery power the plan was allowed to count on: `usable_wh` spread over the hours left until `controller.battery_until`, never over less than half an hour, at most the inverters' discharge power, rounded down to 10 W. NULL as above | Site controller |
 | `budget_mw` | bigint, mW | What the plan could hand out, before the `controller.margin` setting was taken off: `pv_mw` plus `battery_share_mw`, and at most `rated_ac_mw`. NULL as above | Site controller |
-| `budget_rule` | text | How the budget was set, as a short stable word. `supply`: all the supply could give. `battery_paced`: the battery's share was held down to make it last. `night_saving`: the batteries held less than the coming night needs, so part of the sun was left for them or the night's share was cut. `held`: one limit was held on every GPU. NULL as above | Site controller |
+| `budget_rule` | text | How the budget was set, as a short stable word. `supply`: all the supply could give. `battery_paced`: the battery's share was held down to make it last. `night_saving`: the batteries held less than the coming night needs, so part of the sun was left for them or the night's share was cut. `held`: one limit was held on every GPU. `outside`: a budget from outside was lower than what the site's own supply allowed, and `budget_mw` is that budget; or a held limit gave way to a budget from outside ([settings.md](settings.md#holding-one-limit)), and `budget_mw` is the lower of that budget and the site's own figure. `outside_missing`: a budget from outside is required (`controller.outside_budget_required`) and none was in force, so every GPU went to its safe limit. NULL as above, and never NULL under `outside` | Site controller |
 | `night_need_wh` | double precision, Wh | The energy the batteries should hold for the night the plan was looking at: the fleet's lowest draw over the hours the night still has to cover, plus `controller.night_allowance`, and at most 90% of what the batteries hold when full. NULL unless `controller.ready_by` is stored and the battery is paced | Site controller |
+| `outside_budget_id` | bigint | The [budget from outside](outside-budget.md) that was in force when the reading was taken: `outside_budgets.id`. Set whichever number won, the site's own or the budget's. NULL with none in force, and if the budget's row has since been deleted | Site controller, from the cluster snapshot |
+| `outside_budget_mw` | bigint, mW | That budget's watts, copied. NULL with none in force | Same |
 
-`site_time` and the four budget columns can be NULL in a good reading and set in a failed one: they are outside the rule that a failed read has every number NULL.
+`site_time`, the four budget columns and the two of the budget from outside can be NULL in a good reading and set in a failed one: they are outside the rule that a failed read has every number NULL.
 
 ## `inverter_readings`
 
@@ -193,7 +195,7 @@ The audit record: one row for every change of one GPU's wanted limit, with why. 
 | `node_name` | text | The node the GPU was in. Copied, as above | Site controller |
 | `old_limit_mw` | bigint, mW | The limit wanted before. `0` for a GPU's first decision | Site controller |
 | `new_limit_mw` | bigint, mW | The limit wanted now | Site controller |
-| `reason` | text | A short stable word. `supply_follow`: the supply was shared among the GPUs. `supply_max`: there was more than the GPUs can use. `supply_floor`: there was less than their lowest limits need. `supply_stale`: supply readings stopped, so the GPU went to its safe limit | Site controller |
+| `reason` | text | A short stable word. `supply_follow`: the supply was shared among the GPUs. `supply_max`: there was more than the GPUs can use. `supply_floor`: there was less than their lowest limits need. `supply_stale`: supply readings stopped, so the GPU went to its safe limit. `held`: one limit is held on every GPU. `idle_release` and `idle_wake`: the GPU gave up its power while idle, or got it back. `outside_budget`: the limit was decided under a budget from outside that was lower than the site's own, or that a held limit gave way to. `outside_budget_missing`: a budget from outside is required and none was in force, so the GPU went to its safe limit | Site controller |
 | `available_site_mw` | bigint, mW | The supply the decision was computed from, after the `controller.margin` setting was taken off | Site controller |
 | `stale` | boolean | True when it was a fallback because supply readings stopped | Site controller |
 | `supply_reading_id` | bigint | The supply reading that caused it: `supply_readings.id`. NULL if there was none, or if the reading has since been deleted | Site controller |
@@ -302,6 +304,9 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `reserve_margin_pct` | double precision, points | The points of charge the controller's plan left above the reserve | Console, from the controller's `GET /status` when the run starts |
 | `full_power` | jsonb | What every GPU held at its highest limit gives for the run's days, by the simulator's model: `{"found": true, "limit_w", "hours", "dark_seconds", "gpu_energy_wh", "lowest_charge_pct"}`. NULL until the console has asked, after the run reached its end | Console, from the simulator's `POST /hold` |
 | `best_fixed` | jsonb | The same for the best fixed limit: the highest one that keeps the site up. `{"found": false, "reason": "..."}` when no limit of the GPUs' range does | Same |
+| `budget_from_s` | integer, s | The time of day from which the run applies a [budget from outside](console.md#a-budget-from-outside), in seconds since midnight on the trace's clock. This and the two columns below are NULL for a run with none | Console, from the page |
+| `budget_to_s` | integer, s | The time of day at which that budget ends, after `budget_from_s` in the same day | Same |
+| `budget_mw` | bigint, mW | The budget the run hands in on each of its days | Same |
 
 ## `saved_traces`
 
@@ -313,6 +318,22 @@ One row per day of sun a person brought on the console's "Bring your own data" p
 | `name` | text | The name of the file it came from, up to 120 characters | Console, from the upload |
 | `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. At most 3 MiB | Console, from the file's first full day |
 | `saved_at` | timestamptz | When it was saved | Inventory manager's clock |
+
+## `outside_budgets`
+
+One row for every [budget from outside](outside-budget.md) received: what a system outside WattPlane said all of compute may use, and until when. Written by `SetBudget`. A row is changed only to note that it was cleared (`ClearBudget`) and when it was first met. The budget in force is the newest row, while it has not ended and was not cleared: an older row never comes back into force.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The budget's number. `supply_readings.outside_budget_id` points at it | Postgres |
+| `received_at` | timestamptz | When the inventory manager received it | The inventory manager's clock |
+| `budget_mw` | bigint, mW | What compute may use: every server's base power plus its GPUs. Zero or more | The caller of `SetBudget` |
+| `valid_until` | timestamptz | When it ends: the caller's `valid_until`, or `received_at` plus its `valid_for`. At most 24 hours after `received_at` | The caller, or worked out by the inventory manager |
+| `source` | text | Who sent it, in the sender's words. Empty if it did not say | The caller |
+| `cleared_at` | timestamptz | When `ClearBudget` ended it. NULL if it was not cleared | The inventory manager's clock |
+| `first_met_at` | timestamptz | When the nodes' base power plus the limits the GPUs enforce was first at or under it while it was in force. NULL if that has not happened. Looked at when it is received, after every agent's report and when the status is asked for | The inventory manager's clock |
+
+The budget token is not in the database: it is `$WATTPLANE_BUDGET_TOKEN` of the inventory manager.
 
 ## `site_tokens`
 

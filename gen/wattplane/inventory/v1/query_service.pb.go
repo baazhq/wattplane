@@ -22,6 +22,106 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ListOutsideBudgetsRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Only budgets still in force at or after this time. Unset means no
+	// lower bound.
+	StartTime *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
+	// Only budgets received before this time. Unset means no upper bound.
+	EndTime       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOutsideBudgetsRequest) Reset() {
+	*x = ListOutsideBudgetsRequest{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOutsideBudgetsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOutsideBudgetsRequest) ProtoMessage() {}
+
+func (x *ListOutsideBudgetsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOutsideBudgetsRequest.ProtoReflect.Descriptor instead.
+func (*ListOutsideBudgetsRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ListOutsideBudgetsRequest) GetStartTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.StartTime
+	}
+	return nil
+}
+
+func (x *ListOutsideBudgetsRequest) GetEndTime() *timestamppb.Timestamp {
+	if x != nil {
+		return x.EndTime
+	}
+	return nil
+}
+
+type ListOutsideBudgetsResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// At most the 1000 received last.
+	Budgets       []*OutsideBudget `protobuf:"bytes,1,rep,name=budgets,proto3" json:"budgets,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListOutsideBudgetsResponse) Reset() {
+	*x = ListOutsideBudgetsResponse{}
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListOutsideBudgetsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListOutsideBudgetsResponse) ProtoMessage() {}
+
+func (x *ListOutsideBudgetsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListOutsideBudgetsResponse.ProtoReflect.Descriptor instead.
+func (*ListOutsideBudgetsResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ListOutsideBudgetsResponse) GetBudgets() []*OutsideBudget {
+	if x != nil {
+		return x.Budgets
+	}
+	return nil
+}
+
 type ListNodesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Also return GPUs that are marked removed.
@@ -32,7 +132,7 @@ type ListNodesRequest struct {
 
 func (x *ListNodesRequest) Reset() {
 	*x = ListNodesRequest{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -44,7 +144,7 @@ func (x *ListNodesRequest) String() string {
 func (*ListNodesRequest) ProtoMessage() {}
 
 func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -57,7 +157,7 @@ func (x *ListNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListNodesRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{0}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *ListNodesRequest) GetIncludeRemovedGpus() bool {
@@ -76,7 +176,7 @@ type ListNodesResponse struct {
 
 func (x *ListNodesResponse) Reset() {
 	*x = ListNodesResponse{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -88,7 +188,7 @@ func (x *ListNodesResponse) String() string {
 func (*ListNodesResponse) ProtoMessage() {}
 
 func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -101,7 +201,7 @@ func (x *ListNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListNodesResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{1}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListNodesResponse) GetNodes() []*Node {
@@ -130,7 +230,7 @@ type ListSupplyReadingsRequest struct {
 
 func (x *ListSupplyReadingsRequest) Reset() {
 	*x = ListSupplyReadingsRequest{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -142,7 +242,7 @@ func (x *ListSupplyReadingsRequest) String() string {
 func (*ListSupplyReadingsRequest) ProtoMessage() {}
 
 func (x *ListSupplyReadingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -155,7 +255,7 @@ func (x *ListSupplyReadingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSupplyReadingsRequest.ProtoReflect.Descriptor instead.
 func (*ListSupplyReadingsRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{2}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListSupplyReadingsRequest) GetStartTime() *timestamppb.Timestamp {
@@ -204,7 +304,7 @@ type ListSupplyReadingsResponse struct {
 
 func (x *ListSupplyReadingsResponse) Reset() {
 	*x = ListSupplyReadingsResponse{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -216,7 +316,7 @@ func (x *ListSupplyReadingsResponse) String() string {
 func (*ListSupplyReadingsResponse) ProtoMessage() {}
 
 func (x *ListSupplyReadingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -229,7 +329,7 @@ func (x *ListSupplyReadingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSupplyReadingsResponse.ProtoReflect.Descriptor instead.
 func (*ListSupplyReadingsResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{3}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ListSupplyReadingsResponse) GetReadings() []*SupplyReading {
@@ -270,7 +370,7 @@ type ListDecisionsRequest struct {
 
 func (x *ListDecisionsRequest) Reset() {
 	*x = ListDecisionsRequest{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -282,7 +382,7 @@ func (x *ListDecisionsRequest) String() string {
 func (*ListDecisionsRequest) ProtoMessage() {}
 
 func (x *ListDecisionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -295,7 +395,7 @@ func (x *ListDecisionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDecisionsRequest.ProtoReflect.Descriptor instead.
 func (*ListDecisionsRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ListDecisionsRequest) GetStartTime() *timestamppb.Timestamp {
@@ -358,7 +458,7 @@ type ListDecisionsResponse struct {
 
 func (x *ListDecisionsResponse) Reset() {
 	*x = ListDecisionsResponse{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -370,7 +470,7 @@ func (x *ListDecisionsResponse) String() string {
 func (*ListDecisionsResponse) ProtoMessage() {}
 
 func (x *ListDecisionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -383,7 +483,7 @@ func (x *ListDecisionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDecisionsResponse.ProtoReflect.Descriptor instead.
 func (*ListDecisionsResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListDecisionsResponse) GetDecisions() []*Decision {
@@ -424,7 +524,7 @@ type ListSamplesRequest struct {
 
 func (x *ListSamplesRequest) Reset() {
 	*x = ListSamplesRequest{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -436,7 +536,7 @@ func (x *ListSamplesRequest) String() string {
 func (*ListSamplesRequest) ProtoMessage() {}
 
 func (x *ListSamplesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -449,7 +549,7 @@ func (x *ListSamplesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSamplesRequest.ProtoReflect.Descriptor instead.
 func (*ListSamplesRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{6}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListSamplesRequest) GetStartTime() *timestamppb.Timestamp {
@@ -512,7 +612,7 @@ type ListSamplesResponse struct {
 
 func (x *ListSamplesResponse) Reset() {
 	*x = ListSamplesResponse{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -524,7 +624,7 @@ func (x *ListSamplesResponse) String() string {
 func (*ListSamplesResponse) ProtoMessage() {}
 
 func (x *ListSamplesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -537,7 +637,7 @@ func (x *ListSamplesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListSamplesResponse.ProtoReflect.Descriptor instead.
 func (*ListSamplesResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{7}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListSamplesResponse) GetSamples() []*GpuSampleRecord {
@@ -576,7 +676,7 @@ type ListNodePowerRequest struct {
 
 func (x *ListNodePowerRequest) Reset() {
 	*x = ListNodePowerRequest{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -588,7 +688,7 @@ func (x *ListNodePowerRequest) String() string {
 func (*ListNodePowerRequest) ProtoMessage() {}
 
 func (x *ListNodePowerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[8]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -601,7 +701,7 @@ func (x *ListNodePowerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodePowerRequest.ProtoReflect.Descriptor instead.
 func (*ListNodePowerRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{8}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *ListNodePowerRequest) GetStartTime() *timestamppb.Timestamp {
@@ -657,7 +757,7 @@ type ListNodePowerResponse struct {
 
 func (x *ListNodePowerResponse) Reset() {
 	*x = ListNodePowerResponse{}
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -669,7 +769,7 @@ func (x *ListNodePowerResponse) String() string {
 func (*ListNodePowerResponse) ProtoMessage() {}
 
 func (x *ListNodePowerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[9]
+	mi := &file_wattplane_inventory_v1_query_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -682,7 +782,7 @@ func (x *ListNodePowerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListNodePowerResponse.ProtoReflect.Descriptor instead.
 func (*ListNodePowerResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{9}
+	return file_wattplane_inventory_v1_query_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *ListNodePowerResponse) GetReadings() []*NodePowerRecord {
@@ -703,7 +803,13 @@ var File_wattplane_inventory_v1_query_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\n" +
-	"*wattplane/inventory/v1/query_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"D\n" +
+	"*wattplane/inventory/v1/query_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\x8d\x01\n" +
+	"\x19ListOutsideBudgetsRequest\x129\n" +
+	"\n" +
+	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"]\n" +
+	"\x1aListOutsideBudgetsResponse\x12?\n" +
+	"\abudgets\x18\x01 \x03(\v2%.wattplane.inventory.v1.OutsideBudgetR\abudgets\"D\n" +
 	"\x10ListNodesRequest\x120\n" +
 	"\x14include_removed_gpus\x18\x01 \x01(\bR\x12includeRemovedGpus\"G\n" +
 	"\x11ListNodesResponse\x122\n" +
@@ -756,13 +862,14 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\acluster\x18\x06 \x01(\tR\acluster\"\x84\x01\n" +
 	"\x15ListNodePowerResponse\x12C\n" +
 	"\breadings\x18\x01 \x03(\v2'.wattplane.inventory.v1.NodePowerRecordR\breadings\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xb1\x04\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xae\x05\n" +
 	"\fQueryService\x12`\n" +
 	"\tListNodes\x12(.wattplane.inventory.v1.ListNodesRequest\x1a).wattplane.inventory.v1.ListNodesResponse\x12{\n" +
 	"\x12ListSupplyReadings\x121.wattplane.inventory.v1.ListSupplyReadingsRequest\x1a2.wattplane.inventory.v1.ListSupplyReadingsResponse\x12l\n" +
 	"\rListDecisions\x12,.wattplane.inventory.v1.ListDecisionsRequest\x1a-.wattplane.inventory.v1.ListDecisionsResponse\x12f\n" +
 	"\vListSamples\x12*.wattplane.inventory.v1.ListSamplesRequest\x1a+.wattplane.inventory.v1.ListSamplesResponse\x12l\n" +
-	"\rListNodePower\x12,.wattplane.inventory.v1.ListNodePowerRequest\x1a-.wattplane.inventory.v1.ListNodePowerResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\rListNodePower\x12,.wattplane.inventory.v1.ListNodePowerRequest\x1a-.wattplane.inventory.v1.ListNodePowerResponse\x12{\n" +
+	"\x12ListOutsideBudgets\x121.wattplane.inventory.v1.ListOutsideBudgetsRequest\x1a2.wattplane.inventory.v1.ListOutsideBudgetsResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_query_service_proto_rawDescOnce sync.Once
@@ -776,54 +883,62 @@ func file_wattplane_inventory_v1_query_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_query_service_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_query_service_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
+var file_wattplane_inventory_v1_query_service_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
 var file_wattplane_inventory_v1_query_service_proto_goTypes = []any{
-	(*ListNodesRequest)(nil),           // 0: wattplane.inventory.v1.ListNodesRequest
-	(*ListNodesResponse)(nil),          // 1: wattplane.inventory.v1.ListNodesResponse
-	(*ListSupplyReadingsRequest)(nil),  // 2: wattplane.inventory.v1.ListSupplyReadingsRequest
-	(*ListSupplyReadingsResponse)(nil), // 3: wattplane.inventory.v1.ListSupplyReadingsResponse
-	(*ListDecisionsRequest)(nil),       // 4: wattplane.inventory.v1.ListDecisionsRequest
-	(*ListDecisionsResponse)(nil),      // 5: wattplane.inventory.v1.ListDecisionsResponse
-	(*ListSamplesRequest)(nil),         // 6: wattplane.inventory.v1.ListSamplesRequest
-	(*ListSamplesResponse)(nil),        // 7: wattplane.inventory.v1.ListSamplesResponse
-	(*ListNodePowerRequest)(nil),       // 8: wattplane.inventory.v1.ListNodePowerRequest
-	(*ListNodePowerResponse)(nil),      // 9: wattplane.inventory.v1.ListNodePowerResponse
-	(*Node)(nil),                       // 10: wattplane.inventory.v1.Node
-	(*timestamppb.Timestamp)(nil),      // 11: google.protobuf.Timestamp
-	(*SupplyReading)(nil),              // 12: wattplane.inventory.v1.SupplyReading
-	(*Decision)(nil),                   // 13: wattplane.inventory.v1.Decision
-	(*GpuSampleRecord)(nil),            // 14: wattplane.inventory.v1.GpuSampleRecord
-	(*NodePowerRecord)(nil),            // 15: wattplane.inventory.v1.NodePowerRecord
+	(*ListOutsideBudgetsRequest)(nil),  // 0: wattplane.inventory.v1.ListOutsideBudgetsRequest
+	(*ListOutsideBudgetsResponse)(nil), // 1: wattplane.inventory.v1.ListOutsideBudgetsResponse
+	(*ListNodesRequest)(nil),           // 2: wattplane.inventory.v1.ListNodesRequest
+	(*ListNodesResponse)(nil),          // 3: wattplane.inventory.v1.ListNodesResponse
+	(*ListSupplyReadingsRequest)(nil),  // 4: wattplane.inventory.v1.ListSupplyReadingsRequest
+	(*ListSupplyReadingsResponse)(nil), // 5: wattplane.inventory.v1.ListSupplyReadingsResponse
+	(*ListDecisionsRequest)(nil),       // 6: wattplane.inventory.v1.ListDecisionsRequest
+	(*ListDecisionsResponse)(nil),      // 7: wattplane.inventory.v1.ListDecisionsResponse
+	(*ListSamplesRequest)(nil),         // 8: wattplane.inventory.v1.ListSamplesRequest
+	(*ListSamplesResponse)(nil),        // 9: wattplane.inventory.v1.ListSamplesResponse
+	(*ListNodePowerRequest)(nil),       // 10: wattplane.inventory.v1.ListNodePowerRequest
+	(*ListNodePowerResponse)(nil),      // 11: wattplane.inventory.v1.ListNodePowerResponse
+	(*timestamppb.Timestamp)(nil),      // 12: google.protobuf.Timestamp
+	(*OutsideBudget)(nil),              // 13: wattplane.inventory.v1.OutsideBudget
+	(*Node)(nil),                       // 14: wattplane.inventory.v1.Node
+	(*SupplyReading)(nil),              // 15: wattplane.inventory.v1.SupplyReading
+	(*Decision)(nil),                   // 16: wattplane.inventory.v1.Decision
+	(*GpuSampleRecord)(nil),            // 17: wattplane.inventory.v1.GpuSampleRecord
+	(*NodePowerRecord)(nil),            // 18: wattplane.inventory.v1.NodePowerRecord
 }
 var file_wattplane_inventory_v1_query_service_proto_depIdxs = []int32{
-	10, // 0: wattplane.inventory.v1.ListNodesResponse.nodes:type_name -> wattplane.inventory.v1.Node
-	11, // 1: wattplane.inventory.v1.ListSupplyReadingsRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 2: wattplane.inventory.v1.ListSupplyReadingsRequest.end_time:type_name -> google.protobuf.Timestamp
-	12, // 3: wattplane.inventory.v1.ListSupplyReadingsResponse.readings:type_name -> wattplane.inventory.v1.SupplyReading
-	11, // 4: wattplane.inventory.v1.ListDecisionsRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 5: wattplane.inventory.v1.ListDecisionsRequest.end_time:type_name -> google.protobuf.Timestamp
-	13, // 6: wattplane.inventory.v1.ListDecisionsResponse.decisions:type_name -> wattplane.inventory.v1.Decision
-	11, // 7: wattplane.inventory.v1.ListSamplesRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 8: wattplane.inventory.v1.ListSamplesRequest.end_time:type_name -> google.protobuf.Timestamp
-	14, // 9: wattplane.inventory.v1.ListSamplesResponse.samples:type_name -> wattplane.inventory.v1.GpuSampleRecord
-	11, // 10: wattplane.inventory.v1.ListNodePowerRequest.start_time:type_name -> google.protobuf.Timestamp
-	11, // 11: wattplane.inventory.v1.ListNodePowerRequest.end_time:type_name -> google.protobuf.Timestamp
-	15, // 12: wattplane.inventory.v1.ListNodePowerResponse.readings:type_name -> wattplane.inventory.v1.NodePowerRecord
-	0,  // 13: wattplane.inventory.v1.QueryService.ListNodes:input_type -> wattplane.inventory.v1.ListNodesRequest
-	2,  // 14: wattplane.inventory.v1.QueryService.ListSupplyReadings:input_type -> wattplane.inventory.v1.ListSupplyReadingsRequest
-	4,  // 15: wattplane.inventory.v1.QueryService.ListDecisions:input_type -> wattplane.inventory.v1.ListDecisionsRequest
-	6,  // 16: wattplane.inventory.v1.QueryService.ListSamples:input_type -> wattplane.inventory.v1.ListSamplesRequest
-	8,  // 17: wattplane.inventory.v1.QueryService.ListNodePower:input_type -> wattplane.inventory.v1.ListNodePowerRequest
-	1,  // 18: wattplane.inventory.v1.QueryService.ListNodes:output_type -> wattplane.inventory.v1.ListNodesResponse
-	3,  // 19: wattplane.inventory.v1.QueryService.ListSupplyReadings:output_type -> wattplane.inventory.v1.ListSupplyReadingsResponse
-	5,  // 20: wattplane.inventory.v1.QueryService.ListDecisions:output_type -> wattplane.inventory.v1.ListDecisionsResponse
-	7,  // 21: wattplane.inventory.v1.QueryService.ListSamples:output_type -> wattplane.inventory.v1.ListSamplesResponse
-	9,  // 22: wattplane.inventory.v1.QueryService.ListNodePower:output_type -> wattplane.inventory.v1.ListNodePowerResponse
-	18, // [18:23] is the sub-list for method output_type
-	13, // [13:18] is the sub-list for method input_type
-	13, // [13:13] is the sub-list for extension type_name
-	13, // [13:13] is the sub-list for extension extendee
-	0,  // [0:13] is the sub-list for field type_name
+	12, // 0: wattplane.inventory.v1.ListOutsideBudgetsRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 1: wattplane.inventory.v1.ListOutsideBudgetsRequest.end_time:type_name -> google.protobuf.Timestamp
+	13, // 2: wattplane.inventory.v1.ListOutsideBudgetsResponse.budgets:type_name -> wattplane.inventory.v1.OutsideBudget
+	14, // 3: wattplane.inventory.v1.ListNodesResponse.nodes:type_name -> wattplane.inventory.v1.Node
+	12, // 4: wattplane.inventory.v1.ListSupplyReadingsRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 5: wattplane.inventory.v1.ListSupplyReadingsRequest.end_time:type_name -> google.protobuf.Timestamp
+	15, // 6: wattplane.inventory.v1.ListSupplyReadingsResponse.readings:type_name -> wattplane.inventory.v1.SupplyReading
+	12, // 7: wattplane.inventory.v1.ListDecisionsRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 8: wattplane.inventory.v1.ListDecisionsRequest.end_time:type_name -> google.protobuf.Timestamp
+	16, // 9: wattplane.inventory.v1.ListDecisionsResponse.decisions:type_name -> wattplane.inventory.v1.Decision
+	12, // 10: wattplane.inventory.v1.ListSamplesRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 11: wattplane.inventory.v1.ListSamplesRequest.end_time:type_name -> google.protobuf.Timestamp
+	17, // 12: wattplane.inventory.v1.ListSamplesResponse.samples:type_name -> wattplane.inventory.v1.GpuSampleRecord
+	12, // 13: wattplane.inventory.v1.ListNodePowerRequest.start_time:type_name -> google.protobuf.Timestamp
+	12, // 14: wattplane.inventory.v1.ListNodePowerRequest.end_time:type_name -> google.protobuf.Timestamp
+	18, // 15: wattplane.inventory.v1.ListNodePowerResponse.readings:type_name -> wattplane.inventory.v1.NodePowerRecord
+	2,  // 16: wattplane.inventory.v1.QueryService.ListNodes:input_type -> wattplane.inventory.v1.ListNodesRequest
+	4,  // 17: wattplane.inventory.v1.QueryService.ListSupplyReadings:input_type -> wattplane.inventory.v1.ListSupplyReadingsRequest
+	6,  // 18: wattplane.inventory.v1.QueryService.ListDecisions:input_type -> wattplane.inventory.v1.ListDecisionsRequest
+	8,  // 19: wattplane.inventory.v1.QueryService.ListSamples:input_type -> wattplane.inventory.v1.ListSamplesRequest
+	10, // 20: wattplane.inventory.v1.QueryService.ListNodePower:input_type -> wattplane.inventory.v1.ListNodePowerRequest
+	0,  // 21: wattplane.inventory.v1.QueryService.ListOutsideBudgets:input_type -> wattplane.inventory.v1.ListOutsideBudgetsRequest
+	3,  // 22: wattplane.inventory.v1.QueryService.ListNodes:output_type -> wattplane.inventory.v1.ListNodesResponse
+	5,  // 23: wattplane.inventory.v1.QueryService.ListSupplyReadings:output_type -> wattplane.inventory.v1.ListSupplyReadingsResponse
+	7,  // 24: wattplane.inventory.v1.QueryService.ListDecisions:output_type -> wattplane.inventory.v1.ListDecisionsResponse
+	9,  // 25: wattplane.inventory.v1.QueryService.ListSamples:output_type -> wattplane.inventory.v1.ListSamplesResponse
+	11, // 26: wattplane.inventory.v1.QueryService.ListNodePower:output_type -> wattplane.inventory.v1.ListNodePowerResponse
+	1,  // 27: wattplane.inventory.v1.QueryService.ListOutsideBudgets:output_type -> wattplane.inventory.v1.ListOutsideBudgetsResponse
+	22, // [22:28] is the sub-list for method output_type
+	16, // [16:22] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_query_service_proto_init() }
@@ -838,7 +953,7 @@ func file_wattplane_inventory_v1_query_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_query_service_proto_rawDesc), len(file_wattplane_inventory_v1_query_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   10,
+			NumMessages:   12,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

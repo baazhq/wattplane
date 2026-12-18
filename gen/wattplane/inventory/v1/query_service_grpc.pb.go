@@ -24,6 +24,7 @@ const (
 	QueryService_ListDecisions_FullMethodName      = "/wattplane.inventory.v1.QueryService/ListDecisions"
 	QueryService_ListSamples_FullMethodName        = "/wattplane.inventory.v1.QueryService/ListSamples"
 	QueryService_ListNodePower_FullMethodName      = "/wattplane.inventory.v1.QueryService/ListNodePower"
+	QueryService_ListOutsideBudgets_FullMethodName = "/wattplane.inventory.v1.QueryService/ListOutsideBudgets"
 )
 
 // QueryServiceClient is the client API for QueryService service.
@@ -45,6 +46,10 @@ type QueryServiceClient interface {
 	// ListNodePower returns the stored history of node power readings,
 	// newest first by the time each was stored.
 	ListNodePower(ctx context.Context, in *ListNodePowerRequest, opts ...grpc.CallOption) (*ListNodePowerResponse, error)
+	// ListOutsideBudgets returns the budgets from outside that were in force
+	// at some moment of a window, oldest first: the history of what
+	// BudgetService received. It needs no token; setting a budget does.
+	ListOutsideBudgets(ctx context.Context, in *ListOutsideBudgetsRequest, opts ...grpc.CallOption) (*ListOutsideBudgetsResponse, error)
 }
 
 type queryServiceClient struct {
@@ -105,6 +110,16 @@ func (c *queryServiceClient) ListNodePower(ctx context.Context, in *ListNodePowe
 	return out, nil
 }
 
+func (c *queryServiceClient) ListOutsideBudgets(ctx context.Context, in *ListOutsideBudgetsRequest, opts ...grpc.CallOption) (*ListOutsideBudgetsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListOutsideBudgetsResponse)
+	err := c.cc.Invoke(ctx, QueryService_ListOutsideBudgets_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // QueryServiceServer is the server API for QueryService service.
 // All implementations must embed UnimplementedQueryServiceServer
 // for forward compatibility.
@@ -124,6 +139,10 @@ type QueryServiceServer interface {
 	// ListNodePower returns the stored history of node power readings,
 	// newest first by the time each was stored.
 	ListNodePower(context.Context, *ListNodePowerRequest) (*ListNodePowerResponse, error)
+	// ListOutsideBudgets returns the budgets from outside that were in force
+	// at some moment of a window, oldest first: the history of what
+	// BudgetService received. It needs no token; setting a budget does.
+	ListOutsideBudgets(context.Context, *ListOutsideBudgetsRequest) (*ListOutsideBudgetsResponse, error)
 	mustEmbedUnimplementedQueryServiceServer()
 }
 
@@ -148,6 +167,9 @@ func (UnimplementedQueryServiceServer) ListSamples(context.Context, *ListSamples
 }
 func (UnimplementedQueryServiceServer) ListNodePower(context.Context, *ListNodePowerRequest) (*ListNodePowerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListNodePower not implemented")
+}
+func (UnimplementedQueryServiceServer) ListOutsideBudgets(context.Context, *ListOutsideBudgetsRequest) (*ListOutsideBudgetsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListOutsideBudgets not implemented")
 }
 func (UnimplementedQueryServiceServer) mustEmbedUnimplementedQueryServiceServer() {}
 func (UnimplementedQueryServiceServer) testEmbeddedByValue()                      {}
@@ -260,6 +282,24 @@ func _QueryService_ListNodePower_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _QueryService_ListOutsideBudgets_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListOutsideBudgetsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(QueryServiceServer).ListOutsideBudgets(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: QueryService_ListOutsideBudgets_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(QueryServiceServer).ListOutsideBudgets(ctx, req.(*ListOutsideBudgetsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // QueryService_ServiceDesc is the grpc.ServiceDesc for QueryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -286,6 +326,10 @@ var QueryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListNodePower",
 			Handler:    _QueryService_ListNodePower_Handler,
+		},
+		{
+			MethodName: "ListOutsideBudgets",
+			Handler:    _QueryService_ListOutsideBudgets_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-down console console-replay console-upload console-regions demo demo-days demo-usage demo-budget demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -102,6 +102,14 @@ demo-days:
 # if it is not. See docs/demo.md.
 demo-usage:
 	hack/demo/check-usage.sh
+
+# A power budget from outside: the recorded day with every GPU busy, a
+# budget of 2,000 W set from 11:00 to 14:00 on the site's clock, and checks
+# that the fleet is under it within 15 seconds, stays under it, and rises
+# again after it. About 15 minutes. Brings the cluster up if it is not.
+# See docs/outside-budget.md.
+demo-budget:
+	hack/demo/check-budget.sh
 
 # One line per tick of the site controller, for a second terminal.
 demo-watch:

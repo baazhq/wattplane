@@ -45,6 +45,7 @@ const (
 	KeyControllerIdleRelease   = "controller.idle_release"
 	KeyControllerIdleBelow     = "controller.idle_below"
 	KeyControllerIdleAfter     = "controller.idle_after"
+	KeyControllerOutsideNeeded = "controller.outside_budget_required"
 	// The site: its name and the sizes of its power source. The console
 	// reads them, and sends the sizes to the simulator with every replay.
 	KeySiteName            = "site.name"
@@ -64,6 +65,12 @@ const (
 const (
 	_idleReleaseOff = "off"
 	_idleReleaseOn  = "on"
+)
+
+// The words of the controller.outside_budget_required setting.
+const (
+	_outsideRequiredOff = "off"
+	_outsideRequiredOn  = "on"
 )
 
 // _settingsMaxAge is how long the settings read from the database are used
@@ -196,6 +203,13 @@ func settingDefs(cfg Config) []settingDef {
 		{
 			key: KeyControllerIdleAfter, kind: duration, def: "5m0s", fromFlag: true, min: "0s", max: "24h0m0s",
 			desc: "How long a GPU must stay idle before it gives up its power, on the site controller's own clock. A GPU with no pod gives it up at once. Used with " + KeyControllerIdleRelease + ".",
+		},
+		{
+			key: KeyControllerOutsideNeeded, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _outsideRequiredOff, fromFlag: true,
+			choices: []string{_outsideRequiredOff, _outsideRequiredOn},
+			desc: "What the site controller does with no budget from outside in force: \"off\" follows the site's own supply, as it does with no such budget at all. " +
+				"\"on\" sends every GPU to its safe limit until a budget arrives, for a site whose only power figure comes from outside. " +
+				"A budget in force is a cap on top of the site's own supply either way.",
 		},
 	}
 	defs = append(defs, siteDefs()...)
@@ -538,6 +552,10 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		e.controller.IdleBelowPct = &pct
 	}
 	e.controller.IdleAfter = own(KeyControllerIdleAfter)
+	if v, isStored := value(KeyControllerOutsideNeeded); isStored {
+		on := v == _outsideRequiredOn
+		e.controller.OutsideBudgetRequired = &on
+	}
 	readyBy, hasReadyBy := value(KeyControllerReadyBy)
 	if hasReadyBy {
 		e.controller.ReadyBy = readyBy
@@ -572,6 +590,9 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 // their settings: nodes must not go stale, nor limits run out, between two
 // reports.
 func (c Config) Check() error {
+	if c.BudgetToken != "" && c.BudgetToken == c.AgentToken {
+		return errors.New("the budget token is the agents' token: a GPU server must not be able to set the site's budget, so the two must differ")
+	}
 	_, err := resolve(settingDefs(c.withDefaults()), nil)
 	return err
 }

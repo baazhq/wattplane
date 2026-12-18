@@ -114,6 +114,18 @@ message RunHold {
   double lowest_charge_pct = 7;
 }
 
+// RunBudget is the budget from outside that a run applies on each of its
+// days: the console sets it when the replayed day reaches from and lets it
+// end at to.
+message RunBudget {
+  // The times of day the budget is in force between, on the trace's
+  // clock, in seconds since midnight. to_seconds is after from_seconds.
+  int32 from_seconds = 1;
+  int32 to_seconds = 2;
+  // What all of compute may draw between them, in milliwatts.
+  int64 budget_mw = 3;
+}
+
 // Run is one replay started from the console.
 message Run {
   // Assigned by the inventory manager. Zero in CreateRun.
@@ -154,6 +166,9 @@ message Run {
   // the console has asked the simulator, after the run has finished.
   RunHold full_power = 18;
   RunHold best_fixed = 19;
+  // The budget from outside the run applies on each of its days. Unset for
+  // a run with none.
+  RunBudget outside_budget = 20;
 }
 
 message CreateRunRequest {

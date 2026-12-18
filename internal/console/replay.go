@@ -47,6 +47,11 @@ type choosePage struct {
 	// IdleRelease is how the switch "Release power from idle GPUs"
 	// stands when the page opens: as controller.idle_release is stored.
 	IdleRelease bool
+	// Budget is the switch "Apply a budget from outside" and its fields:
+	// off with the usual times when the page opens. NoBudget says why the
+	// switch cannot be used, empty when it can.
+	Budget   budgetForm
+	NoBudget string
 
 	Title, Subtitle string
 	// DrawLegend names the dashed line.
@@ -157,9 +162,14 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	fillChoose(view, days, pl, parseSpeed(speed))
 	view.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
+	view.Budget = budgetForm{From: _budgetFromDefault, To: _budgetToDefault, Watts: _budgetWattsDefault}
+	if s.cfg.Budgets == nil {
+		view.NoBudget = _noBudgetToken
+	}
 	if r.Method == http.MethodPost {
-		// A start that failed: the switch as the form had it.
+		// A start that failed: the switches as the form had them.
 		view.IdleRelease = r.PostFormValue("idle_release") == _on
+		view.Budget = readBudgetForm(r.PostForm)
 	}
 	if problem != "" {
 		view.StartProblem = problem
@@ -705,8 +715,11 @@ func (s *Server) lastRun(r *http.Request) (*inventoryv1.Run, error) {
 
 func (s *Server) handleReplayStart(w http.ResponseWriter, r *http.Request, sess session) {
 	file, speed := r.PostFormValue("day"), r.PostFormValue("speed")
-	err := s.start(r.Context(), file, parseSpeed(speed), r.PostFormValue("idle_release") == _on)
 	var shown *startError
+	budget, err := readBudgetForm(r.PostForm).window()
+	if err == nil {
+		err = s.start(r.Context(), file, parseSpeed(speed), r.PostFormValue("idle_release") == _on, budget)
+	}
 	switch {
 	case err == nil:
 		http.Redirect(w, r, "/replay/run", http.StatusSeeOther)

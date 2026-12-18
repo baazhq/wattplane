@@ -11,7 +11,7 @@ The inventory manager is the only service that connects to Postgres. Every other
 
 ## Who calls what
 
-The API is seven services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later. Today one thing is enforced: every `AgentService` call must carry the site's token, as the gRPC metadata `authorization: Bearer <token>`, or it fails with `UNAUTHENTICATED` ([console.md](console.md#the-install-command)).
+The API is eight services, split by caller. A caller gets only the methods it needs, which is what mutual TLS will enforce later. Today two things are enforced. Every `AgentService` call must carry the site's token, as the gRPC metadata `authorization: Bearer <token>`, or it fails with `UNAUTHENTICATED` ([console.md](console.md#the-install-command)). And every `BudgetService` call must carry the budget token, which is never the site's ([outside-budget.md](outside-budget.md#the-budget-token)).
 
 | Service | Caller | Method | What it does |
 |---|---|---|---|
@@ -25,6 +25,7 @@ The API is seven services, split by caller. A caller gets only the methods it ne
 | | | `ListDecisions` | Decisions by time range, node or GPU, newest first, paged |
 | | | `ListSamples` | The history of GPU samples by time stored, node or GPU, newest first, paged |
 | | | `ListNodePower` | The history of node power readings by time stored or node, newest first, paged |
+| | | `ListOutsideBudgets` | The budgets from outside that were in force at some time in a window, oldest first, each with when a later one replaced it |
 | `RecommendationService` | console backend | `ListRecommendations` | Recommendations by status, time range, node or GPU, newest first, paged |
 | | | `DismissRecommendation` | Marks a pending recommendation as dismissed |
 | `SettingsService` | console backend, `wattplane-ctl` | `ListSettings` | Every setting with its stored value, default, range and description |
@@ -36,6 +37,9 @@ The API is seven services, split by caller. A caller gets only the methods it ne
 | | | `ListTraces` | The saved days, oldest first, without their content |
 | | | `GetTrace` | One saved day with its content |
 | `SiteService` | console backend | `EnsureSiteToken` | Stores the nonce and SHA-256 of the site's token when the site has none, and returns the site's either way |
+| `BudgetService` | a system outside WattPlane, `wattplane-ctl`, console backend | `SetBudget` | Stores a [power budget from outside](outside-budget.md) with its end and puts it in force. Every call of this service must carry the budget token |
+| | | `ClearBudget` | Ends the budget in force |
+| | | `GetBudgetStatus` | The budget in force, what compute draws and is limited to, the lowest it can go, and whether and how fast the budget was met |
 
 ## Tables
 
@@ -217,6 +221,7 @@ Statuses change when the node next reports, so a stale node's pending recommenda
 | `NodeInfo.limit_mode`, `RecommendationService`, `recommendations` | When the agent has a recommend mode; shown by the console |
 | `SettingsService`, `settings`, `AgentSettings`, `ControllerSettings` | Settings changed while everything runs; edited in the console |
 | `SiteService`, `site_tokens`, the token check on `AgentService` | The console's install command |
+| `BudgetService`, `outside_budgets`, its own token, `GetClusterSnapshot`'s `outside_budget` | A power budget handed in from outside |
 
 ## Left out on purpose
 
@@ -251,7 +256,7 @@ export WATTPLANE_DATABASE_URL='postgres://user:password@localhost:5432/wattplane
 bin/wattplane-inventory-manager -listen :9090
 ```
 
-At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are keys of its [config file](configuration.md#inventory-manager). The standard gRPC health service is registered alongside the seven services.
+At start it applies any migration the database does not have yet (`-migrate=false` turns that off). The defaults below are keys of its [config file](configuration.md#inventory-manager). The standard gRPC health service is registered alongside the eight services.
 
 ## How this was checked
 
