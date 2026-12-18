@@ -73,11 +73,12 @@ func (s *NodeScraper) Scrape(ctx context.Context) ([]byte, error) {
 		if err == nil {
 			return page, nil
 		}
+		// The pod may have been replaced: clear the cached URL so the next
+		// call looks it up again, even if this call's context expired.
+		s.url = ""
 		if ctx.Err() != nil {
 			return nil, err
 		}
-		// The pod may have been replaced: look it up again.
-		s.url = ""
 	}
 
 	url, err := s.find(ctx)

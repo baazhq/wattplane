@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -366,5 +367,64 @@ func TestNodeScraperFindsThePodAndFindsItAgain(t *testing.T) {
 	pods.mu.Unlock()
 	if _, err := s.Scrape(context.Background()); err == nil || !strings.Contains(err.Error(), "no running DCGM exporter pod") {
 		t.Errorf("got %v, want an error about the missing pod", err)
+	}
+}
+
+func TestNodeScraperClearsCachedURLOnTimeout(t *testing.T) {
+	var hang atomic.Bool
+	firstSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hang.Load() {
+			<-r.Context().Done()
+			return
+		}
+		_, _ = w.Write([]byte("first"))
+	}))
+	defer firstSrv.Close()
+
+	secondSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("second"))
+	}))
+	defer secondSrv.Close()
+
+	hostPort := func(srv *httptest.Server) (string, int) {
+		host, portStr, _ := strings.Cut(srv.Listener.Addr().String(), ":")
+		var p int
+		for _, c := range portStr {
+			p = p*10 + int(c-'0')
+		}
+		return host, p
+	}
+
+	ip1, port1 := hostPort(firstSrv)
+	ip2, port2 := hostPort(secondSrv)
+
+	pods := &podList{ips: []string{ip1}}
+	s := &NodeScraper{Pods: pods, NodeName: "worker-1", Port: port1}
+
+	got, err := s.Scrape(context.Background())
+	if err != nil || string(got) != "first" {
+		t.Fatalf("initial scrape: %q, %v", got, err)
+	}
+
+	// Simulate the old pod IP hanging until the caller's context expires.
+	hang.Store(true)
+	pods.mu.Lock()
+	pods.ips = []string{ip2}
+	pods.mu.Unlock()
+	s.Port = port2
+
+	timeoutCtx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := s.Scrape(timeoutCtx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("hanging scrape err = %v, want context.DeadlineExceeded", err)
+	}
+
+	// Next tick should re-query PodIPs and reach the replacement pod.
+	got, err = s.Scrape(context.Background())
+	if err != nil || string(got) != "second" {
+		t.Fatalf("scrape after timeout: %q, %v", got, err)
+	}
+	if pods.calls != 2 {
+		t.Errorf("looked the pod up %d times, want 2", pods.calls)
 	}
 }
