@@ -82,7 +82,13 @@ func traceDay(file, content string) (day, []float64, error) {
 		return day{}, nil, err
 	}
 	var each []simFacts
-	for n := 1; n <= t.Days(); n++ {
+	days := t.Days()
+	if t.Load {
+		// A recording of charger load holds as many days of rows as it
+		// has days.
+		days = max(t.Rows()*t.StepSeconds/_daySeconds, 1)
+	}
+	for n := 1; n <= days; n++ {
 		f := t.FactsOf(n)
 		facts := simFacts{FullOutputHours: f.FullOutputHours, HighestFraction: f.HighestFraction}
 		if f.HasOutput {
@@ -91,7 +97,11 @@ func traceDay(file, content string) (day, []float64, error) {
 		}
 		each = append(each, facts)
 	}
-	d, ok, err := newDay(simTrace{Name: file, Fields: t.Fields, Facts: &each[0], Days: each})
+	st := simTrace{Name: file, Fields: t.Fields, Facts: &each[0], Days: each, Load: t.Load}
+	d, ok, err := newDay(st)
+	if t.Load {
+		d, ok, err = newLoadDay(st)
+	}
 	switch {
 	case err != nil:
 		return day{}, nil, err
@@ -132,10 +142,11 @@ func (s *Server) savedTrace(ctx context.Context, id int64) (savedTrace, error) {
 	return st, nil
 }
 
-// savedDays returns the saved days, oldest first. A day that cannot be
+// savedDays returns the saved days of solar power, or with load those of
+// charger load, oldest first. A day that cannot be
 // read is left out, and all of them when the inventory manager does not
 // answer: the simulator's days can still be replayed.
-func (s *Server) savedDays(ctx context.Context) []day {
+func (s *Server) savedDays(ctx context.Context, load bool) []day {
 	lctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	resp, err := s.inv.ListTraces(lctx, &inventoryv1.ListTracesRequest{})
 	cancel()
@@ -150,7 +161,9 @@ func (s *Server) savedDays(ctx context.Context) []day {
 			s.cfg.Logger.Printf("console: %v", err)
 			continue
 		}
-		out = append(out, st.day)
+		if st.day.Load == load {
+			out = append(out, st.day)
+		}
 	}
 	return out
 }
@@ -209,22 +222,29 @@ type readings struct {
 // _exampleReading is a row in the format a file takes, for the messages.
 const _exampleReading = "2025-03-01 12:00:00,4.2"
 
-// readReadings reads a file of readings. problem says what is wrong, in
-// words the page shows; empty when nothing is.
-func readReadings(data []byte) (r readings, problem string) {
+// readReadings reads a file of readings. column is what its second
+// column holds, "solar" or "charger": the header names it with its unit,
+// "solar_kw" or "solar_w". problem says what is wrong, in words the page
+// shows; empty when nothing is.
+func readReadings(data []byte, column string) (r readings, problem string) {
 	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(data) {
 		return readings{}, "The file is not a text file. Save it as CSV and try again."
 	}
-	header := false
+	// unit turns a reading into kW: a file may give watts.
+	header, unit := false, 1.0
 	for n, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
 		if !header {
-			if !strings.EqualFold(strings.ReplaceAll(line, " ", ""), "time,solar_kw") {
-				return readings{}, "The first line must be the header time,solar_kw."
+			switch got := strings.ToLower(strings.ReplaceAll(line, " ", "")); got {
+			case "time," + column + "_kw":
+			case "time," + column + "_w":
+				unit = 0.001
+			default:
+				return readings{}, fmt.Sprintf("The first line must be the header time,%s_kw.", column)
 			}
 			header = true
 			continue
@@ -240,7 +260,7 @@ func readReadings(data []byte) (r readings, problem string) {
 		if !missing && (err != nil || math.IsNaN(v) || math.IsInf(v, 0)) {
 			return readings{}, fmt.Sprintf("Line %d: %q is not a number of kW.", n+1, power)
 		}
-		r.at, r.kw, r.missing, r.lines = append(r.at, t), append(r.kw, v), append(r.missing, missing), append(r.lines, n+1)
+		r.at, r.kw, r.missing, r.lines = append(r.at, t), append(r.kw, v*unit), append(r.missing, missing), append(r.lines, n+1)
 	}
 	switch {
 	case !header:
@@ -264,9 +284,14 @@ type fileDay struct {
 // spaced, a full day, no gap in it, and every reading from 0 to the
 // solar peak. It returns a line for each, and the day to use when all
 // pass.
-func checkReadings(r readings, peakW float64) ([]check, *fileDay) {
+func checkReadings(r readings, peakW float64, load bool) ([]check, *fileDay) {
 	checks := make([]check, 4)
-	checks[3] = checkPower(r, peakW)
+	checks[3] = checkPower(r, peakW, load)
+	stepMax, upTo := _stepMax, fmt.Sprintf("%d minutes", _stepMax/60)
+	if load {
+		// A meter's readings are often hourly.
+		stepMax, upTo = 3600, "1 hour"
+	}
 	skip := func(from int, why string) {
 		for i := from; i < 3; i++ {
 			checks[i] = check{Skipped: true, Text: why}
@@ -289,8 +314,8 @@ func checkReadings(r readings, peakW float64) ([]check, *fileDay) {
 		}
 	}
 	switch {
-	case step < _stepMin || step > _stepMax:
-		checks[0].Text = fmt.Sprintf("One reading every %s. Use one every %d seconds to %d minutes.", every(step), _stepMin, _stepMax/60)
+	case step < _stepMin || step > stepMax:
+		checks[0].Text = fmt.Sprintf("One reading every %s. Use one every %d seconds to %s.", every(step), _stepMin, upTo)
 	case _daySeconds%step != 0:
 		checks[0].Text = fmt.Sprintf("One reading every %s, which does not divide a day evenly.", every(step))
 	}
@@ -364,8 +389,9 @@ func checkReadings(r readings, peakW float64) ([]check, *fileDay) {
 }
 
 // checkPower checks that no reading of a file is below zero or above the
-// site's solar peak.
-func checkPower(r readings, peakW float64) check {
+// site's solar peak. A file of charger load has no such top: its highest
+// reading is its peak.
+func checkPower(r readings, peakW float64, load bool) check {
 	highest := math.Inf(-1)
 	for i, v := range r.kw {
 		if r.missing[i] {
@@ -379,10 +405,18 @@ func checkPower(r readings, peakW float64) check {
 	switch {
 	case math.IsInf(highest, -1):
 		return check{Text: "The file has no reading with a number of kW."}
+	case load && highest <= 0:
+		return check{Text: "Every reading is zero, so the day has no charger load."}
+	case load && peakW <= 0:
+		return check{Text: "The site has no charger peak. Set it on the Site page."}
+	case load:
+		// The file's highest reading is its peak: the day is shown at
+		// the site's charger peak, as a recorded day is.
+		return check{OK: true, Text: fmt.Sprintf("Highest reading %s, shown at your %s charger peak", kw(highest*1000), kw(peakW))}
 	case peakW <= 0:
-		return check{Text: "The site has no solar panel size. Set it in Settings."}
+		return check{Text: "The site has no solar size. Set it on the Site page."}
 	case highest*1000 > peakW+1e-6:
-		return check{Text: fmt.Sprintf("Highest reading %s, above your %s peak. Change the panel size in Settings, or check the file.",
+		return check{Text: fmt.Sprintf("Highest reading %s, above your %s peak. Change Solar on the Site page, or check the file.",
 			kw(highest*1000), kw(peakW))}
 	}
 	return check{OK: true, Text: fmt.Sprintf("Highest reading %s, within your %s peak", kw(highest*1000), kw(peakW))}
@@ -406,6 +440,33 @@ func traceContent(name string, fd fileDay, peakW float64, zone *time.Location, n
 	b.WriteString("t_seconds,pv_fraction\n")
 	for k, v := range fd.KW {
 		fmt.Fprintf(&b, "%d,%s\n", k*fd.Step, trim(math.Min(math.Max(v*1000/peakW, 0), 1), 6))
+	}
+	return b.String()
+}
+
+// loadTraceContent turns a day of charger readings into a trace file of
+// load: each reading divided by the day's highest, on the clock of the
+// site's time zone that day.
+func loadTraceContent(name string, fd fileDay, zone *time.Location, now time.Time) string {
+	noon := time.Date(fd.Date.Year(), fd.Date.Month(), fd.Date.Day(), 12, 0, 0, 0, zone)
+	_, offset := noon.Zone()
+	sign := "+"
+	if offset < 0 {
+		sign, offset = "-", -offset
+	}
+	highest := 0.0
+	for _, v := range fd.KW {
+		highest = math.Max(highest, v)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "# source: Readings uploaded from the file %s on %s\n", name, now.In(zone).Format("2 January 2006"))
+	fmt.Fprintf(&b, "# name: %s\n# use: %s\n# kind: recorded\n", name, _savedUse)
+	fmt.Fprintf(&b, "# date: %s\n# clock: %s%02d:%02d\n", fd.Date.Format("2006-01-02"), sign, offset/3600, offset%3600/60)
+	fmt.Fprintf(&b, "# step_seconds: %d\n# peak_w: %s\n# days: 1\n", fd.Step, strconv.FormatFloat(highest*1000, 'f', -1, 64))
+	fmt.Fprintf(&b, "# note: each reading is divided by the highest reading of the file\n")
+	b.WriteString("t_seconds,load_fraction\n")
+	for k, v := range fd.KW {
+		fmt.Fprintf(&b, "%d,%s\n", k*fd.Step, trim(math.Min(math.Max(v/highest, 0), 1), 6))
 	}
 	return b.String()
 }
@@ -440,8 +501,13 @@ func thousands(n int) string {
 
 // uploadPage is what "Bring your own data" shows.
 type uploadPage struct {
+	// Load is true on an EV charging site: the file is a day of charger
+	// load, not of solar power.
+	Load bool
 	// Example is the file format, a few rows.
 	Example string
+	// Legend is the legend of the day's chart.
+	Legend []legendItem
 	// Problem says why the file could not be checked, or saved.
 	Problem string
 	// FileName is the file that was checked, empty before one is.
@@ -454,10 +520,9 @@ type uploadPage struct {
 	// Site is the card of the site's sizes.
 	Site []labelled
 	// The preview of the day, as the Replay page shows a day.
-	DrawLegend string
-	Tiles      []tile
-	Chart      sunChart
-	Note       string
+	Tiles []tile
+	Chart sunChart
+	Note  string
 }
 
 // pendingUpload is a file that passed its checks, kept until it is saved.
@@ -468,7 +533,14 @@ type pendingUpload struct {
 }
 
 // _uploadExample is the format box of the page: rows of a made-up site.
-const _uploadExample = "time,solar_kw\n2025-03-01 07:30:00,1.20\n2025-03-01 07:31:00,1.26\n2025-03-01 07:32:00,1.31"
+const (
+	_uploadExample     = "time,solar_kw\n2025-03-01 07:30:00,1.20\n2025-03-01 07:31:00,1.26\n2025-03-01 07:32:00,1.31"
+	_uploadLoadExample = "time,charger_kw\n2025-03-01 17:00:00,2.10\n2025-03-01 18:00:00,3.40\n2025-03-01 19:00:00,2.85"
+)
+
+// _savedUse is the source an uploaded day of charger load is listed
+// under.
+const _savedUse = "your data"
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request, sess session) {
 	s.renderUpload(w, r, sess, http.StatusOK, uploadPage{})
@@ -483,9 +555,15 @@ func (s *Server) renderUpload(w http.ResponseWriter, r *http.Request, sess sessi
 	}
 	p := s.newPage(r, sess, "replay", _savedRegion, &f)
 	p.Parent, p.ParentURL = "Replay", "/replay"
-	s.withSteps(ctx, &p, f, _stepChooseData)
 	view.Example = _uploadExample
-	if site, err := s.siteSizes(ctx); err == nil {
+	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
+		view.Load, view.Example = true, _uploadLoadExample
+		gpus := "None found yet"
+		if f.GPUs > 0 {
+			gpus = fmt.Sprintf("%d found on %s", f.GPUs, plural(len(f.Servers), "server", "servers"))
+		}
+		view.Site = []labelled{{"Grid connection", kw(st.ConnectionLimitW)}, {"Charger peak", kw(st.OtherLoadPeakW)}, {"GPUs", gpus}}
+	} else if site, err := s.siteSizes(ctx); err == nil {
 		view.Site = siteCard(site, f)
 	} else {
 		s.cfg.Logger.Printf("console: %v", err)
@@ -501,7 +579,7 @@ func siteCard(site simSite, f fleet) []labelled {
 		gpus = fmt.Sprintf("%d found on %s", f.GPUs, plural(len(f.Servers), "server", "servers"))
 	}
 	return []labelled{
-		{"Solar panels at peak", kw(site.PVPeakW)},
+		{"Solar", kw(site.PVPeakW)},
 		{"Inverter", kw(site.RatedACW)},
 		{"Battery", fmt.Sprintf("%s kWh, %s%% reserve", trim(site.Battery.CapacityWh/1000, 1), trim(site.Battery.ReservePct, 1))},
 		{"GPUs", gpus},
@@ -554,18 +632,21 @@ func (s *Server) handleUploadPost(w http.ResponseWriter, r *http.Request) {
 // previews its day.
 func (s *Server) checkUpload(ctx context.Context, name string, data []byte) (uploadPage, int) {
 	view := uploadPage{FileName: name}
+	if settings, err := s.settings(ctx); err == nil && siteOf(settings).Grid() {
+		return s.checkLoadUpload(ctx, name, data, siteOf(settings))
+	}
 	site, err := s.siteSizes(ctx)
 	if err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
 		view.Problem = "The simulator is not answering, so the site's sizes are not known. Try again in a moment."
 		return view, http.StatusBadGateway
 	}
-	r, problem := readReadings(data)
+	r, problem := readReadings(data, "solar")
 	if problem != "" {
 		view.Problem = problem
 		return view, http.StatusUnprocessableEntity
 	}
-	checks, fd := checkReadings(r, site.PVPeakW)
+	checks, fd := checkReadings(r, site.PVPeakW, false)
 	view.Checks = checks
 	if fd == nil {
 		return view, http.StatusUnprocessableEntity
@@ -589,12 +670,50 @@ func (s *Server) checkUpload(ctx context.Context, name string, data []byte) (upl
 	}
 	pl := planOf(sun{day: d, fractions: fractions}, f, site)
 	view.Ready = true
-	view.Tiles, view.Chart, view.Note = dayTiles(pl), newSunChart(pl), dayNote(pl)
+	view.Tiles, view.Chart, view.Note = dayTiles(pl), newSunChart(pl), realSize(d, site.PVPeakW, "of solar")
 	// The chart of the upload page is a little lower, as the design has it.
 	view.Chart.Height = 260
-	if f.GPUs > 0 {
-		view.DrawLegend = fmt.Sprintf("Full power for %s, %s", plural(f.GPUs, "GPU", "GPUs"), kw(float64(f.FullDrawMW())/1000))
+	view.Legend = []legendItem{{Name: "Solar power in your file", Colour: _colourSun}}
+	view.Pending = s.keepUpload(pendingUpload{name: name, content: content, view: view})
+	return view, http.StatusOK
+}
+
+// checkLoadUpload checks a file of charger load for an EV charging site
+// and, when it passes, keeps it to be saved and previews its day.
+func (s *Server) checkLoadUpload(ctx context.Context, name string, data []byte, st siteSettings) (uploadPage, int) {
+	view := uploadPage{FileName: name, Load: true}
+	r, problem := readReadings(data, "charger")
+	if problem != "" {
+		view.Problem = problem
+		return view, http.StatusUnprocessableEntity
 	}
+	checks, fd := checkReadings(r, st.OtherLoadPeakW, true)
+	view.Checks = checks
+	if fd == nil {
+		return view, http.StatusUnprocessableEntity
+	}
+	zone, err := s.siteZone(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: the site's time zone: %v", err)
+		view.Problem = "The site controller is not answering, so the site's time zone is not known. Try again in a moment."
+		return view, http.StatusBadGateway
+	}
+	content := loadTraceContent(name, *fd, zone, s.cfg.Now())
+	d, fractions, err := traceDay(name, content)
+	if err != nil {
+		s.cfg.Logger.Printf("console: an uploaded day: %v", err)
+		view.Problem = "The file could not be turned into a day to replay."
+		return view, http.StatusUnprocessableEntity
+	}
+	f, err := s.fleet(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+	}
+	shape := &choosePage{}
+	fillLoadShape(shape, st, f, sun{day: d, fractions: fractions})
+	view.Ready = true
+	view.Tiles, view.Chart, view.Note, view.Legend = shape.Tiles, shape.Chart, shape.Note, shape.Legend
+	view.Chart.Height = 260
 	view.Pending = s.keepUpload(pendingUpload{name: name, content: content, view: view})
 	return view, http.StatusOK
 }
@@ -654,5 +773,9 @@ func (s *Server) handleUploadSave(w http.ResponseWriter, r *http.Request, sess s
 	delete(s.uploads, id)
 	s.mu.Unlock()
 	file := savedFile(resp.GetTrace().GetId())
+	if p.view.Load {
+		http.Redirect(w, r, "/replay?"+url.Values{"use": {_savedUse}, "day": {file}}.Encode(), http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/replay?"+url.Values{"region": {_savedRegion}, "day": {file}}.Encode(), http.StatusSeeOther)
 }

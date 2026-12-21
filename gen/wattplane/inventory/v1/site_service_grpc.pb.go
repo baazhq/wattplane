@@ -20,6 +20,9 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	SiteService_EnsureSiteToken_FullMethodName = "/wattplane.inventory.v1.SiteService/EnsureSiteToken"
+	SiteService_ListSites_FullMethodName       = "/wattplane.inventory.v1.SiteService/ListSites"
+	SiteService_CreateSite_FullMethodName      = "/wattplane.inventory.v1.SiteService/CreateSite"
+	SiteService_OpenSite_FullMethodName        = "/wattplane.inventory.v1.SiteService/OpenSite"
 	SiteService_DeleteSite_FullMethodName      = "/wattplane.inventory.v1.SiteService/DeleteSite"
 )
 
@@ -27,8 +30,16 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// SiteService keeps the site's token, which every node agent sends with
-// each AgentService call, and deletes the site. The console makes the token
+// SiteService keeps the sites and the site's token, which every node agent
+// sends with each AgentService call.
+//
+// A site is a name, a type and its numbers: the settings whose key starts
+// with "site.". All sites run on the same GPU servers, so one of them at
+// most is open: its settings are the stored settings every other service
+// reads, and a replay run belongs to the site that was open when it
+// started. The settings of the other sites are kept aside, and no call
+// that changes a setting changes them.
+// The console makes the token
 // from a key of its own and a nonce, so that it can show it again; the
 // inventory manager keeps only the nonce and the token's SHA-256.
 type SiteServiceClient interface {
@@ -36,12 +47,28 @@ type SiteServiceClient interface {
 	// returns the site's token either way: the one given, or the one stored
 	// before it.
 	EnsureSiteToken(ctx context.Context, in *EnsureSiteTokenRequest, opts ...grpc.CallOption) (*EnsureSiteTokenResponse, error)
-	// DeleteSite removes what a person gave to create the site, so that the
-	// console asks for it again: every stored setting whose key starts with
-	// "site.", and every replay run with its result. Both are removed, or
-	// neither. The GPU servers and what they reported, the site's token, the
-	// saved days of data and the other settings are kept. It fails with
+	// ListSites returns every site, oldest first. A site made before sites
+	// were kept, which is stored settings whose key starts with "site." and
+	// no site, becomes the first site and the open one, with the runs
+	// stored before it.
+	ListSites(ctx context.Context, in *ListSitesRequest, opts ...grpc.CallOption) (*ListSitesResponse, error)
+	// CreateSite adds a site with no settings and opens it: the settings of
+	// the site that was open are kept aside. The caller then stores the new
+	// site's settings with SettingsService. It fails with
 	// FAILED_PRECONDITION while a replay run is going.
+	CreateSite(ctx context.Context, in *CreateSiteRequest, opts ...grpc.CallOption) (*CreateSiteResponse, error)
+	// OpenSite makes a site the open one: the settings of the site that was
+	// open are kept aside, and this site's become the stored settings.
+	// Opening the open site changes nothing. It fails with NOT_FOUND for a
+	// site that does not exist and with FAILED_PRECONDITION while a replay
+	// run is going.
+	OpenSite(ctx context.Context, in *OpenSiteRequest, opts ...grpc.CallOption) (*OpenSiteResponse, error)
+	// DeleteSite removes a site: its settings and every replay run of it
+	// with its result. Both are removed, or neither. After the open site is
+	// deleted no site is open. The GPU servers and what they reported, the
+	// site's token, the saved days of data, the other settings and the
+	// other sites are kept. It fails with FAILED_PRECONDITION while a replay
+	// run is going.
 	DeleteSite(ctx context.Context, in *DeleteSiteRequest, opts ...grpc.CallOption) (*DeleteSiteResponse, error)
 }
 
@@ -63,6 +90,36 @@ func (c *siteServiceClient) EnsureSiteToken(ctx context.Context, in *EnsureSiteT
 	return out, nil
 }
 
+func (c *siteServiceClient) ListSites(ctx context.Context, in *ListSitesRequest, opts ...grpc.CallOption) (*ListSitesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListSitesResponse)
+	err := c.cc.Invoke(ctx, SiteService_ListSites_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *siteServiceClient) CreateSite(ctx context.Context, in *CreateSiteRequest, opts ...grpc.CallOption) (*CreateSiteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateSiteResponse)
+	err := c.cc.Invoke(ctx, SiteService_CreateSite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *siteServiceClient) OpenSite(ctx context.Context, in *OpenSiteRequest, opts ...grpc.CallOption) (*OpenSiteResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(OpenSiteResponse)
+	err := c.cc.Invoke(ctx, SiteService_OpenSite_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *siteServiceClient) DeleteSite(ctx context.Context, in *DeleteSiteRequest, opts ...grpc.CallOption) (*DeleteSiteResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DeleteSiteResponse)
@@ -77,8 +134,16 @@ func (c *siteServiceClient) DeleteSite(ctx context.Context, in *DeleteSiteReques
 // All implementations must embed UnimplementedSiteServiceServer
 // for forward compatibility.
 //
-// SiteService keeps the site's token, which every node agent sends with
-// each AgentService call, and deletes the site. The console makes the token
+// SiteService keeps the sites and the site's token, which every node agent
+// sends with each AgentService call.
+//
+// A site is a name, a type and its numbers: the settings whose key starts
+// with "site.". All sites run on the same GPU servers, so one of them at
+// most is open: its settings are the stored settings every other service
+// reads, and a replay run belongs to the site that was open when it
+// started. The settings of the other sites are kept aside, and no call
+// that changes a setting changes them.
+// The console makes the token
 // from a key of its own and a nonce, so that it can show it again; the
 // inventory manager keeps only the nonce and the token's SHA-256.
 type SiteServiceServer interface {
@@ -86,12 +151,28 @@ type SiteServiceServer interface {
 	// returns the site's token either way: the one given, or the one stored
 	// before it.
 	EnsureSiteToken(context.Context, *EnsureSiteTokenRequest) (*EnsureSiteTokenResponse, error)
-	// DeleteSite removes what a person gave to create the site, so that the
-	// console asks for it again: every stored setting whose key starts with
-	// "site.", and every replay run with its result. Both are removed, or
-	// neither. The GPU servers and what they reported, the site's token, the
-	// saved days of data and the other settings are kept. It fails with
+	// ListSites returns every site, oldest first. A site made before sites
+	// were kept, which is stored settings whose key starts with "site." and
+	// no site, becomes the first site and the open one, with the runs
+	// stored before it.
+	ListSites(context.Context, *ListSitesRequest) (*ListSitesResponse, error)
+	// CreateSite adds a site with no settings and opens it: the settings of
+	// the site that was open are kept aside. The caller then stores the new
+	// site's settings with SettingsService. It fails with
 	// FAILED_PRECONDITION while a replay run is going.
+	CreateSite(context.Context, *CreateSiteRequest) (*CreateSiteResponse, error)
+	// OpenSite makes a site the open one: the settings of the site that was
+	// open are kept aside, and this site's become the stored settings.
+	// Opening the open site changes nothing. It fails with NOT_FOUND for a
+	// site that does not exist and with FAILED_PRECONDITION while a replay
+	// run is going.
+	OpenSite(context.Context, *OpenSiteRequest) (*OpenSiteResponse, error)
+	// DeleteSite removes a site: its settings and every replay run of it
+	// with its result. Both are removed, or neither. After the open site is
+	// deleted no site is open. The GPU servers and what they reported, the
+	// site's token, the saved days of data, the other settings and the
+	// other sites are kept. It fails with FAILED_PRECONDITION while a replay
+	// run is going.
 	DeleteSite(context.Context, *DeleteSiteRequest) (*DeleteSiteResponse, error)
 	mustEmbedUnimplementedSiteServiceServer()
 }
@@ -105,6 +186,15 @@ type UnimplementedSiteServiceServer struct{}
 
 func (UnimplementedSiteServiceServer) EnsureSiteToken(context.Context, *EnsureSiteTokenRequest) (*EnsureSiteTokenResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method EnsureSiteToken not implemented")
+}
+func (UnimplementedSiteServiceServer) ListSites(context.Context, *ListSitesRequest) (*ListSitesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListSites not implemented")
+}
+func (UnimplementedSiteServiceServer) CreateSite(context.Context, *CreateSiteRequest) (*CreateSiteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateSite not implemented")
+}
+func (UnimplementedSiteServiceServer) OpenSite(context.Context, *OpenSiteRequest) (*OpenSiteResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method OpenSite not implemented")
 }
 func (UnimplementedSiteServiceServer) DeleteSite(context.Context, *DeleteSiteRequest) (*DeleteSiteResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DeleteSite not implemented")
@@ -148,6 +238,60 @@ func _SiteService_EnsureSiteToken_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _SiteService_ListSites_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListSitesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteServiceServer).ListSites(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteService_ListSites_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteServiceServer).ListSites(ctx, req.(*ListSitesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SiteService_CreateSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateSiteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteServiceServer).CreateSite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteService_CreateSite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteServiceServer).CreateSite(ctx, req.(*CreateSiteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _SiteService_OpenSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(OpenSiteRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(SiteServiceServer).OpenSite(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: SiteService_OpenSite_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(SiteServiceServer).OpenSite(ctx, req.(*OpenSiteRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _SiteService_DeleteSite_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DeleteSiteRequest)
 	if err := dec(in); err != nil {
@@ -176,6 +320,18 @@ var SiteService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "EnsureSiteToken",
 			Handler:    _SiteService_EnsureSiteToken_Handler,
+		},
+		{
+			MethodName: "ListSites",
+			Handler:    _SiteService_ListSites_Handler,
+		},
+		{
+			MethodName: "CreateSite",
+			Handler:    _SiteService_CreateSite_Handler,
+		},
+		{
+			MethodName: "OpenSite",
+			Handler:    _SiteService_OpenSite_Handler,
 		},
 		{
 			MethodName: "DeleteSite",

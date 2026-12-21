@@ -293,7 +293,7 @@ func TestConvertARunOfSeveralDays(t *testing.T) {
 		t.Fatal(err)
 	}
 	head, rows, _ := strings.Cut(string(raw), "t_seconds,pv_fraction\n")
-	wantHead := "# source: " + _source + "\n# source_url: https://doi.org/10.5281/zenodo.4656027\n# name: Two test days\n# region: Australia\n# place: Australia\n" +
+	wantHead := "# source: " + _source + "\n# source_url: https://doi.org/10.5281/zenodo.4656027\n# caption: Solar generation, Australia (AEMO)\n# licence: CC BY 4.0\n# name: Two test days\n# region: Australia\n# place: Australia\n" +
 		"# kind: recorded\n# days: 2\n# date: 2019-08-02\n# clock: +10:00\n# step_seconds: 60\n# peak_mw: 100.000\n"
 	if head != wantHead {
 		t.Errorf("the file's \"#\" lines:\n%s\nwant\n%s", head, wantHead)

@@ -226,7 +226,7 @@ func parsePVGIS(data []byte, place, clock string, offset time.Duration) (*datase
 	}
 
 	d := &dataset{
-		file: "pvgis-" + pvgisSlug(place), kind: "weather",
+		file: "pvgis-" + pvgisSlug(place), kind: "weather", caption: "Solar output worked out for " + place + " (PVGIS)", licence: "CC BY 4.0, © European Union",
 		source:    fmt.Sprintf("PVGIS 5.3 hourly data, %s. %s", a.Inputs.MeteoData.RadiationDB, _pvgisCredit),
 		sourceURL: _pvgisSourceURL, region: _pvgisRegion, place: place, clock: clock, stepSeconds: 3600, peakMW: peakW / 1e6,
 		lines: []string{

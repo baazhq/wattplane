@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -108,46 +109,43 @@ func TestReplayPageShowsTheChosenDay(t *testing.T) {
 	if strings.Index(first.body, ">Clear day<") > strings.Index(first.body, ">Clear day, then a dull day<") {
 		t.Error("the run of two days is listed before the day")
 	}
-	says(t, first.body, "Clear day, 10 June 2001")
+	says(t, first.body, `data-day-shown`, ">Clear day<", "Sun 10 Jun 2001")
 	page := b.get("/replay?day=" + _testRun)
 	if page.status != http.StatusOK {
 		t.Fatalf("GET /replay = %d", page.status)
 	}
 	says(t, page.body,
-		"Choose a day to replay",
-		"Clear day, then a dull day", ">2 days<", "Day 2 has 50% of the sun",
-		"Clear day", "10 Jun 2001, every 5 minutes", ">Recorded<",
-		// The tiles and the rows of a run of several days.
-		"<span>2 days, about 20 min</span>", "14:00 on day 1 to 14:00 on day 3", "50% of the sun", "4 kW at its peak",
-		"The comparison with fixed limits is worked out from the same two days.",
-		"Day 2 is scaled down to 50% of its sun.",
-		"<span>14:00, battery full</span>", "<span>4, up to 400 W each</span>", "<span>8 kW</span>",
-		"<span>20 kWh, 15% reserve</span>", "Full power for 4 GPUs, 2 kW",
-		"Solar data: Made for the tests. Scaled so that the plant&#39;s peak is 8 kW.",
+		"Replay a day", ">Solar data<",
+		"Clear day, then a dull day", ">2 days<", "10 to 12 Jun 2001",
+		"Clear day", "Sun 10 Jun 2001", ">1 day<",
+		// The three figures and the chart of a run of several days.
+		">Solar peak<", ">8 kW<", ">Solar energy<", ">91.7 kWh<", ">Sun covers the GPUs<", ">Every day<",
+		">Day 1<", ">Day 3<", "GPUs at full power 2 kW",
+		"Recorded peak 50 MW. Shown at this site&#39;s 8 kW of solar.",
+		"One day replays in", "data-options-button", "Start replay",
 	)
 	// One region: no row of regions. A file with no region or that could
 	// not be read is not listed. A person can bring a day of their own.
 	saysNot(t, page.body, `aria-label="Region"`, "unlisted.csv", "broken.csv", "Your data")
 	// The run of two days names no dataset page, so it has no link; the
 	// one day does.
-	saysNot(t, page.body, "Original dataset")
-	says(t, b.get("/replay?day="+_testDay).body, `<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Original dataset</a>")
-	says(t, page.body, `href="/replay/upload"`, "Bring your own data", "Upload solar readings from your site")
+	saysNot(t, page.body, "Source")
+	says(t, b.get("/replay?day="+_testDay).body, `<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Source <svg")
+	says(t, page.body, `href="/replay/upload"`, "Upload your own data")
 
 	// The clear day at the fastest speed.
 	page = b.get("/replay?day=" + _testDay + "&speed=288")
 	says(t, page.body,
-		"Clear day, 10 June 2001", "Recorded at a solar farm in the north, one reading every 5 minutes.",
-		"7.6 h", "06:05 to 18:00", "12 hours of daylight", "07:00 to 17:00", "Outside this, the battery helps",
-		"The sun covers the whole load for about ten hours.",
-		"The comparison with fixed limits is worked out from the same day.",
-		`<button type="submit" name="speed" value="288" aria-pressed="true"`,
+		">Clear day<", "Sun 10 Jun 2001", "Every 5 min.",
+		">61.1 kWh<", ">07:00 to 17:00<",
 		`<input type="hidden" name="speed" value="288">`,
 	)
-	saysNot(t, page.body, "Runs for")
+	if !regexp.MustCompile(`<a class="tab" href="/replay\?day=[^"]*&amp;speed=288" aria-current="true"[^>]*>5 min</a>`).MatchString(page.body) {
+		t.Error("5 min is not the chosen speed")
+	}
 
 	// A speed that is not offered is the default.
-	says(t, b.get("/replay?day="+_testDay+"&speed=9000").body, `value="144" aria-pressed="true"`)
+	says(t, b.get("/replay?day="+_testDay+"&speed=9000").body, `<input type="hidden" name="speed" value="144">`)
 }
 
 func TestReplayPageSaysWhenThereIsNothingToChoose(t *testing.T) {
@@ -217,8 +215,8 @@ func TestStartReplayRunsToItsEnd(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 1, "20:00"), loadW: 1200, chargePct: 80, limitW: 120, firmW: 280, rule: "battery_paced"})
 	page = b.get("/replay/run")
 	says(t, page.body,
-		"Replay running", "Site time 20:00", "6 of 24 hours replayed", "About 15 minutes left", `aria-valuenow="25"`,
-		"Clear day, 10 Jun 2001", `<a href="/replay"`, "Stop replay",
+		"Replaying", "20:00 at the site", ">25%<", `aria-valuenow="25"`,
+		"Replaying a clear day", "Sun 10 Jun 2001, the north", ">Stop<",
 	)
 	saysNot(t, page.body, "Skip to the result", "Plan for the rest")
 
@@ -289,8 +287,8 @@ func TestRunOfSeveralDaysCountsAllItsHours(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 2, "10:15"), pvW: 2100, loadW: 2000, chargePct: 60, limitW: 400})
 	page := b.get("/replay/run")
 	says(t, page.body,
-		"Site time Day 2, 10:15", "20 of 48 hours replayed", "About 6 minutes left",
-		">Day 1<", ">Day 2<", ">Day 3<", "Clear day, then a dull day",
+		"Day 2, 10:15 at the site", ">42%<",
+		">Day 1<", ">Day 2<", ">Day 3<", "Replaying clear day, then a dull day", "10 to 12 Jun 2001",
 	)
 	// 24 hours are not the end of two days.
 	tc.step(tick{site: siteTime(t, 2, "14:00"), pvW: 2100, loadW: 2000, chargePct: 60, limitW: 400})
@@ -331,7 +329,7 @@ func TestStopReplayPutsEverythingBack(t *testing.T) {
 	if run.GetOutcome() != inventoryv1.RunOutcome_RUN_OUTCOME_STOPPED || run.GetNumbers().GetReadings() != 2 {
 		t.Errorf("the stopped run = %v", run)
 	}
-	says(t, b.get("/replay").body, "The last replay, Clear day, was stopped before its end.")
+	says(t, b.get("/replay").body, "data-last-run", "The last replay was stopped before its end.")
 	// Stopping again, with nothing running, is harmless.
 	if got := b.post("/replay/stop", url.Values{"token": {b.token(page)}}); got.status != http.StatusSeeOther {
 		t.Errorf("a second stop = %d", got.status)
@@ -354,7 +352,7 @@ func TestRestartedConsolePicksItsRunUp(t *testing.T) {
 	}
 	tc.step(tick{site: siteTime(t, 1, "22:00"), loadW: 1200, chargePct: 70, limitW: 200})
 	// It has the run's readings from before it started, too.
-	says(t, b.get("/replay/run").body, "Site time 22:00", "8 of 24 hours replayed", "The replay started", "The sun went down")
+	says(t, b.get("/replay/run").body, "22:00 at the site", ">33%<", "Replay started. Battery at 100%", "for the night")
 
 	tc.step(tick{site: siteTime(t, 2, "14:00"), pvW: 2100, loadW: 2000, chargePct: 95, limitW: 400})
 	run := tc.inv.lastRun()
@@ -400,7 +398,7 @@ func TestRunFailsWhenTheSimulatorIsGone(t *testing.T) {
 		t.Errorf("settings after the failed run = %q, want none", got)
 	}
 	tc.sim.set(func(f *fakeSim) { f.down = false })
-	says(t, b.get("/replay").body, "did not run to its end. The simulator stopped answering.")
+	says(t, b.get("/replay").body, "The last replay did not run to its end. The simulator stopped answering.")
 
 	// A simulator that came back replaying nothing, as after a restart,
 	// ends the run at once.
@@ -480,8 +478,7 @@ func TestADayThatNeverCarriesTheFleetStillReplays(t *testing.T) {
 	tc.sim.set(func(f *fakeSim) { f.pvPeakW = 1500 })
 	page := b.get("/replay?day=" + _testDay)
 	says(t, page.body, "Too little sun for this site",
-		"On this day the panels make about 11 kWh. The GPUs need 21 kWh a day at their lowest power, so the battery drains a little more each day.",
-		"Never", "The battery helps all day", "The sun never covers the whole load on this day.")
+		"The panels make about 11 kWh a day. The GPUs need 21 kWh a day at their lowest.", ">Never<")
 	saysNot(t, page.body, `id="start-problem"`)
 
 	// It starts: the battery is paced to the highest sun, and there is
@@ -529,7 +526,7 @@ func TestRunningPageFollowsTheRun(t *testing.T) {
 
 	// Before the first reading.
 	page := b.get("/replay/run")
-	says(t, page.body, "0 of 24 hours replayed", "Waiting for the first reading", "Nothing yet.", "Of 1.6 kW at full power")
+	says(t, page.body, ">0%<", "Waiting for the first reading", "Nothing yet.", "Of 1.6 kW at full power")
 
 	live := func() string {
 		t.Helper()
@@ -548,21 +545,20 @@ func TestRunningPageFollowsTheRun(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 1, "14:00"), pvW: sun("14:00", 1), loadW: 2000, chargePct: 100, limitW: 400, rule: "supply"})
 	body := live()
 	says(t, body,
-		"The sun covers the whole load. Every GPU is at full power and the battery is full.",
-		">6.93 kW<", "Until 18:00", ">100%<", ">Full<", ">1.6 kW<", "The site has stayed up so far",
-		"The replay started", "Battery at 100%. Every GPU at 400 W.",
-		"rack-a, GPU 0", "rack-b, GPU 1", ">Firm<", ">Flexible<", ">400 W<", "width: 100%",
+		"14:00 at the site", ">6.9 kW<", "Until 18:00", ">100%<", ">Full<", ">1.6 kW<", "None so far",
+		"Replay started. Battery at 100%",
+		">Firm<", ">Flexible<", ">400 W<", "width: 100%",
 	)
 	// The battery's trend is taken over the last 30 site minutes.
 	tc.step(tick{site: siteTime(t, 1, "15:30"), pvW: sun("15:30", 1), loadW: 2000, chargePct: 96.5, limitW: 400, rule: "supply"})
 	tc.step(tick{site: siteTime(t, 1, "16:00"), pvW: sun("16:00", 1), loadW: 2000, chargePct: 95, limitW: 400, rule: "supply"})
-	says(t, live(), "Every GPU is at full power and the battery is charging.", "Falling about 3 points an hour")
+	says(t, live(), "Falling about 3% an hour")
 
 	// 17:05: the sun gives less than the 2,000 W of the fleet.
 	tc.step(tick{site: siteTime(t, 1, "17:05"), pvW: sun("17:05", 1), loadW: 1800, chargePct: 94, limitW: 300, firmW: 400, rule: "battery_paced"})
 	says(t, live(),
-		"The sun covers part of the load and the battery covers the rest. WattPlane is holding the GPUs at 1.4 kW so the battery lasts until 07:00.",
-		"The sun could no longer carry the load", "Flexible work slowed first. Firm work kept its power for longer.",
+		">1.4 kW<",
+		"Sun below the GPUs&#39; draw. On battery",
 		"width: 75%",
 	)
 
@@ -570,49 +566,48 @@ func TestRunningPageFollowsTheRun(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 1, "18:00"), loadW: 1140, chargePct: 93, limitW: 120, firmW: 250, rule: "battery_paced"})
 	body = live()
 	says(t, body,
-		"It is night, so the site runs on the battery alone. WattPlane is holding the GPUs at 0.74 kW so the battery lasts until the sun can carry the load again, at about 07:00. Firm work keeps 250 W per GPU. Flexible work is at its lowest, 120 W.",
-		">0 kW<", "Back at 06:05", "The sun went down", ">Night<",
+		">0.7 kW<", ">250 W<", ">120 W<",
+		">0 kW<", "Back at 06:05", "GPUs lowered to 120 W for the night", ">Night<",
 	)
 	tc.step(tick{site: siteTime(t, 1, "19:30"), loadW: 1140, chargePct: 83.5, limitW: 150, firmW: 250, rule: "battery_paced"})
 	tc.step(tick{site: siteTime(t, 1, "20:00"), loadW: 1140, chargePct: 80, limitW: 150, firmW: 250, rule: "battery_paced"})
-	says(t, live(), "Firm work keeps 250 W per GPU. Flexible work is at 150 W.", "Falling about 7 points an hour")
+	says(t, live(), ">150 W<", "Falling about 7% an hour")
 
 	// The site goes dark for an hour.
 	tc.step(tick{site: siteTime(t, 2, "02:00"), chargePct: 15, limitW: 120, dark: true})
 	body = live()
 	says(t, body,
-		"The battery is at its reserve and the sun is not enough, so the site is dark. It comes back when the battery is above 20%.",
-		"The site went dark", "The battery reached its reserve.",
+		">15%<",
+		"Site down. Battery at its reserve",
 	)
 	tc.step(tick{site: siteTime(t, 2, "03:00"), loadW: 880, chargePct: 21, limitW: 120, rule: "battery_paced"})
-	says(t, live(), ">1 h<", "Dark for 1 h so far", "The site came back", "The battery is above its reserve again.")
+	says(t, live(), ">1 h<", "Down for 1 h so far", "Site back up")
 
 	// Morning: the sun is up, then carries the load again.
 	tc.step(tick{site: siteTime(t, 2, "06:10"), pvW: sun("06:10", 2), loadW: 880, chargePct: 18, limitW: 120, rule: "battery_paced"})
-	says(t, live(), "The sun came up", "The battery still carries most of the load.", "Until 18:00")
+	says(t, live(), ">Sun up<", "Until 18:00")
 	tc.step(tick{site: siteTime(t, 2, "07:30"), pvW: 2100, loadW: 1500, chargePct: 18, limitW: 250, rule: "supply"})
-	says(t, live(), "The sun covers the whole load. WattPlane is bringing every GPU back to full power.")
+	says(t, live(), ">250 W<", "07:30 at the site")
 	tc.step(tick{site: siteTime(t, 2, "07:35"), pvW: 2100, loadW: 2000, chargePct: 18, limitW: 400, rule: "supply"})
-	says(t, live(), "The sun carries the load again", "Every GPU is back at full power. The battery is charging.")
+	says(t, live(), "Sun covers the GPUs. Back to full power")
 
 	// The day's rule: the GPUs are held back for the night's energy.
 	need := 9200.0 // Wh: 46% of the battery, on top of the reserve of 15 and the margin of 8.
 	tc.step(tick{site: siteTime(t, 2, "10:00"), pvW: 3000, loadW: 1200, chargePct: 40, limitW: 200, rule: "night_saving", nightNeed: need})
 	body = live()
 	says(t, body,
-		"The battery is at 40% and the night needs it at 69% by 15:00. WattPlane is holding the GPUs at 0.8 kW and leaving the rest of the sun for the battery.",
-		"WattPlane started saving for the night", "The battery is at 40%. The GPUs are held back until it has enough for the night.",
+		">40%<", ">0.8 kW<",
+		"Saving for the night. Battery at 40%",
 	)
 	tc.step(tick{site: siteTime(t, 2, "11:45"), pvW: 3000, loadW: 1200, chargePct: 65, limitW: 200, rule: "night_saving", nightNeed: need})
 	tc.step(tick{site: siteTime(t, 2, "12:00"), pvW: 2100, loadW: 2000, chargePct: 70, limitW: 400, rule: "supply", nightNeed: need})
 	body = live()
-	says(t, body, "The battery is ready for the night", "The GPUs get what the sun can carry again.", "Rising about 20 points an hour")
+	says(t, body, "Battery ready for the night", "Rising about 20% an hour")
 
 	// Newest first, each once.
 	order := []string{
-		"The battery is ready for the night", "WattPlane started saving for the night", "The sun carries the load again",
-		"The sun came up", "The site came back", "The site went dark", "The sun went down",
-		"The sun could no longer carry the load", "The replay started",
+		"Battery ready for the night", "Saving for the night", "Sun covers the GPUs", ">Sun up<", "Site back up", "Site down",
+		"GPUs lowered to", "Sun below the GPUs", "Replay started",
 	}
 	at := -1
 	for _, title := range order {
@@ -625,24 +620,6 @@ func TestRunningPageFollowsTheRun(t *testing.T) {
 		}
 		at = i
 	}
-}
-
-func TestNightSavingAfterReadyByLeavesTheTimeOut(t *testing.T) {
-	tc, b := newReplayConsole(t)
-	b.startReplay(_testDay, "144")
-	need := 4000.0
-	tc.step(tick{site: siteTime(t, 1, "15:30"), pvW: 3000, loadW: 1200, chargePct: 30, limitW: 200, rule: "night_saving", nightNeed: need})
-	body := b.get("/replay/run/live").body
-	says(t, body, "The battery is at 30% and the night needs it at 43%. WattPlane is holding the GPUs at 0.8 kW")
-	saysNot(t, body, "by 15:00")
-
-	// The margin is the controller's own, which can come from its config
-	// file: the settings do not hold that one.
-	tc.mu.Lock()
-	margin := 12.0
-	tc.marginPct = &margin
-	tc.mu.Unlock()
-	says(t, b.get("/replay/run/live").body, "The battery is at 30% and the night needs it at 47%.")
 }
 
 func TestDayRules(t *testing.T) {

@@ -2,7 +2,6 @@ package console
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -102,6 +101,7 @@ func (s *Server) lastResult(ctx context.Context) (*result, error) {
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	resp, err := s.inv.ListRuns(cctx, &inventoryv1.ListRunsRequest{
 		Outcomes: []inventoryv1.RunOutcome{inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED}, PageSize: 1,
+		SiteId: s.openSiteID(ctx),
 	})
 	cancel()
 	if err != nil {
@@ -196,47 +196,36 @@ func (s *Server) loadSun(ctx context.Context, res *result) {
 
 // resultPage is what the Overview shows of the last finished run.
 type resultPage struct {
-	// Chip is the line in the top bar: "Replay of a sunny day".
-	Chip string
 	// Headline and Line open the page.
 	Headline, Line string
-	// Kind is the kind of site the run was on, as the pill beside the
-	// headline names it: "Solar and battery" or "Grid connection".
-	Kind string
-	// Grid is the cards and the chart of a run on a grid connection, in
-	// place of the dark time, the lowest charge and the three charts.
-	// Nil for a run on a solar site.
+	// Verdict colours the band the headline sits on: "good", "bad", or
+	// "plain" for a run with nothing to hold. Day names the run on it:
+	// "Busiest day, 8 Oct 2019".
+	Verdict, Day string
+	// Figures are the four figures under the verdict. The fourth, "Firm
+	// work", is left out when the GPUs are of one class only.
+	Figures []figure
+	// Grid is the chart and the overshoots of a run on a grid
+	// connection, in place of the three charts and the three ways. Nil
+	// for a run on a solar site.
 	Grid *gridResult
 
-	Dark     resultCard
-	DarkBars []bool
-	Energy   resultCard
-	// Firm is the card "Energy to firm work". HasFirm is false when the
-	// GPUs are of one class only, and the card is left out.
-	Firm                     resultCard
-	HasFirm                  bool
-	FirmShare, FlexibleShare float64
-	Charge                   resultCard
-	// ReserveY is where the reserve's line crosses the charge's small
-	// chart, in its 32 units of height.
-	ReserveY float64
-
-	// ChartTitle is "Power over the day" or "Power over the three days",
-	// WaysTitle "The same day, three ways".
+	// ChartTitle is "Through the day" or "Through the three days",
+	// WaysTitle "Same day, three ways".
 	ChartTitle, WaysTitle string
 	Charts                []resultChart
-	Nights                []night
 	Axis                  []axisLabel
 	Spread                bool
-	// Hover is the readings the pointer shows, as JSON.
-	Hover string
+	// Legend is the legend of the charts, for a run with an external
+	// cap. Empty otherwise: each chart has one series and names its
+	// dashed line at its end.
+	Legend []legendItem
 	// HasBest is false when there is no best fixed limit to draw.
 	HasBest bool
 
 	Ways []way
-	// Compare is the paragraph under the table, Foot the last line of
-	// the page.
-	Compare, Foot string
+	// Foot is the last line of the page.
+	Foot string
 	// SourceURL is the page of the dataset the run's trace was made
 	// from, which the last line links to. Empty for a trace with none.
 	SourceURL string
@@ -282,7 +271,7 @@ type workloadRow struct {
 // _noCompare is why a run with idle GPUs has no comparison with the fixed
 // limits. The page leaves the comparison out; its Energy card says why in
 // a line.
-const _noCompare = "The fixed-limit comparison assumes every GPU works all the time. This run had idle GPUs, so it is not shown."
+const _noCompare = "This run had idle GPUs, so it is not compared with fixed caps."
 
 // _idleShown is the idle GPU-hours from which a run counts as one with
 // idle GPUs: the least the page's figure shows as more than none.
@@ -315,28 +304,6 @@ func workloadRows(sum report.Summary) []workloadRow {
 	return rows
 }
 
-// resultCard is one of the four numbers at the top.
-type resultCard struct {
-	Value string
-	// Exact is the number as wattplane-ctl report prints it.
-	Exact string
-	// Tag is the pill beside the title, and TagKind its colour: good,
-	// bad, blue or plain.
-	Tag, TagKind string
-	Note         string
-	// Spark is the small line under the number.
-	Spark string
-	// At is the site time the number was read at, in UTC, as
-	// wattplane-ctl report prints it for an export made after the run.
-	At string
-}
-
-// night is one shaded night of the chart.
-type night struct {
-	band
-	Name string
-}
-
 // resultChart is one of the three charts: GPU power, Battery or Sun.
 type resultChart struct {
 	// Key names the chart to the script: gpu, battery or sun.
@@ -359,29 +326,16 @@ type resultChart struct {
 	Unit string
 	// FlatValue is the dashed line's value as the pointer shows it.
 	FlatValue string
+	// Plot is the chart as the template "plot" draws it.
+	Plot plot
 }
 
-// way is one row of "The same day, three ways".
+// way is one row of "Same day, three ways": what set the GPUs' power,
+// the energy they got and how long the site was down.
 type way struct {
-	Name, Sub string
-	Tag       string
-	Bad       bool
-	Energy    string
-	// Strong marks the run itself.
-	Strong bool
-}
-
-// hoverPoint is one reading as the pointer shows it.
-type hoverPoint struct {
-	// X is the reading's place along the chart, from 0 to 1.
-	X float64 `json:"x"`
-	// T is its site time as the page writes it.
-	T string `json:"t"`
-	// GPU is the GPUs' power in kW, Battery the charge in percent and
-	// Sun the sun in kW.
-	GPU     float64 `json:"gpu"`
-	Battery float64 `json:"battery"`
-	Sun     float64 `json:"sun"`
+	Name, Energy, Down string
+	// Bad marks downtime, Strong the run itself.
+	Bad, Strong bool
 }
 
 // timeText writes a site time as the pages show it: "02:00", or with the
@@ -406,30 +360,8 @@ func (res *result) atText(site time.Time) string {
 	return hhmm
 }
 
-// hoursText writes a number of hours in a sentence: "1 hour", "33.9
-// hours".
-func hoursText(h float64) string {
-	t := trim(h, 1)
-	if t == "1" {
-		return "1 hour"
-	}
-	return t + " hours"
-}
-
 // kwh writes watt-hours as the result shows energy: "86.0 kWh".
 func kwh(wh float64) string { return fmt.Sprintf("%.1f kWh", wh/1000) }
-
-// signed writes a share with its sign: "+30%", "−4%", "0%".
-func signed(pct float64) string {
-	n := int(math.Round(pct))
-	switch {
-	case n > 0:
-		return fmt.Sprintf("+%d%%", n)
-	case n < 0:
-		return fmt.Sprintf("−%d%%", -n)
-	}
-	return "0%"
-}
 
 // lowerFirst writes a title inside a sentence: "Sunny day" as "sunny
 // day".
@@ -454,27 +386,28 @@ func daysWord(days int) string {
 // says that the GPUs are simulated ones.
 func newResultPage(res *result, simulated bool) *resultPage {
 	if isGrid(res.run) {
-		return newGridResultPage(res, simulated)
+		return newEVResultPage(res, simulated)
 	}
 	run, sum := res.run, res.summary
 	days := int(run.GetDays())
 	view := &resultPage{
-		Kind:       runPlace(run).Name,
-		Chip:       "Replay of " + withArticle(lowerFirst(run.GetTitle())),
-		ChartTitle: "Power over the " + daysWord(days),
-		WaysTitle:  "The same " + daysWord(days) + ", three ways",
+		Day:        runName(run, res.sun.day.Zone()),
+		ChartTitle: "Through the " + daysWord(days),
+		WaysTitle:  "Same " + daysWord(days) + ", three ways",
+		Verdict:    "good",
+	}
+	if sum.DarkHours > 0 {
+		view.Verdict = "bad"
 	}
 	full, best := run.GetFullPower(), run.GetBestFixed()
-	view.Workloads = workloadRows(sum)
 	view.IdleGPUHours = trim(sum.IdleGPUHours, 1) + " h"
-	view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%.", trim(sum.IdleBelowPct, 1))
+	view.IdleNote = fmt.Sprintf("Idle below %s%% use.", trim(sum.IdleBelowPct, 1))
 	if sum.IdleGPUHours >= _idleShown {
 		// The fixed limits are worked out for GPUs that work all the
 		// time: nothing of them is shown beside a run with idle GPUs.
 		view.HadIdle, view.NoCompare = true, _noCompare
 		full, best = nil, nil
-		view.IdleNote = fmt.Sprintf("A GPU is idle while its use is below %s%%. The GPUs drew %s while idle: an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU. The gain is that the power it held goes to working GPUs.",
-			trim(sum.IdleBelowPct, 1), kwh(sum.IdleEnergyKWh*1000))
+		view.IdleNote = fmt.Sprintf("Idle below %s%% use. Idle GPUs drew %s.", trim(sum.IdleBelowPct, 1), kwh(sum.IdleEnergyKWh*1000))
 	}
 	if len(sum.Budgets) > 0 {
 		// Nor beside a run that followed a budget from outside, which the
@@ -483,112 +416,82 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		full, best = nil, nil
 		view.Budget = newBudgetCard(sum.Budgets, res.timeText)
 	}
+	if view.HadIdle || reclaimed(run) {
+		view.Workloads = workloadRows(sum)
+	}
 	view.Compared = view.NoCompare == ""
 	hasFull, hasBest := full.GetFound(), best.GetFound()
 	gpuWh := sum.GPUEnergyKWh * 1000
 
-	// The headline.
+	// The verdict: a headline of two or three words and one sentence.
+	lowest := ""
+	if !sum.LowestChargeAt.IsZero() {
+		lowest = fmt.Sprintf(" Lowest charge %.0f%% at %s.", sum.LowestChargePct, res.atText(sum.LowestChargeAt))
+	}
 	switch {
-	case sum.DarkHours == 0 && days > 1:
-		view.Headline = fmt.Sprintf("The site stayed up through all %s nights.", word(days))
-		if days == 2 {
-			view.Headline = "The site stayed up through both nights."
-		}
-		// The days of the run with less than the recorded sun.
-		weaker := 0
-		for n := 1; n <= days; n++ {
-			if res.sun.day.Scale(n) < 1 {
-				weaker++
-			}
-		}
-		switch weaker {
-		case 0, days:
-			view.Line = "WattPlane slowed the GPUs after each sunset, so the battery lasted until every morning."
-		case 1:
-			view.Line = "On the sunny day every GPU ran at full power. On the weaker day WattPlane filled the battery first and gave the GPUs what was left, so every night was covered."
-		default:
-			view.Line = fmt.Sprintf("On the sunny day every GPU ran at full power. On the %s weaker days WattPlane filled the battery first and gave the GPUs what was left, so every night was covered.", word(weaker))
-		}
+	case sum.DarkHours == 0 && days == 2:
+		view.Headline = "No downtime"
+		view.Line = "The site ran through both nights on its battery." + lowest
+	case sum.DarkHours == 0 && days > 2:
+		view.Headline = "No downtime"
+		view.Line = fmt.Sprintf("The site ran through all %s nights on its battery.", word(days)) + lowest
 	case sum.DarkHours == 0:
-		view.Headline = "The site stayed up all night."
-		view.Line = "Every GPU ran at full power while the sun was up. After sunset WattPlane slowed them, so the battery lasted until morning."
+		view.Headline = "No downtime"
+		view.Line = "The site ran through the night on its battery." + lowest
 	default:
-		view.Headline = fmt.Sprintf("The site was dark for %s.", hoursText(sum.DarkHours))
+		view.Headline = "Down for " + trim(sum.DarkHours, 1) + " h"
 		for _, p := range res.points {
 			if p.Dark {
-				view.Line = fmt.Sprintf("The battery first reached its reserve at %s.", res.atText(p.SiteTime))
+				view.Line = fmt.Sprintf("The battery reached its reserve at %s.", res.atText(p.SiteTime))
 				break
 			}
 		}
 	}
 
-	// Time without power.
-	view.Dark = resultCard{Value: trim(sum.DarkHours, 1) + " h", Exact: fmt.Sprintf("%.2f", sum.DarkHours), Tag: "Stayed up", TagKind: "good"}
-	if sum.DarkHours > 0 {
-		view.Dark.Tag, view.Dark.TagKind = "Went dark", "bad"
+	// The four figures.
+	energy := figure{Key: "energy", Label: "GPU energy", Value: kwh(gpuWh), Exact: fmt.Sprintf("%.2f", sum.GPUEnergyKWh)}
+	switch {
+	case hasBest && best.GetGpuEnergyWh() > 0:
+		pct := (gpuWh/best.GetGpuEnergyWh() - 1) * 100
+		energy.Note = fmt.Sprintf("%.0f%% more than the best fixed cap", pct)
+		if math.Round(pct) < 0 {
+			energy.Note = fmt.Sprintf("%.0f%% less than the best fixed cap", -pct)
+		} else if math.Round(pct) == 0 {
+			energy.Note = "As much as the best fixed cap"
+		}
+	case best != nil:
+		energy.Note = "No fixed cap keeps this site up"
+	case len(sum.Budgets) > 0:
+		energy.Note = "Not compared: the run followed an external cap"
+	case view.HadIdle:
+		energy.Note = "Not compared: the run had idle GPUs"
+	default:
+		energy.Note = "The best fixed cap is not worked out yet"
 	}
+	dark := figure{Key: "dark", Label: "Downtime", Value: trim(sum.DarkHours, 1) + " h", Exact: fmt.Sprintf("%.2f", sum.DarkHours)}
 	switch {
 	case hasFull && full.GetDarkSeconds() > 0:
-		view.Dark.Note = fmt.Sprintf("At full power the site would have been dark for %s.", hoursText(full.GetDarkSeconds()/3600))
+		dark.Note = fmt.Sprintf("At full power: %s h down", trim(full.GetDarkSeconds()/3600, 1))
 	case hasFull:
-		view.Dark.Note = "At full power the site would have stayed up too."
+		dark.Note = "At full power: no downtime"
 	}
+	reserve := run.GetSite().GetBatteryReservePct()
+	charge := figure{Key: "charge", Label: "Lowest battery", Value: fmt.Sprintf("%.0f%%", sum.LowestChargePct), Exact: fmt.Sprintf("%.1f", sum.LowestChargePct)}
+	if !sum.LowestChargeAt.IsZero() {
+		charge.Note = fmt.Sprintf("At %s. Reserve %s%%", res.atText(sum.LowestChargeAt), trim(reserve, 1))
+		charge.At = sum.LowestChargeAt.UTC().Format("2006-01-02 15:04")
+	}
+	view.Figures = []figure{energy, dark, charge}
+	if firm, ok := firmFigure(res); ok {
+		view.Figures = append(view.Figures, firm)
+	}
+
 	hours := float64(days) * 24
-	view.DarkBars = make([]bool, 24)
 	var origin time.Time
 	if len(res.points) > 0 {
 		origin = res.points[0].SiteTime
 	}
 	at := func(t time.Time) float64 { return t.Sub(origin).Hours() / hours }
-	// The site is dark from a dark reading until the next reading: every
-	// bar that stretch touches is red.
-	for i, p := range res.points {
-		if !p.Dark {
-			continue
-		}
-		from := min(max(int(at(p.SiteTime)*24), 0), 23)
-		to := from
-		if i+1 < len(res.points) {
-			to = min(max(int(math.Ceil(at(res.points[i+1].SiteTime)*24))-1, from), 23)
-		}
-		for bar := from; bar <= to; bar++ {
-			view.DarkBars[bar] = true
-		}
-	}
-
-	// Energy to the GPUs.
-	view.Energy = resultCard{Value: kwh(gpuWh), Exact: fmt.Sprintf("%.2f", sum.GPUEnergyKWh)}
-	switch {
-	case hasBest && best.GetGpuEnergyWh() > 0:
-		pct := (gpuWh/best.GetGpuEnergyWh() - 1) * 100
-		view.Energy.Tag, view.Energy.TagKind = signed(pct), "good"
-		if math.Round(pct) <= 0 {
-			view.Energy.TagKind = "plain"
-		}
-		view.Energy.Note = fmt.Sprintf("Against %s with the best fixed limit.", kwh(best.GetGpuEnergyWh()))
-	case best != nil:
-		view.Energy.Note = "No fixed limit keeps this site up, so there is none to compare with."
-	case len(sum.Budgets) > 0:
-		view.Energy.Note = "Not compared with a fixed limit: this run followed a budget from outside."
-	case view.HadIdle:
-		view.Energy.Note = "Not compared with a fixed limit: this run had idle GPUs."
-	default:
-		view.Energy.Note = "The comparison with a fixed limit is not worked out yet."
-	}
-
-	firmCard(view, res)
-
-	// Lowest battery charge.
-	reserve := run.GetSite().GetBatteryReservePct()
-	view.Charge = resultCard{
-		Value: fmt.Sprintf("%.1f%%", sum.LowestChargePct), Exact: fmt.Sprintf("%.1f", sum.LowestChargePct),
-		Tag: fmt.Sprintf("Reserve %s%%", trim(reserve, 1)), TagKind: "plain",
-	}
-	if !sum.LowestChargeAt.IsZero() {
-		view.Charge.Note = fmt.Sprintf("Reached at %s.", res.atText(sum.LowestChargeAt))
-		view.Charge.At = sum.LowestChargeAt.UTC().Format("2006-01-02 15:04")
-	}
-	view.ReserveY = round1(sparkY(reserve, 100))
 
 	// The small lines and the charts.
 	gpuTop := math.Max(math.Ceil(run.GetFleet().GetGpuMaxW()*float64(run.GetFleet().GetGpus())/1000-1e-9), 1)
@@ -597,12 +500,10 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	}
 	sunTop := math.Max(math.Ceil(run.GetSite().GetPvPeakW()/1000-1e-9), 1)
 	gpuKW := func(p report.Point) float64 { return float64(p.GPUPowerMW()) / 1e6 }
-	charge := func(p report.Point) float64 { return p.Reading.MinSoCPct }
-	view.Energy.Spark = spark(res.points, at, gpuKW, gpuTop)
-	view.Charge.Spark = spark(res.points, at, charge, 100)
+	chargeOf := func(p report.Point) float64 { return p.Reading.MinSoCPct }
 
 	gpu := resultChart{
-		Key: "gpu", Name: "GPU power", Legend: "WattPlane", Colour: "#5B8CFF", Top: gpuTop, Unit: " kW",
+		Key: "gpu", Name: "GPU power", Legend: "GPUs", Colour: _colourGPUs, Top: gpuTop, Unit: " kW",
 		YLabels: yLabels(gpuTop, " kW"),
 	}
 	gpu.Line, gpu.Area = chartPath(res.points, at, gpuKW, gpuTop)
@@ -611,21 +512,21 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		bestKW := best.GetLimitW() * float64(run.GetFleet().GetGpus()) / 1000
 		view.HasBest = true
 		gpu.HasFlat, gpu.Flat = true, round1(_chartH-bestKW/gpuTop*_chartH)
-		gpu.FlatLegend, gpu.FlatValue = "Best fixed limit", trim(bestKW, 2)+" kW"
-		gpu.Description += fmt.Sprintf(" The best fixed limit holds %s kilowatts throughout.", trim(bestKW, 2))
+		gpu.FlatLegend, gpu.FlatValue = fmt.Sprintf("Best fixed cap, %s W per GPU", trim(best.GetLimitW(), 0)), trim(bestKW, 1)+" kW"
+		gpu.Description += fmt.Sprintf(" The best fixed cap holds %s kilowatts throughout.", trim(bestKW, 2))
 	}
 	view.BudgetBands = budgetBands(sum.Budgets, at, run.GetFleet().GetBaseW(), gpuTop)
 	if len(view.BudgetBands) > 0 {
-		gpu.Description += " The hours a budget from outside was in force are shaded, with a dotted line at what the budget left for the GPUs."
+		gpu.Description += " The hours of an external cap are shaded, with a dotted line at what it left for the GPUs."
 	}
 	battery := resultChart{
-		Key: "battery", Name: "Battery", Legend: "Battery charge", Colour: "#FFB938", Top: 100, Unit: "%",
+		Key: "battery", Name: "Battery", Legend: "Battery", Colour: _colourSun, Top: 100, Unit: "%",
 		YLabels: []axisLabel{{Text: "100%", At: 0}, {Text: "50%", At: 50}, {Text: "0", At: 100}},
-		HasFlat: true, Flat: round1(_chartH - reserve/100*_chartH), FlatLegend: "Reserve", FlatValue: trim(reserve, 1) + "%",
+		HasFlat: true, Flat: round1(_chartH - reserve/100*_chartH), FlatLegend: "Reserve " + trim(reserve, 1) + "%", FlatValue: trim(reserve, 1) + "%",
 	}
-	battery.Line, battery.Area = chartPath(res.points, at, charge, 100)
+	battery.Line, battery.Area = chartPath(res.points, at, chargeOf, 100)
 	battery.Description = fmt.Sprintf("The battery's charge over the %s of the run: %s. The reserve is %s percent.",
-		daysWord(days), rangeText(res.points, charge, "percent", 0), trim(reserve, 1))
+		daysWord(days), rangeText(res.points, chargeOf, "percent", 0), trim(reserve, 1))
 	view.Charts = []resultChart{gpu, battery}
 
 	d := res.sun.day
@@ -633,7 +534,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	sunKW := func(t time.Time) float64 { return res.sun.At(t) * run.GetSite().GetPvPeakW() / 1000 }
 	if res.hasSun {
 		c := resultChart{
-			Key: "sun", Name: "Sun", Legend: "Sun", Colour: "#FFB938", Top: sunTop, Unit: " kW", YLabels: yLabels(sunTop, " kW"),
+			Key: "sun", Name: "Solar", Legend: "Solar", Colour: _colourSun, Top: sunTop, Unit: " kW", YLabels: yLabels(sunTop, " kW"),
 		}
 		// The trace itself, a step every few chart units, not only where
 		// a reading fell.
@@ -656,18 +557,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.Charts = append(view.Charts, c)
 	}
 
-	// The nights, each from one day's last output to the next day's
-	// first, and the axis.
-	if res.hasSun && len(res.points) > 0 {
-		for _, span := range d.nights(origin, end) {
-			n := night{band: band{Left: round2(at(span[0]) * 100), Width: round2((at(span[1]) - at(span[0])) * 100)}}
-			n.Name = fmt.Sprintf("Night %d", len(view.Nights)+1)
-			view.Nights = append(view.Nights, n)
-		}
-		if len(view.Nights) == 1 {
-			view.Nights[0].Name = "Night"
-		}
-	}
+	// The axis.
 	if len(res.points) > 0 {
 		if days > 1 {
 			view.Axis = []axisLabel{{Text: fmt.Sprintf("Day %d", d.DayOf(origin))}}
@@ -687,139 +577,157 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		}
 	}
 
-	// What the pointer shows: the readings, thinned to what a chart of
-	// this width can tell apart.
-	every := max(len(res.points)/_hoverPoints, 1)
-	var hover []hoverPoint
-	for i, p := range res.points {
-		if i%every != 0 && i != len(res.points)-1 {
+	// The hours on battery: the readings at which the sun gave less than
+	// the site drew.
+	var bands []plotBand
+	for i := 0; i < len(res.points); i++ {
+		if r := res.points[i].Reading; r.PVMW >= r.LoadMW {
 			continue
 		}
-		h := hoverPoint{X: math.Round(math.Min(at(p.SiteTime), 1)*1e4) / 1e4, T: res.timeText(p.SiteTime), GPU: round2(gpuKW(p)), Battery: round1(charge(p))}
-		if res.hasSun {
-			h.Sun = round2(sunKW(p.SiteTime))
+		j := i
+		for j+1 < len(res.points) && res.points[j+1].Reading.PVMW < res.points[j+1].Reading.LoadMW {
+			j++
 		}
-		hover = append(hover, h)
+		from, to := at(res.points[i].SiteTime), 1.0
+		if j+1 < len(res.points) {
+			to = at(res.points[j+1].SiteTime)
+		}
+		name := ""
+		if len(bands) == 0 {
+			name = "On battery"
+		}
+		bands = append(bands, plotBand{band: band{Left: round2(from * 100), Width: round2((math.Min(to, 1) - from) * 100)}, Name: name})
+		i = j
 	}
-	if raw, err := json.Marshal(hover); err == nil {
-		view.Hover = string(raw)
+	for _, b := range view.BudgetBands {
+		bands = append(bands, plotBand{band: b.band, Cap: true})
+	}
+
+	// What the pointer shows: the readings, thinned to what a chart of
+	// this width can tell apart, with every series at each.
+	every := max(len(res.points)/_hoverPoints, 1)
+	rows := []readoutRow{{Name: "GPUs", Colour: _colourGPUs}, {Name: "Battery", Colour: _colourSun}}
+	if res.hasSun {
+		rows = append(rows, readoutRow{Name: "Solar", Colour: _colourSun})
+	}
+	for n := range view.Charts {
+		c := &view.Charts[n]
+		out := readout{Rows: rows}
+		for i, p := range res.points {
+			if i%every != 0 && i != len(res.points)-1 {
+				continue
+			}
+			h := readoutPoint{
+				X: math.Round(math.Min(at(p.SiteTime), 1)*1e4) / 1e4, T: res.timeText(p.SiteTime),
+				V: []string{kw(gpuKW(p) * 1000), fmt.Sprintf("%.0f%%", chargeOf(p))}, Y: []*float64{nil, nil},
+			}
+			if res.hasSun {
+				h.V, h.Y = append(h.V, kw(sunKW(p.SiteTime)*1000)), append(h.Y, nil)
+			}
+			switch c.Key {
+			case "gpu":
+				h.Y[0] = fromTop(gpuKW(p), c.Top)
+			case "battery":
+				h.Y[1] = fromTop(chargeOf(p), c.Top)
+			case "sun":
+				h.Y[2] = fromTop(sunKW(p.SiteTime), c.Top)
+			}
+			out.Points = append(out.Points, h)
+		}
+		c.Plot = plot{
+			Description: c.Description, Height: 280, YLabels: c.YLabels, Axis: view.Axis, Spread: view.Spread,
+			Bands: bands, Series: []plotSeries{{Colour: c.Colour, Line: c.Line, Area: c.Area}}, Readout: out.String(),
+		}
+		if c.HasFlat {
+			c.Plot.Limits = []plotLimit{{Y: c.Flat, At: round1(c.Flat / _chartH * 100), Label: c.FlatLegend}}
+		}
+		if c.Key == "gpu" {
+			c.Plot.Caps = view.BudgetBands
+		}
+	}
+	if len(view.BudgetBands) > 0 {
+		view.Legend = []legendItem{{Name: "External cap", Kind: "cap"}, {Name: "Left for the GPUs", Colour: "#0B7A4B", Kind: "dotted"}}
 	}
 
 	// The same days, three ways.
-	stayed := func(darkHours float64) (string, bool) {
-		if darkHours > 0 {
-			return "Dark " + trim(darkHours, 1) + " h", true
-		}
-		return "Stayed up", false
-	}
+	down := func(darkHours float64) (string, bool) { return trim(darkHours, 1) + " h", darkHours > 0 }
 	if view.NoCompare == "" {
 		w := way{Name: "WattPlane", Energy: kwh(gpuWh), Strong: true}
-		w.Tag, w.Bad = stayed(sum.DarkHours)
+		w.Down, w.Bad = down(sum.DarkHours)
 		view.Ways = append(view.Ways, w)
 	}
 	switch {
 	case hasBest:
-		w := way{Name: "Best fixed limit", Sub: fmt.Sprintf("%s W per GPU, calculated", trim(best.GetLimitW(), 0)), Energy: kwh(best.GetGpuEnergyWh())}
-		w.Tag, w.Bad = stayed(best.GetDarkSeconds() / 3600)
+		w := way{Name: fmt.Sprintf("Best fixed cap, %s W per GPU", trim(best.GetLimitW(), 0)), Energy: kwh(best.GetGpuEnergyWh())}
+		w.Down, w.Bad = down(best.GetDarkSeconds() / 3600)
 		view.Ways = append(view.Ways, w)
 	case best != nil:
-		view.Ways = append(view.Ways, way{Name: "Best fixed limit", Sub: "No limit keeps the site up, calculated", Tag: "None", Bad: true, Energy: "–"})
+		view.Ways = append(view.Ways, way{Name: "Best fixed cap: none keeps the site up", Energy: "–", Down: "–"})
 	}
 	if hasFull {
-		w := way{Name: "Full power", Sub: fmt.Sprintf("%s W per GPU, calculated", trim(full.GetLimitW(), 0)), Energy: kwh(full.GetGpuEnergyWh())}
-		w.Tag, w.Bad = stayed(full.GetDarkSeconds() / 3600)
+		w := way{Name: "Full power", Energy: kwh(full.GetGpuEnergyWh())}
+		w.Down, w.Bad = down(full.GetDarkSeconds() / 3600)
 		view.Ways = append(view.Ways, w)
 	}
-	view.Compare = compareText(sum, gpuWh, full, best)
 
-	// The last line.
-	var foot []string
-	if full != nil || best != nil {
-		foot = append(foot, fmt.Sprintf("The two fixed limits are calculated for the same %s, not run on the GPUs.", daysWord(days)))
+	if len(view.Ways) == 1 {
+		// Nothing to set the run beside yet.
+		view.Ways = nil
 	}
-	if simulated {
-		foot = append(foot, "This run used simulated GPUs.")
-	}
-	if res.hasSun && d.Source != "" {
-		foot = append(foot, "Solar data: "+sentence(d.Source))
-		if d.weather() {
-			foot = append(foot, _weatherNote)
-		}
+
+	view.Foot = solarFoot(d, res.hasSun, run.GetSite().GetPvPeakW(), full != nil || best != nil, simulated)
+	if res.hasSun {
 		view.SourceURL = d.SourceURL
 	}
-	view.Foot = strings.Join(foot, " ")
 	return view
 }
 
-// firmCard fills the card "Energy to firm work". It is left out when the
-// GPUs are of one class only.
-func firmCard(view *resultPage, res *result) {
+// solarFoot is the last line of a solar run's Results page: the solar
+// data's caption and its real size, that the fixed caps are calculated,
+// and that the GPUs are simulated while they are.
+func solarFoot(d day, hasSun bool, shownW float64, compared, simulated bool) string {
+	var parts []string
+	if hasSun {
+		switch {
+		case d.saved():
+			parts = append(parts, "Solar data: uploaded.")
+		default:
+			parts = append(parts, "Solar data: "+lowerFirst(d.caption()))
+		}
+		if d.PeakW > 0 && shownW > 0 && !d.saved() {
+			parts = append(parts, fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW)))
+		}
+	}
+	if compared {
+		parts = append(parts, "Fixed caps are calculated, not run.")
+	}
+	if simulated {
+		parts = append(parts, "GPUs are simulated.")
+	}
+	return strings.Join(parts, " ")
+}
+
+// firmFigure is the figure "Firm work": each class's energy as a share
+// of what its GPUs take at full power for the whole run. It is left out
+// when the GPUs are of one class only.
+func firmFigure(res *result) (figure, bool) {
 	run, sum := res.run, res.summary
 	firmWh := sum.EnergyByClassKWh[_classFirm] * 1000
 	flexWh := (sum.EnergyByClassKWh[_classFlexible] + sum.EnergyByClassKWh[report.ClassUnspecified]) * 1000
 	firmGPUs, flexGPUs := res.classes()
-	if firmGPUs == 0 || flexGPUs == 0 {
-		return
+	most := run.GetFleet().GetGpuMaxW() * sum.SiteHours
+	if firmGPUs == 0 || flexGPUs == 0 || most <= 0 {
+		return figure{}, false
 	}
-	view.HasFirm = true
-	view.Firm = resultCard{Value: kwh(firmWh), Exact: fmt.Sprintf("%.2f", sum.EnergyByClassKWh[_classFirm])}
-	if flexWh > 0 {
-		view.Firm.Tag, view.Firm.TagKind = signed((firmWh/flexWh-1)*100)+" vs flexible", "blue"
-	}
-	view.Firm.Note = fmt.Sprintf("Flexible work got %s. Firm GPUs are slowed last and raised first.", kwh(flexWh))
-	// Each bar: the class's energy as a share of what its GPUs take at
-	// their highest limit for the whole run.
-	if most := run.GetFleet().GetGpuMaxW() * sum.SiteHours; most > 0 {
-		view.FirmShare = round1(math.Min(firmWh/(most*float64(firmGPUs)), 1) * 100)
-		view.FlexibleShare = round1(math.Min(flexWh/(most*float64(flexGPUs)), 1) * 100)
-	}
+	return figure{
+		Key: "firm", Label: "Firm work", Exact: fmt.Sprintf("%.2f", sum.EnergyByClassKWh[_classFirm]),
+		Value: fmt.Sprintf("%.0f%%", math.Min(firmWh/(most*float64(firmGPUs)), 1)*100),
+		Note:  fmt.Sprintf("Flexible work %.0f%%", math.Min(flexWh/(most*float64(flexGPUs)), 1)*100),
+	}, true
 }
 
 // _hoverPoints is about how many readings the pointer can show.
 const _hoverPoints = 400
-
-// compareText is the paragraph under "three ways": what full power and
-// the best fixed limit give beside the run.
-func compareText(sum report.Summary, gpuWh float64, full, best *inventoryv1.RunHold) string {
-	var out []string
-	switch {
-	case full.GetFound() && full.GetDarkSeconds() > 0 && full.GetGpuEnergyWh() >= gpuWh:
-		out = append(out, fmt.Sprintf("Full power delivers the most energy and loses the site for %s.", hoursText(full.GetDarkSeconds()/3600)))
-	case full.GetFound() && full.GetDarkSeconds() > 0:
-		out = append(out, fmt.Sprintf("Full power loses the site for %s.", hoursText(full.GetDarkSeconds()/3600)))
-	case full.GetFound():
-		out = append(out, "Full power keeps this site up too: its sun and battery carry these GPUs without help.")
-	}
-	if best.GetFound() && best.GetGpuEnergyWh() > 0 {
-		pct := int(math.Round((gpuWh/best.GetGpuEnergyWh() - 1) * 100))
-		kept := "WattPlane keeps the site up and"
-		if sum.DarkHours > 0 {
-			kept = fmt.Sprintf("WattPlane was dark for %s and", hoursText(sum.DarkHours))
-		}
-		switch {
-		case pct > 0 && sum.DarkHours == 0:
-			out = append(out, fmt.Sprintf("%s still delivers %d%% more than the best fixed limit.", kept, pct))
-		case pct > 0:
-			out = append(out, fmt.Sprintf("%s delivers %d%% more than the best fixed limit.", kept, pct))
-		case pct < 0:
-			out = append(out, fmt.Sprintf("%s delivers %d%% less than the best fixed limit.", kept, -pct))
-		default:
-			out = append(out, kept+" delivers as much as the best fixed limit.")
-		}
-	}
-	return strings.Join(out, " ")
-}
-
-// withArticle puts "a" or "an" before a run's name.
-func withArticle(name string) string {
-	if name == "" {
-		return "a day"
-	}
-	if strings.ContainsRune("aeiou", rune(name[0])) {
-		return "an " + name
-	}
-	return "a " + name
-}
 
 // classes counts the GPUs with firm work and the others, at the run's
 // last reading that has samples.
@@ -857,28 +765,6 @@ func (res *result) lowestLimits() map[string]int64 {
 		}
 	}
 	return out
-}
-
-// sparkY is where a value sits in a small chart of 32 units of height,
-// with a unit of room above and below.
-func sparkY(v, top float64) float64 { return 31 - math.Min(math.Max(v/top, 0), 1)*30 }
-
-// spark draws the small line of a card: a value at each reading, across
-// 100 units.
-func spark(points []report.Point, at func(time.Time) float64, value func(report.Point) float64, top float64) string {
-	every := max(len(points)/150, 1)
-	var b strings.Builder
-	for i, p := range points {
-		if i%every != 0 && i != len(points)-1 {
-			continue
-		}
-		cmd := "L"
-		if b.Len() == 0 {
-			cmd = "M"
-		}
-		fmt.Fprintf(&b, "%s%s,%s", cmd, trim(math.Min(at(p.SiteTime), 1)*100, 1), trim(sparkY(value(p), top), 1))
-	}
-	return b.String()
 }
 
 // chartPath draws a chart's line through every reading, and the area

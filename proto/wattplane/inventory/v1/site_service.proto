@@ -3,11 +3,20 @@ syntax = "proto3";
 package wattplane.inventory.v1;
 
 import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/run_service.proto";
 
 option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
 
-// SiteService keeps the site's token, which every node agent sends with
-// each AgentService call, and deletes the site. The console makes the token
+// SiteService keeps the sites and the site's token, which every node agent
+// sends with each AgentService call.
+//
+// A site is a name, a type and its numbers: the settings whose key starts
+// with "site.". All sites run on the same GPU servers, so one of them at
+// most is open: its settings are the stored settings every other service
+// reads, and a replay run belongs to the site that was open when it
+// started. The settings of the other sites are kept aside, and no call
+// that changes a setting changes them.
+// The console makes the token
 // from a key of its own and a nonce, so that it can show it again; the
 // inventory manager keeps only the nonce and the token's SHA-256.
 service SiteService {
@@ -16,13 +25,66 @@ service SiteService {
   // before it.
   rpc EnsureSiteToken(EnsureSiteTokenRequest) returns (EnsureSiteTokenResponse);
 
-  // DeleteSite removes what a person gave to create the site, so that the
-  // console asks for it again: every stored setting whose key starts with
-  // "site.", and every replay run with its result. Both are removed, or
-  // neither. The GPU servers and what they reported, the site's token, the
-  // saved days of data and the other settings are kept. It fails with
+  // ListSites returns every site, oldest first. A site made before sites
+  // were kept, which is stored settings whose key starts with "site." and
+  // no site, becomes the first site and the open one, with the runs
+  // stored before it.
+  rpc ListSites(ListSitesRequest) returns (ListSitesResponse);
+
+  // CreateSite adds a site with no settings and opens it: the settings of
+  // the site that was open are kept aside. The caller then stores the new
+  // site's settings with SettingsService. It fails with
   // FAILED_PRECONDITION while a replay run is going.
+  rpc CreateSite(CreateSiteRequest) returns (CreateSiteResponse);
+
+  // OpenSite makes a site the open one: the settings of the site that was
+  // open are kept aside, and this site's become the stored settings.
+  // Opening the open site changes nothing. It fails with NOT_FOUND for a
+  // site that does not exist and with FAILED_PRECONDITION while a replay
+  // run is going.
+  rpc OpenSite(OpenSiteRequest) returns (OpenSiteResponse);
+
+  // DeleteSite removes a site: its settings and every replay run of it
+  // with its result. Both are removed, or neither. After the open site is
+  // deleted no site is open. The GPU servers and what they reported, the
+  // site's token, the saved days of data, the other settings and the
+  // other sites are kept. It fails with FAILED_PRECONDITION while a replay
+  // run is going.
   rpc DeleteSite(DeleteSiteRequest) returns (DeleteSiteResponse);
+}
+
+// Site is one site.
+message Site {
+  int64 id = 1;
+  // open is true for the site whose settings are the stored settings.
+  bool open = 2;
+  // settings holds the site's settings by key, each key starting with
+  // "site.": the stored settings for the open site, and the ones kept
+  // aside for another.
+  map<string, string> settings = 3;
+  google.protobuf.Timestamp created_at = 4;
+  // last_run is the site's newest replay run. Unset when it has none.
+  Run last_run = 5;
+}
+
+message ListSitesRequest {}
+
+message ListSitesResponse {
+  repeated Site sites = 1;
+}
+
+message CreateSiteRequest {}
+
+message CreateSiteResponse {
+  Site site = 1;
+}
+
+message OpenSiteRequest {
+  int64 site_id = 1;
+}
+
+message OpenSiteResponse {
+  Site site = 1;
 }
 
 // SiteToken is what the inventory manager keeps of the site's token.
@@ -48,7 +110,12 @@ message EnsureSiteTokenResponse {
   bool created = 2;
 }
 
-message DeleteSiteRequest {}
+message DeleteSiteRequest {
+  // site_id is the site to delete. Zero means the open site, and with no
+  // site kept, the stored settings whose key starts with "site." and
+  // every run that belongs to no site.
+  int64 site_id = 1;
+}
 
 message DeleteSiteResponse {
   // settings_removed is how many stored settings were removed.

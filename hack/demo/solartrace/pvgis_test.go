@@ -93,6 +93,7 @@ func TestPVGISListsRunsOfAMonthAndWritesOne(t *testing.T) {
 	}
 	head := "# source: PVGIS 5.3 hourly data, PVGIS-ERA5. PVGIS © European Union, 2001-2026\n" +
 		"# source_url: https://re.jrc.ec.europa.eu/pvg_tools/en/#HR\n" +
+		"# caption: Solar output worked out for Tashkent, Uzbekistan (PVGIS)\n# licence: CC BY 4.0, © European Union\n" +
 		"# name: The seven dullest December days\n# region: Central Asia\n# place: Tashkent, Uzbekistan\n# kind: weather\n# days: 7\n" +
 		"# latitude: 41.31\n# panel_tilt_degrees: 38\n# date: 2023-12-08\n# clock: +05:00\n# step_seconds: 3600\n# peak_mw: 0.00085094\n" +
 		"t_seconds,pv_fraction\n0,0.0000\n3600,0.0000\n"

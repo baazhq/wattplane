@@ -79,6 +79,9 @@ type Config struct {
 	// HTTPClient makes the calls to the simulator and the controller. Nil
 	// means http.DefaultClient.
 	HTTPClient *http.Client
+	// SeedDemoSites makes the local demo's two sites, "Apartment garage"
+	// and "Rooftop", when the inventory manager keeps no site.
+	SeedDemoSites bool
 	// SimulatedGPUs says that the site's GPUs are simulated ones: the
 	// result of a replay then says so.
 	SimulatedGPUs bool
@@ -127,9 +130,9 @@ type Server struct {
 	comparedAt time.Time
 	auth       *auth
 	pages      map[string]*template.Template
-	// signIn and createSite are the pages without the shell.
-	signIn, createSite *template.Template
-	static             http.Handler
+	// signIn is the page without the shell.
+	signIn *template.Template
+	static http.Handler
 }
 
 // New returns a console on the inventory manager inv.
@@ -178,18 +181,15 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site"} {
-		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/steps.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/"+page+".html")
+	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site"} {
+		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/logo.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/plot.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
 		}
 		s.pages[page] = t
 	}
 	var err error
-	if s.signIn, err = template.ParseFS(_templateFiles, "templates/sign-in.html"); err != nil {
-		return nil, fmt.Errorf("console: %w", err)
-	}
-	if s.createSite, err = template.ParseFS(_templateFiles, "templates/create-site.html", "templates/steps.html", "templates/fields.html"); err != nil {
+	if s.signIn, err = template.ParseFS(_templateFiles, "templates/sign-in.html", "templates/logo.html"); err != nil {
 		return nil, fmt.Errorf("console: %w", err)
 	}
 	static, err := fs.Sub(_staticFiles, "static")
@@ -210,7 +210,16 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 // and, for a browser that has signed in:
 //
 //	POST /sign-out   ends the session
-//	GET  /           Overview
+//	GET  /           leads to Sites
+//	GET  /sites      Sites: every site, and "New site"
+//	POST /sites/open opens a site
+//	GET  /sites/new  New site
+//	POST /sites/new  stores a new site and opens it
+//	GET  /results    Results: the open site's last replay
+//	GET  /site       Site: the open site's name and numbers
+//	POST /site       stores them
+//	GET  /site/delete   Delete site: what goes and what stays
+//	POST /site/delete   deletes the open site
 //	GET  /gpus       GPUs
 //	GET  /gpus/live  the part of GPUs that reloads
 //	GET  /replay            Replay: choose a day, or the run that is going
@@ -221,14 +230,9 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 //	GET  /replay/upload       Bring your own data
 //	POST /replay/upload       checks a file of readings
 //	POST /replay/upload/save  saves a file that passed and chooses its day
-//	GET  /create-site       Create your site, while the site has no name
-//	POST /create-site       stores the site's name and sizes
 //	GET  /gpus/add          Add your GPU servers
 //	GET  /gpus/add/live     the part of it that reloads
-//	GET  /settings          Settings
-//	POST /settings          stores the site's name and sizes
-//	GET  /settings/delete   Delete this site: what goes and what stays
-//	POST /settings/delete   deletes the site and opens "Create your site"
+//	GET  /settings          Settings: every setting, read-only
 //
 // Anything else from a browser without a session goes to sign-in.
 func (s *Server) Handler() http.Handler {
@@ -241,30 +245,44 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /sign-in", s.handleSignIn)
 
 	mux.Handle("POST /sign-out", s.signedIn(s.handleSignOut))
-	mux.Handle("GET /{$}", s.signedIn(s.handleOverview))
-	mux.Handle("GET /gpus", s.signedIn(s.handleGPUs))
+	mux.Handle("GET /{$}", s.signedIn(s.handleRoot))
+	mux.Handle("GET /sites", s.signedIn(s.handleSites))
+	mux.Handle("POST /sites/open", s.signedIn(s.handleSiteOpen))
+	mux.Handle("GET /sites/new", s.signedIn(s.handleNewSite))
+	mux.Handle("POST /sites/new", s.signedIn(s.handleNewSitePost))
+	mux.Handle("GET /results", s.inSite(s.handleOverview))
+	mux.Handle("GET /site", s.inSite(s.handleSitePage))
+	mux.Handle("POST /site", s.inSite(s.handleSitePagePost))
+	mux.Handle("GET /site/delete", s.inSite(s.handleDeleteSite))
+	mux.Handle("POST /site/delete", s.inSite(s.handleDeleteSitePost))
+	mux.Handle("GET /gpus", s.inSite(s.handleGPUs))
 	mux.Handle("GET /gpus/live", s.signedIn(s.handleGPUsLive))
-	mux.Handle("GET /replay", s.signedIn(s.handleReplay))
+	mux.Handle("GET /replay", s.inSite(s.handleReplay))
 	mux.Handle("POST /replay/start", s.signedIn(s.handleReplayStart))
-	mux.Handle("GET /replay/run", s.signedIn(s.handleRunning))
+	mux.Handle("GET /replay/run", s.inSite(s.handleRunning))
 	mux.Handle("GET /replay/run/live", s.signedIn(s.handleRunningLive))
 	mux.Handle("POST /replay/stop", s.signedIn(s.handleReplayStop))
-	mux.Handle("GET /replay/upload", s.signedIn(s.handleUpload))
+	mux.Handle("GET /replay/upload", s.inSite(s.handleUpload))
 	mux.HandleFunc("POST /replay/upload", s.handleUploadPost)
 	mux.Handle("POST /replay/upload/save", s.signedIn(s.handleUploadSave))
-	mux.Handle("GET /create-site", s.signedIn(s.handleCreateSite))
-	mux.Handle("POST /create-site", s.signedIn(s.handleCreateSitePost))
-	mux.Handle("GET /gpus/add", s.signedIn(s.handleAddServers))
+	mux.Handle("GET /gpus/add", s.inSite(s.handleAddServers))
 	mux.Handle("GET /gpus/add/live", s.signedIn(s.handleAddServersLive))
 	mux.Handle("GET /settings", s.signedIn(s.handleSettings))
-	mux.Handle("POST /settings", s.signedIn(s.handleSettingsPost))
-	mux.Handle("GET /settings/delete", s.signedIn(s.handleDeleteSite))
-	mux.Handle("POST /settings/delete", s.signedIn(s.handleDeleteSitePost))
+	// Where the site's form and "Delete site" were before the Site page.
+	mux.Handle("GET /create-site", s.signedIn(moved("/sites/new")))
+	mux.Handle("GET /settings/delete", s.signedIn(moved("/site/delete")))
 	// Every other path needs a session too, before it is not found.
 	mux.Handle("/", s.signedIn(func(w http.ResponseWriter, r *http.Request, _ session) {
 		http.NotFound(w, r)
 	}))
 	return headers(mux)
+}
+
+// moved answers a page's old address with its new one.
+func moved(to string) func(http.ResponseWriter, *http.Request, session) {
+	return func(w http.ResponseWriter, r *http.Request, _ session) {
+		http.Redirect(w, r, to, http.StatusSeeOther)
+	}
 }
 
 // headers sets what every answer carries: nothing is loaded from another
@@ -343,28 +361,7 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.start(w, r)
-	http.Redirect(w, r, s.firstPage(r.Context()), http.StatusSeeOther)
-}
-
-// firstPage is the page sign-in opens: the step the first visit has
-// reached, or Overview once a run has finished or when the inventory
-// manager does not answer.
-func (s *Server) firstPage(ctx context.Context) string {
-	settings, err := s.settings(ctx)
-	if err != nil {
-		s.cfg.Logger.Printf("console: list settings: %v", err)
-		return "/"
-	}
-	f, err := s.fleet(ctx)
-	if err != nil {
-		s.cfg.Logger.Printf("console: list nodes: %v", err)
-	}
-	st, err := s.steps(ctx, settings, f)
-	if err != nil {
-		s.cfg.Logger.Printf("console: the first steps: %v", err)
-		return "/"
-	}
-	return st.next()
+	http.Redirect(w, r, "/sites", http.StatusSeeOther)
 }
 
 func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request, sess session) {
@@ -374,7 +371,12 @@ func (s *Server) handleSignOut(w http.ResponseWriter, r *http.Request, sess sess
 
 // shell is what the sidebar and the top bar show on every page.
 type shell struct {
-	Site string
+	// Site is the open site's name and Type its type, such as "EV
+	// charging site". InSite is false on the pages that belong to no
+	// site, Sites and New site, and while no site is open: the side menu
+	// then holds "Sites" only.
+	Site, Type string
+	InSite     bool
 	// Fleet is the line under the site's name, such as "8 GPUs on 2
 	// servers".
 	Fleet        string
@@ -406,26 +408,18 @@ type page struct {
 	// Problem when the result could not be read.
 	Result  *resultPage
 	Problem string
-	// GridNow is the Overview's tiles on a site on a grid connection:
-	// the state the Running page's tiles show. LimitMissing says that
-	// such a site has no connection limit, and what WattPlane does then.
-	GridNow      []tile
-	LimitMissing string
-	// NotCreated is set on Overview while the site has no name: nobody
-	// has been through "Create your site". Sign-in leads there, but a
-	// browser that is signed in already opens Overview.
-	NotCreated bool
 	// BudgetNow is the Overview's line about a budget from outside that
 	// is in force while no replay runs. Empty with none.
 	BudgetNow string
-	// Steps is the bar of the first steps, on the pages of those steps
-	// until a run has finished. AddServers puts "Add servers" in the top
-	// bar, on GPUs.
-	Steps      *stepBar
+	// AddServers puts "Add servers" in the top bar, on GPUs.
 	AddServers bool
-	// Servers is set on "Add your GPU servers", Site on Settings.
-	Servers *serversView
-	Site    *siteForm
+	// Servers is set on "Add your GPU servers", Site on New site and on
+	// the Site page, and Sites on the Sites page. CancelURL is where
+	// "Cancel" on New site leads; empty leaves the button out.
+	Servers   *serversView
+	Site      *siteForm
+	Sites     *sitesPage
+	CancelURL string
 	// All is the read-only list under the site form on Settings; nil
 	// when the settings could not be read.
 	All *allSettings
@@ -442,19 +436,6 @@ type page struct {
 	// settings is every setting as newPage read them; nil if it could
 	// not.
 	settings map[string]*inventoryv1.Setting
-}
-
-// Created reports whether the site has been created: it has a name.
-func (p page) Created() bool {
-	return p.settings[_keySiteName].GetValue() != ""
-}
-
-// withSteps puts the step bar of step current on the page, as far as the
-// first visit has got.
-func (s *Server) withSteps(ctx context.Context, p *page, f fleet, current int) {
-	if p.settings != nil {
-		p.Steps = s.stepBarOf(ctx, p.settings, f, current)
-	}
 }
 
 // gpusView is the part of the GPUs page that reloads.
@@ -478,18 +459,22 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 		}
 		f = &read
 	}
-	site := DefaultSiteName
+	site, kind := DefaultSiteName, ""
 	settings, err := s.settings(r.Context())
 	if err != nil {
 		s.cfg.Logger.Printf("console: list settings: %v", err)
 	} else {
-		site = siteName(settings)
+		site, kind = siteName(settings), siteOf(settings).Place.Name
+	}
+	_, open, err := s.sites(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: %v", err)
 	}
 	connected := newServersView(*f)
 	return page{
 		Page: name, Title: title, DocsURL: s.cfg.DocsURL,
 		Shell: shell{
-			Site: site, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			Site: site, Type: kind, InSite: open != nil, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
 			DocsURL: s.cfg.DocsURL, Token: s.auth.token(sess),
 		},
 		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
@@ -498,7 +483,7 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 }
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess session) {
-	p := s.newPage(r, sess, "overview", "Overview", nil)
+	p := s.newPage(r, sess, "overview", "Results", nil)
 	res, err := s.lastResult(r.Context())
 	switch {
 	case err != nil:
@@ -510,10 +495,6 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 	if s.live() == nil {
 		// A replay's own budget is on the page of the running replay.
 		p.BudgetNow = s.budgetNow(r.Context())
-	}
-	p.NotCreated = p.settings != nil && p.settings[_keySiteName].GetValue() == ""
-	if st := siteOf(p.settings); p.settings != nil && st.Grid() {
-		p.GridNow, p.LimitMissing = s.gridOverview(r.Context(), st)
 	}
 	s.render(w, http.StatusOK, s.pages["overview"], "layout", p)
 }

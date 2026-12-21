@@ -100,6 +100,7 @@ func run(args []string) (err error) {
 		ControllerURL:  cfg.ControllerURL,
 		DocsURL:        cfg.DocsURL,
 		SimulatedGPUs:  cfg.SimulatedGPUs,
+		SeedDemoSites:  cfg.SeedDemoSites,
 		AgentChart:     cfg.AgentChart,
 		AgentInventory: cfg.AgentInventory,
 		TokenKey:       cfg.tokenKey,

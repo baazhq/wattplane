@@ -1,6 +1,9 @@
 package console
 
 import (
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"context"
 	"fmt"
 	"math"
@@ -136,110 +139,6 @@ func siteName(settings map[string]*inventoryv1.Setting) string {
 	return DefaultSiteName
 }
 
-// steps is how far the first visit has got.
-type steps struct {
-	// Named: the site has a name. Reporting: a server reports. Started:
-	// a run has started. Finished: a run has reached its end, after which
-	// the step bar is gone for good.
-	Named, Reporting, Started, Finished bool
-	// Running: a run is going now.
-	Running bool
-}
-
-// steps reads how far the first visit has got.
-func (s *Server) steps(ctx context.Context, settings map[string]*inventoryv1.Setting, f fleet) (steps, error) {
-	st := steps{Named: settings[_keySiteName].GetValue() != "", Reporting: f.Reporting > 0}
-	ask := func(outcomes ...inventoryv1.RunOutcome) (bool, error) {
-		ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-		defer cancel()
-		resp, err := s.inv.ListRuns(ctx, &inventoryv1.ListRunsRequest{Outcomes: outcomes, PageSize: 1})
-		if err != nil {
-			return false, fmt.Errorf("list runs: %w", err)
-		}
-		return len(resp.GetRuns()) > 0, nil
-	}
-	var err error
-	if st.Finished, err = ask(inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED); err != nil {
-		return st, err
-	}
-	if st.Started, err = ask(); err != nil {
-		return st, err
-	}
-	if st.Running, err = ask(inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING); err != nil {
-		return st, err
-	}
-	return st, nil
-}
-
-// next is the page sign-in opens: the step the first visit has reached,
-// or Overview once a run has finished.
-func (st steps) next() string {
-	switch {
-	case !st.Named:
-		return "/create-site"
-	case st.Finished:
-		return "/"
-	case !st.Reporting:
-		return "/gpus/add"
-	case st.Running:
-		return "/replay/run"
-	default:
-		return "/replay"
-	}
-}
-
-// stepBar is the bar of the four first steps at the top of their pages.
-type stepBar struct {
-	Steps []barStep
-}
-
-// barStep is one step of the bar.
-type barStep struct {
-	Number        int
-	Name          string
-	Done, Current bool
-	// Last is true for the last step, which has no line after it.
-	Last bool
-}
-
-// The steps of the bar, by number.
-const (
-	_stepCreateSite = 1 + iota
-	_stepAddServers
-	_stepChooseData
-	_stepRun
-)
-
-// bar returns the step bar with step current as the page's own, or nil
-// once a run has finished.
-func (st steps) bar(current int) *stepBar {
-	if st.Finished {
-		return nil
-	}
-	done := []bool{st.Named, st.Reporting, st.Started, st.Finished}
-	names := []string{"Create site", "Add servers", "Choose data", "Run"}
-	b := &stepBar{}
-	for i, name := range names {
-		n := i + 1
-		b.Steps = append(b.Steps, barStep{
-			Number: n, Name: name, Current: n == current, Done: done[i] && n != current, Last: n == len(names),
-		})
-	}
-	return b
-}
-
-// stepBarOf reads how far the first visit has got and returns the bar
-// for a page of step current. Nil once a run has finished, or when the
-// inventory manager does not answer: a page without the bar still works.
-func (s *Server) stepBarOf(ctx context.Context, settings map[string]*inventoryv1.Setting, f fleet, current int) *stepBar {
-	st, err := s.steps(ctx, settings, f)
-	if err != nil {
-		s.cfg.Logger.Printf("console: the first steps: %v", err)
-		return nil
-	}
-	return st.bar(current)
-}
-
 // siteForm is the form of the site's name and sizes, on "Create your
 // site" and on Settings. The values are as the person typed them or as
 // stored, in kW, kWh and percent.
@@ -265,8 +164,103 @@ type siteForm struct {
 	Problem string
 	// Saved says that Settings has just stored the values.
 	Saved bool
-	// NoHelp is set on Settings, whose fields have no hint under them.
+	// NoHelp is unused by the pages of today; kept for a site of a type
+	// the console no longer offers.
 	NoHelp bool
+	// Fixed is set on the Site page: the type was chosen when the site
+	// was made, and is shown, not asked for.
+	Fixed bool
+	// Fleet is the GPUs and their servers, which the line under the
+	// fields is worked out from.
+	Fleet fleet
+}
+
+// siteType is one tile of "Site type" on New site.
+type siteType struct {
+	// Value is the place the tile stands for; empty for one that cannot
+	// be chosen yet.
+	Value, Name, Line string
+	// Soon is set on a tile that is shown and cannot be chosen.
+	Soon bool
+}
+
+// Types are the four tiles of "Site type".
+func (f *siteForm) Types() []siteType {
+	solar, _ := placeNamed(_placeSolar)
+	shared, _ := placeNamed(_placeShared)
+	return []siteType{
+		{Value: solar.Value, Name: solar.Name, Line: solar.Line},
+		{Value: shared.Value, Name: shared.Name, Line: shared.Line},
+		{Name: "Data centre rack", Soon: true},
+		{Name: "Room or venue", Soon: true},
+	}
+}
+
+// TypeName is the name of the form's site type.
+func (f *siteForm) TypeName() string {
+	p, _ := placeNamed(f.Place)
+	return p.Name
+}
+
+// Offered reports whether the form's type is one New site offers: a
+// solar site or an EV charging site.
+func (f *siteForm) Offered() bool { return f.Place == _placeSolar || f.Place == _placeShared }
+
+// siteCheck is the one line under the fields: what the numbers mean for
+// the GPUs. Warn is set on a line that warns; the form is never refused
+// for it.
+type siteCheck struct {
+	Text string
+	Warn bool
+}
+
+// Check works the line under the fields out from the fleet and what the
+// fields hold. Empty while a field it needs holds no number, or while no
+// GPU server is connected.
+func (f *siteForm) Check() siteCheck {
+	kw := func(raw string) (float64, bool) {
+		v, err := strconv.ParseFloat(raw, 64)
+		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
+	}
+	fields := []string{f.PV, f.Inverter}
+	if f.Place == _placeShared {
+		fields = []string{f.Limit, f.Peak}
+	}
+	for _, raw := range fields {
+		if v, ok := kw(raw); ok && v >= 1000 {
+			return siteCheck{Text: fmt.Sprintf("That is %s MW. These fields are in kW.", trim(v/1000, 1)), Warn: true}
+		}
+	}
+	if f.Fleet.GPUs == 0 {
+		return siteCheck{}
+	}
+	low, full := float64(f.Fleet.LowestDrawMW())/1e6, float64(f.Fleet.FullDrawMW())/1e6
+	draw := fmt.Sprintf("%s and their servers draw %s to %s kW.", plural(f.Fleet.GPUs, "GPU", "GPUs"), trim(low, 1), trim(full, 1))
+	if f.Place == _placeShared {
+		limit, ok := kw(f.Limit)
+		if !ok {
+			return siteCheck{}
+		}
+		peak, _ := kw(f.Peak)
+		left := math.Max(limit-peak, 0)
+		switch {
+		case left < low:
+			return siteCheck{Text: fmt.Sprintf("At charger peak only %s kW is left. The GPUs need %s kW at their lowest.", trim(left, 1), trim(low, 1)), Warn: true}
+		case left >= full:
+			return siteCheck{Text: fmt.Sprintf("Your GPUs draw at most %s kW, so this connection never holds them back.", trim(full, 1)), Warn: true}
+		}
+		return siteCheck{Text: fmt.Sprintf("%s At charger peak, %s kW is left for them.", draw, trim(left, 1))}
+	}
+	if f.Place != _placeSolar {
+		return siteCheck{}
+	}
+	batt, ok := kw(f.Battery)
+	reserve, err := strconv.ParseFloat(f.Reserve, 64)
+	if !ok || err != nil || reserve < 0 || reserve >= 100 || full <= 0 {
+		return siteCheck{}
+	}
+	hours := batt * (1 - reserve/100) / full
+	return siteCheck{Text: fmt.Sprintf("%s A full battery runs them at full power for about %s.", draw, plural(int(math.Round(hours)), "hour", "hours"))}
 }
 
 // siteInput is one field of the form as its template draws it.
@@ -275,6 +269,9 @@ type siteInput struct {
 	// Error the line under it, empty when it is right. Help is the id of
 	// the hint under it; empty when it has none.
 	ID, Name, Value, Error, Help string
+	// Unit is written at the field's right edge: "kW", "kWh" or "%".
+	// Empty for none.
+	Unit string
 	// Decimal asks a phone for its number keys.
 	Decimal bool
 }
@@ -318,13 +315,13 @@ func (f *siteForm) Input(id string) siteInput {
 	in := siteInput{ID: id, Error: f.Errors[id], Help: id + "-help", Decimal: id != "site-name"}
 	switch id {
 	case "site-name":
-		in.Name, in.Value = "name", f.Name
+		in.Name, in.Value, in.Help = "name", f.Name, ""
 	case "pv":
 		in.Name, in.Value = "pv", f.PV
 	case "inv":
 		in.Name, in.Value = "inverter", f.Inverter
 	case "batt":
-		in.Name, in.Value = "battery", f.Battery
+		in.Name, in.Value, in.Help = "battery", f.Battery, ""
 	case "reserve":
 		in.Name, in.Value = "reserve", f.Reserve
 	case "limit":
@@ -340,12 +337,18 @@ func (f *siteForm) Input(id string) siteInput {
 	case "share":
 		in.Name, in.Value = "share", f.Share
 	}
-	// A solar site's four sizes and the name have no hint on Settings.
 	switch id {
-	case "site-name", "pv", "inv", "batt", "reserve":
-		if f.NoHelp {
-			in.Help = ""
-		}
+	case "pv", "inv", "limit", "peak", "rack":
+		in.Unit = "kW"
+	case "batt":
+		in.Unit = "kWh"
+	case "reserve", "share":
+		in.Unit = "%"
+	}
+	// A solar site's four sizes have no hint under them.
+	switch id {
+	case "pv", "inv", "batt", "reserve":
+		in.Help = ""
 	}
 	return in
 }
@@ -524,77 +527,131 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 	)
 }
 
-// createSitePage is what the "Create your site" template shows. It has no
-// sidebar.
-type createSitePage struct {
-	DocsURL string
-	Token   string
-	Steps   *stepBar
-	Form    *siteForm
-}
-
-func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request, sess session) {
-	ctx := r.Context()
-	settings, err := s.settings(ctx)
-	if err != nil {
-		s.cfg.Logger.Printf("console: list settings: %v", err)
-		s.renderCreateSite(w, r, sess, http.StatusBadGateway, nil, &siteForm{
-			Problem: "The inventory manager did not answer. Reload the page to try again.",
-		})
-		return
-	}
-	st := siteOf(settings)
-	if st.Name != "" {
-		// Created already: the values are on Settings.
-		http.Redirect(w, r, "/settings", http.StatusSeeOther)
-		return
-	}
+// newSiteDefaults fills New site: a solar site with the simulator's own
+// sizes, which the fields of that type open with.
+func (s *Server) newSiteDefaults(ctx context.Context) *siteForm {
 	site, err := s.sim.site(ctx)
-	form := newSiteForm(st, site)
+	form := newSiteForm(siteSettings{Place: placeOf(_placeSolar, _kindSolar)}, site)
 	if err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
-		form.Problem = "The simulator did not answer, so the sizes are not filled in."
 	}
-	s.renderCreateSite(w, r, sess, http.StatusOK, settings, form)
+	return form
 }
 
-func (s *Server) handleCreateSitePost(w http.ResponseWriter, r *http.Request, sess session) {
+func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess session) {
+	form := s.newSiteDefaults(r.Context())
+	// A link may name the type the page opens with.
+	if r.URL.Query().Get("type") == _placeShared {
+		form.Place = _placeShared
+	}
+	s.renderNewSite(w, r, sess, http.StatusOK, form)
+}
+
+func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess session) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	form := siteFormOf(r)
+	if !form.Offered() {
+		// Only the two types that can be chosen are stored.
+		form.Place = _placeSolar
+		form.Problem = "Choose a site type."
+		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
+		return
+	}
 	changes := form.changes()
 	if changes == nil {
-		s.renderCreateSite(w, r, sess, http.StatusBadRequest, nil, form)
+		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
 		return
 	}
-	if err := s.storeSettings(r.Context(), changes); err != nil {
+	s.opMu.Lock()
+	_, err := s.addSite(r.Context(), changes)
+	s.opMu.Unlock()
+	switch {
+	case status.Code(err) == codes.FailedPrecondition:
+		form.Problem = _runGoing
+		s.renderNewSite(w, r, sess, http.StatusConflict, form)
+		return
+	case err != nil:
 		s.cfg.Logger.Printf("console: store the site: %v", err)
 		form.Problem = "The site could not be saved: the inventory manager did not take it. Try again."
-		s.renderCreateSite(w, r, sess, http.StatusBadGateway, nil, form)
+		s.renderNewSite(w, r, sess, http.StatusBadGateway, form)
 		return
 	}
-	// The site's token is made with the site. Should the inventory
+	// The site's token is made with the first site. Should the inventory
 	// manager not answer now, "Add your GPU servers" makes it.
 	if _, err := s.siteToken(r.Context()); err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
 	}
-	http.Redirect(w, r, "/gpus/add", http.StatusSeeOther)
+	http.Redirect(w, r, "/replay", http.StatusSeeOther)
 }
 
-// renderCreateSite shows "Create your site". settings is nil when the
-// caller has not read them.
-func (s *Server) renderCreateSite(w http.ResponseWriter, r *http.Request, sess session, status int, settings map[string]*inventoryv1.Setting, form *siteForm) {
-	view := createSitePage{DocsURL: s.cfg.DocsURL, Token: s.auth.token(sess), Form: form}
-	if settings == nil {
-		settings, _ = s.settings(r.Context())
+// renderNewSite shows New site.
+func (s *Server) renderNewSite(w http.ResponseWriter, r *http.Request, sess session, code int, form *siteForm) {
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
-	if settings != nil {
-		f, err := s.fleet(r.Context())
-		if err != nil {
-			s.cfg.Logger.Printf("console: list nodes: %v", err)
+	p := s.newPage(r, sess, "sites", "New site", &f)
+	p.Shell.InSite = false
+	p.Parent, p.ParentURL = "", ""
+	form.Fleet = f
+	p.Site = form
+	// With no site yet there is nowhere to go back to.
+	if all, _, err := s.sites(r.Context()); err == nil && len(all) > 0 {
+		p.CancelURL = "/sites"
+	}
+	s.render(w, code, s.pages["new-site"], "layout", p)
+}
+
+func (s *Server) handleSitePage(w http.ResponseWriter, r *http.Request, sess session) {
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+	}
+	p := s.newPage(r, sess, "site", "Site", &f)
+	if p.settings == nil {
+		p.Site = &siteForm{Fixed: true, Problem: "The inventory manager did not answer, so the site cannot be shown. Reload the page to try again."}
+		s.render(w, http.StatusBadGateway, s.pages["site"], "layout", p)
+		return
+	}
+	// A size not stored yet is shown as the simulator has it.
+	site, err := s.sim.site(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: %v", err)
+	}
+	p.Site = newSiteForm(siteOf(p.settings), site)
+	p.Site.Fixed, p.Site.Fleet = true, f
+	p.Site.Saved = r.URL.Query().Get("saved") == "1"
+	s.render(w, http.StatusOK, s.pages["site"], "layout", p)
+}
+
+func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess session) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	form := siteFormOf(r)
+	f, err := s.fleet(r.Context())
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+	}
+	p := s.newPage(r, sess, "site", "Site", &f)
+	code := http.StatusBadRequest
+	if p.settings == nil {
+		form.Problem, code = "The changes could not be saved: the inventory manager did not answer. Try again.", http.StatusBadGateway
+	} else {
+		// The type was chosen when the site was made: it is not the
+		// form's to change.
+		form.Place = siteOf(p.settings).Place.Value
+		if changes := form.changes(); changes != nil {
+			err := s.storeSettings(r.Context(), changes)
+			if err == nil {
+				http.Redirect(w, r, "/site?saved=1", http.StatusSeeOther)
+				return
+			}
+			s.cfg.Logger.Printf("console: store the site: %v", err)
+			form.Problem, code = "The changes could not be saved: the inventory manager did not take them. Try again.", http.StatusBadGateway
 		}
-		view.Steps = s.stepBarOf(r.Context(), settings, f, _stepCreateSite)
 	}
-	s.render(w, status, s.createSite, "create-site", view)
+	form.Fixed, form.Fleet = true, f
+	p.Site = form
+	s.render(w, code, s.pages["site"], "layout", p)
 }
 
 // serversView is the part of "Add your GPU servers" that reloads: the
@@ -675,7 +732,6 @@ func (s *Server) handleAddServers(w http.ResponseWriter, r *http.Request, sess s
 	p.Parent, p.ParentURL = "GPUs", "/gpus"
 	p.Servers = &view
 	s.withInstall(ctx, &p)
-	s.withSteps(ctx, &p, f, _stepAddServers)
 	s.render(w, http.StatusOK, s.pages["add-servers"], "layout", p)
 }
 
@@ -695,54 +751,13 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 		s.cfg.Logger.Printf("console: list nodes: %v", fleetErr)
 	}
 	p := s.newPage(r, sess, "settings", "Settings", &f)
-	settings, err := s.settings(r.Context())
-	if err != nil {
-		s.cfg.Logger.Printf("console: list settings: %v", err)
-		p.Site = &siteForm{NoHelp: true, Problem: "The inventory manager did not answer, so the settings cannot be shown. Reload the page to try again."}
+	if p.settings == nil {
+		p.Problem = "The inventory manager did not answer, so the settings cannot be shown. Reload the page to try again."
 		s.render(w, http.StatusBadGateway, s.pages["settings"], "layout", p)
 		return
 	}
-	// A size not stored yet is shown as the simulator has it.
-	site, err := s.sim.site(r.Context())
-	if err != nil {
-		s.cfg.Logger.Printf("console: %v", err)
-	}
-	p.Site = newSiteForm(siteOf(settings), site)
-	p.Site.NoHelp = true
-	p.Site.Saved = r.URL.Query().Get("saved") == "1"
-	p.All = s.allSettings(settings, f, fleetErr)
-	s.withInstall(r.Context(), &p)
+	p.All = s.allSettings(p.settings, f, fleetErr)
 	s.render(w, http.StatusOK, s.pages["settings"], "layout", p)
-}
-
-func (s *Server) handleSettingsPost(w http.ResponseWriter, r *http.Request, sess session) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
-	form := siteFormOf(r)
-	changes := form.changes()
-	status := http.StatusBadRequest
-	if changes != nil {
-		err := s.storeSettings(r.Context(), changes)
-		if err == nil {
-			http.Redirect(w, r, "/settings?saved=1", http.StatusSeeOther)
-			return
-		}
-		s.cfg.Logger.Printf("console: store the settings: %v", err)
-		form.Problem = "The changes could not be saved: the inventory manager did not take them. Try again."
-		status = http.StatusBadGateway
-	}
-	f, fleetErr := s.fleet(r.Context())
-	if fleetErr != nil {
-		s.cfg.Logger.Printf("console: list nodes: %v", fleetErr)
-	}
-	p := s.newPage(r, sess, "settings", "Settings", &f)
-	form.NoHelp = true
-	p.Site = form
-	// newPage read the settings again: nil if it could not.
-	if p.settings != nil {
-		p.All = s.allSettings(p.settings, f, fleetErr)
-	}
-	s.withInstall(r.Context(), &p)
-	s.render(w, status, s.pages["settings"], "layout", p)
 }
 
 // allSettings builds the read-only part of Settings from the settings and

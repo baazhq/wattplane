@@ -52,6 +52,7 @@ simulator_url: http://sim.wattplane:8020
 controller_url: http://controller.wattplane:8080
 docs_url: https://docs.example/console/
 simulated_gpus: true
+seed_demo_sites: true
 agent_chart: oci://registry.example/wattplane/node-agent
 agent_inventory: inventory.example.com:9090
 timeout: 5s
@@ -71,7 +72,7 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	want := config{
 		Listen: ":9191", Inventory: "inventory.wattplane:9090",
 		SimulatorURL: "http://sim.wattplane:8020", ControllerURL: "http://controller.wattplane:8080",
-		DocsURL: "https://docs.example/console/", SimulatedGPUs: true, Timeout: 5 * time.Second,
+		DocsURL: "https://docs.example/console/", SimulatedGPUs: true, SeedDemoSites: true, Timeout: 5 * time.Second,
 		AgentChart: "oci://registry.example/wattplane/node-agent", AgentInventory: "inventory.example.com:9090",
 		SignIn: signInConfig{Email: "operator@example.com", PasswordHash: hash},
 	}
@@ -123,7 +124,7 @@ func TestDefaultsFlagsAndTheSignInKeys(t *testing.T) {
 	cfg.tokenKey = nil
 	want := config{
 		Listen: ":7070", Inventory: "other:9090", SimulatorURL: "http://other:1", ControllerURL: "http://other:2",
-		DocsURL: "https://other.example/", Timeout: time.Second,
+		DocsURL: "https://other.example/", SeedDemoSites: true, Timeout: time.Second,
 		AgentChart: "./deploy/charts/node-agent", AgentInventory: "10.0.0.9:9090",
 		SignIn: signInConfig{Email: "file@example.com", PasswordHash: hash},
 	}

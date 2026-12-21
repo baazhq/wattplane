@@ -1,5 +1,7 @@
 # source: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. Days 2 and 3 are the same recording at 54% and 45%.
 # source_url: https://doi.org/10.5281/zenodo.4656027
+# caption: Solar generation, Australia (AEMO)
+# licence: CC BY 4.0
 # name: Sunny day, then two weaker days
 # region: Australia
 # place: Australia

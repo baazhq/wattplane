@@ -14,7 +14,8 @@ import (
 // flatDays is a recording with one hourly day per number of watts, from a
 // date on, each day flat at its number.
 func flatDays(first string, watts ...float64) *recording {
-	r := &recording{file: "test", source: "a test", sourceURL: "https://example.com", use: "a test load", place: "Nowhere", stepSeconds: 3600}
+	r := &recording{file: "test", source: "a test", sourceURL: "https://example.com", use: "a test load", place: "Nowhere", stepSeconds: 3600,
+		caption: "A test meter, nowhere", licence: "CC BY 4.0"}
 	at, _ := time.Parse("2006-01-02", first)
 	for i, w := range watts {
 		d := loadDay{date: at.AddDate(0, 0, i).Format("2006-01-02"), clock: "+01:00", joined: i+1 < len(watts)}
@@ -87,14 +88,14 @@ func TestConvertWritesTraceFilesThatSayWhatTheyHold(t *testing.T) {
 	}
 	day := read("load-test-2024-01-03-typical-weekday.csv")
 	for _, want := range []string{
-		"# source: a test\n", "# source_url: https://example.com\n", "# name: A typical weekday\n", "# use: a test load\n", "# kind: recorded\n",
+		"# source: a test\n", "# source_url: https://example.com\n# caption: A test meter, nowhere\n# licence: CC BY 4.0\n", "# name: A typical weekday\n", "# use: a test load\n", "# kind: recorded\n",
 		"# date: 2024-01-03\n# clock: +01:00\n# step_seconds: 3600\n# peak_w: 95\nt_seconds,load_fraction\n0,0.4211\n3600,0.4211\n",
 	} {
 		if !strings.Contains(day, want) {
 			t.Errorf("the typical weekday's file has no %q:\n%s", want, day[:min(len(day), 400)])
 		}
 	}
-	if strings.Contains(day, "# days") || strings.Contains(day, "# note") || strings.Count(day, "\n") != 11+24 {
+	if strings.Contains(day, "# days") || strings.Contains(day, "# note") || strings.Count(day, "\n") != 13+24 {
 		t.Errorf("the typical weekday's file: want no days line, no note and 24 rows:\n%s", day[:min(len(day), 400)])
 	}
 	busiest := read("load-test-2024-01-06-busiest-day.csv")
@@ -264,5 +265,52 @@ func TestTheOfficeBuildingsMeter(t *testing.T) {
 	}
 	if _, err := parseOffice(strings.NewReader("timestamp,Another_office\n"), _officeColumn); err == nil {
 		t.Error("a file without the building's column: want an error")
+	}
+}
+
+func TestTheApartmentGaragesMeter(t *testing.T) {
+	// Four days from Friday 29 March 2019; the clocks go forward on the
+	// 31st, so its hour from 02:00 is not in the file. The 1st of April
+	// has a reading the file writes as NA. The columns after AMS_kWh are
+	// worked out, not measured: they hold other numbers and are not read.
+	var b strings.Builder
+	b.WriteString("date_from;date_to;month;AMS_kWh;Synthetic_3_6kW;Synthetic_7_2kW;Simultaneous_if_3_6kW\r\n")
+	start := time.Date(2019, 3, 29, 0, 0, 0, 0, time.UTC)
+	for h := range 4 * 24 {
+		at := start.Add(time.Duration(h) * time.Hour)
+		if at.Day() == 31 && at.Hour() == 2 {
+			continue
+		}
+		reading := "2,5"
+		if at.Day() == 1 && at.Hour() == 7 {
+			reading = "NA"
+		}
+		fmt.Fprintf(&b, "%s;%s;Mar;%s;99;99;9\r\n", at.Format("02.01.2006 15:04"), at.Add(time.Hour).Format("02.01.2006 15:04"), reading)
+	}
+	r, err := parseApartments(strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatalf("parseApartments: %v", err)
+	}
+	if len(r.days) != 4 || r.stepSeconds != 3600 || r.peakW != 2500 {
+		t.Fatalf("%d days, step %d s, peak %v W; want 4 days of hours and 2.5 kWh an hour as 2500 W", len(r.days), r.stepSeconds, r.peakW)
+	}
+	for i, want := range []string{"", "", "the clocks change on this day", "1 hours have no reading"} {
+		d := r.days[i]
+		if (want == "") != (d.unfit == "") || !strings.Contains(d.unfit, want) {
+			t.Errorf("%s: unfit %q, want %q", d.date, d.unfit, want)
+		}
+	}
+	// The hour with no reading is not filled.
+	if n := len(r.days[3].watts); n != 23 {
+		t.Errorf("the day with a gap holds %d readings, want the 23 the file has", n)
+	}
+	if r.days[0].clock != "+01:00" || r.days[3].clock != "+02:00" {
+		t.Errorf("clocks %s and %s, want +01:00 before the change and +02:00 after", r.days[0].clock, r.days[3].clock)
+	}
+	if r.caption == "" || len(strings.Fields(r.caption)) > 10 || r.licence != "CC BY 4.0" || !strings.HasPrefix(r.sourceURL, "https://") {
+		t.Errorf("caption %q, licence %q, link %q: want a caption of ten words or fewer, CC BY 4.0 and an https link", r.caption, r.licence, r.sourceURL)
+	}
+	if _, err := parseApartments(strings.NewReader("date_from;date_to;month;Synthetic_3_6kW\n")); err == nil {
+		t.Error("a file without the meter's column: want an error")
 	}
 }

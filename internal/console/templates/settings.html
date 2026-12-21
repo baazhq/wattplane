@@ -1,70 +1,29 @@
 {{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Settings</h1>
-        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">The details of this site. Changes apply from the next replay.</p>
       </div>
-      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
-        <div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          <form method="post" action="/settings" novalidate style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; padding: 22px 22px 20px; gap: 22px">
-            <input type="hidden" name="token" value="{{.Shell.Token}}">
-            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Site</h2>
-            {{with .Site.Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: #FF8F8F">{{.}}</div>
-            {{end}}{{if .Site.Saved}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13.5px; line-height: 1.5; color: #A3ACB9"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: #3DD68C"></span>Saved. The next replay uses these values.</div>
-            {{end}}<div style="display: flex; flex-direction: column; gap: 7px; max-width: 420px">
-              <label for="site-name" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Site name</label>
-              {{template "site-input" (.Site.Input "site-name")}}{{template "site-error" (.Site.Input "site-name")}}
-            </div>
-            <div style="padding-top: 22px; border-top: 1px solid rgba(255,255,255,0.08)">{{template "site-place" .Site}}</div>
-            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08)">
-              <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-size: 14px; font-weight: 600; border: 0; font-family: inherit; cursor: pointer">Save changes</button>
-              <a href="/settings" style="display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-weight: 500; min-height: 46px; font-size: 14px">Discard</a>
-            </div>
-          </form>
-          <div style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
-              <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Add more GPU servers</h2>
-              {{template "copy" .}}
-            </div>
-            {{template "install" .}}
-            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">
-              <div>Run this on a cluster to add its GPU servers to this site. {{if .Connected}}<span style="color: #E9EDF3; font-weight: 600">{{.Connected}}</span> {{.ConnectedVerb}} connected now.{{else}}No server is reporting now.{{end}}</div>
-              <a href="/gpus" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 13.5px; color: #9DB8FF">See the GPUs</a>
-            </div>
-          </div>
-        </div>
-        <div style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 16px">
-          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What each number does</h2>
-          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Connection limit</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">On a grid connection, the most everything on it may draw together. WattPlane keeps the GPUs and servers under what the rest leaves.</div></div>
-          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Solar panels at peak</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Scales the solar data to the size of your panels.</div></div>
-          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Inverter size</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Caps the power the site can deliver at one time.</div></div>
-          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Battery size</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Decides how long the site can run after dark.</div></div>
-          <div style="display: flex; flex-direction: column; gap: 3px"><div style="font-weight: 600">Battery reserve</div><div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Kept back. WattPlane plans the night so the battery stays above it.</div></div>
-          <div style="padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08)">
-            <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13.5px; color: #9DB8FF">All settings in the docs<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>
-          </div>
-        </div>
-      </div>
-      {{with .All}}<section id="all-settings" aria-labelledby="all-settings-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+      {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
+      {{end}}{{with .All}}<section id="all-settings" aria-labelledby="all-settings-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
         <div style="display: flex; flex-direction: column; gap: 6px">
           <h2 id="all-settings-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">All settings</h2>
-          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Every setting of this site, with the value in force and where it comes from. They are shown here and changed with <span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px">wattplane-ctl</span> or in a program's config file.</p>
+          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Changed with <span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px">wattplane-ctl</span> or in a config file.</p>
         </div>
-        {{range .Groups}}<div style="display: flex; flex-direction: column; padding-top: 14px; border-top: 1px solid rgba(255,255,255,0.08)">
+        {{range .Groups}}<div style="display: flex; flex-direction: column; padding-top: 14px; border-top: 1px solid var(--line)">
           <h3 style="margin: 0 0 4px; font-size: 14px; line-height: 1.2; font-weight: 600">{{.Title}}</h3>
           <div style="overflow-x: auto">
           <table style="width: 100%; min-width: 900px; table-layout: fixed; border-collapse: collapse; font-size: 13.5px; line-height: 1.5">
             <colgroup><col><col style="width: 150px"><col style="width: 250px"><col style="width: 180px"></colgroup>
             <thead><tr>
-              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; padding-top: 8px">Setting</th>
-              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; padding-top: 8px">Value in force</th>
-              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; padding-top: 8px">Where it comes from</th>
-              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; padding-top: 8px; padding-right: 0">Allowed</th>
+              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; padding-top: 8px">Setting</th>
+              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; padding-top: 8px">Value in force</th>
+              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; padding-top: 8px">Where it comes from</th>
+              <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; padding-top: 8px; padding-right: 0">Allowed</th>
             </tr></thead>
             <tbody>
-            {{range .Rows}}<tr data-setting="{{.Key}}" style="border-top: 1px solid rgba(255,255,255,0.06); vertical-align: top">
-              <th scope="row" style="padding: 10px 16px 10px 0; text-align: left; font-weight: 400"><div style="color: #E9EDF3">{{.Name}}</div><div style="margin-top: 3px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: #7D8694">{{.Key}}</div></th>
-              <td style="padding: 10px 16px 10px 0; font-weight: 600; font-variant-numeric: tabular-nums">{{if .Value}}{{.Value}}{{else}}<span style="font-weight: 400; color: #7D8694">Not known here</span>{{end}}</td>
-              <td style="padding: 10px 16px 10px 0; color: #A3ACB9">{{.Source}}{{if not .At.IsZero}}, changed <time datetime="{{.AtStamp}}">{{.AtText}}</time>{{end}}{{if .Default}}<div style="margin-top: 3px; color: #7D8694">{{.Default}} is the default</div>{{end}}</td>
-              <td style="padding: 10px 0 10px 0; color: #A3ACB9">{{if .Range}}{{.Range}}{{else}}Any{{end}}</td>
+            {{range .Rows}}<tr data-setting="{{.Key}}" style="border-top: 1px solid var(--line-soft); vertical-align: top">
+              <th scope="row" style="padding: 10px 16px 10px 0; text-align: left; font-weight: 400"><div style="color: var(--text)">{{.Name}}</div><div style="margin-top: 3px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12px; color: var(--muted)">{{.Key}}</div></th>
+              <td style="padding: 10px 16px 10px 0; font-weight: 600; font-variant-numeric: tabular-nums">{{if .Value}}{{.Value}}{{else}}<span style="font-weight: 400; color: var(--muted)">Not known here</span>{{end}}</td>
+              <td style="padding: 10px 16px 10px 0; color: var(--text-2)">{{.Source}}{{if not .At.IsZero}}, changed <time datetime="{{.AtStamp}}">{{.AtText}}</time>{{end}}{{if .Default}}<div style="margin-top: 3px; color: var(--muted)">{{.Default}} is the default</div>{{end}}</td>
+              <td style="padding: 10px 0 10px 0; color: var(--text-2)">{{if .Range}}{{.Range}}{{else}}Any{{end}}</td>
             </tr>
             {{end}}</tbody>
           </table>
@@ -72,23 +31,23 @@
         </div>
         {{end}}
       </section>
-      <section id="gpu-limits" aria-labelledby="gpu-limits-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+      <section id="gpu-limits" aria-labelledby="gpu-limits-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
         <div style="display: flex; flex-direction: column; gap: 6px">
           <h2 id="gpu-limits-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPU power limits</h2>
-          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">The limits each GPU model in the fleet takes. The safe limit is the one a GPU falls to when the supply cannot be seen or the site controller stops.</p>
+          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">A GPU falls to its safe limit when the controller stops.</p>
         </div>
-        {{if .ModelsProblem}}<div style="font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.ModelsProblem}}</div>
+        {{if .ModelsProblem}}<div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">{{.ModelsProblem}}</div>
         {{else}}<div style="overflow-x: auto">
         <table style="width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.5; font-variant-numeric: tabular-nums">
           <thead><tr>
-            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap">GPU model</th>
-            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; text-align: right">GPUs</th>
-            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; text-align: right">Lowest limit</th>
-            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; text-align: right">Highest limit</th>
-            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: #7D8694; white-space: nowrap; text-align: right; padding-right: 0">Safe limit</th>
+            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap">GPU model</th>
+            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; text-align: right">GPUs</th>
+            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; text-align: right">Lowest limit</th>
+            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; text-align: right">Highest limit</th>
+            <th scope="col" style="padding: 0 16px 10px 0; text-align: left; font-size: 12px; font-weight: 500; color: var(--muted); white-space: nowrap; text-align: right; padding-right: 0">Safe limit</th>
           </tr></thead>
           <tbody>
-          {{range .Models}}<tr style="border-top: 1px solid rgba(255,255,255,0.06)">
+          {{range .Models}}<tr style="border-top: 1px solid var(--line-soft)">
             <th scope="row" style="padding: 10px 16px 10px 0; text-align: left; font-weight: 600">{{.Model}}</th>
             <td style="padding: 10px 16px 10px 0; text-align: right">{{.GPUs}}</td>
             <td style="padding: 10px 16px 10px 0; text-align: right">{{.Lowest}}</td>
@@ -101,14 +60,6 @@
         {{end}}
       </section>
       {{end}}
-      {{if .Created}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; padding: 20px 22px; border: 1px solid rgba(255,143,143,0.3); border-radius: 12px; background: #0E131C; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
-        <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 340px">
-          <h2 id="delete-site-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Delete this site</h2>
-          <p style="margin: 0; max-width: 68ch; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">Removes the site and its replays and takes you back to "Create your site". Your GPU servers stay connected.</p>
-        </div>
-        <a href="/settings/delete" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 1px solid rgba(255,143,143,0.5); background: transparent; color: #FF8F8F; font-weight: 600; min-height: 46px; font-size: 14px">Delete site</a>
-      </section>
-      {{end}}
 {{end}}
 
-{{define "scripts"}}<script src="/static/copy.js"></script><script src="/static/site.js"></script>{{end}}
+{{define "scripts"}}{{end}}

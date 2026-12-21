@@ -2,7 +2,8 @@
 # Runs replays from the web console on the cluster made by hack/kind-up.sh,
 # over HTTP the way a browser would, and checks:
 #
-#   1. the Replay page lists the recorded day and the three-day run;
+#   1. the Replay page of the solar site "Rooftop" lists the recorded day
+#      and the three-day run;
 #   2. "Stop replay" right after a start, and again some site hours in, ends
 #      the run as stopped, ends the simulator's replay and puts the three
 #      settings back;
@@ -15,8 +16,8 @@
 #      three settings are back as they were;
 #   5. the three-day run does the same over 72 site hours, with no dark
 #      time.
-#   6. after each of those runs the Overview shows its result: no dark
-#      time; the numbers wattplane-ctl report prints for an export of the
+#   6. after each of those runs the Results page shows its result: "No
+#      downtime"; the numbers wattplane-ctl report prints for an export of the
 #      run's window, from its first reading to its last; the two
 #      calculated rows as POST /hold answers them; and on the GPUs page
 #      every GPU's lowest limit of the run.
@@ -39,6 +40,8 @@ DAY="aemo-solar-2019-09-07.csv"
 DAY_NAME="Sunny day"
 DAYS="aemo-solar-2019-09-07-three-days.csv"
 DAYS_NAME="Sunny day, then two weaker days"
+# The solar site the console makes on the kind cluster (seed_demo_sites).
+SITE_NAME="Rooftop"
 # What "Start replay" stores for the recorded day with the fleet of
 # deploy/kind: the times hack/demo/solartrace prints and demo.sh uses.
 BATTERY_UNTIL="07:30"
@@ -137,11 +140,24 @@ live() {
   status GET /replay/run/live >/dev/null
   text
 }
-# hours_done prints N of the page's "N of 24 hours replayed", or nothing.
-hours_done() {
-  live | sed -n 's/.* \([0-9][0-9]*\) of [0-9][0-9]* hours replayed.*/\1/p'
+
+# percent_done prints how far the running page says the replay is, in
+# percent.
+percent_done() {
+  status GET /replay/run/live >/dev/null
+  grep -o 'aria-valuenow="[0-9]*"' "${WORK}/body" | head -1 | tr -dc 0-9
 }
-# settings prints the three settings as they are stored, one per line.
+# open_site NAME opens the site of that name from the Sites page.
+open_site() {
+  local id code
+  status GET /sites >/dev/null
+  id=$(tr '\n' ' ' <"${WORK}/body" | sed 's/<article /\n<article /g' | grep -F "aria-label=\"Open $1\"" \
+    | grep -o 'data-site="[0-9]*"' | head -1 | tr -dc 0-9)
+  [[ -n "${id}" ]] || fail "the Sites page has no site named \"$1\": $(text | cut -c1-300)"
+  code=$(status POST /sites/open --data-urlencode "token=$(token)" --data-urlencode "site=${id}")
+  [[ "${code}" == "303" && "$(location)" == "/replay" ]] \
+    || fail "Open $1: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
+}
 settings() {
   sql "SELECT key || '=' || value FROM settings WHERE key IN (${KEYS}) ORDER BY key"
 }
@@ -202,7 +218,7 @@ stop_and_check() {
   ended stopped
 }
 # run_to_end FILE SPEED DAYS starts a replay and follows it on the page to
-# its end: the hours replayed never go back, and the run finishes within
+# its end: the page's progress never goes back, and the run finishes within
 # its time at that speed and three minutes.
 run_to_end() {
   local file="$1" speed="$2" days="$3" hours=$(( $3 * 24 )) seen=0 got="" waited=0
@@ -210,17 +226,16 @@ run_to_end() {
   begin "${file}" "${speed}"
   while [[ "$(last_run outcome)" == "running" ]]; do
     (( waited < limit )) || fail "the run of ${file} at speed ${speed} is still going after ${limit} s"
-    got=$(hours_done)
+    got=$(percent_done)
     if [[ -n "${got}" ]]; then
-      (( got >= seen )) || fail "the page went from ${seen} to ${got} hours replayed"
-      live | grep -q " of ${hours} hours replayed" || fail "the page does not count the run's ${hours} hours: $(live | cut -c1-200)"
+      (( got >= seen )) || fail "the page went from ${seen}% to ${got}% of the replay"
       seen="${got}"
     fi
     sleep 10
     waited=$(( waited + 10 ))
   done
   ended finished
-  (( seen >= hours - 2 )) || fail "the page was last seen at ${seen} of ${hours} hours replayed: it did not follow the run to its end"
+  (( seen >= 85 )) || fail "the page was last seen at ${seen}% of the replay: it did not follow the run to its end"
   [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= ${hours} * 3600")" == "t" ]] \
     || fail "the run holds $(last_run 'last_site_time - first_site_time') of site time, want ${hours} hours"
   [[ "$(last_run 'readings > 0 AND budget_readings > 0')" == "t" ]] || fail "the finished run has no numbers"
@@ -236,7 +251,7 @@ hold() {
 field() {
   sed -n "s/^ *\"$1\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}\$/\1/p" | head -1
 }
-# exact CARD prints the number a card of the Overview in ${WORK}/body
+# exact CARD prints the number a card of the Results page in ${WORK}/body
 # carries as wattplane-ctl report prints it.
 exact() {
   grep -o "data-card=\"$1\" data-exact=\"[^\"]*\"" "${WORK}/body" | head -1 | sed 's/.*data-exact="//; s/"$//'
@@ -255,17 +270,18 @@ tenth() {
 kwh() {
   awk -v v="$1" 'BEGIN { printf "%.1f kWh", v / 1000 }'
 }
-# check_result FILE SPEED DAYS SCALES HEADLINE checks the Overview and
+# check_result FILE SPEED DAYS SCALES HEADLINE checks the Results page and
 # the GPUs page against the run that just finished.
 check_result() {
   local file="$1" speed="$2" days="$3" scales="$4" headline="$5"
   local code id window from to body best full limit dark at want got
   id=$(last_run id)
-  code=$(status GET /)
-  [[ "${code}" == "200" ]] || fail "GET / after the run: status ${code}, want 200"
-  text | grep -qF "${headline}" || fail "the Overview does not say \"${headline}\": $(text | cut -c1-400)"
-  [[ "$(exact dark)" == "0.00" ]] || fail "the Overview shows $(exact dark) hours without power, want 0.00"
-  text | grep -qF "This run used simulated GPUs." || fail "the Overview does not say that the GPUs are simulated"
+  code=$(status GET /results)
+  [[ "${code}" == "200" ]] || fail "GET /results after the run: status ${code}, want 200"
+  grep -q 'data-verdict="good"' "${WORK}/body" && text | grep -qF "${headline}" \
+    || fail "the Results page does not say \"${headline}\" in its good colour: $(text | cut -c1-400)"
+  [[ "$(exact dark)" == "0.00" ]] || fail "the Results page shows $(exact dark) hours of downtime, want 0.00"
+  text | grep -qF "GPUs are simulated." || fail "the Results page does not say that the GPUs are simulated"
   cp "${WORK}/body" "${WORK}/overview"
 
   # The run's window: from the time its first reading was read to the
@@ -284,11 +300,11 @@ check_result() {
     got=$(exact "${pair%%:*}")
     want=$(reported "${pair#*:}")
     [[ -n "${want}" && "${got}" == "${want}" ]] \
-      || { cat "${WORK}/report" >&2; fail "run ${id}: the Overview's \"${pair%%:*}\" is ${got}, wattplane-ctl report prints ${want}"; }
+      || { cat "${WORK}/report" >&2; fail "run ${id}: the Results page's \"${pair%%:*}\" is ${got}, wattplane-ctl report prints ${want}"; }
   done
   at=$(grep -o 'data-at-utc="[^"]*"' "${WORK}/body" | head -1 | sed 's/.*="//; s/"$//')
   grep -q "^lowest charge .* at ${at}\$" "${WORK}/report" \
-    || { cat "${WORK}/report" >&2; fail "run ${id}: the Overview has the lowest charge at ${at} UTC, the report does not"; }
+    || { cat "${WORK}/report" >&2; fail "run ${id}: the Results page has the lowest charge at ${at} UTC, the report does not"; }
 
   # The two calculated rows: what POST /hold answers for the same days,
   # site, fleet and margin.
@@ -298,19 +314,19 @@ check_result() {
   full=$(hold "{${body}, \"limit_w\": ${FULL_W}}") || fail "POST /hold at ${FULL_W} W failed"
   [[ "$(field found <<<"${best}")" == "true" ]] || fail "POST /hold finds no best fixed limit: ${best}"
   limit=$(field limit_w <<<"${best}")
-  want="Best fixed limit ${limit} W per GPU, calculated Stayed up $(kwh "$(field gpu_energy_wh <<<"${best}")")"
-  text | grep -qF "${want}" || fail "run ${id}: the Overview has no row \"${want}\": $(text | sed 's/.*three ways//' | cut -c1-300)"
+  want="Best fixed cap, ${limit} W per GPU $(kwh "$(field gpu_energy_wh <<<"${best}")") 0 h"
+  text | grep -qF "${want}" || fail "run ${id}: the Results page has no row \"${want}\": $(text | sed 's/.*three ways//' | cut -c1-300)"
   dark=$(field dark_hours <<<"${full}")
-  want="Full power ${FULL_W} W per GPU, calculated Dark $(tenth "${dark}") h $(kwh "$(field gpu_energy_wh <<<"${full}")")"
-  text | grep -qF "${want}" || fail "run ${id}: the Overview has no row \"${want}\": $(text | sed 's/.*three ways//' | cut -c1-300)"
-  text | grep -qF "At full power the site would have been dark for $(tenth "${dark}") hours." \
-    || fail "run ${id}: the Overview does not say that full power is dark for $(tenth "${dark}") hours"
+  want="Full power $(kwh "$(field gpu_energy_wh <<<"${full}")") $(tenth "${dark}") h"
+  text | grep -qF "${want}" || fail "run ${id}: the Results page has no row \"${want}\": $(text | sed 's/.*three ways//' | cut -c1-300)"
+  text | grep -qF "At full power: $(tenth "${dark}") h down" \
+    || fail "run ${id}: the Results page does not say that full power is down for $(tenth "${dark}") hours"
 
   # The GPUs page: each GPU's limit now and its lowest of the run.
   got=$(curl -sS -b "${JAR}" "${BASE}/gpus/live" | tr '\n' ' ' | sed 's/<\/tr>/\n/g' | sed 's/<[^>]*>/ /g' | tr -s ' ' \
     | grep -cE '^ ?GPU [0-9]+ .* [0-9]+ W [0-9]+ W ?$' || true)
   [[ "${got}" == "${WANT_GPUS}" ]] || fail "run ${id}: ${got} GPUs show a lowest limit of the last replay on the GPUs page, want ${WANT_GPUS}"
-  echo "check-console-replay: OK: the Overview of run ${id}: $(reported 'GPU energy delivered, kWh') kWh as the report has it; best fixed limit ${limit} W, $(kwh "$(field gpu_energy_wh <<<"${best}")"); full power dark $(tenth "${dark}") h"
+  echo "check-console-replay: OK: the Results page of run ${id}: $(reported 'GPU energy delivered, kWh') kWh as the report has it; best fixed limit ${limit} W, $(kwh "$(field gpu_energy_wh <<<"${best}")"); full power dark $(tenth "${dark}") h"
 }
 
 # wait_for WHAT SQL waits up to two minutes for SQL to give "t".
@@ -362,12 +378,13 @@ SETTINGS_BEFORE=$(settings)
 status GET /sign-in >/dev/null
 code=$(status POST /sign-in --data-urlencode "token=$(token)" \
   --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
-[[ "${code}" == "303" ]] || fail "sign-in: status ${code}, want 303"
+[[ "${code}" == "303" && "$(location)" == "/sites" ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+open_site "${SITE_NAME}"
 
 echo "== Check: the Replay page lists the recorded day and the three-day run"
 code=$(status GET /replay)
 [[ "${code}" == "200" ]] || fail "GET /replay: status ${code}, want 200"
-for want in "Choose a day to replay" "${DAY_NAME}" "${DAYS_NAME}" "3 days" "20 min" "10 min" "5 min" "Start replay"; do
+for want in "Replay a day" "${DAY_NAME}" "${DAYS_NAME}" "3 days" "20 min" "10 min" "5 min" "Start replay"; do
   text | grep -qF "${want}" || fail "the Replay page does not say \"${want}\""
 done
 text | grep -qF "sample-day" && fail "the Replay page lists the test file sample-day.csv"
@@ -397,21 +414,21 @@ echo "check-console-replay: OK: battery_until ${BATTERY_UNTIL}, ready_by ${READY
 
 echo "== Check: Stop replay some site hours in"
 for _ in $(seq 1 60); do
-  got=$(hours_done)
-  [[ -n "${got}" ]] && (( got >= 3 )) && break
+  got=$(percent_done)
+  [[ -n "${got}" ]] && (( got >= 12 )) && break
   sleep 5
 done
-[[ -n "${got}" ]] && (( got >= 3 )) || fail "the running page did not reach 3 hours replayed in five minutes"
+[[ -n "${got}" ]] && (( got >= 12 )) || fail "the running page did not reach 12% of the day, 3 site hours, in five minutes"
 stop_and_check
 [[ "$(last_run 'readings > 0')" == "t" ]] || fail "the stopped run kept no numbers of its readings"
-echo "check-console-replay: OK: stopped after ${got} site hours, settings back"
+echo "check-console-replay: OK: stopped at ${got}% of the day, settings back"
 
 for speed in 144 288 72; do
   echo "== Check: the recorded day at speed ${speed} runs to its end with no reading over budget"
   run_to_end "${DAY}" "${speed}" 1
   [[ "$(last_run over_budget_readings)" == "0" ]] \
     || fail "the run at speed ${speed} has $(last_run over_budget_readings) of $(last_run budget_readings) readings over budget, want 0"
-  check_result "${DAY}" "${speed}" 1 "" "The site stayed up all night."
+  check_result "${DAY}" "${speed}" 1 "" "No downtime"
   echo "check-console-replay: OK: speed ${speed}"
 done
 
@@ -419,7 +436,7 @@ echo "== Check: the three-day run runs to its end with no dark time"
 run_to_end "${DAYS}" 144 3
 [[ "$(last_run days)" == "3" ]] || fail "the three-day run was kept with $(last_run days) days"
 [[ "$(last_run dark_seconds)" == "0" ]] || fail "the three-day run was dark for $(last_run dark_seconds) s, want 0"
-check_result "${DAYS}" 144 3 "${DAYS_SCALES}" "The site stayed up through all three nights."
+check_result "${DAYS}" 144 3 "${DAYS_SCALES}" "No downtime"
 echo "check-console-replay: OK: three days"
 
 echo "check-console-replay: OK"

@@ -213,8 +213,15 @@ type RunGridNumbers struct {
 	SpareEnergyWh   float64 `protobuf:"fixed64,4,opt,name=spare_energy_wh,json=spareEnergyWh,proto3" json:"spare_energy_wh,omitempty"`
 	ComputeEnergyWh float64 `protobuf:"fixed64,5,opt,name=compute_energy_wh,json=computeEnergyWh,proto3" json:"compute_energy_wh,omitempty"`
 	OtherEnergyWh   float64 `protobuf:"fixed64,6,opt,name=other_energy_wh,json=otherEnergyWh,proto3" json:"other_energy_wh,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// The stretches of readings over the limit: how many there were, and
+	// the longest of them and all of them together in seconds on the wall
+	// clock. A replay runs faster than a day, but how fast the site came
+	// back under its limit is the same on a real site.
+	Overshoots             int64   `protobuf:"varint,7,opt,name=overshoots,proto3" json:"overshoots,omitempty"`
+	LongestOverWallSeconds float64 `protobuf:"fixed64,8,opt,name=longest_over_wall_seconds,json=longestOverWallSeconds,proto3" json:"longest_over_wall_seconds,omitempty"`
+	OverWallSeconds        float64 `protobuf:"fixed64,9,opt,name=over_wall_seconds,json=overWallSeconds,proto3" json:"over_wall_seconds,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
 }
 
 func (x *RunGridNumbers) Reset() {
@@ -285,6 +292,27 @@ func (x *RunGridNumbers) GetComputeEnergyWh() float64 {
 func (x *RunGridNumbers) GetOtherEnergyWh() float64 {
 	if x != nil {
 		return x.OtherEnergyWh
+	}
+	return 0
+}
+
+func (x *RunGridNumbers) GetOvershoots() int64 {
+	if x != nil {
+		return x.Overshoots
+	}
+	return 0
+}
+
+func (x *RunGridNumbers) GetLongestOverWallSeconds() float64 {
+	if x != nil {
+		return x.LongestOverWallSeconds
+	}
+	return 0
+}
+
+func (x *RunGridNumbers) GetOverWallSeconds() float64 {
+	if x != nil {
+		return x.OverWallSeconds
 	}
 	return 0
 }
@@ -710,6 +738,10 @@ type Run struct {
 	// The budget from outside the run applies on each of its days. Unset for
 	// a run with none.
 	OutsideBudget *RunBudget `protobuf:"bytes,20,opt,name=outside_budget,json=outsideBudget,proto3" json:"outside_budget,omitempty"`
+	// site_id is the site that was open when the run started. Set by the
+	// inventory manager. Zero for a run stored before sites were kept, until
+	// ListSites gives it to the first site.
+	SiteId        int64 `protobuf:"varint,21,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -882,6 +914,13 @@ func (x *Run) GetOutsideBudget() *RunBudget {
 		return x.OutsideBudget
 	}
 	return nil
+}
+
+func (x *Run) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type CreateRunRequest struct {
@@ -1131,7 +1170,9 @@ type ListRunsRequest struct {
 	Outcomes []RunOutcome `protobuf:"varint,1,rep,packed,name=outcomes,proto3,enum=wattplane.inventory.v1.RunOutcome" json:"outcomes,omitempty"`
 	// The most runs to return. Zero means the default of 20; the most
 	// allowed is 100.
-	PageSize      int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	PageSize int32 `protobuf:"varint,2,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
+	// Only runs of this site. Zero means the runs of every site.
+	SiteId        int64 `protobuf:"varint,3,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1176,6 +1217,13 @@ func (x *ListRunsRequest) GetOutcomes() []RunOutcome {
 func (x *ListRunsRequest) GetPageSize() int32 {
 	if x != nil {
 		return x.PageSize
+	}
+	return 0
+}
+
+func (x *ListRunsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
 	}
 	return 0
 }
@@ -1580,14 +1628,19 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\x04kind\x18\x05 \x01(\tR\x04kind\x12,\n" +
 	"\x12connection_limit_w\x18\x06 \x01(\x01R\x10connectionLimitW\x12)\n" +
 	"\x11other_load_peak_w\x18\a \x01(\x01R\x0eotherLoadPeakW\x12\x14\n" +
-	"\x05place\x18\b \x01(\tR\x05place\"\x95\x02\n" +
+	"\x05place\x18\b \x01(\tR\x05place\"\x9c\x03\n" +
 	"\x0eRunGridNumbers\x12%\n" +
 	"\x0elimit_readings\x18\x01 \x01(\x03R\rlimitReadings\x12.\n" +
 	"\x13over_limit_readings\x18\x02 \x01(\x03R\x11overLimitReadings\x120\n" +
 	"\x14longest_over_seconds\x18\x03 \x01(\x01R\x12longestOverSeconds\x12&\n" +
 	"\x0fspare_energy_wh\x18\x04 \x01(\x01R\rspareEnergyWh\x12*\n" +
 	"\x11compute_energy_wh\x18\x05 \x01(\x01R\x0fcomputeEnergyWh\x12&\n" +
-	"\x0fother_energy_wh\x18\x06 \x01(\x01R\rotherEnergyWh\"\xcc\x03\n" +
+	"\x0fother_energy_wh\x18\x06 \x01(\x01R\rotherEnergyWh\x12\x1e\n" +
+	"\n" +
+	"overshoots\x18\a \x01(\x03R\n" +
+	"overshoots\x129\n" +
+	"\x19longest_over_wall_seconds\x18\b \x01(\x01R\x16longestOverWallSeconds\x12*\n" +
+	"\x11over_wall_seconds\x18\t \x01(\x01R\x0foverWallSeconds\"\xcc\x03\n" +
 	"\n" +
 	"RunNumbers\x12\x1a\n" +
 	"\breadings\x18\x01 \x01(\x03R\breadings\x12!\n" +
@@ -1619,7 +1672,7 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\ffrom_seconds\x18\x01 \x01(\x05R\vfromSeconds\x12\x1d\n" +
 	"\n" +
 	"to_seconds\x18\x02 \x01(\x05R\ttoSeconds\x12\x1b\n" +
-	"\tbudget_mw\x18\x03 \x01(\x03R\bbudgetMw\"\xf4\a\n" +
+	"\tbudget_mw\x18\x03 \x01(\x03R\bbudgetMw\"\x8d\b\n" +
 	"\x03Run\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x14\n" +
 	"\x05trace\x18\x02 \x01(\tR\x05trace\x12\x14\n" +
@@ -1644,7 +1697,8 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"full_power\x18\x12 \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tfullPower\x12>\n" +
 	"\n" +
 	"best_fixed\x18\x13 \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tbestFixed\x12H\n" +
-	"\x0eoutside_budget\x18\x14 \x01(\v2!.wattplane.inventory.v1.RunBudgetR\routsideBudget\"A\n" +
+	"\x0eoutside_budget\x18\x14 \x01(\v2!.wattplane.inventory.v1.RunBudgetR\routsideBudget\x12\x17\n" +
+	"\asite_id\x18\x15 \x01(\x03R\x06siteId\"A\n" +
 	"\x10CreateRunRequest\x12-\n" +
 	"\x03run\x18\x01 \x01(\v2\x1b.wattplane.inventory.v1.RunR\x03run\"B\n" +
 	"\x11CreateRunResponse\x12-\n" +
@@ -1661,10 +1715,11 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\n" +
 	"best_fixed\x18\b \x01(\v2\x1f.wattplane.inventory.v1.RunHoldR\tbestFixed\"B\n" +
 	"\x11UpdateRunResponse\x12-\n" +
-	"\x03run\x18\x01 \x01(\v2\x1b.wattplane.inventory.v1.RunR\x03run\"n\n" +
+	"\x03run\x18\x01 \x01(\v2\x1b.wattplane.inventory.v1.RunR\x03run\"\x87\x01\n" +
 	"\x0fListRunsRequest\x12>\n" +
 	"\boutcomes\x18\x01 \x03(\x0e2\".wattplane.inventory.v1.RunOutcomeR\boutcomes\x12\x1b\n" +
-	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\"C\n" +
+	"\tpage_size\x18\x02 \x01(\x05R\bpageSize\x12\x17\n" +
+	"\asite_id\x18\x03 \x01(\x03R\x06siteId\"C\n" +
 	"\x10ListRunsResponse\x12/\n" +
 	"\x04runs\x18\x01 \x03(\v2\x1b.wattplane.inventory.v1.RunR\x04runs\"\xa0\x01\n" +
 	"\n" +

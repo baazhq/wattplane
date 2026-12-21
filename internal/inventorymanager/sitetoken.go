@@ -37,22 +37,68 @@ func (s *Server) EnsureSiteToken(ctx context.Context, req *inventoryv1.EnsureSit
 	return &inventoryv1.EnsureSiteTokenResponse{Token: t, Created: created}, nil
 }
 
+// ListSites implements SiteService.
+func (s *Server) ListSites(ctx context.Context, _ *inventoryv1.ListSitesRequest) (*inventoryv1.ListSitesResponse, error) {
+	sites, err := s.store.Sites(ctx, s.cfg.Now())
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.ListSitesResponse{Sites: sites}, nil
+}
+
+// CreateSite implements SiteService.
+func (s *Server) CreateSite(ctx context.Context, _ *inventoryv1.CreateSiteRequest) (*inventoryv1.CreateSiteResponse, error) {
+	// The lock is held across the write so that no call caches the old
+	// settings after the open site changes.
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+
+	site, stored, err := s.store.CreateSite(ctx, s.cfg.Now())
+	if err != nil {
+		return nil, siteStatus(ctx, err, "a site is added")
+	}
+	s.setCurrent(stored)
+	return &inventoryv1.CreateSiteResponse{Site: site}, nil
+}
+
+// OpenSite implements SiteService.
+func (s *Server) OpenSite(ctx context.Context, req *inventoryv1.OpenSiteRequest) (*inventoryv1.OpenSiteResponse, error) {
+	s.cache.mu.Lock()
+	defer s.cache.mu.Unlock()
+
+	site, stored, err := s.store.OpenSite(ctx, s.cfg.Now(), req.GetSiteId())
+	if err != nil {
+		return nil, siteStatus(ctx, err, "another site is opened")
+	}
+	s.setCurrent(stored)
+	return &inventoryv1.OpenSiteResponse{Site: site}, nil
+}
+
 // DeleteSite implements SiteService.
-func (s *Server) DeleteSite(ctx context.Context, _ *inventoryv1.DeleteSiteRequest) (*inventoryv1.DeleteSiteResponse, error) {
+func (s *Server) DeleteSite(ctx context.Context, req *inventoryv1.DeleteSiteRequest) (*inventoryv1.DeleteSiteResponse, error) {
 	// The lock is held across the write so that no call caches the old
 	// settings after the site's are removed.
 	s.cache.mu.Lock()
 	defer s.cache.mu.Unlock()
 
-	settings, runs, stored, err := s.store.DeleteSite(ctx)
-	if errors.Is(err, postgres.ErrRunGoing) {
-		return nil, status.Error(codes.FailedPrecondition, "a replay run is going: stop it before the site is deleted")
-	}
+	settings, runs, stored, err := s.store.DeleteSite(ctx, s.cfg.Now(), req.GetSiteId())
 	if err != nil {
-		return nil, toStatus(ctx, err)
+		return nil, siteStatus(ctx, err, "the site is deleted")
 	}
 	s.setCurrent(stored)
 	return &inventoryv1.DeleteSiteResponse{SettingsRemoved: int32(settings), RunsRemoved: runs}, nil
+}
+
+// siteStatus is the status of a change to the sites that failed. before
+// says what a going run must be stopped before.
+func siteStatus(ctx context.Context, err error, before string) error {
+	switch {
+	case errors.Is(err, postgres.ErrRunGoing):
+		return status.Errorf(codes.FailedPrecondition, "a replay run is going: stop it before %s", before)
+	case errors.Is(err, postgres.ErrNoSite):
+		return status.Error(codes.NotFound, "no such site")
+	}
+	return toStatus(ctx, err)
 }
 
 // Interceptor returns what checks the site token of every AgentService

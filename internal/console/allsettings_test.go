@@ -88,8 +88,8 @@ func TestSettingsListsEverySetting(t *testing.T) {
 	if page.status != http.StatusOK {
 		t.Fatalf("GET /settings = %d", page.status)
 	}
-	// The site form and the link to the docs stay.
-	says(t, page.body, `<form method="post" action="/settings"`, "Save changes", "All settings in the docs", "Add more GPU servers")
+	// The site's own numbers are on the Site page.
+	saysNot(t, page.body, `<form method="post" action="/settings"`, "Add more GPU servers")
 	part := readOnlyPart(t, page.body)
 	says(t, part, ">All settings</h2>", ">GPU power limits</h2>")
 
@@ -159,7 +159,9 @@ func TestSettingsListsEverySetting(t *testing.T) {
 		t.Errorf("GPU power limits: %q", limits)
 	}
 
-	// Nothing to change, and nothing secret.
+	// Nothing to change, and nothing secret. The servers' token is made
+	// by the page that shows the install command.
+	b.get("/gpus/add")
 	saysNot(t, part, "<input", "<button", "<form", "<select", "<textarea", `method="post"`,
 		tc.siteToken(), _testTokenKey, _testPassword, strings.Repeat("k", 32), b.token(page), "postgres://", "database")
 }

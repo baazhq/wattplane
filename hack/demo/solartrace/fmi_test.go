@@ -88,7 +88,7 @@ func TestFMIReadsTheRealHeaderAndRows(t *testing.T) {
 	}
 	head, rows, _ := strings.Cut(string(raw), "t_seconds,pv_fraction\n")
 	for _, want := range []string{
-		"# source: " + _fmiSource + "\n", "# source_url: https://fmi.b2share.csc.fi/records/238fk-zyw57\n",
+		"# source: " + _fmiSource + "\n", "# source_url: https://fmi.b2share.csc.fi/records/238fk-zyw57\n# caption: Solar system output, Helsinki (FMI)\n# licence: CC BY\n",
 		"# name: Three test days\n# region: Nordics\n# place: Helsinki, Finland\n# kind: recorded\n# days: 2\n",
 		"# latitude: 60.20\n# panel_tilt_degrees: 15\n# date: 2018-04-26\n# clock: +02:00\n# step_seconds: 60\n# peak_mw: 0.0198224\n",
 	} {

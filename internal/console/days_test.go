@@ -106,17 +106,17 @@ func TestARecordingOfSeveralDaysShowsEachDaysOwnSun(t *testing.T) {
 
 	view := &choosePage{}
 	fillChoose(view, []day{d}, planOf(sn, kindFleet(), kindSite()), 144)
-	if want := "Two recorded days, from 7 September 2019 to 9 September 2019."; view.Title != "Two recorded days" || view.Subtitle != want {
-		t.Errorf("title %q, subtitle %q, want %q", view.Title, view.Subtitle, want)
+	if view.Title != "Two recorded days" || view.Date != "7 to 9 Sep 2019" {
+		t.Errorf("title %q, date %q", view.Title, view.Date)
 	}
 	var tiles []string
 	for _, tl := range view.Tiles {
-		tiles = append(tiles, tl.Label+": "+tl.Value+", "+tl.Note)
+		tiles = append(tiles, tl.Label+": "+tl.Value)
 	}
-	if want := "Runs for: 2 days, 14:00 on day 1 to 14:00 on day 3|Day 1: 12 full-sun hours, 10 kW at its peak|Day 2: 4 full-sun hours, 5 kW at its peak"; strings.Join(tiles, "|") != want {
+	if want := "Solar peak: 10 kW|Solar energy: 160.0 kWh|Sun covers the GPUs: Every day"; strings.Join(tiles, "|") != want {
 		t.Errorf("tiles %q\nwant  %q", strings.Join(tiles, "|"), want)
 	}
-	if want := "7 to 9 Sep 2019, 8 full-sun hours a day"; view.Days[0].Line != want {
+	if want := "7 to 9 Sep 2019"; view.Days[0].Line != want {
 		t.Errorf("list line %q, want %q", view.Days[0].Line, want)
 	}
 	// The chart draws all the rows: day 2's noon is at half the height

@@ -22,6 +22,336 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// Site is one site.
+type Site struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    int64                  `protobuf:"varint,1,opt,name=id,proto3" json:"id,omitempty"`
+	// open is true for the site whose settings are the stored settings.
+	Open bool `protobuf:"varint,2,opt,name=open,proto3" json:"open,omitempty"`
+	// settings holds the site's settings by key, each key starting with
+	// "site.": the stored settings for the open site, and the ones kept
+	// aside for another.
+	Settings  map[string]string      `protobuf:"bytes,3,rep,name=settings,proto3" json:"settings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// last_run is the site's newest replay run. Unset when it has none.
+	LastRun       *Run `protobuf:"bytes,5,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Site) Reset() {
+	*x = Site{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Site) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Site) ProtoMessage() {}
+
+func (x *Site) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Site.ProtoReflect.Descriptor instead.
+func (*Site) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *Site) GetId() int64 {
+	if x != nil {
+		return x.Id
+	}
+	return 0
+}
+
+func (x *Site) GetOpen() bool {
+	if x != nil {
+		return x.Open
+	}
+	return false
+}
+
+func (x *Site) GetSettings() map[string]string {
+	if x != nil {
+		return x.Settings
+	}
+	return nil
+}
+
+func (x *Site) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+func (x *Site) GetLastRun() *Run {
+	if x != nil {
+		return x.LastRun
+	}
+	return nil
+}
+
+type ListSitesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSitesRequest) Reset() {
+	*x = ListSitesRequest{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSitesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSitesRequest) ProtoMessage() {}
+
+func (x *ListSitesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSitesRequest.ProtoReflect.Descriptor instead.
+func (*ListSitesRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{1}
+}
+
+type ListSitesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sites         []*Site                `protobuf:"bytes,1,rep,name=sites,proto3" json:"sites,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListSitesResponse) Reset() {
+	*x = ListSitesResponse{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListSitesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListSitesResponse) ProtoMessage() {}
+
+func (x *ListSitesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListSitesResponse.ProtoReflect.Descriptor instead.
+func (*ListSitesResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *ListSitesResponse) GetSites() []*Site {
+	if x != nil {
+		return x.Sites
+	}
+	return nil
+}
+
+type CreateSiteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateSiteRequest) Reset() {
+	*x = CreateSiteRequest{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateSiteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateSiteRequest) ProtoMessage() {}
+
+func (x *CreateSiteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateSiteRequest.ProtoReflect.Descriptor instead.
+func (*CreateSiteRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{3}
+}
+
+type CreateSiteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Site          *Site                  `protobuf:"bytes,1,opt,name=site,proto3" json:"site,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CreateSiteResponse) Reset() {
+	*x = CreateSiteResponse{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CreateSiteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CreateSiteResponse) ProtoMessage() {}
+
+func (x *CreateSiteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CreateSiteResponse.ProtoReflect.Descriptor instead.
+func (*CreateSiteResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *CreateSiteResponse) GetSite() *Site {
+	if x != nil {
+		return x.Site
+	}
+	return nil
+}
+
+type OpenSiteRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SiteId        int64                  `protobuf:"varint,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenSiteRequest) Reset() {
+	*x = OpenSiteRequest{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenSiteRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenSiteRequest) ProtoMessage() {}
+
+func (x *OpenSiteRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenSiteRequest.ProtoReflect.Descriptor instead.
+func (*OpenSiteRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *OpenSiteRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
+}
+
+type OpenSiteResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Site          *Site                  `protobuf:"bytes,1,opt,name=site,proto3" json:"site,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *OpenSiteResponse) Reset() {
+	*x = OpenSiteResponse{}
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *OpenSiteResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*OpenSiteResponse) ProtoMessage() {}
+
+func (x *OpenSiteResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use OpenSiteResponse.ProtoReflect.Descriptor instead.
+func (*OpenSiteResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *OpenSiteResponse) GetSite() *Site {
+	if x != nil {
+		return x.Site
+	}
+	return nil
+}
+
 // SiteToken is what the inventory manager keeps of the site's token.
 type SiteToken struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -36,7 +366,7 @@ type SiteToken struct {
 
 func (x *SiteToken) Reset() {
 	*x = SiteToken{}
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -48,7 +378,7 @@ func (x *SiteToken) String() string {
 func (*SiteToken) ProtoMessage() {}
 
 func (x *SiteToken) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -61,7 +391,7 @@ func (x *SiteToken) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SiteToken.ProtoReflect.Descriptor instead.
 func (*SiteToken) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{0}
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *SiteToken) GetNonce() string {
@@ -97,7 +427,7 @@ type EnsureSiteTokenRequest struct {
 
 func (x *EnsureSiteTokenRequest) Reset() {
 	*x = EnsureSiteTokenRequest{}
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -109,7 +439,7 @@ func (x *EnsureSiteTokenRequest) String() string {
 func (*EnsureSiteTokenRequest) ProtoMessage() {}
 
 func (x *EnsureSiteTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -122,7 +452,7 @@ func (x *EnsureSiteTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureSiteTokenRequest.ProtoReflect.Descriptor instead.
 func (*EnsureSiteTokenRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{1}
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *EnsureSiteTokenRequest) GetNonce() string {
@@ -151,7 +481,7 @@ type EnsureSiteTokenResponse struct {
 
 func (x *EnsureSiteTokenResponse) Reset() {
 	*x = EnsureSiteTokenResponse{}
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -163,7 +493,7 @@ func (x *EnsureSiteTokenResponse) String() string {
 func (*EnsureSiteTokenResponse) ProtoMessage() {}
 
 func (x *EnsureSiteTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -176,7 +506,7 @@ func (x *EnsureSiteTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EnsureSiteTokenResponse.ProtoReflect.Descriptor instead.
 func (*EnsureSiteTokenResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{2}
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *EnsureSiteTokenResponse) GetToken() *SiteToken {
@@ -194,14 +524,18 @@ func (x *EnsureSiteTokenResponse) GetCreated() bool {
 }
 
 type DeleteSiteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// site_id is the site to delete. Zero means the open site, and with no
+	// site kept, the stored settings whose key starts with "site." and
+	// every run that belongs to no site.
+	SiteId        int64 `protobuf:"varint,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeleteSiteRequest) Reset() {
 	*x = DeleteSiteRequest{}
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -213,7 +547,7 @@ func (x *DeleteSiteRequest) String() string {
 func (*DeleteSiteRequest) ProtoMessage() {}
 
 func (x *DeleteSiteRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -226,7 +560,14 @@ func (x *DeleteSiteRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSiteRequest.ProtoReflect.Descriptor instead.
 func (*DeleteSiteRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{3}
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DeleteSiteRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type DeleteSiteResponse struct {
@@ -241,7 +582,7 @@ type DeleteSiteResponse struct {
 
 func (x *DeleteSiteResponse) Reset() {
 	*x = DeleteSiteResponse{}
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -253,7 +594,7 @@ func (x *DeleteSiteResponse) String() string {
 func (*DeleteSiteResponse) ProtoMessage() {}
 
 func (x *DeleteSiteResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_site_service_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -266,7 +607,7 @@ func (x *DeleteSiteResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteSiteResponse.ProtoReflect.Descriptor instead.
 func (*DeleteSiteResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *DeleteSiteResponse) GetSettingsRemoved() int32 {
@@ -287,7 +628,27 @@ var File_wattplane_inventory_v1_site_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"\n" +
-	")wattplane/inventory/v1/site_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"{\n" +
+	")wattplane/inventory/v1/site_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a(wattplane/inventory/v1/run_service.proto\"\xa2\x02\n" +
+	"\x04Site\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
+	"\x04open\x18\x02 \x01(\bR\x04open\x12F\n" +
+	"\bsettings\x18\x03 \x03(\v2*.wattplane.inventory.v1.Site.SettingsEntryR\bsettings\x129\n" +
+	"\n" +
+	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x126\n" +
+	"\blast_run\x18\x05 \x01(\v2\x1b.wattplane.inventory.v1.RunR\alastRun\x1a;\n" +
+	"\rSettingsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x12\n" +
+	"\x10ListSitesRequest\"G\n" +
+	"\x11ListSitesResponse\x122\n" +
+	"\x05sites\x18\x01 \x03(\v2\x1c.wattplane.inventory.v1.SiteR\x05sites\"\x13\n" +
+	"\x11CreateSiteRequest\"F\n" +
+	"\x12CreateSiteResponse\x120\n" +
+	"\x04site\x18\x01 \x01(\v2\x1c.wattplane.inventory.v1.SiteR\x04site\"*\n" +
+	"\x0fOpenSiteRequest\x12\x17\n" +
+	"\asite_id\x18\x01 \x01(\x03R\x06siteId\"D\n" +
+	"\x10OpenSiteResponse\x120\n" +
+	"\x04site\x18\x01 \x01(\v2\x1c.wattplane.inventory.v1.SiteR\x04site\"{\n" +
 	"\tSiteToken\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\tR\x05nonce\x12\x1d\n" +
 	"\n" +
@@ -300,13 +661,18 @@ const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"token_hash\x18\x02 \x01(\fR\ttokenHash\"l\n" +
 	"\x17EnsureSiteTokenResponse\x127\n" +
 	"\x05token\x18\x01 \x01(\v2!.wattplane.inventory.v1.SiteTokenR\x05token\x12\x18\n" +
-	"\acreated\x18\x02 \x01(\bR\acreated\"\x13\n" +
-	"\x11DeleteSiteRequest\"b\n" +
+	"\acreated\x18\x02 \x01(\bR\acreated\",\n" +
+	"\x11DeleteSiteRequest\x12\x17\n" +
+	"\asite_id\x18\x01 \x01(\x03R\x06siteId\"b\n" +
 	"\x12DeleteSiteResponse\x12)\n" +
 	"\x10settings_removed\x18\x01 \x01(\x05R\x0fsettingsRemoved\x12!\n" +
-	"\fruns_removed\x18\x02 \x01(\x03R\vrunsRemoved2\xe6\x01\n" +
+	"\fruns_removed\x18\x02 \x01(\x03R\vrunsRemoved2\x8c\x04\n" +
 	"\vSiteService\x12r\n" +
-	"\x0fEnsureSiteToken\x12..wattplane.inventory.v1.EnsureSiteTokenRequest\x1a/.wattplane.inventory.v1.EnsureSiteTokenResponse\x12c\n" +
+	"\x0fEnsureSiteToken\x12..wattplane.inventory.v1.EnsureSiteTokenRequest\x1a/.wattplane.inventory.v1.EnsureSiteTokenResponse\x12`\n" +
+	"\tListSites\x12(.wattplane.inventory.v1.ListSitesRequest\x1a).wattplane.inventory.v1.ListSitesResponse\x12c\n" +
+	"\n" +
+	"CreateSite\x12).wattplane.inventory.v1.CreateSiteRequest\x1a*.wattplane.inventory.v1.CreateSiteResponse\x12]\n" +
+	"\bOpenSite\x12'.wattplane.inventory.v1.OpenSiteRequest\x1a(.wattplane.inventory.v1.OpenSiteResponse\x12c\n" +
 	"\n" +
 	"DeleteSite\x12).wattplane.inventory.v1.DeleteSiteRequest\x1a*.wattplane.inventory.v1.DeleteSiteResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
@@ -322,27 +688,48 @@ func file_wattplane_inventory_v1_site_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_site_service_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_site_service_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_wattplane_inventory_v1_site_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_wattplane_inventory_v1_site_service_proto_goTypes = []any{
-	(*SiteToken)(nil),               // 0: wattplane.inventory.v1.SiteToken
-	(*EnsureSiteTokenRequest)(nil),  // 1: wattplane.inventory.v1.EnsureSiteTokenRequest
-	(*EnsureSiteTokenResponse)(nil), // 2: wattplane.inventory.v1.EnsureSiteTokenResponse
-	(*DeleteSiteRequest)(nil),       // 3: wattplane.inventory.v1.DeleteSiteRequest
-	(*DeleteSiteResponse)(nil),      // 4: wattplane.inventory.v1.DeleteSiteResponse
-	(*timestamppb.Timestamp)(nil),   // 5: google.protobuf.Timestamp
+	(*Site)(nil),                    // 0: wattplane.inventory.v1.Site
+	(*ListSitesRequest)(nil),        // 1: wattplane.inventory.v1.ListSitesRequest
+	(*ListSitesResponse)(nil),       // 2: wattplane.inventory.v1.ListSitesResponse
+	(*CreateSiteRequest)(nil),       // 3: wattplane.inventory.v1.CreateSiteRequest
+	(*CreateSiteResponse)(nil),      // 4: wattplane.inventory.v1.CreateSiteResponse
+	(*OpenSiteRequest)(nil),         // 5: wattplane.inventory.v1.OpenSiteRequest
+	(*OpenSiteResponse)(nil),        // 6: wattplane.inventory.v1.OpenSiteResponse
+	(*SiteToken)(nil),               // 7: wattplane.inventory.v1.SiteToken
+	(*EnsureSiteTokenRequest)(nil),  // 8: wattplane.inventory.v1.EnsureSiteTokenRequest
+	(*EnsureSiteTokenResponse)(nil), // 9: wattplane.inventory.v1.EnsureSiteTokenResponse
+	(*DeleteSiteRequest)(nil),       // 10: wattplane.inventory.v1.DeleteSiteRequest
+	(*DeleteSiteResponse)(nil),      // 11: wattplane.inventory.v1.DeleteSiteResponse
+	nil,                             // 12: wattplane.inventory.v1.Site.SettingsEntry
+	(*timestamppb.Timestamp)(nil),   // 13: google.protobuf.Timestamp
+	(*Run)(nil),                     // 14: wattplane.inventory.v1.Run
 }
 var file_wattplane_inventory_v1_site_service_proto_depIdxs = []int32{
-	5, // 0: wattplane.inventory.v1.SiteToken.created_at:type_name -> google.protobuf.Timestamp
-	0, // 1: wattplane.inventory.v1.EnsureSiteTokenResponse.token:type_name -> wattplane.inventory.v1.SiteToken
-	1, // 2: wattplane.inventory.v1.SiteService.EnsureSiteToken:input_type -> wattplane.inventory.v1.EnsureSiteTokenRequest
-	3, // 3: wattplane.inventory.v1.SiteService.DeleteSite:input_type -> wattplane.inventory.v1.DeleteSiteRequest
-	2, // 4: wattplane.inventory.v1.SiteService.EnsureSiteToken:output_type -> wattplane.inventory.v1.EnsureSiteTokenResponse
-	4, // 5: wattplane.inventory.v1.SiteService.DeleteSite:output_type -> wattplane.inventory.v1.DeleteSiteResponse
-	4, // [4:6] is the sub-list for method output_type
-	2, // [2:4] is the sub-list for method input_type
-	2, // [2:2] is the sub-list for extension type_name
-	2, // [2:2] is the sub-list for extension extendee
-	0, // [0:2] is the sub-list for field type_name
+	12, // 0: wattplane.inventory.v1.Site.settings:type_name -> wattplane.inventory.v1.Site.SettingsEntry
+	13, // 1: wattplane.inventory.v1.Site.created_at:type_name -> google.protobuf.Timestamp
+	14, // 2: wattplane.inventory.v1.Site.last_run:type_name -> wattplane.inventory.v1.Run
+	0,  // 3: wattplane.inventory.v1.ListSitesResponse.sites:type_name -> wattplane.inventory.v1.Site
+	0,  // 4: wattplane.inventory.v1.CreateSiteResponse.site:type_name -> wattplane.inventory.v1.Site
+	0,  // 5: wattplane.inventory.v1.OpenSiteResponse.site:type_name -> wattplane.inventory.v1.Site
+	13, // 6: wattplane.inventory.v1.SiteToken.created_at:type_name -> google.protobuf.Timestamp
+	7,  // 7: wattplane.inventory.v1.EnsureSiteTokenResponse.token:type_name -> wattplane.inventory.v1.SiteToken
+	8,  // 8: wattplane.inventory.v1.SiteService.EnsureSiteToken:input_type -> wattplane.inventory.v1.EnsureSiteTokenRequest
+	1,  // 9: wattplane.inventory.v1.SiteService.ListSites:input_type -> wattplane.inventory.v1.ListSitesRequest
+	3,  // 10: wattplane.inventory.v1.SiteService.CreateSite:input_type -> wattplane.inventory.v1.CreateSiteRequest
+	5,  // 11: wattplane.inventory.v1.SiteService.OpenSite:input_type -> wattplane.inventory.v1.OpenSiteRequest
+	10, // 12: wattplane.inventory.v1.SiteService.DeleteSite:input_type -> wattplane.inventory.v1.DeleteSiteRequest
+	9,  // 13: wattplane.inventory.v1.SiteService.EnsureSiteToken:output_type -> wattplane.inventory.v1.EnsureSiteTokenResponse
+	2,  // 14: wattplane.inventory.v1.SiteService.ListSites:output_type -> wattplane.inventory.v1.ListSitesResponse
+	4,  // 15: wattplane.inventory.v1.SiteService.CreateSite:output_type -> wattplane.inventory.v1.CreateSiteResponse
+	6,  // 16: wattplane.inventory.v1.SiteService.OpenSite:output_type -> wattplane.inventory.v1.OpenSiteResponse
+	11, // 17: wattplane.inventory.v1.SiteService.DeleteSite:output_type -> wattplane.inventory.v1.DeleteSiteResponse
+	13, // [13:18] is the sub-list for method output_type
+	8,  // [8:13] is the sub-list for method input_type
+	8,  // [8:8] is the sub-list for extension type_name
+	8,  // [8:8] is the sub-list for extension extendee
+	0,  // [0:8] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_site_service_proto_init() }
@@ -350,13 +737,14 @@ func file_wattplane_inventory_v1_site_service_proto_init() {
 	if File_wattplane_inventory_v1_site_service_proto != nil {
 		return
 	}
+	file_wattplane_inventory_v1_run_service_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_site_service_proto_rawDesc), len(file_wattplane_inventory_v1_site_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

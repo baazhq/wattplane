@@ -90,6 +90,13 @@ message RunGridNumbers {
   double spare_energy_wh = 4;
   double compute_energy_wh = 5;
   double other_energy_wh = 6;
+  // The stretches of readings over the limit: how many there were, and
+  // the longest of them and all of them together in seconds on the wall
+  // clock. A replay runs faster than a day, but how fast the site came
+  // back under its limit is the same on a real site.
+  int64 overshoots = 7;
+  double longest_over_wall_seconds = 8;
+  double over_wall_seconds = 9;
 }
 
 // RunNumbers is what a run came to, worked out when it ended.
@@ -205,6 +212,10 @@ message Run {
   // The budget from outside the run applies on each of its days. Unset for
   // a run with none.
   RunBudget outside_budget = 20;
+  // site_id is the site that was open when the run started. Set by the
+  // inventory manager. Zero for a run stored before sites were kept, until
+  // ListSites gives it to the first site.
+  int64 site_id = 21;
 }
 
 message CreateRunRequest {
@@ -245,6 +256,8 @@ message ListRunsRequest {
   // The most runs to return. Zero means the default of 20; the most
   // allowed is 100.
   int32 page_size = 2;
+  // Only runs of this site. Zero means the runs of every site.
+  int64 site_id = 3;
 }
 
 message ListRunsResponse {

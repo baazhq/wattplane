@@ -1,32 +1,32 @@
 {{define "content"}}{{with .Delete}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Delete {{.Name}}?</h1>
-        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Deleting the site takes you back to "Create your site", where you can set it up again from the start. It cannot be undone.</p>
+        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: var(--text-2)">This cannot be undone.</p>
       </div>
-      <div style="box-sizing: border-box; max-width: 720px; padding: 22px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
-        {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: #FF8F8F">{{.}}</div>
+      <div style="box-sizing: border-box; max-width: 720px; padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px">
+        {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
         {{end}}<div style="display: flex; flex-direction: column; gap: 6px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What is deleted</h2>
-          <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">
+          <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">
             <li>The site's name, where its GPUs are, and the numbers of its power source</li>
             <li>Every replay and its result</li>
           </ul>
         </div>
         <div style="display: flex; flex-direction: column; gap: 6px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What is kept</h2>
-          <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">
+          <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">
             <li>Your GPU servers. They keep reporting, with the same install command, and join the new site.</li>
             <li>Data you uploaded</li>
             <li>The settings that are not the site's own, such as the controller's timings</li>
           </ul>
         </div>
-        {{if .Running}}<div data-delete-running role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,185,56,0.35); background: rgba(255,185,56,0.08); font-size: 14px; line-height: 1.5">A replay is running. <a href="/replay/run" style="color: inherit; font-weight: 600">Stop it</a> before you delete the site.</div>
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08)">
-          <a href="/settings" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-weight: 500; min-height: 46px; font-size: 14px">Back to Settings</a>
+        {{if .Running}}<div data-delete-running role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5">A replay is running. <a href="/replay/run" style="color: inherit; font-weight: 600">Stop it</a> before you delete the site.</div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
+          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 46px; font-size: 14px">Back to Site</a>
         </div>
-        {{else}}<form method="post" action="/settings/delete" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.08)">
+        {{else}}<form method="post" action="/site/delete" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
           <input type="hidden" name="token" value="{{$.Shell.Token}}">
-          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: #FF8F8F; color: #0A0E15; font-size: 14px; font-weight: 600; border: 0; font-family: inherit; cursor: pointer">Delete site</button>
-          <a href="/settings" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: transparent; color: #E9EDF3; font-weight: 500; min-height: 46px; font-size: 14px">Cancel</a>
+          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: var(--bad); color: var(--button-text); font-size: 14px; font-weight: 600; border: 0; font-family: inherit; cursor: pointer">Delete site</button>
+          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 46px; font-size: 14px">Cancel</a>
         </form>
         {{end}}
       </div>

@@ -25,15 +25,17 @@
 #      every GPU is at its highest limit
 #   4  with no connection limit stored, every GPU goes to its safe limit
 #      with the reason connection_limit_missing, the site controller's log
-#      says why once, and the console's Overview says why
+#      says why once, and the console's Replay page says why
 #
 # Then, from the console alone, over HTTP the way a browser would:
 #
-#   6  Settings stores a site on a shared connection of 3 kW, the Replay page
-#      shows the line about the day in place of the list of days, a run
-#      with a budget of 2,000 W from 09:00 to 12:00 starts and runs to its
-#      end, and the Overview shows its result with the numbers the run was
-#      kept with: no reading over the limit, "Stayed under"
+#   6  the Site page stores a grid connection of 3 kW and a charger peak
+#      of 1 kW for the EV charging site, the Replay page lists the days of
+#      charger load, a run of the typical weekday with an external cap of
+#      2,000 W from 09:00 to 12:00 starts and runs to its end, and the
+#      Results page shows it with the numbers the run was kept with: its
+#      overshoots, each back under the limit within 10 seconds, "Limit
+#      held"
 #
 # And last, because it takes longest:
 #
@@ -71,6 +73,9 @@ BUDGET_TO="12:00"
 HELD_AT="12:00"
 # The speed of the run started from the console: a day in five minutes.
 CONSOLE_SPEED=288
+# The charger peak of that run, in kW, and the day it replays.
+CONSOLE_PEAK_KW=1
+CONSOLE_DAY="load-apartment-garage-2019-06-07-typical-weekday.csv"
 # What every server draws without its GPUs.
 NODE_BASE_W=250
 WANT_GPUS=8
@@ -511,67 +516,61 @@ else
   bad "4: the site controller's log says \"connection limit missing\" ${said} times, want once"
 fi
 
-# The console says why. Its Overview goes by the site's kind and by what
-# the site controller reports.
+# The console says why, on the Replay page of the site.
 status GET /sign-in >/dev/null
 code=$(status POST /sign-in --data-urlencode "token=$(token)" \
   --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
-[[ "${code}" == 303 ]] || fail "sign-in: status ${code}, want 303"
-code=$(status GET /)
-[[ "${code}" == 200 ]] || fail "GET /: status ${code}, want 200"
-if grep -q 'data-limit-missing' "${WORK}/body" && says "No connection limit is stored for this site"; then
-  ok "4: the console's Overview says why: \"$(text | sed -n 's/.*\(No connection limit is stored[^.]*\.\).*/\1/p')\""
+[[ "${code}" == 303 && "$(location)" == /sites ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+code=$(status GET /replay)
+[[ "${code}" == 200 ]] || fail "GET /replay: status ${code}, want 200"
+if grep -q 'data-limit-missing' "${WORK}/body" && says "No grid connection is stored, so every GPU is held at its safe limit."; then
+  ok "4: the console's Replay page says why: \"No grid connection is stored, so every GPU is held at its safe limit.\""
 else
-  bad "4: the console's Overview does not say that no connection limit is stored"
+  bad "4: the console's Replay page does not say that no grid connection is stored: $(text | cut -c1-300)"
 fi
 post /replay/stop '{}' >/dev/null || fail "POST /replay/stop failed"
 
 echo
-echo "== From the console alone: a grid site, a run with a budget, the result"
-# 6. The site is stored by the page that fits: "Create your site" while no
-# site has a name, Settings after.
-name="${NAME_BEFORE:-Demo site}"
-page=/settings
-want_to="/settings?saved=1"
-if [[ -z "${NAME_BEFORE}" ]]; then
-  page=/create-site
-  want_to=/gpus/add
-fi
-code=$(status GET "${page}")
-[[ "${code}" == 200 ]] || fail "GET ${page}: status ${code}, want 200"
-says "Where are your GPUs?" || fail "${page} does not ask where the GPUs are"
-says "Connection limit, kW" || fail "${page} has no field \"Connection limit, kW\""
-code=$(status POST "${page}" --data-urlencode "token=$(token)" --data-urlencode "name=${name}" \
-  --data-urlencode "place=shared" --data-urlencode "limit=$(awk -v w="${LIMIT_W}" 'BEGIN { print w / 1000 }')")
-[[ "${code}" == 303 && "$(location)" == "${want_to}" ]] \
-  || fail "storing the grid site on ${page}: status ${code} to \"$(location)\", want 303 to ${want_to}: $(text | cut -c1-300)"
-if [[ "$(stored site.kind)" == grid && "$(stored site.place)" == shared && "$(stored site.connection_limit)" == "${LIMIT_W}" ]]; then
-  ok "6: ${page} stored a site on a shared connection of ${LIMIT_W} W"
+echo "== From the console alone: the EV charging site, a run with an external cap, the result"
+# 6. The Site page stores the site that is open.
+[[ -n "${NAME_BEFORE}" ]] || fail "no site is open in the console: the settings hold no site.name"
+code=$(status GET /site)
+[[ "${code}" == 200 ]] || fail "GET /site: status ${code}, want 200"
+says "Grid connection" && says "Charger peak" || fail "the Site page has no fields \"Grid connection\" and \"Charger peak\": $(text | cut -c1-300)"
+code=$(status POST /site --data-urlencode "token=$(token)" --data-urlencode "name=${NAME_BEFORE}" \
+  --data-urlencode "limit=$(awk -v w="${LIMIT_W}" 'BEGIN { print w / 1000 }')" --data-urlencode "peak_kw=${CONSOLE_PEAK_KW}")
+[[ "${code}" == 303 && "$(location)" == "/site?saved=1" ]] \
+  || fail "Save on the Site page: status ${code} to \"$(location)\", want 303 to /site?saved=1: $(text | cut -c1-300)"
+if [[ "$(stored site.kind)" == grid && "$(stored site.place)" == shared && "$(stored site.connection_limit)" == "${LIMIT_W}" \
+  && "$(stored site.other_load_peak)" == "$((CONSOLE_PEAK_KW * 1000))" ]]; then
+  ok "6: the Site page stored a grid connection of ${LIMIT_W} W and a charger peak of $((CONSOLE_PEAK_KW * 1000)) W"
 else
-  bad "6: ${page} stored site.kind=$(stored site.kind), site.place=$(stored site.place) and site.connection_limit=$(stored site.connection_limit), want grid, shared and ${LIMIT_W}"
+  bad "6: the Site page stored site.kind=$(stored site.kind), site.place=$(stored site.place), site.connection_limit=$(stored site.connection_limit) and site.other_load_peak=$(stored site.other_load_peak), want grid, shared, ${LIMIT_W} and $((CONSOLE_PEAK_KW * 1000))"
 fi
 
-code=$(status GET "/replay?speed=${CONSOLE_SPEED}")
+code=$(status GET "/replay?day=${CONSOLE_DAY}&speed=${CONSOLE_SPEED}")
 [[ "${code}" == 200 ]] || fail "GET /replay: status ${code}, want 200"
-if says "This day has nothing else on the connection" && ! says "Choose a day to replay"; then
-  ok "6: the Replay page has the line about the day and no list of days"
+if says "Charger data" && says "Typical weekday" && grep -qF "data-day=\"${CONSOLE_DAY}\" aria-current=\"true\"" "${WORK}/body" \
+  && says "Grid connection $(awk -v w="${LIMIT_W}" 'BEGIN { print w / 1000 }') kW"; then
+  ok "6: the Replay page lists the days of charger load, with the typical weekday chosen under the grid connection"
 else
-  bad "6: the Replay page of a grid site: $(text | cut -c1-300)"
+  bad "6: the Replay page of the EV charging site: $(text | cut -c1-400)"
 fi
-code=$(status POST /replay/start --data-urlencode "token=$(token)" --data-urlencode "speed=${CONSOLE_SPEED}" \
+code=$(status POST /replay/start --data-urlencode "token=$(token)" --data-urlencode "day=${CONSOLE_DAY}" \
+  --data-urlencode "speed=${CONSOLE_SPEED}" \
   --data-urlencode "budget=on" --data-urlencode "budget_from=${BUDGET_FROM}" --data-urlencode "budget_to=${BUDGET_TO}" \
   --data-urlencode "budget_w=${BUDGET_W}")
 [[ "${code}" == 303 && "$(location)" == "/replay/run" ]] \
   || fail "Start replay: status ${code} to \"$(location)\", want 303 to /replay/run: $(text | cut -c1-300)"
-[[ "$(last_run "site_kind || ' ' || outcome")" == "grid running" ]] \
-  || fail "the newest run is \"$(last_run "site_kind || ' ' || outcome")\", want \"grid running\""
+[[ "$(last_run "site_kind || ' ' || trace || ' ' || outcome")" == "grid ${CONSOLE_DAY} running" ]] \
+  || fail "the newest run is \"$(last_run "site_kind || ' ' || trace || ' ' || outcome")\", want \"grid ${CONSOLE_DAY} running\""
 code=$(status GET /replay/run)
 [[ "${code}" == 200 ]] || fail "GET /replay/run: status ${code}, want 200"
-for want in "Connection limit" "Other load" "Left for compute" "GPU power"; do
-  says "${want}" || bad "6: the Running page has no tile \"${want}\""
+for want in "Charger load" "Available to GPUs" "GPU power" "Overshoots"; do
+  says "${want}" || bad "6: the Running page has no figure \"${want}\""
 done
-if says "Battery" || says "Sun now"; then
-  bad "6: the Running page of a grid run shows the sun or the battery"
+if says "Battery" || says "Solar"; then
+  bad "6: the Running page of an EV charging site shows the sun or the battery"
 fi
 echo "demo-grid: waiting for the run started from the console, $((86400 / CONSOLE_SPEED / 60)) minutes"
 waited=0
@@ -581,27 +580,26 @@ while [[ "$(last_run outcome)" == running ]]; do
   waited=$((waited + 10))
 done
 [[ "$(last_run outcome)" == finished ]] || fail "the run ended as \"$(last_run outcome)\" (\"$(last_run failure)\"), want finished"
-read -r run_over run_limit run_budget_over run_budget < <(last_run "coalesce(over_limit_readings, -1), coalesce(limit_readings, -1), over_budget_readings, budget_readings")
-code=$(status GET /)
-[[ "${code}" == 200 ]] || fail "GET / after the run: status ${code}, want 200"
-# Between replays the simulator plays the solar site, on which the GPUs
-# sit above this connection's limit. The console brings them under it
-# before the run starts, so the run has no reading over the limit.
-if says "${run_over} of ${run_limit}" && [[ "${run_limit}" -gt 0 ]] && grep -q 'data-card="share"' "${WORK}/body" \
-  && grep -q 'id="grid-chart"' "${WORK}/body" && says "Shared connection"; then
-  ok "6: the Overview shows the run on a grid connection: ${run_over} of ${run_limit} readings over the limit, $(exact energy) kWh to the GPUs, $(exact firm) kWh to firm work, $(exact share)% of the spare power used"
+read -r run_shoots run_longest run_limit run_budget_over run_budget < <(last_run "coalesce(overshoots, -1), coalesce(round(longest_over_wall_seconds::numeric, 1), -1), coalesce(limit_readings, -1), over_budget_readings, budget_readings")
+code=$(status GET /results)
+[[ "${code}" == 200 ]] || fail "GET /results after the run: status ${code}, want 200"
+if [[ "$(exact over)" == "${run_shoots}" && "${run_limit}" -gt 0 ]] && grep -q 'data-card="share"' "${WORK}/body" \
+  && grep -q 'data-chart' "${WORK}/body" && says "Typical weekday"; then
+  ok "6: the Results page shows the run as it was kept: ${run_shoots} overshoots, the longest ${run_longest} s, $(exact energy) kWh to the GPUs, $(exact firm) kWh to firm work, $(exact share)% of the spare capacity used"
 else
-  bad "6: the Overview does not show the grid run as it was kept (${run_over} of ${run_limit} readings over the limit): $(text | cut -c1-400)"
+  bad "6: the Results page does not show the run as it was kept (${run_shoots} overshoots): $(text | cut -c1-400)"
 fi
-if [[ "${run_over}" == 0 ]] && says "Stayed under"; then
-  ok "6: no reading of the console's run was over the limit, and the Overview says \"Stayed under\""
+# A limit is lowered after the reading that shows the charger load rise,
+# so a run has overshoots. Each must be back under within 10 seconds.
+if awk -v s="${run_longest}" 'BEGIN { exit !(s >= 0 && s <= 10) }' && grep -q 'data-verdict="good"' "${WORK}/body" && says "Limit held"; then
+  ok "6: every overshoot of the console's run was back under the limit within 10 s, and the Results page says \"Limit held\""
 else
-  bad "6: ${run_over} readings of the console's run were over the limit, or the Overview does not say \"Stayed under\""
+  bad "6: the longest overshoot of the console's run was ${run_longest} s, or the Results page does not say \"Limit held\": $(text | cut -c1-300)"
 fi
-if grep -q 'data-card="dark"' "${WORK}/body" || grep -q 'data-card="charge"' "${WORK}/body" || says "Best fixed limit"; then
-  bad "6: the Overview of a grid run shows dark time, charge or the fixed-limit comparison"
+if grep -q 'data-card="dark"' "${WORK}/body" || grep -q 'data-card="charge"' "${WORK}/body" || says "Best fixed cap"; then
+  bad "6: the Results page of an EV charging site shows downtime, charge or the fixed-cap comparison"
 fi
-check "6: the run's budget was in force on ${run_budget} readings, ${run_budget_over} of them over it" \
+check "6: the run's external cap was in force on ${run_budget} readings, ${run_budget_over} of them over it" \
   "${run_budget:-0} > 0 AND ${run_budget_over:-1} = 0"
 
 echo
@@ -619,9 +617,6 @@ fi
 echo
 echo "== The settings are put back, and no budget is in force"
 restore
-if [[ -z "${NAME_BEFORE}" ]]; then
-  "${CTL[@]}" set site.name= >/dev/null || true
-fi
 
 echo "demo-grid: the report is ${OUT}/report.html and ${OUT}/grid.txt; the export is in the inventory manager's pod under ${EXPORTS}"
 exit "${verdict}"

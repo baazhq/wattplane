@@ -37,7 +37,7 @@ func playDay(t *testing.T, tc *testConsole, b *browser) {
 
 func TestOverviewShowsTheLastFinishedRun(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	says(t, b.get("/").body, "No replay yet")
+	says(t, b.get("/results").body, "No replay yet")
 	playDay(t, tc, b)
 
 	// When the run finished the console asked what two fixed limits
@@ -67,42 +67,38 @@ func TestOverviewShowsTheLastFinishedRun(t *testing.T) {
 		t.Errorf("kept with the run: full power %v, best fixed %v", full, best)
 	}
 
-	page := b.get("/")
+	page := b.get("/results")
 	if page.status != http.StatusOK {
 		t.Fatalf("GET / = %d", page.status)
 	}
 	says(t, page.body,
-		"Replay of a clear day", `href="/replay"`, "New replay",
-		"The site stayed up all night.",
-		"Every GPU ran at full power while the sun was up. After sunset WattPlane slowed them, so the battery lasted until morning.",
-		// Time without power.
-		">0 h<", "Stayed up", "At full power the site would have been dark for 6.5 hours.", `data-card="dark" data-exact="0.00"`,
-		// Energy to the GPUs: 22,080 Wh against 12,000 Wh.
-		">22.1 kWh<", ">&#43;84%<", "Against 12.0 kWh with the best fixed limit.", `data-card="energy" data-exact="22.08"`,
-		// Energy to firm work: 12,960 Wh against 9,120 Wh, and each as a
+		`data-verdict="good"`, ">Clear day, 10 Jun 2001<", `href="/replay"`, "New replay",
+		"No downtime",
+		"The site ran through the night on its battery.",
+		// Downtime.
+		">0 h<", "At full power: 6.5 h down", `data-card="dark" data-exact="0.00"`,
+		// GPU energy: 22,080 Wh against 12,000 Wh.
+		">22.1 kWh<", "84% more than the best fixed cap", `data-card="energy" data-exact="22.08"`,
+		// Firm work: 12,960 Wh, and flexible work 9,120 Wh, each as a
 		// share of two GPUs at 400 W for 24 hours.
-		">13.0 kWh<", "&#43;42% vs flexible", "Flexible work got 9.1 kWh. Firm GPUs are slowed last and raised first.",
-		"width: 67.5%", "width: 47.5%", `data-card="firm" data-exact="12.96"`,
+		">Firm work<", ">68%<", "Flexible work 48%", `data-card="firm" data-exact="12.96"`,
 		// Lowest battery charge.
-		">40.0%<", "Reserve 15%", "Reached at 02:00.", `data-exact="40.0" data-at-utc="2001-06-10 23:00"`,
+		">Lowest battery<", ">40%<", "At 02:00. Reserve 15%", `data-exact="40.0" data-at-utc="2001-06-10 23:00"`,
 		// The charts.
-		"Power over the day", ">GPU power<", ">Battery<", ">Sun<", "Best fixed limit", ">Night<",
+		"Through the day", ">GPU power<", ">Battery<", ">Solar<", "Best fixed cap", ">On battery<",
 		">14:00<", ">20:00<", ">02:00<", ">08:00<",
-		"The best fixed limit holds 0.6 kilowatts throughout.",
+		"The best fixed cap holds 0.6 kilowatts throughout.",
 		// Three ways.
-		"data-ways", "The same day, three ways", "150 W per GPU, calculated", ">12.0 kWh<", "400 W per GPU, calculated", "Dark 6.5 h", ">30.0 kWh<",
-		"Full power delivers the most energy and loses the site for 6.5 hours. WattPlane keeps the site up and still delivers 84% more than the best fixed limit.",
+		"data-ways", "Same day, three ways", ">GPU power set by<", ">WattPlane<", ">Best fixed cap, 150 W per GPU<", ">12.0 kWh<", ">Full power<", ">6.5 h<", ">30.0 kWh<",
 		// The last line.
-		"The two fixed limits are calculated for the same day, not run on the GPUs. Solar data: Made for the tests.",
+		"Solar data: every 5 min. Recorded peak 50 MW, shown at 8 kW. Fixed caps are calculated, not run.",
 		// The link to the dataset the day was made from.
-		`<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Original dataset</a>",
+		`<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Source <svg",
 		`<script src="/static/result.js"></script>`,
 	)
-	saysNot(t, page.body, "No replay yet", "Last run", "simulated GPUs", "Went dark")
-	// 24 bars, none of them red.
-	if n := count(page.body, "background: rgba(61,214,140,0.5)"); n != 24 {
-		t.Errorf("%d green bars under Time without power, want 24", n)
-	}
+	// The run did not reclaim power from idle GPUs and had no cap: the
+	// page has neither card.
+	saysNot(t, page.body, "No replay yet", "Last run", "simulated GPUs", "Workloads", `data-card="budget"`, "Replay of")
 
 	// The GPUs page: each GPU's lowest limit of that run.
 	gpus := b.get("/gpus").body
@@ -116,7 +112,7 @@ func TestOverviewShowsTheLastFinishedRun(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 1, "14:00"), pvW: 2100, loadW: 2000, chargePct: 100, limitW: 400, rule: "supply"})
 	live := b.get("/replay/run")
 	b.post("/replay/stop", map[string][]string{"token": {b.token(live)}})
-	says(t, b.get("/").body, ">22.1 kWh<", "The site stayed up all night.")
+	says(t, b.get("/results").body, ">22.1 kWh<", "No downtime")
 }
 
 func count(body, part string) int { return strings.Count(body, part) }
@@ -141,33 +137,29 @@ func TestOverviewOfARunThatWentDark(t *testing.T) {
 		t.Fatalf("the run = %v, want it finished with no fixed limits", run)
 	}
 
-	body := b.get("/").body
+	body := b.get("/results").body
 	says(t, body,
-		"Replay of a clear day, then a dull day",
-		"The site was dark for 6 hours.", "The battery first reached its reserve at 02:00 on day 2.",
-		">6 h<", "Went dark", `data-card="dark" data-exact="6.00"`,
-		"The comparison with a fixed limit is not worked out yet.",
-		"Reached at 02:00 on day 2.",
-		"Power over the two days", "The same two days, three ways", ">Night 1<", ">Night 2<", ">Day 1<", ">Day 2<", ">Day 3<",
-		"Dark 6 h", "This run used simulated GPUs.",
+		`data-verdict="bad"`, ">Clear day, then a dull day, 10 Jun 2001<",
+		"Down for 6 h", "The battery reached its reserve at 02:00 on day 2.",
+		">6 h<", `data-card="dark" data-exact="6.00"`,
+		"The best fixed cap is not worked out yet",
+		"At 02:00 on day 2. Reserve",
+		"Through the two days", ">Day 1<", ">Day 2<", ">Day 3<",
+		"GPUs are simulated.",
 	)
-	saysNot(t, body, "calculated", "Stayed up", "Against")
-	// 48 hours in 24 bars: the dark 6 hours are three of them.
-	if n := count(body, "background: rgba(255,122,122,0.75)"); n != 3 {
-		t.Errorf("%d red bars under Time without power, want 3", n)
-	}
+	saysNot(t, body, "calculated", "No downtime", "Against", "data-ways")
 
 	// The simulator answers again. The Overview asks it once more, though
 	// not before half a minute has passed.
 	tc.sim.set(func(f *fakeSim) { f.holdDown, f.noBest = false, true })
-	saysNot(t, b.get("/").body, "calculated")
+	saysNot(t, b.get("/results").body, "calculated")
 	tc.clock.Advance(31 * time.Second)
-	body = b.get("/").body
+	body = b.get("/results").body
 	says(t, body,
-		"At full power the site would have been dark for 6.5 hours.",
-		"No fixed limit keeps this site up, so there is none to compare with.",
-		"No limit keeps the site up, calculated", "400 W per GPU, calculated",
-		"The two fixed limits are calculated for the same two days, not run on the GPUs.",
+		"At full power: 6.5 h down",
+		"No fixed cap keeps this site up",
+		"Same two days, three ways", "Best fixed cap: none keeps the site up", ">Full power<",
+		"Fixed caps are calculated, not run.",
 	)
 	if holds := tc.sim.get().holds; len(holds) != 2 || holds[0].Days != 2 || len(holds[0].DayScalePct) != 3 {
 		t.Errorf("POST /hold after the simulator came back: %+v", holds)
@@ -178,7 +170,7 @@ func TestOverviewOfARunThatWentDark(t *testing.T) {
 	}
 	// Both are kept: nothing more is asked.
 	tc.clock.Advance(time.Minute)
-	b.get("/")
+	b.get("/results")
 	if n := len(tc.sim.get().holds); n != 2 {
 		t.Errorf("POST /hold was called %d times in all, want 2", n)
 	}
@@ -190,7 +182,7 @@ func TestOverviewSaysWhenTheRunsCannotBeRead(t *testing.T) {
 	tc.inv.mu.Lock()
 	tc.inv.runsErr = errors.New("inventory manager gone")
 	tc.inv.mu.Unlock()
-	body := b.get("/").body
+	body := b.get("/results").body
 	says(t, body, "The inventory manager did not answer, so the last replay", "No replay yet")
 }
 
@@ -202,11 +194,11 @@ func TestOverviewOfSeveralDaysThatStayedUp(t *testing.T) {
 	tc.step(tick{site: siteTime(t, 1, "14:00"), pvW: 2100, loadW: 2000, chargePct: 100, limitW: 400, rule: "supply"})
 	tc.step(tick{site: siteTime(t, 2, "10:00"), pvW: 2100, loadW: 880, chargePct: 30, limitW: 120, rule: "night_saving"})
 	tc.step(tick{site: siteTime(t, 3, "14:00"), pvW: 2100, loadW: 2000, chargePct: 97, limitW: 400, rule: "supply"})
-	body := b.get("/").body
+	body := b.get("/results").body
 	says(t, body,
-		"The site stayed up through both nights.",
-		"On the sunny day every GPU ran at full power. On the weaker day WattPlane filled the battery first and gave the GPUs what was left, so every night was covered.",
-		"Reached at 10:00 on day 2.", `data-at-utc="2001-06-11 07:00"`,
+		"No downtime", "The site ran through both nights on its battery.",
+
+		"At 10:00 on day 2. Reserve", `data-at-utc="2001-06-11 07:00"`,
 	)
 	// The running page of a finished run leads here.
 	if got := b.get("/replay/run"); got.status != http.StatusSeeOther || got.location != "/" {

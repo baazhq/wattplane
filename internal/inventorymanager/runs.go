@@ -163,6 +163,8 @@ func (s *Server) UpdateRun(ctx context.Context, req *inventoryv1.UpdateRunReques
 			"limit_readings": float64(g.GetLimitReadings()), "over_limit_readings": float64(g.GetOverLimitReadings()),
 			"longest_over_seconds": g.GetLongestOverSeconds(), "spare_energy_wh": g.GetSpareEnergyWh(),
 			"compute_energy_wh": g.GetComputeEnergyWh(), "other_energy_wh": g.GetOtherEnergyWh(),
+			"overshoots": float64(g.GetOvershoots()), "longest_over_wall_seconds": g.GetLongestOverWallSeconds(),
+			"over_wall_seconds": g.GetOverWallSeconds(),
 		} {
 			if !(v >= 0) || math.IsInf(v, 0) {
 				return nil, invalid("numbers.grid.%s: must be zero or more", field)
@@ -226,7 +228,7 @@ func (s *Server) ListRuns(ctx context.Context, req *inventoryv1.ListRunsRequest)
 			return nil, invalid("outcomes: unknown value %d", o)
 		}
 	}
-	runs, err := s.store.ListRuns(ctx, req.GetOutcomes(), size)
+	runs, err := s.store.ListRuns(ctx, req.GetOutcomes(), req.GetSiteId(), size)
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}

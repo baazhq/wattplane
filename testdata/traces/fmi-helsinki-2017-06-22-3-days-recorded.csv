@@ -1,5 +1,7 @@
 # source: Measured output of the Finnish Meteorological Institute's solar system in Helsinki (Kumpula), inverter output to the grid, from "PV production data with ancillary PV and meteorological data including solar radiation measurements from FMI's outdoor solar laboratories in Helsinki, Kuopio and Sodankylä (Finland)", Finnish Meteorological Institute, version 4, doi:10.57707/fmi-b2share.c7b3ec9f19324a6497639d6d8c0cde84, CC BY. Karhu, Lindfors, Wandji Nyamsi et al. 2026, Geoscience Data Journal 13(1), e70039, doi:10.1002/gdj3.70039
 # source_url: https://fmi.b2share.csc.fi/records/238fk-zyw57
+# caption: Solar system output, Helsinki (FMI)
+# licence: CC BY
 # name: Three typical June days
 # region: Nordics
 # place: Helsinki, Finland

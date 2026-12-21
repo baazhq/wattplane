@@ -43,6 +43,12 @@ type day struct {
 	// trace was made from. Empty for a trace with none, or with one that
 	// is no https address.
 	SourceURL string
+	// Caption is the "# caption" line: what was measured and where, in
+	// ten words or fewer. Licence is the "# licence" line. PeakW is the
+	// peak of the source the fractions are of, in watts: the "# peak_w"
+	// line, or the "# peak_mw" line of a solar trace. Zero with none.
+	Caption, Licence string
+	PeakW            float64
 	// Note is the "# note" line: something to know about the trace's
 	// days that its rows do not say, such as "snow on the modules on
 	// every day". Empty for most traces.
@@ -113,6 +119,10 @@ func newDay(t simTrace) (day, bool, error) {
 	}
 	d.SourceURL = sourceURL(f["source_url"])
 	d.Note = strings.TrimSpace(f["note"])
+	d.Caption, d.Licence = strings.TrimSpace(f["caption"]), strings.TrimSpace(f["licence"])
+	if mw, err := strconv.ParseFloat(f["peak_mw"], 64); err == nil && mw > 0 {
+		d.PeakW = mw * 1e6
+	}
 	if raw := f["latitude"]; raw != "" {
 		lat, err := strconv.ParseFloat(raw, 64)
 		if err != nil || !(lat >= -90 && lat <= 90) {
@@ -410,7 +420,7 @@ func clock(secs int) string {
 // kw writes watts the way the pages show power, such as "3.3 kW",
 // "1.36 kW" or "10 kW".
 func kw(w float64) string {
-	return trim(w/1000, 2) + " kW"
+	return trim(w/1000, 1) + " kW"
 }
 
 // trim writes v with up to decimals decimals and no trailing zeros.

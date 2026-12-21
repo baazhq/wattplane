@@ -2,6 +2,7 @@ package console
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"mime/multipart"
 	"net/http"
@@ -56,11 +57,11 @@ var _testDayFile = readingsFile(_testDate+" 00:00:00", _testStep, _daySeconds/_t
 // checkTexts is the lines of a file's checks, each with "ok", "failed"
 // or "skipped" in front.
 func checkTexts(data string, peakW float64) ([]string, *fileDay, string) {
-	r, problem := readReadings([]byte(data))
+	r, problem := readReadings([]byte(data), "solar")
 	if problem != "" {
 		return nil, nil, problem
 	}
-	checks, fd := checkReadings(r, peakW)
+	checks, fd := checkReadings(r, peakW, false)
 	var out []string
 	for _, c := range checks {
 		state := "failed"
@@ -133,7 +134,7 @@ func TestAFileThatBreaksARuleFailsWithThatRulesLine(t *testing.T) {
 		"below zero": {strings.Replace(_testDayFile, _testDate+" 00:05:00,0", _testDate+" 00:05:00,-0.02", 1), 4,
 			"A reading is below zero: -0.02 kW on line 3."},
 		"above the peak": {day(300, testDayKW(9.5)), 4,
-			"Highest reading 9.5 kW, above your 8 kW peak. Change the panel size in Settings, or check the file."},
+			"Highest reading 9.5 kW, above your 8 kW peak. Change Solar on the Site page, or check the file."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got, fd, problem := checkTexts(c.file, _testPeakW)
@@ -173,13 +174,13 @@ func TestAFileThatCannotBeReadSaysWhy(t *testing.T) {
 		"time,solar_kw\n2001-06-10 00:00:00,1\n":    "The file has fewer than two readings.",
 		"time,solar_kw\n\xff\n":                     "The file is not a text file. Save it as CSV and try again.",
 	} {
-		if _, problem := readReadings([]byte(file)); problem != want {
+		if _, problem := readReadings([]byte(file), "solar"); problem != want {
 			t.Errorf("%q: %q, want %q", file, problem, want)
 		}
 	}
 	// A header written another way, with Windows line ends and a byte
 	// order mark, is read.
-	if _, problem := readReadings([]byte("\xef\xbb\xbfTime, Solar_kW\r\n2001-06-10 00:00:00,1\r\n2001-06-10 00:05:00,1\r\n")); problem != "" {
+	if _, problem := readReadings([]byte("\xef\xbb\xbfTime, Solar_kW\r\n2001-06-10 00:00:00,1\r\n2001-06-10 00:05:00,1\r\n"), "solar"); problem != "" {
 		t.Errorf("a file from a spreadsheet: %q", problem)
 	}
 }
@@ -230,7 +231,7 @@ func TestUploadNameIsTheFilesOwnOnOneLine(t *testing.T) {
 	}
 }
 
-// upload posts a file to "Bring your own data".
+// upload posts a file to "Upload your own data".
 func (b *browser) upload(name, content string) answer {
 	b.t.Helper()
 	page := b.get("/replay/upload")
@@ -263,10 +264,9 @@ func TestBringYourOwnData(t *testing.T) {
 	if page.status != http.StatusOK {
 		t.Fatalf("GET /replay/upload = %d", page.status)
 	}
-	says(t, page.body, "Bring your own data", `enctype="multipart/form-data"`, "Check the file",
+	says(t, page.body, "Upload your own data", `enctype="multipart/form-data"`, "Check the file",
 		"<span>8 kW</span>", "<span>5 kW</span>", "<span>20 kWh, 15% reserve</span>", "<span>4 found on 2 servers</span>",
-		`href="/settings"`, "Choose a file and WattPlane checks it here.")
-	barSays(t, "Bring your own data", page.body, "Create site todo", "Add servers done", "Choose data current", "Run todo")
+		`href="/site"`, "Choose a file and WattPlane checks it here.")
 
 	// The test day as a file: it passes, and previews the facts of the
 	// simulator's own day.
@@ -276,12 +276,17 @@ func TestBringYourOwnData(t *testing.T) {
 	}
 	says(t, page.body, "Ready to replay", "my site.csv", "Uploaded just now", `href="/replay/upload"`,
 		"288 readings, one every 5 minutes", "One full day, midnight to midnight", "No gaps in the readings",
-		"Highest reading 8 kW, within your 8 kW peak", "Solar power in your file", "Full power for 4 GPUs, 2 kW",
+		"Highest reading 8 kW, within your 8 kW peak", "Solar power in your file", "GPUs at full power 2 kW",
 		"Save and use this data")
 	builtIn := b.get("/replay?day=" + _testDay)
-	got, want := _tilesRE.FindAllStringSubmatch(page.body, -1), _tilesRE.FindAllStringSubmatch(builtIn.body, -1)
-	if len(got) != 3 || fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("the preview's facts %q, the built-in day's %q", got, want)
+	got := _tilesRE.FindAllStringSubmatch(page.body, -1)
+	if len(got) != 3 {
+		t.Fatalf("the preview's facts %q, want three", got)
+	}
+	for _, m := range got {
+		if !strings.Contains(builtIn.body, ">"+m[1]+"<") {
+			t.Errorf("the preview says %q, the built-in day does not", m[1])
+		}
 	}
 
 	// Save and use this data: kept behind the inventory manager, and the
@@ -308,11 +313,12 @@ func TestBringYourOwnData(t *testing.T) {
 	}
 
 	page = b.get(saved.location)
-	says(t, page.body, `aria-label="Region"`, ">North<", ">Your data<", "my site.csv, 10 June 2001",
-		"Readings from your site, one every 5 minutes.", "10 Jun 2001, every 5 minutes", ">Recorded<",
-		`value="`+file+`" checked`, "Solar data: Readings uploaded from the file my site.csv on ")
-	if got := _tilesRE.FindAllStringSubmatch(page.body, -1); fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("the saved day's facts %q, want %q", got, want)
+	says(t, page.body, `aria-label="Solar data"`, ">North<", ">Your data<", ">my site.csv<", "Sun 10 Jun 2001",
+		">Uploaded.<", `data-day="`+file+`" aria-current="true"`)
+	for _, m := range got {
+		if !strings.Contains(page.body, ">"+m[1]+"<") {
+			t.Errorf("the preview said %q, the saved day does not", m[1])
+		}
 	}
 
 	// It replays from its content, by its own name.
@@ -400,4 +406,84 @@ func TestBringYourOwnDataSaysWhatIsWrong(t *testing.T) {
 	page = b.get("/replay")
 	says(t, page.body, ">Clear day<")
 	saysNot(t, page.body, "Your data")
+}
+
+// An EV charging site takes a day of charger load: hourly readings in
+// kW or W, shown at the site's charger peak, and replayed like a
+// recorded day.
+func TestUploadADayOfChargerLoad(t *testing.T) {
+	tc, b := newReplayConsole(t)
+	tc.sharedSite("6000", "4000")
+
+	page := b.get("/replay")
+	says(t, page.body, `href="/replay/upload"`, "Upload your own data")
+	page = b.get("/replay/upload")
+	says(t, page.body, "the charger load in kW or W", "time,charger_kw", "One reading every 4 seconds to 1 hour",
+		">Grid connection<", ">6 kW<", ">Charger peak<", ">4 kW<")
+	saysNot(t, page.body, "solar", "Solar", "Battery")
+
+	// A file of solar power is not one of charger load.
+	wrong := b.upload("sun.csv", _testDayFile)
+	if wrong.status != http.StatusUnprocessableEntity {
+		t.Fatalf("a solar file = %d", wrong.status)
+	}
+	says(t, wrong.body, "The first line must be the header time,charger_kw.")
+
+	// A day of hourly readings in watts: 500 W, and 2,000 W from 17:00 to
+	// 20:00.
+	var file strings.Builder
+	file.WriteString("time,charger_w\n")
+	for h := 0; h < 24; h++ {
+		w := 500
+		if h >= 17 && h < 20 {
+			w = 2000
+		}
+		fmt.Fprintf(&file, "2024-03-05 %02d:00:00,%d\n", h, w)
+	}
+	page = b.upload("garage.csv", file.String())
+	if page.status != http.StatusOK {
+		t.Fatalf("an upload = %d: %s", page.status, page.body)
+	}
+	says(t, page.body, "Ready to replay", "garage.csv", "24 readings, one every hour", "One full day, midnight to midnight",
+		"No gaps in the readings", "Highest reading 2 kW, shown at your 4 kW charger peak",
+		">Highest charger load<", ">4 kW<", ">Charger energy<", ">Chargers<", ">GPUs at full power<",
+		"Recorded peak 2 kW. Shown at this site&#39;s 4 kW charger peak.", "Save and use this data")
+
+	m := _pendingRE.FindStringSubmatch(page.body)
+	if m == nil {
+		t.Fatal("no file to save on the page")
+	}
+	saved := b.post("/replay/upload/save", url.Values{"token": {b.token(page)}, "upload": {m[1]}})
+	if saved.status != http.StatusSeeOther || len(tc.inv.traces) != 1 {
+		t.Fatalf("Save = %d to %q, %d saved", saved.status, saved.location, len(tc.inv.traces))
+	}
+	content := tc.inv.traces[0].GetContent()
+	for _, want := range []string{"# use: your data", "# peak_w: 2000", "t_seconds,load_fraction", "\n0,0.25\n", "\n61200,1\n",
+		"# note: each reading is divided by the highest reading of the file"} {
+		if !strings.Contains(content, want) {
+			t.Errorf("the saved trace has no %q: %.400s", want, content)
+		}
+	}
+	file1 := savedFile(tc.inv.traces[0].GetId())
+
+	// It is listed under "Your data", named by its file and captioned
+	// "Uploaded."
+	page = b.get(saved.location)
+	says(t, page.body, ">Your data<", ">garage.csv<", "Tue 5 Mar 2024", ">Uploaded.<", `data-day="`+file1+`" aria-current="true"`)
+
+	// It replays from its content.
+	if got := b.post("/replay/start", url.Values{"token": {b.token(page)}, "day": {file1}, "speed": {"144"}}); got.status != http.StatusSeeOther {
+		t.Fatalf("Start replay = %d: %s", got.status, got.body)
+	}
+	r := tc.sim.get().replay
+	if r == nil || r.Kind != _kindGrid || r.Trace != "" || r.TraceName != file1 || !strings.Contains(r.TraceContent, "t_seconds,load_fraction") {
+		t.Fatalf("the simulator's replay = %+v", r)
+	}
+	says(t, b.get("/replay/run").body, "Replaying garage.csv")
+
+	// The saved day is one of charger load: a solar site's list leaves
+	// it out.
+	if days := tc.srv.savedDays(context.Background(), false); len(days) != 0 {
+		t.Errorf("%d saved days of solar power, want none", len(days))
+	}
 }

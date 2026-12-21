@@ -99,7 +99,7 @@ func parseOffice(in io.Reader, building string) (*recording, error) {
 	}
 
 	r := &recording{
-		file: "office", source: _officeSource, sourceURL: _officeURL, use: "office building",
+		file: "office", caption: "Office building electricity meter, central United States", licence: "CC BY 4.0", source: _officeSource, sourceURL: _officeURL, use: "office building",
 		place: "Central United States", note: _officeNote, stepSeconds: 3600,
 	}
 	// hours and gaps are of the day being read.

@@ -76,7 +76,7 @@ The HTML report has the same numbers under "The connection", and its chart shows
 
 ## In the console
 
-"Create your site" and Settings ask where the GPUs are: a rack, a room, a venue and a shared connection are all on a grid connection, and each is asked for what a person there knows, the power for the rack, the breaker, or the connection limit ([console.md](console.md#where-are-your-gpus)). Whatever was asked, what is stored for the controller is `site.kind=grid` and `site.connection_limit`. Changing the place keeps the past runs, and every run is labelled with the place it was replayed on. [console.md](console.md#a-site-on-a-grid-connection) has the pages.
+The console calls a site on a shared grid connection an "EV charging site": New site asks for its name, "Grid connection (kW)" and "Charger peak (kW)", and stores `site.kind=grid`, `site.place=shared`, `site.connection_limit` and `site.other_load_peak` ([console.md](console.md#site-types)). Its Replay page lists the recorded days of the apartment garage and the charging station, each with its caption, its licence and a link to its source; the office building's days are not listed there. Its Results page counts overshoots, the stretches of readings over the limit, in seconds on the wall clock, and says "Limit held" when each was back under within 10 seconds ([console.md](console.md#results)). A rack, a room and a venue are shown as coming soon on New site; a site of those made earlier still opens and runs.
 
 ## On the simulator
 
@@ -97,16 +97,19 @@ The rules these files are made by:
 
 | File | Use | Step | What it is |
 |---|---|---|---|
-| `load-charging-station-2023-06-26-typical-weekday.csv` | public fast charging | 1 min | Monday 26 June 2023 |
-| `load-charging-station-2022-10-13-busiest-day.csv` | public fast charging | 1 min | Thursday 13 October 2022 |
-| `load-charging-station-2023-06-19-typical-week.csv` | public fast charging | 1 min | 19 to 25 June 2023 |
+| `load-charging-station-2023-06-26-typical-weekday.csv` | fast charging | 1 min | Monday 26 June 2023 |
+| `load-charging-station-2022-10-13-busiest-day.csv` | fast charging | 1 min | Thursday 13 October 2022 |
+| `load-charging-station-2023-06-19-typical-week.csv` | fast charging | 1 min | 19 to 25 June 2023 |
+| `load-apartment-garage-2019-06-07-typical-weekday.csv` | apartment garage | 1 hour | Friday 7 June 2019 |
+| `load-apartment-garage-2019-10-08-busiest-day.csv` | apartment garage | 1 hour | Tuesday 8 October 2019 |
+| `load-apartment-garage-2019-06-03-typical-week.csv` | apartment garage | 1 hour | 3 to 9 June 2019 |
 | `load-office-2017-07-10-typical-weekday.csv` | office building | 1 hour | Monday 10 July 2017 |
 | `load-office-2016-12-13-busiest-day.csv` | office building | 1 hour | Tuesday 13 December 2016 |
 | `load-office-2016-05-30-typical-week.csv` | office building | 1 hour | 30 May to 5 June 2016 |
 
 [third-party.md](third-party.md#recorded-days-of-other-load) has the sources and their licences.
 
-**Not in yet: apartment charging.** The third source, hourly smart meter readings of an apartment building's garage with charging (Mendeley Data, doi:10.17632/jbks2rcwyj.2), is not converted: its page could not be reached from where this was built, so its licence could not be checked again and its file could not be read. `make demo-grid-days` is written for its typical weekday and says so when the file is missing.
+- **The apartment garage.** The smart meter of one garage of apartment buildings in Norway, in kWh for each hour, from 2 January 2019 to 1 February 2020 (`Dataset 5_AMS data from garage Bl2.csv`, column `AMS_kWh`; the file's synthetic columns are never read). 389 of its 396 days are fit: the first and the last day are not whole, three days have readings the file writes as `NA`, which are not filled, and the two days the clocks change on are left out. The peak is 24 kW; the highest hour is 28.95 kWh. The busiest day, 8 October 2019, has 223 kWh and 17.00 kWh in its highest hour; the typical weekday has 62 kWh. `make demo-grid-days` replays its typical weekday.
 
 What each source's file shows and does not say, found in the data:
 
@@ -129,6 +132,5 @@ It replays the typical weekday of apartment charging, scaled to a peak of 4,000 
 
 ## Not built yet
 
-- The apartment charging days, the third source of other load: see [above](#recorded-days-of-other-load).
 - Limits in layers for a rack: row, hall, site. Heat as a limit.
 - A real meter. The reader takes SunSpec model 203 as the simulator serves it; no meter at a site has been read.

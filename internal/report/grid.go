@@ -34,13 +34,24 @@ type OverSpell struct {
 	// of the first reading after it that was not over, or of the run's
 	// last reading if the run ended over the limit.
 	Start, End time.Time
-	Readings   int
+	// StartAt and EndAt are when those two readings were stored, on the
+	// wall clock: how fast the site came back under its limit is the
+	// same on a real site as in a replay, whatever the replay's speed.
+	StartAt, EndAt time.Time
+	Readings       int
 	// PeakOverMW is the most any of its readings was above the limit.
 	PeakOverMW int64
+	// OtherBeforeMW is the other load at the reading before the spell,
+	// or at its first reading if the run began over the limit, and
+	// OtherMW the most the other load was during it.
+	OtherBeforeMW, OtherMW int64
 }
 
 // Duration is how long the spell lasted, in site time.
 func (o OverSpell) Duration() time.Duration { return o.End.Sub(o.Start) }
+
+// Wall is how long the spell lasted on the wall clock.
+func (o OverSpell) Wall() time.Duration { return max(o.EndAt.Sub(o.StartAt), 0) }
 
 // SharePct is the share of the spare energy that compute used, in
 // percent. ok is false if the run had no spare energy.
@@ -57,23 +68,43 @@ func (g GridSummary) LongestSpell() time.Duration {
 	return longest
 }
 
+// LongestWall is the longest spell over the limit on the wall clock, and
+// TotalWall all of them together. Zero if none.
+func (g GridSummary) LongestWall() (longest time.Duration) {
+	for _, o := range g.Spells {
+		longest = max(longest, o.Wall())
+	}
+	return longest
+}
+
+// TotalWall is the time over the limit on the wall clock, all overshoots
+// together.
+func (g GridSummary) TotalWall() (total time.Duration) {
+	for _, o := range g.Spells {
+		total += o.Wall()
+	}
+	return total
+}
+
 // gridSummary works out the GridSummary of a run, or nil if the run has no
 // reading of a meter. gpus is the run's samples by GPU.
 func gridSummary(run *Run, tl timeline, gpus map[string][]*Sample) *GridSummary {
 	var g *GridSummary
 	base := basePower(run, tl)
 	var spell *OverSpell
-	end := func(at time.Time) {
+	end := func(p point) {
 		if spell != nil {
-			spell.End = at
+			spell.End, spell.EndAt = p.site, p.r.RecordedAt
 			g.Spells = append(g.Spells, *spell)
 			spell = nil
 		}
 	}
+	// before is the other load at the last reading that was not over.
+	before, hasBefore := int64(0), false
 	for i, p := range tl {
 		if !p.r.Meter() {
 			if g != nil {
-				end(p.site)
+				end(p)
 			}
 			continue
 		}
@@ -97,7 +128,8 @@ func gridSummary(run *Run, tl timeline, gpus map[string][]*Sample) *GridSummary 
 		g.OtherKWh += float64(other) / 1e6 * hours
 		if p.r.ConnectionLimitMW == nil {
 			g.NoLimit++
-			end(p.site)
+			end(p)
+			before, hasBefore = other, true
 			continue
 		}
 		limit := *p.r.ConnectionLimitMW
@@ -107,18 +139,23 @@ func gridSummary(run *Run, tl timeline, gpus map[string][]*Sample) *GridSummary 
 
 		over := other + base[i] + enforced - limit
 		if over <= 0 {
-			end(p.site)
+			end(p)
+			before, hasBefore = other, true
 			continue
 		}
 		g.Over++
 		if spell == nil {
-			spell = &OverSpell{Start: p.site}
+			spell = &OverSpell{Start: p.site, StartAt: p.r.RecordedAt, OtherBeforeMW: other}
+			if hasBefore {
+				spell.OtherBeforeMW = before
+			}
 		}
 		spell.Readings++
 		spell.PeakOverMW = max(spell.PeakOverMW, over)
+		spell.OtherMW = max(spell.OtherMW, other)
 	}
 	if g != nil {
-		end(tl[len(tl)-1].site)
+		end(tl[len(tl)-1])
 	}
 	return g
 }

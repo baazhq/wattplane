@@ -17,38 +17,6 @@ func siteValues(token, name, pv, inverter, battery, reserve string) url.Values {
 	}
 }
 
-// barSays checks the step bar of a page: each step's name with "done",
-// "current" or "todo".
-func barSays(t *testing.T, what, body string, want ...string) {
-	t.Helper()
-	start := strings.Index(body, `<ol style="list-style: none`)
-	if start < 0 {
-		t.Errorf("%s: no step bar", what)
-		return
-	}
-	bar := body[start : start+strings.Index(body[start:], "</ol>")]
-	var got []string
-	for _, li := range strings.Split(bar, "<li")[1:] {
-		if strings.HasPrefix(li, ` aria-hidden="true"`) {
-			continue
-		}
-		text := strings.Join(strings.Fields(strings.NewReplacer(", done", "").Replace(stripTags(li[strings.Index(li, ">")+1:]))), " ")
-		state := "todo"
-		switch {
-		case strings.HasPrefix(li, ` aria-current="step"`):
-			state = "current"
-		case strings.Contains(li, ", done"):
-			state = "done"
-		}
-		// The number of a step not done is drawn in its circle.
-		text = strings.TrimLeft(text, "0123456789> ")
-		got = append(got, text+" "+state)
-	}
-	if strings.Join(got, ", ") != strings.Join(want, ", ") {
-		t.Errorf("%s: step bar %q, want %q", what, got, want)
-	}
-}
-
 // stripTags takes the tags out of a part of a page.
 func stripTags(html string) string {
 	var out strings.Builder
@@ -67,80 +35,85 @@ func stripTags(html string) string {
 	return out.String()
 }
 
-func TestFirstVisitLeadsThroughTheSteps(t *testing.T) {
+func TestANewSiteOpensOnReplay(t *testing.T) {
 	tc := newTestConsole(t)
+	tc.inv.sites = nil
 	tc.nodes.set(replayNodes(400, 400), nil)
 	b := tc.browser()
 
-	// No name yet: sign-in leads to "Create your site", filled in from
-	// the simulator's site.
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/create-site" {
-		t.Fatalf("first sign-in leads to %q, want /create-site", a.location)
+	// Sign-in leads to Sites, and with no site that is New site, filled
+	// in from the simulator's site.
+	if a := b.signIn(_testEmail, _testPassword); a.location != "/sites" {
+		t.Fatalf("sign-in leads to %q, want /sites", a.location)
 	}
-	page := b.get("/create-site")
+	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
+		t.Fatalf("GET /sites with no site = %d to %q", a.status, a.location)
+	}
+	if a := b.get("/create-site"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
+		t.Errorf("the old address of New site = %d to %q", a.status, a.location)
+	}
+	page := b.get("/sites/new")
 	if page.status != http.StatusOK {
-		t.Fatalf("GET /create-site = %d", page.status)
+		t.Fatalf("GET /sites/new = %d", page.status)
 	}
-	says(t, page.body, "<title>WattPlane Console: Create your site</title>", "Create your site",
+	says(t, page.body, "<title>WattPlane Console: New site</title>", "New site", "Site type",
+		`name="place" value="solar_battery" checked`, `name="place" value="shared"`,
+		"Solar &#43; battery", "Solar panels with a battery.", "EV charging site", "A grid connection shared with chargers.",
+		"Data centre rack", "Room or venue", "Coming soon",
 		`id="site-name" name="name" type="text" value=""`,
 		`id="pv" name="pv" type="text" inputmode="decimal" value="8"`,
 		`id="inv" name="inverter" type="text" inputmode="decimal" value="5"`,
 		`id="batt" name="battery" type="text" inputmode="decimal" value="20"`,
 		`id="reserve" name="reserve" type="text" inputmode="decimal" value="15"`,
-		"You can change all of this later in Settings.", "What a site is", `href="https://docs.example/"`)
-	// A page without the sidebar: there is no site to show yet.
-	saysNot(t, page.body, "<aside", "switch between them")
-	// The servers report already: that step is done.
-	barSays(t, "create site", page.body, "Create site current", "Add servers done", "Choose data todo", "Run todo")
+		">Grid connection<", ">Charger peak<", ">kW<", ">kWh<",
+		// The line under the fields, from the fleet: 4 GPUs of 120 to
+		// 400 W on two servers of 200 W.
+		"4 GPUs and their servers draw 0.9 to 2 kW. A full battery runs them at full power for about 9 hours.",
+		`<a href="/sites" aria-current="page"`, `href="https://docs.example/"`)
+	// The two types that are coming cannot be chosen, and the side menu
+	// holds no page of a site.
+	saysNot(t, page.body, `value="rack"`, `value="room"`, `value="venue"`, `href="/replay"`, `href="/site"`, ">Cancel<",
+		"Other load", "Where are your GPUs")
 
 	// Each number must be above zero, the reserve from 0 to 50, and the
 	// site must have a name. Nothing is stored until all are right.
 	token := b.token(page)
-	a := b.post("/create-site", siteValues(token, " ", "0", "-1", "many", "51"))
+	a := b.post("/sites/new", siteValues(token, " ", "0", "-1", "many", "51"))
 	if a.status != http.StatusBadRequest {
 		t.Fatalf("a form with no right value = %d, want 400", a.status)
 	}
 	says(t, a.body, "Give the site a name.", "Enter a number of kW above 0.", "Enter a number of kWh above 0.",
-		"Enter a percentage from 0 to 50.", `aria-invalid="true"`, `aria-describedby="pv-error pv-help"`,
+		"Enter a percentage from 0 to 50.", `aria-invalid="true"`, `aria-describedby="pv-error"`,
 		`value="many"`, `value="51"`)
-	if got := tc.inv.storedSettings(); got != "" {
-		t.Errorf("a refused form stored %q", got)
+	if got := tc.inv.storedSettings(); got != "" || len(tc.inv.sites) != 0 {
+		t.Errorf("a refused form stored %q and %d sites", got, len(tc.inv.sites))
 	}
-	if a := b.post("/create-site", siteValues(token, strings.Repeat("x", 61), "1", "1", "1", "0")); !strings.Contains(a.body, "Keep the name to 60 characters.") {
+	if a := b.post("/sites/new", siteValues(token, strings.Repeat("x", 61), "1", "1", "1", "0")); !strings.Contains(a.body, "Keep the name to 60 characters.") {
 		t.Errorf("a name of 61 characters: %d", a.status)
 	}
+	// A type that is coming is not stored.
+	rack := siteValues(token, "Rack", "1", "1", "1", "0")
+	rack.Set("place", "rack")
+	rack.Set("rack_kw", "3")
+	if a := b.post("/sites/new", rack); a.status != http.StatusBadRequest || !strings.Contains(a.body, "Choose a site type.") {
+		t.Errorf("a rack = %d, want 400 and a line that says why", a.status)
+	}
 
-	// Kilowatts are stored as watts, kilowatt-hours as watt-hours.
-	a = b.post("/create-site", siteValues(token, "  North yard ", "12.5", "6", "40.25", "0"))
-	if a.status != http.StatusSeeOther || a.location != "/gpus/add" {
-		t.Fatalf("Create site = %d to %q, want 303 to /gpus/add", a.status, a.location)
+	// Kilowatts are stored as watts, kilowatt-hours as watt-hours, and
+	// the new site opens on Replay.
+	a = b.post("/sites/new", siteValues(token, "  North yard ", "12.5", "6", "40.25", "0"))
+	if a.status != http.StatusSeeOther || a.location != "/replay" {
+		t.Fatalf("Create site = %d to %q, want 303 to /replay", a.status, a.location)
 	}
 	want := "site.battery_capacity=40250 site.battery_reserve=0 site.kind=solar_battery site.name=North yard site.place=solar_battery site.pv_peak=12500 site.rated_ac=6000"
 	if got := tc.inv.storedSettings(); got != want {
 		t.Errorf("stored %q, want %q", got, want)
 	}
-	// Created: the page leads to Settings now.
-	if a := b.get("/create-site"); a.status != http.StatusSeeOther || a.location != "/settings" {
-		t.Errorf("GET /create-site with a name = %d to %q", a.status, a.location)
-	}
-
-	// Add servers: the two servers report, so the next step can start.
-	page = b.get("/gpus/add")
-	says(t, page.body, "<title>WattPlane Console: Add servers</title>", "North yard", "Add your GPU servers",
-		`<a href="/gpus" style="display: inline-flex; align-items: center; min-height: 24px">GPUs</a>`,
-		"Listening for more servers", "Reporting", "2 × Test GPU", "120 to 400 W",
-		"4 GPUs on 2 servers", "are ready.", `<a href="/replay" style=`, "Continue to data",
-		"What the agent does", `<pre id="install-command"`, installCommand(_testChart, "inventory.example:9090", tc.siteToken()),
-		`data-copy="install-command"`, `<script src="/static/copy.js"></script>`, `data-src="/gpus/add/live"`)
-	barSays(t, "add servers", page.body, "Create site done", "Add servers current", "Choose data todo", "Run todo")
-
-	// Signed in again, the next step is to choose the data.
-	b = tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/replay" {
-		t.Errorf("sign-in with a name and servers leads to %q, want /replay", a.location)
-	}
 	page = b.get("/replay")
-	barSays(t, "choose data", page.body, "Create site done", "Add servers done", "Choose data current", "Run todo")
+	says(t, page.body, "North yard", "Solar &#43; battery", `<a href="/sites" title="All sites"`,
+		`<a href="/replay" aria-current="page"`, `<a href="/results" style=`, `<a href="/gpus" style=`, `<a href="/site" style=`,
+		`<a href="/settings"`)
+	saysNot(t, page.body, `aria-current="step"`, "Choose data")
 
 	// The run is the stored site's.
 	if got := b.startReplay(_testDay, "144"); got.status != http.StatusSeeOther {
@@ -152,15 +125,6 @@ func TestFirstVisitLeadsThroughTheSteps(t *testing.T) {
 	if s := tc.inv.lastRun().GetSite(); s.GetPvPeakW() != 12500 || s.GetBatteryCapacityWh() != 40250 {
 		t.Errorf("the run's site = %v", s)
 	}
-	page = b.get("/replay/run")
-	barSays(t, "run", page.body, "Create site done", "Add servers done", "Choose data done", "Run current")
-	b = tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/replay/run" {
-		t.Errorf("sign-in during a run leads to %q, want /replay/run", a.location)
-	}
-
-	// Once a run has finished the bar is gone for good, and sign-in opens
-	// Overview.
 	tc.step(tick{site: siteTime(t, 1, "14:00"), pvW: 2100, loadW: 2000, chargePct: 100, limitW: 400, rule: "supply"})
 	tc.step(tick{site: siteTime(t, 2, "14:00"), pvW: 2100, loadW: 2000, chargePct: 97, limitW: 400, rule: "supply"})
 	if tc.inv.lastRun().GetOutcome() != inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED {
@@ -173,29 +137,13 @@ func TestFirstVisitLeadsThroughTheSteps(t *testing.T) {
 			t.Errorf("POST /hold site = %+v, want the stored sizes", h.Site)
 		}
 	}
-	b = tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/" {
-		t.Errorf("sign-in after a finished run leads to %q, want /", a.location)
-	}
-	for _, path := range []string{"/replay", "/gpus/add"} {
-		saysNot(t, b.get(path).body, `aria-current="step"`, "Choose data")
-	}
-	// Even with no server reporting.
-	tc.nodes.set(nil, nil)
-	b = tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/" {
-		t.Errorf("sign-in after a finished run, no server: %q, want /", a.location)
-	}
 }
 
 func TestAddServersWaitsForTheFirstServer(t *testing.T) {
 	tc := newTestConsole(t)
 	tc.inv.stored[_keySiteName] = "Yard"
 	tc.nodes.set(nil, nil)
-	b := tc.browser()
-	if a := b.signIn(_testEmail, _testPassword); a.location != "/gpus/add" {
-		t.Fatalf("sign-in with no server leads to %q, want /gpus/add", a.location)
-	}
+	b := tc.signedIn()
 	page := b.get("/gpus/add")
 	says(t, page.body, "Waiting for the first server", "Continue once the first server reports.",
 		`<span role="link" aria-disabled="true"`)
@@ -220,28 +168,33 @@ func TestAddServersWaitsForTheFirstServer(t *testing.T) {
 	says(t, b.get("/gpus/add/live").body, "The inventory manager did not answer. Trying again.")
 }
 
-func TestSettingsChangeTheNextReplay(t *testing.T) {
+func TestTheSitePageChangesTheNextReplay(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	for key, value := range map[string]string{
 		_keySiteName: "Yard", _keySitePVPeak: "8000", _keySiteRatedAC: "5000", _keySiteBattery: "20000", _keySiteReserve: "15",
 	} {
 		tc.inv.stored[key] = value
 	}
-	page := b.get("/settings")
+	page := b.get("/site")
 	if page.status != http.StatusOK {
-		t.Fatalf("GET /settings = %d", page.status)
+		t.Fatalf("GET /site = %d", page.status)
 	}
-	says(t, page.body, "<title>WattPlane Console: Settings</title>", `<a href="/settings" aria-current="page"`,
-		"The details of this site. Changes apply from the next replay.",
+	says(t, page.body, "<title>WattPlane Console: Site</title>", `<a href="/site" aria-current="page"`, "Details",
+		">Solar &#43; battery</span>", `<form method="post" action="/site"`,
 		`value="Yard"`, `id="pv" name="pv" type="text" inputmode="decimal" value="8"`, `id="batt" name="battery" type="text" inputmode="decimal" value="20"`,
-		"Save changes", `<a href="/settings" style=`, "Discard",
-		"Add more GPU servers", "--set site.token="+tc.siteToken(), "4 GPUs on 2 servers", "are connected now.", "See the GPUs",
-		"What each number does", "All settings in the docs")
-	// Settings has no hint under its fields, and no step bar.
-	saysNot(t, page.body, "pv-help", `aria-current="step"`, "Saved.")
+		"Save", "Used from the next replay.", "Delete site", "Removes this site and its replays. GPU servers stay connected.")
+	// The type was chosen when the site was made: the page shows it and
+	// does not ask for it. The page has no hint under a solar site's
+	// fields.
+	saysNot(t, page.body, "Site type", `name="place"`, "pv-help", "Saved.", "Coming soon", "All settings")
+
+	// The form that was on Settings is gone from there.
+	settings := b.get("/settings")
+	says(t, settings.body, "All settings", "GPU power limits")
+	saysNot(t, settings.body, `<form method="post" action="/settings"`, `name="pv"`, "Add more GPU servers", "Delete site")
 
 	token := b.token(page)
-	a := b.post("/settings", siteValues(token, "Yard", "8", "5", "0", "15"))
+	a := b.post("/site", siteValues(token, "Yard", "8", "5", "0", "15"))
 	if a.status != http.StatusBadRequest {
 		t.Fatalf("a battery of 0 kWh = %d, want 400", a.status)
 	}
@@ -250,14 +203,18 @@ func TestSettingsChangeTheNextReplay(t *testing.T) {
 		t.Errorf("a refused change stored battery %q", tc.inv.stored[_keySiteBattery])
 	}
 
-	a = b.post("/settings", siteValues(token, "Yard 2", "8", "5", "30", "15"))
-	if a.status != http.StatusSeeOther || a.location != "/settings?saved=1" {
-		t.Fatalf("Save changes = %d to %q", a.status, a.location)
+	// The form cannot change the site's type.
+	change := siteValues(token, "Yard 2", "8", "5", "30", "15")
+	change.Set("place", "shared")
+	change.Set("limit", "3")
+	a = b.post("/site", change)
+	if a.status != http.StatusSeeOther || a.location != "/site?saved=1" {
+		t.Fatalf("Save = %d to %q", a.status, a.location)
 	}
 	page = b.get(a.location)
-	says(t, page.body, "Saved. The next replay uses these values.", `value="Yard 2"`, `value="30"`)
-	if tc.inv.stored[_keySiteBattery] != "30000" {
-		t.Errorf("battery stored as %q, want 30000", tc.inv.stored[_keySiteBattery])
+	says(t, page.body, "Saved. Used from the next replay.", `value="Yard 2"`, `value="30"`)
+	if tc.inv.stored[_keySiteBattery] != "30000" || tc.inv.stored[_keySitePlace] != _placeSolar || tc.inv.stored[_keySiteLimit] != "" {
+		t.Errorf("stored battery %q, place %q, limit %q; want 30000 on a solar site", tc.inv.stored[_keySiteBattery], tc.inv.stored[_keySitePlace], tc.inv.stored[_keySiteLimit])
 	}
 
 	// The next replay plays on the new battery, and the Replay page plans
@@ -271,7 +228,7 @@ func TestSettingsChangeTheNextReplay(t *testing.T) {
 
 	// The inventory manager does not take the change.
 	tc.inv.settingsErr = errors.New("down")
-	a = b.post("/settings", siteValues(token, "Yard 3", "8", "5", "30", "15"))
+	a = b.post("/site", siteValues(token, "Yard 3", "8", "5", "30", "15"))
 	if a.status != http.StatusBadGateway {
 		t.Errorf("a change not taken = %d, want 502", a.status)
 	}
@@ -282,10 +239,10 @@ func TestSiteNameIsShownEverywhere(t *testing.T) {
 	tc := newTestConsole(t)
 	tc.inv.stored[_keySiteName] = "Yard <b>"
 	b := tc.signedIn()
-	for _, path := range []string{"/", "/gpus", "/replay", "/settings"} {
+	for _, path := range []string{"/results", "/gpus", "/replay", "/site", "/settings", "/sites"} {
 		body := b.get(path).body
 		says(t, body, "Yard &lt;b&gt;")
-		saysNot(t, body, "Yard <b>", `<span style="font-size: 14px; font-weight: 600">Site</span>`)
+		saysNot(t, body, "Yard <b>")
 	}
 }
 

@@ -25,7 +25,7 @@
 #      clock, lower than what the connection leaves, still wins: it is
 #      met, and the plan is never above it while it is in force
 #
-# The day is the file load-apartment-charging-*-typical-weekday.csv of
+# The day is the file load-apartment-garage-*-typical-weekday.csv of
 # the simulator's traces. WATTPLANE_DEMO_LOAD_TRACE names another recorded
 # day of other load to run the same checks on.
 #
@@ -197,8 +197,8 @@ grep -q '^site\.other_load_peak ' <<<"${settings}" \
 # The day: the simulator's list is read whole, then searched.
 traces=$("${KCTL[@]}" get --raw "${SIM}/traces") || fail "the simulator does not list its traces"
 if [[ -z "${TRACE}" ]]; then
-  TRACE=$(grep -o '"load-apartment-charging-[^"]*-typical-weekday\.csv"' <<<"${traces}" | head -1 | tr -d '"')
-  [[ -n "${TRACE}" ]] || fail "the simulator has no load-apartment-charging-*-typical-weekday.csv. Until that day is in testdata/traces, run the same checks on another recorded day: WATTPLANE_DEMO_LOAD_TRACE=load-charging-station-2023-06-26-typical-weekday.csv make demo-grid-days"
+  TRACE=$(grep -o '"load-apartment-garage-[^"]*-typical-weekday\.csv"' <<<"${traces}" | head -1 | tr -d '"')
+  [[ -n "${TRACE}" ]] || fail "the simulator has no load-apartment-garage-*-typical-weekday.csv. Another recorded day: WATTPLANE_DEMO_LOAD_TRACE=load-charging-station-2023-06-26-typical-weekday.csv make demo-grid-days"
 fi
 grep -q "\"${TRACE}\"" <<<"${traces}" || fail "the simulator has no trace ${TRACE}. A cluster from before it was added needs make kind-up again"
 echo "demo-grid-days: the day is ${TRACE}"

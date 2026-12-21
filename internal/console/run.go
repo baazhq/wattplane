@@ -103,6 +103,9 @@ type Inventory interface {
 	ListTraces(ctx context.Context, in *inventoryv1.ListTracesRequest, opts ...grpc.CallOption) (*inventoryv1.ListTracesResponse, error)
 	GetTrace(ctx context.Context, in *inventoryv1.GetTraceRequest, opts ...grpc.CallOption) (*inventoryv1.GetTraceResponse, error)
 	EnsureSiteToken(ctx context.Context, in *inventoryv1.EnsureSiteTokenRequest, opts ...grpc.CallOption) (*inventoryv1.EnsureSiteTokenResponse, error)
+	ListSites(ctx context.Context, in *inventoryv1.ListSitesRequest, opts ...grpc.CallOption) (*inventoryv1.ListSitesResponse, error)
+	CreateSite(ctx context.Context, in *inventoryv1.CreateSiteRequest, opts ...grpc.CallOption) (*inventoryv1.CreateSiteResponse, error)
+	OpenSite(ctx context.Context, in *inventoryv1.OpenSiteRequest, opts ...grpc.CallOption) (*inventoryv1.OpenSiteResponse, error)
 	DeleteSite(ctx context.Context, in *inventoryv1.DeleteSiteRequest, opts ...grpc.CallOption) (*inventoryv1.DeleteSiteResponse, error)
 }
 
@@ -141,17 +144,6 @@ type liveRun struct {
 type ending struct {
 	outcome inventoryv1.RunOutcome
 	failure string
-}
-
-// setting returns a setting the run stored, such as its
-// controller.battery_until. Empty if it stored none.
-func (lr *liveRun) setting(key string) string {
-	for _, c := range lr.run.GetSettingsDuring() {
-		if c.GetKey() == key {
-			return c.GetValue()
-		}
-	}
-	return ""
 }
 
 // hours is the site hours the run replays.
@@ -532,6 +524,8 @@ func numbersOf(sum report.Summary) *inventoryv1.RunNumbers {
 			LimitReadings: int64(g.Readings - g.NoLimit), OverLimitReadings: int64(g.Over),
 			LongestOverSeconds: g.LongestSpell().Seconds(), SpareEnergyWh: g.SpareKWh * 1000,
 			ComputeEnergyWh: g.ComputeKWh * 1000, OtherEnergyWh: g.OtherKWh * 1000,
+			Overshoots: int64(len(g.Spells)), LongestOverWallSeconds: g.LongestWall().Seconds(),
+			OverWallSeconds: g.TotalWall().Seconds(),
 		}
 	}
 	return n
@@ -680,7 +674,7 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	case f.GPUs == 0:
 		return &startError{"No GPU server is reporting, so there is nothing to replay the day on."}
 	case p.batteryUntil == "":
-		return &startError{"The site has no solar panel size. Set it in Settings."}
+		return &startError{"The site has no solar size. Set it on the Site page."}
 	}
 	if err := s.working(ctx, f); err != nil {
 		return err
@@ -911,7 +905,7 @@ func (s *Server) days(ctx context.Context) ([]day, error) {
 	}
 	sortDays(out)
 	// Then the days people brought, if the inventory manager answers.
-	return append(out, s.savedDays(ctx)...), nil
+	return append(out, s.savedDays(ctx, false)...), nil
 }
 
 // _regionOrder is the order of the regions on the Replay page. A region

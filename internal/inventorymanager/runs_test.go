@@ -137,6 +137,7 @@ func TestRunOnAGridConnectionIsStoredWithItsNumbers(t *testing.T) {
 		Grid: &inventoryv1.RunGridNumbers{
 			LimitReadings: 118, OverLimitReadings: 2, LongestOverSeconds: 600,
 			SpareEnergyWh: 72000, ComputeEnergyWh: 60000, OtherEnergyWh: 1200,
+			Overshoots: 2, LongestOverWallSeconds: 4, OverWallSeconds: 6,
 		},
 	}
 	resp, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{

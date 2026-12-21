@@ -29,12 +29,8 @@ func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request, sess s
 // renderDeleteSite shows "Delete this site". A site that has not been
 // created has nothing to delete: its page is "Create your site".
 func (s *Server) renderDeleteSite(w http.ResponseWriter, r *http.Request, sess session, code int, problem string) {
-	p := s.newPage(r, sess, "settings", "Delete this site", nil)
-	if p.settings != nil && !p.Created() {
-		http.Redirect(w, r, "/create-site", http.StatusSeeOther)
-		return
-	}
-	p.Parent, p.ParentURL = "Settings", "/settings"
+	p := s.newPage(r, sess, "site", "Delete site", nil)
+	p.Parent, p.ParentURL = "Site", "/site"
 	p.Delete = &deleteSitePage{Name: p.Shell.Site, Running: s.replayGoing(r.Context()), Problem: problem}
 	if p.settings == nil && problem == "" {
 		code = http.StatusBadGateway
@@ -65,7 +61,7 @@ func (s *Server) handleDeleteSitePost(w http.ResponseWriter, r *http.Request, se
 	err := s.deleteSite(r.Context())
 	switch {
 	case err == nil:
-		http.Redirect(w, r, "/create-site", http.StatusSeeOther)
+		http.Redirect(w, r, "/sites", http.StatusSeeOther)
 	case status.Code(err) == codes.FailedPrecondition:
 		s.renderDeleteSite(w, r, sess, http.StatusConflict, "A replay is running. Stop it, then delete the site.")
 	default:
@@ -88,5 +84,6 @@ func (s *Server) deleteSite(ctx context.Context) error {
 	if _, err := s.inv.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{}); err != nil {
 		return fmt.Errorf("delete site: %w", err)
 	}
+	s.forgetResult()
 	return nil
 }

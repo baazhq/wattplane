@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks "Bring your own data" of the web console on the cluster made by
+# Checks "Upload your own data" on the solar site "Rooftop" of the web console on the cluster made by
 # hack/kind-up.sh, over HTTP the way a browser would:
 #
 #   1. a file made from the recorded day (its fractions times the site's
@@ -34,6 +34,9 @@ DAY="aemo-solar-2019-09-07.csv"
 DAY_TRACE="testdata/traces/${DAY}"
 DAY_DATE="2019-09-07"
 DAY_LONG="7 September 2019"
+DAY_SHORT="Sat 7 Sep 2019"
+# The solar site the console makes on the kind cluster (seed_demo_sites).
+SITE_NAME="Rooftop"
 PEAK_KW=10
 SPEED=288
 # What "Start replay" stores for the recorded day with the fleet of
@@ -123,9 +126,22 @@ live() {
   status GET /replay/run/live >/dev/null
   text
 }
-# hours_done prints N of the page's "N of 24 hours replayed", or nothing.
-hours_done() {
-  live | sed -n 's/.* \([0-9][0-9]*\) of [0-9][0-9]* hours replayed.*/\1/p'
+# percent_done prints how far the running page says the replay is, in
+# percent.
+percent_done() {
+  status GET /replay/run/live >/dev/null
+  grep -o 'aria-valuenow="[0-9]*"' "${WORK}/body" | head -1 | tr -dc 0-9
+}
+# open_site NAME opens the site of that name from the Sites page.
+open_site() {
+  local id code
+  status GET /sites >/dev/null
+  id=$(tr '\n' ' ' <"${WORK}/body" | sed 's/<article /\n<article /g' | grep -F "aria-label=\"Open $1\"" \
+    | grep -o 'data-site="[0-9]*"' | head -1 | tr -dc 0-9)
+  [[ -n "${id}" ]] || fail "the Sites page has no site named \"$1\": $(text | cut -c1-300)"
+  code=$(status POST /sites/open --data-urlencode "token=$(token)" --data-urlencode "site=${id}")
+  [[ "${code}" == "303" && "$(location)" == "/replay" ]] \
+    || fail "Open $1: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
 }
 # settings prints the three settings as they are stored, one per line.
 settings() {
@@ -188,7 +204,7 @@ stop_and_check() {
   ended stopped
 }
 # run_to_end FILE SPEED DAYS starts a replay and follows it on the page to
-# its end: the hours replayed never go back, and the run finishes within
+# its end: the page's progress never goes back, and the run finishes within
 # its time at that speed and three minutes.
 run_to_end() {
   local file="$1" speed="$2" days="$3" hours=$(( $3 * 24 )) seen=0 got="" waited=0
@@ -196,17 +212,16 @@ run_to_end() {
   begin "${file}" "${speed}"
   while [[ "$(last_run outcome)" == "running" ]]; do
     (( waited < limit )) || fail "the run of ${file} at speed ${speed} is still going after ${limit} s"
-    got=$(hours_done)
+    got=$(percent_done)
     if [[ -n "${got}" ]]; then
-      (( got >= seen )) || fail "the page went from ${seen} to ${got} hours replayed"
-      live | grep -q " of ${hours} hours replayed" || fail "the page does not count the run's ${hours} hours: $(live | cut -c1-200)"
+      (( got >= seen )) || fail "the page went from ${seen}% to ${got}% of the replay"
       seen="${got}"
     fi
     sleep 10
     waited=$(( waited + 10 ))
   done
   ended finished
-  (( seen >= hours - 2 )) || fail "the page was last seen at ${seen} of ${hours} hours replayed: it did not follow the run to its end"
+  (( seen >= 85 )) || fail "the page was last seen at ${seen}% of the replay: it did not follow the run to its end"
   [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= ${hours} * 3600")" == "t" ]] \
     || fail "the run holds $(last_run 'last_site_time - first_site_time') of site time, want ${hours} hours"
   [[ "$(last_run 'readings > 0 AND budget_readings > 0')" == "t" ]] || fail "the finished run has no numbers"
@@ -227,10 +242,11 @@ wait_for() {
   done
   fail "$1"
 }
-# tiles prints the three facts above a day's chart on the page in
-# ${WORK}/body, on one line.
-tiles() {
-  grep -o 'font-size: 22px[^>]*>[^<]*<' "${WORK}/body" | sed 's/.*>//; s/<$//' | tr '\n' '|'
+# facts prints the three facts above a day's chart on the page in
+# ${WORK}/body, on one line: "Solar peak 10 kW Solar energy 61.1 kWh Sun
+# covers the GPUs 07:00 to 17:00".
+facts() {
+  text | grep -o 'Solar peak [0-9.,]* [kM]\{0,1\}W Solar energy [0-9.,]* [kM]\{0,1\}Wh Sun covers the GPUs [0-9:]* to [0-9:]*' | head -1
 }
 # readings FILE SCALE writes the recorded day as a file of readings: each
 # row's fraction times the peak and SCALE, at the trace's own clock, which
@@ -241,7 +257,7 @@ readings() {
     /^[0-9]/ { s = $1; printf "%s %02d:%02d:%02d,%.4f\n", date, s / 3600, (s % 3600) / 60, s % 60, $2 * peak * scale }
   ' "${DAY_TRACE}" >"$1"
 }
-# upload FILE NAME posts a file to "Bring your own data" and prints the
+# upload FILE NAME posts a file to "Upload your own data" and prints the
 # status.
 upload() {
   status GET /replay/upload >/dev/null
@@ -295,12 +311,15 @@ forward
 SETTINGS_BEFORE=$(settings)
 [[ "$("${KCTL[@]}" get --raw "${SIM}/site" | field pv_peak_w)" == "$(( PEAK_KW * 1000 ))" ]] \
   || fail "the simulator's solar peak is not ${PEAK_KW} kW"
-[[ -z "$(setting site.pv_peak)" ]] || fail "site.pv_peak is stored as $(setting site.pv_peak): the site's peak is not the simulator's"
 
 status GET /sign-in >/dev/null
 code=$(status POST /sign-in --data-urlencode "token=$(token)" \
   --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
-[[ "${code}" == "303" ]] || fail "sign-in: status ${code}, want 303"
+[[ "${code}" == "303" && "$(location)" == "/sites" ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+open_site "${SITE_NAME}"
+# The site that is open has its numbers in the settings: the simulator's.
+[[ "$(setting site.pv_peak)" == "$(( PEAK_KW * 1000 ))" ]] \
+  || fail "site.pv_peak of ${SITE_NAME} is \"$(setting site.pv_peak)\" W: the site's peak is not the simulator's ${PEAK_KW} kW"
 
 echo "== The built-in day's result at speed ${SPEED}"
 if [[ "$(sql "SELECT count(*) FROM replay_runs WHERE trace = '${DAY}' AND speed = ${SPEED} AND outcome = 'finished'")" == "0" ]]; then
@@ -310,15 +329,16 @@ BUILT_IN=$(sql "SELECT round(gpu_energy_wh::numeric, 1) || ' ' || dark_seconds F
   WHERE trace = '${DAY}' AND speed = ${SPEED} AND outcome = 'finished' ORDER BY id DESC LIMIT 1")
 echo "check-console-upload: the built-in day at speed ${SPEED}: ${BUILT_IN% *} Wh to the GPUs, ${BUILT_IN#* } s dark"
 
-echo "== Check: the Replay page offers Bring your own data"
+echo "== Check: the Replay page offers Upload your own data"
 code=$(status GET "/replay?day=${DAY}")
 [[ "${code}" == "200" ]] || fail "GET /replay: status ${code}, want 200"
-grep -qF 'href="/replay/upload"' "${WORK}/body" || fail "the Replay page has no link to Bring your own data"
-BUILT_IN_TILES=$(tiles)
+grep -qF 'href="/replay/upload"' "${WORK}/body" || fail "the Replay page has no link to Upload your own data"
+BUILT_IN_FACTS=$(facts)
+[[ -n "${BUILT_IN_FACTS}" ]] || fail "the Replay page does not show the day's three facts: $(text | cut -c1-600)"
 code=$(status GET /replay/upload)
 [[ "${code}" == "200" ]] || fail "GET /replay/upload: status ${code}, want 200"
-for want in "Bring your own data" "1. The file" "2. Your site" "${PEAK_KW} kW" "${WANT_GPUS} found on 2 servers"; do
-  text | grep -qF "${want}" || fail "Bring your own data does not say \"${want}\""
+for want in "Upload your own data" "1. The file" "2. Your site" "${PEAK_KW} kW" "${WANT_GPUS} found on 2 servers"; do
+  text | grep -qF "${want}" || fail "Upload your own data does not say \"${want}\""
 done
 
 echo "== Check: a file made from the recorded day passes, and previews the built-in day's facts"
@@ -329,8 +349,8 @@ for want in "Ready to replay" "21,600 readings, one every 4 seconds" "One full d
   "No gaps in the readings" "within your ${PEAK_KW} kW peak" "Save and use this data"; do
   text | grep -qF "${want}" || fail "the upload does not say \"${want}\": $(text | sed 's/.*What we found in your file//' | cut -c1-400)"
 done
-[[ "$(tiles)" == "${BUILT_IN_TILES}" ]] || fail "the preview's facts are \"$(tiles)\", the built-in day's \"${BUILT_IN_TILES}\""
-echo "check-console-upload: OK: the preview: ${BUILT_IN_TILES}"
+[[ "$(facts)" == "${BUILT_IN_FACTS}" ]] || fail "the preview's facts are \"$(facts)\", the built-in day's \"${BUILT_IN_FACTS}\""
+echo "check-console-upload: OK: the preview: ${BUILT_IN_FACTS}"
 
 echo "== Check: Save and use this data keeps it and chooses it"
 pending=$(grep -o 'name="upload" value="[0-9a-f]*"' "${WORK}/body" | sed 's/.*value="//; s/"$//')
@@ -344,11 +364,11 @@ SAVED="saved:${id}"
   || fail "the saved trace does not start by naming its file"
 code=$(status GET "$(location)")
 [[ "${code}" == "200" ]] || fail "GET the Replay page with the saved day: status ${code}, want 200"
-for want in "Your data" "site-day.csv, ${DAY_LONG}" "Readings from your site, one every 4 seconds." "Recorded"; do
+for want in "Your data" "Uploaded." "site-day.csv ${DAY_SHORT}"; do
   text | grep -qF "${want}" || fail "the Replay page with the saved day does not say \"${want}\""
 done
-grep -qF "value=\"${SAVED}\" checked" "${WORK}/body" || fail "the saved day is not the one chosen"
-[[ "$(tiles)" == "${BUILT_IN_TILES}" ]] || fail "the saved day's facts are \"$(tiles)\", the built-in day's \"${BUILT_IN_TILES}\""
+grep -qF "data-day=\"${SAVED}\" aria-current=\"true\"" "${WORK}/body" || fail "the saved day is not the one chosen"
+[[ "$(facts)" == "${BUILT_IN_FACTS}" ]] || fail "the saved day's facts are \"$(facts)\", the built-in day's \"${BUILT_IN_FACTS}\""
 echo "check-console-upload: OK: kept as ${SAVED}"
 
 echo "== Check: the saved day replays at speed ${SPEED} to the built-in day's result"
@@ -378,7 +398,7 @@ fails_with "${WORK}/a-gap.csv" "15 readings missing on ${DAY_LONG}, the first at
 sed 's/^2019-09-07 03:00:00,.*/2019-09-07 03:00:00,-0.1000/' "${WORK}/site-day.csv" >"${WORK}/below-zero.csv"
 fails_with "${WORK}/below-zero.csv" "A reading is below zero: -0.1 kW on line"
 readings "${WORK}/above-the-peak.csv" 1.25
-fails_with "${WORK}/above-the-peak.csv" "above your ${PEAK_KW} kW peak. Change the panel size in Settings, or check the file."
+fails_with "${WORK}/above-the-peak.csv" "above your ${PEAK_KW} kW peak. Change Solar on the Site page, or check the file."
 
 echo "== Check: a file over 5 MB is refused"
 { cat "${WORK}/site-day.csv"; cat "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv" "${WORK}/site-day.csv"; } >"${WORK}/too-large.csv"

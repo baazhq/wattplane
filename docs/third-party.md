@@ -61,6 +61,8 @@ Six files `testdata/traces/load-*.csv`, copied into the simulator's image, are r
 
 **An office building**, the three files `load-office-*.csv`: "The Building Data Genome Project 2", Miller, Kathirgamanathan, Picchetti, Arjunan, Park, Nagy, Raftery, Hobson, Shi and Meggers, Zenodo, <https://doi.org/10.5281/zenodo.3887306>, CC BY 4.0 as the record's page states, checked on 18 December 2026. The `LICENSE` file inside the record's zip is the MIT licence, "Copyright (c) 2020 Building and Urban Data Science (BUDS) Group". What was changed: one building's raw hourly electricity readings are divided by the series' 99.9th percentile, with kWh in an hour taken as kW, and the times are taken as the building's local time.
 
+**An apartment garage**, the three files `load-apartment-garage-*.csv`: Åse Lekang Sørensen (2021). Residential electric vehicle charging datasets from apartment buildings. Mendeley Data, version 2. doi:10.17632/jbks2rcwyj.2, <https://data.mendeley.com/datasets/jbks2rcwyj/2>, CC BY 4.0 as the dataset's page states, checked on 18 December 2026. The file read is `Dataset 5_AMS data from garage Bl2.csv`, and of it only the column `AMS_kWh`, the garage's smart meter; its synthetic columns are not used. The article that describes the data is by Åse Lekang Sørensen, Karen Byskov Lindberg, Igor Sartori and Inger Andresen (Data in Brief, volume 36, 2021, doi:10.1016/j.dib.2021.107105). What was changed: each hourly reading is divided by the recorded peak, the series' 99.9th percentile, 24 kW, with kWh in an hour taken as kW; each file's note says so. The raw file is not in the repository.
+
 ## Go modules linked into the binaries
 
 | Module | License |

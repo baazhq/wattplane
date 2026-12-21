@@ -45,6 +45,10 @@ type fakeInventory struct {
 	settingsErr error
 	runsErr     error
 	runs        []*inventoryv1.Run
+	// sites is the sites kept: the open one's settings are in stored,
+	// the others' in their own map. sitesErr fails every call on them.
+	sites    []*inventoryv1.Site
+	sitesErr error
 	// traces is the saved days, tracesErr fails every call on them, and
 	// gets counts the GetTrace calls.
 	traces    []*inventoryv1.SavedTrace
@@ -68,6 +72,9 @@ func (f *fakeInventory) ListOutsideBudgets(context.Context, *inventoryv1.ListOut
 func newFakeInventory(nodes *fakeNodes, now func() time.Time) *fakeInventory {
 	return &fakeInventory{
 		fakeNodes: nodes, now: now, stored: map[string]string{},
+		// A site is open, as after "Create site": the tests of a console
+		// with no site empty this.
+		sites:    []*inventoryv1.Site{{Id: 1000, Open: true}},
 		defaults: map[string]string{_keyReserveMargin: "8"},
 	}
 }
@@ -208,6 +215,7 @@ func (f *fakeInventory) CreateRun(_ context.Context, in *inventoryv1.CreateRunRe
 	}
 	run := proto.Clone(in.GetRun()).(*inventoryv1.Run)
 	run.Id, run.StartedAt, run.Outcome = f.id(), timestamppb.New(f.now()), inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING
+	run.SiteId = f.openLocked().GetId()
 	f.runs = append(f.runs, run)
 	return &inventoryv1.CreateRunResponse{Run: proto.Clone(run).(*inventoryv1.Run)}, nil
 }
@@ -255,10 +263,15 @@ func (f *fakeInventory) ListRuns(_ context.Context, in *inventoryv1.ListRunsRequ
 		return nil, f.runsErr
 	}
 	resp := &inventoryv1.ListRunsResponse{}
+	open := f.openLocked().GetId()
 	for i := len(f.runs) - 1; i >= 0; i-- {
 		ok := len(in.GetOutcomes()) == 0
 		for _, o := range in.GetOutcomes() {
 			ok = ok || o == f.runs[i].GetOutcome()
+		}
+		// A run of no site is the open site's.
+		if id := f.runs[i].GetSiteId(); in.GetSiteId() != 0 && id != in.GetSiteId() && (id != 0 || in.GetSiteId() != open) {
+			ok = false
 		}
 		if ok && (in.GetPageSize() == 0 || len(resp.GetRuns()) < int(in.GetPageSize())) {
 			resp.Runs = append(resp.Runs, proto.Clone(f.runs[i]).(*inventoryv1.Run))
@@ -321,25 +334,161 @@ func (f *fakeInventory) EnsureSiteToken(_ context.Context, in *inventoryv1.Ensur
 	return &inventoryv1.EnsureSiteTokenResponse{Token: proto.Clone(f.siteToken).(*inventoryv1.SiteToken), Created: created}, nil
 }
 
-func (f *fakeInventory) DeleteSite(context.Context, *inventoryv1.DeleteSiteRequest, ...grpc.CallOption) (*inventoryv1.DeleteSiteResponse, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.settingsErr != nil {
-		return nil, f.settingsErr
-	}
+// goingLocked reports whether a run is going.
+func (f *fakeInventory) goingLocked() bool {
 	for _, run := range f.runs {
 		if run.GetOutcome() == inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING {
-			return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+			return true
 		}
 	}
-	resp := &inventoryv1.DeleteSiteResponse{RunsRemoved: int64(len(f.runs))}
-	for key := range f.stored {
+	return false
+}
+
+// siteStoredLocked returns the stored settings of the open site.
+func (f *fakeInventory) siteStoredLocked() map[string]string {
+	out := map[string]string{}
+	for key, value := range f.stored {
 		if strings.HasPrefix(key, "site.") {
-			delete(f.stored, key)
-			resp.SettingsRemoved++
+			out[key] = value
 		}
 	}
-	f.runs = nil
+	return out
+}
+
+// openLocked returns the open site, nil with none. Stored settings of a
+// site that belong to no site become the first site, as a real inventory
+// manager does; the runs of no site are the open site's.
+func (f *fakeInventory) openLocked() *inventoryv1.Site {
+	for _, st := range f.sites {
+		if st.GetOpen() {
+			return st
+		}
+	}
+	if len(f.siteStoredLocked()) == 0 {
+		return nil
+	}
+	st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
+	f.sites = append(f.sites, st)
+	return st
+}
+
+// parkLocked keeps the open site's settings aside.
+func (f *fakeInventory) parkLocked() {
+	open := f.openLocked()
+	if open == nil {
+		return
+	}
+	open.Open, open.Settings = false, f.siteStoredLocked()
+	for key := range open.Settings {
+		delete(f.stored, key)
+	}
+}
+
+// siteLocked is a copy of a site as ListSites returns it.
+func (f *fakeInventory) siteLocked(st *inventoryv1.Site) *inventoryv1.Site {
+	out := proto.Clone(st).(*inventoryv1.Site)
+	if out.GetOpen() {
+		out.Settings = f.siteStoredLocked()
+	}
+	for i := len(f.runs) - 1; i >= 0 && out.LastRun == nil; i-- {
+		if id := f.runs[i].GetSiteId(); id == st.GetId() || (id == 0 && st.GetOpen()) {
+			out.LastRun = proto.Clone(f.runs[i]).(*inventoryv1.Run)
+		}
+	}
+	return out
+}
+
+func (f *fakeInventory) ListSites(context.Context, *inventoryv1.ListSitesRequest, ...grpc.CallOption) (*inventoryv1.ListSitesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sitesErr != nil {
+		return nil, f.sitesErr
+	}
+	f.openLocked()
+	resp := &inventoryv1.ListSitesResponse{}
+	for _, st := range f.sites {
+		resp.Sites = append(resp.Sites, f.siteLocked(st))
+	}
+	return resp, nil
+}
+
+func (f *fakeInventory) CreateSite(context.Context, *inventoryv1.CreateSiteRequest, ...grpc.CallOption) (*inventoryv1.CreateSiteResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.sitesErr != nil:
+		return nil, f.sitesErr
+	case f.goingLocked():
+		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+	}
+	f.parkLocked()
+	st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
+	f.sites = append(f.sites, st)
+	return &inventoryv1.CreateSiteResponse{Site: f.siteLocked(st)}, nil
+}
+
+func (f *fakeInventory) OpenSite(_ context.Context, in *inventoryv1.OpenSiteRequest, _ ...grpc.CallOption) (*inventoryv1.OpenSiteResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.sitesErr != nil:
+		return nil, f.sitesErr
+	case f.goingLocked():
+		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+	}
+	f.openLocked()
+	for _, st := range f.sites {
+		if st.GetId() != in.GetSiteId() {
+			continue
+		}
+		if !st.GetOpen() {
+			f.parkLocked()
+			for key, value := range st.GetSettings() {
+				f.stored[key] = value
+			}
+			st.Open, st.Settings = true, nil
+		}
+		return &inventoryv1.OpenSiteResponse{Site: f.siteLocked(st)}, nil
+	}
+	return nil, status.Error(codes.NotFound, "no such site")
+}
+
+func (f *fakeInventory) DeleteSite(_ context.Context, in *inventoryv1.DeleteSiteRequest, _ ...grpc.CallOption) (*inventoryv1.DeleteSiteResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	switch {
+	case f.settingsErr != nil:
+		return nil, f.settingsErr
+	case f.goingLocked():
+		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+	}
+	open := f.openLocked()
+	resp := &inventoryv1.DeleteSiteResponse{}
+	for i, st := range f.sites {
+		if st.GetId() != in.GetSiteId() && (in.GetSiteId() != 0 || st != open) {
+			continue
+		}
+		if st.GetOpen() {
+			for key := range f.siteStoredLocked() {
+				delete(f.stored, key)
+				resp.SettingsRemoved++
+			}
+		}
+		var kept []*inventoryv1.Run
+		for _, run := range f.runs {
+			if id := run.GetSiteId(); id == st.GetId() || (id == 0 && st.GetOpen()) {
+				resp.RunsRemoved++
+				continue
+			}
+			kept = append(kept, run)
+		}
+		f.runs = kept
+		f.sites = append(f.sites[:i:i], f.sites[i+1:]...)
+		return resp, nil
+	}
+	if in.GetSiteId() != 0 {
+		return nil, status.Error(codes.NotFound, "no such site")
+	}
 	return resp, nil
 }
 
@@ -507,6 +656,13 @@ type fakeSim struct {
 	// route fail, and noBest makes it find no best fixed limit.
 	holds            []simHold
 	holdDown, noBest bool
+	// more is traces listed after the fake's own, and series the
+	// fractions of traces by name, for a trace the fake does not make
+	// up itself.
+	more   []map[string]any
+	series map[string][]float64
+	// onlyMore leaves the fake's own traces out of the list.
+	onlyMore bool
 }
 
 // The fake simulator's answers to POST /hold: what a given limit gives,
@@ -531,6 +687,9 @@ func (f *fakeSim) get() fakeSim {
 }
 
 func (f *fakeSim) traces() []map[string]any {
+	if f.onlyMore {
+		return f.more
+	}
 	fields := func(extra map[string]string) map[string]string {
 		out := map[string]string{
 			"source": _testSource, "date": _testDate, "clock": _testClock, "step_seconds": strconv.Itoa(_testStep),
@@ -559,6 +718,7 @@ func (f *fakeSim) traces() []map[string]any {
 		fl := map[string]string{
 			"source": _testLoadSource, "name": title, "use": use, "place": "a town", "kind": "recorded",
 			"date": _testLoadDate, "clock": "+01:00", "step_seconds": "3600", "peak_w": "21000",
+			"caption": "Meter of " + use + ", a town", "licence": "CC0",
 		}
 		if url != "" {
 			fl["source_url"] = url
@@ -568,7 +728,7 @@ func (f *fakeSim) traces() []map[string]any {
 		}
 		return map[string]any{"name": name, "load": true, "facts": lf, "days": each, "fields": fl}
 	}
-	return []map[string]any{
+	return append([]map[string]any{
 		load(_testLoadDay, "A typical weekday", "apartment charging", 1, _testSourceURL),
 		load(_testLoadWeek, "A typical week", "apartment charging", 7, ""),
 		load("load-office.csv", "The busiest day", "office building", 1, ""),
@@ -581,7 +741,7 @@ func (f *fakeSim) traces() []map[string]any {
 		{"name": "unlisted.csv", "facts": facts, "fields": map[string]string{
 			"source": _testSource, "date": _testDate, "clock": _testClock, "step_seconds": strconv.Itoa(_testStep), "peak_mw": "50",
 		}},
-	}
+	}, f.more...)
 }
 
 // handler serves the simulator's routes the console calls.
@@ -610,6 +770,10 @@ func (f *fakeSim) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /traces/{name}/series", func(w http.ResponseWriter, r *http.Request) {
 		points, _ := strconv.Atoi(r.URL.Query().Get("points"))
+		if fractions, ok := f.series[r.PathValue("name")]; ok {
+			write(w, map[string]any{"name": r.PathValue("name"), "points": len(fractions), "fractions": fractions})
+			return
+		}
 		if name := r.PathValue("name"); strings.HasPrefix(name, "load-") {
 			// A day of other load at its hourly rows.
 			fractions := make([]float64, points)

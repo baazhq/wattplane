@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Checks the regions of the web console's Replay page on the cluster made
-# by hack/kind-up.sh, over HTTP the way a browser would:
+# Checks the regions of the web console's Replay page, for the solar site
+# "Rooftop", on the cluster made by hack/kind-up.sh, over HTTP the way a browser would:
 #
 #   1. the row of regions reads Australia, Nordics, Central Asia, and each
-#      region lists its days in the order of the frames, each with its tag;
+#      region lists its days in the order of the frames, each with its length;
 #      every day is made from a public dataset, or worked out by PVGIS
 #      from weather records, and links to its page;
 #   2. the runs with too little sun show "Too little sun for this site"
@@ -47,33 +47,33 @@ PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 # The regions, and each one's days in the order of the list: recorded
 # data first, then runs worked out from weather records, then scaled
-# days. File, name, tag.
+# days. File, name, length.
 REGIONS="Australia Nordics Central Asia"
-AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|Recorded
-aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|Recorded
-aemo-solar-2020-04-25-2-days-recorded.csv|The two dullest days|Recorded
-aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|Recorded
-aemo-solar-2020-04-24-3-days-recorded.csv|The three dullest days|Recorded
-aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|Recorded
-aemo-solar-2020-04-22-5-days-recorded.csv|The five dullest days|Recorded
-aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|Recorded
-aemo-solar-2020-04-20-7-days-recorded.csv|The seven dullest days|Recorded
+AUSTRALIA="aemo-solar-2019-09-07.csv|Sunny day|1 day
+aemo-solar-2019-08-18-2-days-recorded.csv|Two typical days|2 days
+aemo-solar-2020-04-25-2-days-recorded.csv|Two dullest days|2 days
+aemo-solar-2020-03-18-3-days-recorded.csv|Three typical days|3 days
+aemo-solar-2020-04-24-3-days-recorded.csv|Three dullest days|3 days
+aemo-solar-2019-08-20-5-days-recorded.csv|Five typical days|5 days
+aemo-solar-2020-04-22-5-days-recorded.csv|Five dullest days|5 days
+aemo-solar-2020-03-16-7-days-recorded.csv|Seven typical days|7 days
+aemo-solar-2020-04-20-7-days-recorded.csv|Seven dullest days|7 days
 aemo-solar-2019-09-07-three-days.csv|Sunny day, then two weaker days|3 days"
-NORDICS="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|Recorded
-fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|Recorded
-fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|Recorded
-fmi-helsinki-2016-06-16-7-days-recorded.csv|The seven dullest June days|Recorded
-fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|Recorded
-fmi-helsinki-2018-03-06-7-days-recorded.csv|Seven March days under snow|Recorded"
-CENTRAL_ASIA="pvgis-tashkent-2023-06-15-3-days-weather.csv|Three typical June days|From weather records
-pvgis-tashkent-2023-12-11-3-days-weather.csv|Three typical December days|From weather records
-pvgis-tashkent-2023-06-18-7-days-weather.csv|The seven dullest June days|From weather records
-pvgis-tashkent-2023-12-08-7-days-weather.csv|The seven dullest December days|From weather records
-pvgis-almaty-2023-06-02-3-days-weather.csv|Three typical June days|From weather records
-pvgis-almaty-2023-12-04-3-days-weather.csv|Three typical December days|From weather records
-pvgis-almaty-2023-06-07-7-days-weather.csv|The seven dullest June days|From weather records
-pvgis-almaty-2023-12-09-7-days-weather.csv|The seven dullest December days|From weather records
-pvgis-astana-2023-12-18-7-days-weather.csv|The seven dullest December days|From weather records"
+NORDICS="fmi-helsinki-2017-06-22-3-days-recorded.csv|Three typical June days|3 days
+fmi-helsinki-2019-03-01-3-days-recorded.csv|Three typical March days|3 days
+fmi-helsinki-2017-12-07-3-days-recorded.csv|Three typical December days|3 days
+fmi-helsinki-2016-06-16-7-days-recorded.csv|Seven dullest June days|7 days
+fmi-helsinki-2016-12-19-7-days-recorded.csv|Seven typical December days|7 days
+fmi-helsinki-2018-03-06-7-days-recorded.csv|Seven March days under snow|7 days"
+CENTRAL_ASIA="pvgis-tashkent-2023-06-15-3-days-weather.csv|Three typical June days|3 days
+pvgis-tashkent-2023-12-11-3-days-weather.csv|Three typical December days|3 days
+pvgis-tashkent-2023-06-18-7-days-weather.csv|Seven dullest June days|7 days
+pvgis-tashkent-2023-12-08-7-days-weather.csv|Seven dullest December days|7 days
+pvgis-almaty-2023-06-02-3-days-weather.csv|Three typical June days|3 days
+pvgis-almaty-2023-12-04-3-days-weather.csv|Three typical December days|3 days
+pvgis-almaty-2023-06-07-7-days-weather.csv|Seven dullest June days|7 days
+pvgis-almaty-2023-12-09-7-days-weather.csv|Seven dullest December days|7 days
+pvgis-astana-2023-12-18-7-days-weather.csv|Seven dullest December days|7 days"
 # The page of the dataset the Australian days were made from.
 AEMO_URL="https://doi.org/10.5281/zenodo.4656027"
 # The page of the dataset the measured Helsinki runs were made from.
@@ -81,7 +81,7 @@ FMI_URL="https://fmi.b2share.csc.fi/records/238fk-zyw57"
 # PVGIS's own page for hourly data, which the runs worked out from weather
 # records link to, and what the page says of such a run.
 PVGIS_URL="https://re.jrc.ec.europa.eu/pvg_tools/en/#HR"
-WEATHER_NOTE="Hourly output worked out by PVGIS from satellite and weather records for these dates. Not a recording of a plant."
+WEATHER_NOTE="Worked out from weather records, not recorded."
 # The runs with too little sun for the site: their days give less than
 # the GPUs' lowest draw.
 TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24-3-days-recorded.csv
@@ -89,10 +89,12 @@ TOO_LITTLE_RUNS="aemo-solar-2020-04-25-2-days-recorded.csv aemo-solar-2020-04-24
   fmi-helsinki-2017-12-07-3-days-recorded.csv fmi-helsinki-2016-12-19-7-days-recorded.csv
   pvgis-tashkent-2023-12-11-3-days-weather.csv pvgis-tashkent-2023-12-08-7-days-weather.csv
   pvgis-astana-2023-12-18-7-days-weather.csv"
+# The solar site the console makes on the kind cluster (seed_demo_sites).
+SITE_NAME="Rooftop"
 # The Helsinki week with almost no output, and what its page says of it:
 # the "# note" line of its trace file.
 SNOW_RUN="fmi-helsinki-2018-03-06-7-days-recorded.csv"
-SNOW_NOTE="Seven recorded days, from 6 March 2018 to 13 March 2018. Snow on the modules on every day."
+SNOW_NOTE="Snow on the modules on every day."
 # A run of three days on each clock other than Australia's: Helsinki
 # (+02:00), Tashkent (+05:00) and Almaty (+06:00).
 CLOCK_RUNS="fmi-helsinki-2017-06-22-3-days-recorded.csv pvgis-tashkent-2023-06-15-3-days-weather.csv
@@ -173,9 +175,22 @@ live() {
   status GET /replay/run/live >/dev/null
   text
 }
-# hours_done prints N of the page's "N of 24 hours replayed", or nothing.
-hours_done() {
-  live | sed -n 's/.* \([0-9][0-9]*\) of [0-9][0-9]* hours replayed.*/\1/p'
+# percent_done prints how far the running page says the replay is, in
+# percent.
+percent_done() {
+  status GET /replay/run/live >/dev/null
+  grep -o 'aria-valuenow="[0-9]*"' "${WORK}/body" | head -1 | tr -dc 0-9
+}
+# open_site NAME opens the site of that name from the Sites page.
+open_site() {
+  local id code
+  status GET /sites >/dev/null
+  id=$(tr '\n' ' ' <"${WORK}/body" | sed 's/<article /\n<article /g' | grep -F "aria-label=\"Open $1\"" \
+    | grep -o 'data-site="[0-9]*"' | head -1 | tr -dc 0-9)
+  [[ -n "${id}" ]] || fail "the Sites page has no site named \"$1\": $(text | cut -c1-300)"
+  code=$(status POST /sites/open --data-urlencode "token=$(token)" --data-urlencode "site=${id}")
+  [[ "${code}" == "303" && "$(location)" == "/replay" ]] \
+    || fail "Open $1: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
 }
 # settings prints the three settings as they are stored, one per line.
 settings() {
@@ -238,7 +253,7 @@ stop_and_check() {
   ended stopped
 }
 # run_to_end FILE SPEED DAYS starts a replay and follows it on the page to
-# its end: the hours replayed never go back, and the run finishes within
+# its end: the page's progress never goes back, and the run finishes within
 # its time at that speed and three minutes.
 run_to_end() {
   local file="$1" speed="$2" days="$3" hours=$(( $3 * 24 )) seen=0 got="" waited=0
@@ -246,17 +261,16 @@ run_to_end() {
   begin "${file}" "${speed}"
   while [[ "$(last_run outcome)" == "running" ]]; do
     (( waited < limit )) || fail "the run of ${file} at speed ${speed} is still going after ${limit} s"
-    got=$(hours_done)
+    got=$(percent_done)
     if [[ -n "${got}" ]]; then
-      (( got >= seen )) || fail "the page went from ${seen} to ${got} hours replayed"
-      live | grep -q " of ${hours} hours replayed" || fail "the page does not count the run's ${hours} hours: $(live | cut -c1-200)"
+      (( got >= seen )) || fail "the page went from ${seen}% to ${got}% of the replay"
       seen="${got}"
     fi
     sleep 10
     waited=$(( waited + 10 ))
   done
   ended finished
-  (( seen >= hours - 2 )) || fail "the page was last seen at ${seen} of ${hours} hours replayed: it did not follow the run to its end"
+  (( seen >= 85 )) || fail "the page was last seen at ${seen}% of the replay: it did not follow the run to its end"
   [[ "$(last_run "EXTRACT(EPOCH FROM last_site_time - first_site_time) >= ${hours} * 3600")" == "t" ]] \
     || fail "the run holds $(last_run 'last_site_time - first_site_time') of site time, want ${hours} hours"
   [[ "$(last_run 'readings > 0 AND budget_readings > 0')" == "t" ]] || fail "the finished run has no numbers"
@@ -341,12 +355,15 @@ forward
 [[ "$(sql "SELECT count(*) FROM replay_runs WHERE outcome = 'running'")" == "0" ]] || fail "a run is going before the check starts"
 SETTINGS_BEFORE=$(settings)
 [[ "$("${KCTL[@]}" get --raw "${SIM}/site" | field pv_peak_w)" == "10000" ]] || fail "the simulator's solar peak is not 10 kW"
-[[ -z "$(setting site.pv_peak)" ]] || fail "site.pv_peak is stored as $(setting site.pv_peak): the site's peak is not the simulator's"
 
 status GET /sign-in >/dev/null
 code=$(status POST /sign-in --data-urlencode "token=$(token)" \
   --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
-[[ "${code}" == "303" ]] || fail "sign-in: status ${code}, want 303"
+[[ "${code}" == "303" && "$(location)" == "/sites" ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+open_site "${SITE_NAME}"
+# The site that is open has its numbers in the settings: the simulator's.
+[[ "$(setting site.pv_peak)" == "10000" ]] \
+  || fail "site.pv_peak of ${SITE_NAME} is \"$(setting site.pv_peak)\" W: the site's peak is not the simulator's 10 kW"
 
 echo "== Check: the regions and their days, in the order of the frames"
 for region in Australia Nordics "Central Asia"; do
@@ -357,14 +374,14 @@ for region in Australia Nordics "Central Asia"; do
   esac
   code=$(status GET "/replay?region=${region// /+}")
   [[ "${code}" == "200" ]] || fail "GET /replay of ${region}: status ${code}, want 200"
-  in_order "Region" Australia Nordics "Central Asia"
+  in_order "Solar data" Australia Nordics "Central Asia"
   grep -qE "aria-current=\"true\"[^>]*>${region}<" "${WORK}/body" || fail "${region} is not the region chosen on its own page"
   args=()
   while IFS='|' read -r file name tag; do
-    grep -qF "value=\"${file}\"" "${WORK}/body" || fail "${region} does not list ${file}"
+    grep -qF "data-day=\"${file}\"" "${WORK}/body" || fail "${region} does not list ${file}"
     args+=("${name}" "${tag}")
   done <<<"${days}"
-  in_order "${args[@]}" "Bring your own data"
+  in_order "${args[@]}" "Upload your own data"
   echo "check-console-regions: OK: ${region}: $(echo "${days}" | cut -d'|' -f2 | paste -sd, -)"
 done
 
@@ -383,8 +400,8 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     pvgis-*)
       grep -qF "<a href=\"${PVGIS_URL}\" target=\"_blank\" rel=\"noopener noreferrer\"" "${WORK}/body" \
         || fail "${file} does not link to ${PVGIS_URL}"
-      in_order "days, from" "${WEATHER_NOTE}"
-      text | grep -qF "PVGIS 5.3 hourly data, PVGIS-ERA5. PVGIS © European Union" \
+      text | grep -qF "${WEATHER_NOTE}" || fail "${file} does not say \"${WEATHER_NOTE}\""
+      text | grep -qF "(PVGIS). Hourly. CC BY 4.0, © European Union." \
         || fail "${file} does not name PVGIS as its source" ;;
     *)
       fail "${file} is listed, and is made from none of the three datasets" ;;
@@ -395,7 +412,7 @@ for file in $(printf '%s\n%s\n%s\n' "${AUSTRALIA}" "${NORDICS}" "${CENTRAL_ASIA}
     fail "${file} says it was under snow on every day"
   fi
   if [[ " $(echo ${TOO_LITTLE_RUNS}) " == *" ${file} "* ]]; then
-    in_order "days, from" "Too little sun for this site" "Over these days the panels make about"
+    in_order "Solar power" "Too little sun for this site" "The panels make about"
   elif text | grep -qF "Too little sun"; then
     fail "${file} says there is too little sun"
   fi

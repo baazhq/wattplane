@@ -504,6 +504,7 @@ data:
     # The GPUs of this cluster come from the fake GPU operator: the result
     # of a replay says so.
     simulated_gpus: true
+    seed_demo_sites: true
     # The install command of "Add your GPU servers": the node agent's chart
     # and where the agents reach the inventory manager. Nothing is
     # published, so the chart is the one in the repository, run from its

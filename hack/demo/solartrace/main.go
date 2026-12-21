@@ -530,7 +530,7 @@ const _minuteSteps = 60 / _stepSeconds
 // of the recording lies between them.
 func (s *series) dataset() *dataset {
 	r := &dataset{
-		file: "aemo-solar", kind: "recorded", source: _source, sourceURL: _sourceURL,
+		file: "aemo-solar", kind: "recorded", caption: "Solar generation, Australia (AEMO)", licence: "CC BY 4.0", source: _source, sourceURL: _sourceURL,
 		region: "Australia", place: "Australia", clock: _clock, stepSeconds: 60, peakMW: s.peakMW,
 	}
 	days := s.days()

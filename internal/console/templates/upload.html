@@ -1,80 +1,75 @@
 {{define "content"}}{{with .Upload}}      <div style="display: flex; flex-direction: column; gap: 8px">
-        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Bring your own data</h1>
-        <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: #A3ACB9">Upload solar readings from your site. WattPlane checks the file and shows you the day before anything runs.</p>
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Upload your own data</h1>
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          <div style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+          <div style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">1. The file</h2>
-            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">A CSV file with two columns: the time, and the solar power at that time in kW.</p>
-            <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: #080B11; border: 1px solid rgba(255,255,255,0.06); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.7; color: #D6DCE6">{{.Example}}</pre>
-            <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: #A3ACB9">
-              <li>One reading every 4 seconds to 5 minutes</li>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">A CSV file with two columns: the time, and the {{if .Load}}charger load{{else}}solar power{{end}} in kW or W.</p>
+            <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.7; color: var(--command-text)">{{.Example}}</pre>
+            <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; line-height: 1.5; color: var(--text-2)">
+              <li>One reading every 4 seconds to {{if .Load}}1 hour{{else}}5 minutes{{end}}</li>
               <li>At least one full day</li>
               <li>Times in the site's local time</li>
               <li>Up to 5 MB</li>
             </ul>
-            {{if .FileName}}<div style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.1); background: rgba(255,255,255,0.03)">
-              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#A3ACB9" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
+            {{if .FileName}}<div style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft)">
+              <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#475467" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
               <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                 <span style="font-size: 14px; font-weight: 600; overflow-wrap: anywhere">{{.FileName}}</span>
-                <span style="font-size: 12.5px; color: #8690A2">Uploaded just now</span>
+                <span style="font-size: 12.5px; color: var(--muted)">Uploaded just now</span>
               </span>
-              <a href="/replay/upload" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); color: #E9EDF3; font-size: 13px">Replace</a>
+              <a href="/replay/upload" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text); font-size: 13px">Replace</a>
             </div>
             {{else}}<form method="post" action="/replay/upload" enctype="multipart/form-data" style="margin: 0; display: flex; flex-direction: column; gap: 10px">
               <input type="hidden" name="token" value="{{$.Shell.Token}}">
-              <label for="upload-file" style="font-size: 13px; font-weight: 500; color: #C9D0DB">File of readings</label>
-              <input id="upload-file" name="file" type="file" accept=".csv,text/csv" required{{if .Problem}} aria-describedby="upload-problem"{{end}} style="min-height: 44px; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.14); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 13px">
-              <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 46px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Check the file</button>
+              <label for="upload-file" style="font-size: 13px; font-weight: 500; color: var(--label)">File of readings</label>
+              <input id="upload-file" name="file" type="file" accept=".csv,text/csv" required{{if .Problem}} aria-describedby="upload-problem"{{end}} style="min-height: 44px; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-family: inherit; font-size: 13px">
+              <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Check the file</button>
             </form>
-            {{end}}{{if .Problem}}<div id="upload-problem" role="alert" style="font-size: 13px; line-height: 1.5; color: #FF8F8F">{{.Problem}}</div>
+            {{end}}{{if .Problem}}<div id="upload-problem" role="alert" style="font-size: 13px; line-height: 1.5; color: var(--bad)">{{.Problem}}</div>
             {{end}}
           </div>
-          <div style="box-sizing: border-box; padding: 20px 20px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 14px">
+          <div style="box-sizing: border-box; padding: 20px 20px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">2. Your site</h2>
-            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">WattPlane uses the sizes from this site's settings to turn the readings into a replay.</p>
-            {{if .Site}}<div style="display: flex; flex-direction: column; font-size: 13.5px; border-bottom: 1px solid rgba(255,255,255,0.06)">
-              {{range .Site}}<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid rgba(255,255,255,0.06)"><span style="color: #8690A2">{{.Label}}</span><span>{{.Value}}</span></div>
+            {{if .Site}}<div style="display: flex; flex-direction: column; font-size: 13.5px; border-bottom: 1px solid var(--line-soft)">
+              {{range .Site}}<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line-soft)"><span style="color: var(--muted)">{{.Label}}</span><span>{{.Value}}</span></div>
               {{end}}
             </div>
-            {{else}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #FF8F8F">The simulator is not answering, so the site's sizes cannot be shown.</p>
-            {{end}}<a href="/settings" style="display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; font-size: 13.5px; color: #9DB8FF">Change in Settings</a>
+            {{else}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--bad)">The simulator is not answering, so the site's sizes cannot be shown.</p>
+            {{end}}<a href="/site" style="display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; font-size: 13.5px; color: var(--link)">Change on the Site page</a>
           </div>
         </div>
-        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0E131C; display: flex; flex-direction: column; gap: 18px">
+        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What we found in your file</h2>
-            {{if .Ready}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(61,214,140,0.13); color: #3DD68C; white-space: nowrap">Ready to replay</span>
-            {{else if .Checks}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(255,143,143,0.13); color: #FF8F8F; white-space: nowrap">Not ready</span>
+            {{if .Ready}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--good-tint); color: var(--good); white-space: nowrap">Ready to replay</span>
+            {{else if .Checks}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--bad-tint); color: var(--bad); white-space: nowrap">Not ready</span>
             {{end}}
           </div>
           {{if .Checks}}<ul style="margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px 24px; font-size: 13.5px">
-            {{range .Checks}}{{if .OK}}<li style="display: flex; align-items: center; gap: 10px"><svg viewBox="0 0 24 24" role="img" aria-label="Passed" fill="none" stroke="#3DD68C" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>{{.Text}}</li>
-            {{else if .Skipped}}<li style="display: flex; align-items: center; gap: 10px; color: #8690A2"><svg viewBox="0 0 24 24" role="img" aria-label="Not checked" fill="none" stroke="#8690A2" stroke-width="2.4" stroke-linecap="round" style="width: 16px; height: 16px; flex: none"><path d="M6 12h12"></path></svg>{{.Text}}</li>
-            {{else}}<li style="display: flex; align-items: center; gap: 10px; color: #FF8F8F"><svg viewBox="0 0 24 24" role="img" aria-label="Failed" fill="none" stroke="#FF8F8F" stroke-width="2.4" stroke-linecap="round" style="width: 16px; height: 16px; flex: none"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path></svg>{{.Text}}</li>
+            {{range .Checks}}{{if .OK}}<li style="display: flex; align-items: center; gap: 10px"><svg viewBox="0 0 24 24" role="img" aria-label="Passed" fill="none" stroke="#0B7A4B" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>{{.Text}}</li>
+            {{else if .Skipped}}<li style="display: flex; align-items: center; gap: 10px; color: var(--muted)"><svg viewBox="0 0 24 24" role="img" aria-label="Not checked" fill="none" stroke="#667085" stroke-width="2.4" stroke-linecap="round" style="width: 16px; height: 16px; flex: none"><path d="M6 12h12"></path></svg>{{.Text}}</li>
+            {{else}}<li style="display: flex; align-items: center; gap: 10px; color: var(--bad)"><svg viewBox="0 0 24 24" role="img" aria-label="Failed" fill="none" stroke="#D13F37" stroke-width="2.4" stroke-linecap="round" style="width: 16px; height: 16px; flex: none"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"></path></svg>{{.Text}}</li>
             {{end}}{{end}}
           </ul>
-          {{else}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #8690A2">Choose a file and WattPlane checks it here.</p>
+          {{else}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--muted)">Choose a file and WattPlane checks it here.</p>
           {{end}}{{if .Ready}}<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(180px, 100%), 1fr)); gap: 12px">
-            {{range .Tiles}}<div style="box-sizing: border-box; padding: 14px 16px; border-radius: 10px; background: rgba(255,255,255,0.04); display: flex; flex-direction: column; gap: 6px">
-              <div style="font-size: 12.5px; color: #8690A2">{{.Label}}</div>
+            {{range .Tiles}}<div style="box-sizing: border-box; padding: 14px 16px; border-radius: 10px; background: var(--soft); display: flex; flex-direction: column; gap: 6px">
+              <div style="font-size: 12.5px; color: var(--muted)">{{.Label}}</div>
               <div style="font-size: 22px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Value}}</div>
-              <div style="font-size: 12.5px; line-height: 1.45; color: #8690A2">{{.Note}}</div>
+              <div style="font-size: 12.5px; line-height: 1.45; color: var(--muted)">{{.Note}}</div>
             </div>
             {{end}}
           </div>
-          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 13px; color: #A3ACB9">
-            <div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 3px; border-radius: 2px; background: #FFB938"></span>Solar power in your file</div>
-            {{if .DrawLegend}}<div style="display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 14px; height: 0; border-top: 2px dashed #8690A2"></span>{{.DrawLegend}}</div>{{end}}
-          </div>
+          {{template "legend" .Legend}}
           {{template "sun-chart" .Chart}}
-          <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: #A3ACB9">{{.Note}}</p>
-          <form method="post" action="/replay/upload/save" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 20px; padding-top: 16px; border-top: 1px solid rgba(255,255,255,0.08)">
+          <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">{{.Note}}</p>
+          <form method="post" action="/replay/upload/save" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 20px; padding-top: 16px; border-top: 1px solid var(--line)">
             <input type="hidden" name="token" value="{{$.Shell.Token}}">
             <input type="hidden" name="upload" value="{{.Pending}}">
             <a href="/replay" style="display: inline-flex; align-items: center; min-height: 46px; font-size: 14px">Cancel</a>
-            <button type="submit" style="display: inline-flex; align-items: center; min-height: 46px; padding: 0 22px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save and use this data</button>
+            <button type="submit" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save and use this data</button>
           </form>
           {{end}}
         </div>

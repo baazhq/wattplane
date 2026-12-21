@@ -1,0 +1,38 @@
+# source: Åse Lekang Sørensen (2021). Residential electric vehicle charging datasets from apartment buildings. Mendeley Data, version 2. doi:10.17632/jbks2rcwyj.2. CC BY 4.0. Read from it: the smart meter (AMS) of one garage, Dataset 5, column AMS_kWh.
+# source_url: https://data.mendeley.com/datasets/jbks2rcwyj/2
+# caption: Garage smart meter, apartment buildings in Norway
+# licence: CC BY 4.0
+# name: The busiest day
+# use: apartment garage
+# place: Norway
+# kind: recorded
+# note: Changed from the source: each reading is divided by the recorded peak (the peak_w line). Each row is one hour's reading of the garage's meter, held for the hour. The times are local Norwegian time; the two days the clocks change on are left out.
+# date: 2019-10-08
+# clock: +02:00
+# step_seconds: 3600
+# peak_w: 24000
+t_seconds,load_fraction
+0,0.4271
+3600,0.4354
+7200,0.5167
+10800,0.4479
+14400,0.4437
+18000,0.4458
+21600,0.3750
+25200,0.2896
+28800,0.3063
+32400,0.3042
+36000,0.2979
+39600,0.2958
+43200,0.3750
+46800,0.2812
+50400,0.1792
+54000,0.2833
+57600,0.4479
+61200,0.7083
+64800,0.5729
+68400,0.5396
+72000,0.4542
+75600,0.2875
+79200,0.2854
+82800,0.3063

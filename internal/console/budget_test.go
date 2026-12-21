@@ -121,10 +121,10 @@ func budgetFields(b *browser, from, to, w string) url.Values {
 func TestReplayPageHasTheBudgetSwitch(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	page := b.get("/replay?day=" + url.QueryEscape(_testDay) + "&speed=144").body
-	says(t, page, "Apply a budget from outside", `name="budget" value="on" aria-describedby`,
+	says(t, page, "External cap", `name="budget" value="on" aria-describedby`,
 		`name="budget_from" value="09:00"`, `name="budget_to" value="12:00"`, `name="budget_w" value="2000"`)
 	// It comes under the idle switch.
-	if strings.Index(page, "Apply a budget from outside") < strings.Index(page, "Release power from idle GPUs") {
+	if strings.Index(page, "External cap") < strings.Index(page, "Reclaim power from idle GPUs") {
 		t.Error("the budget switch is above the idle one")
 	}
 
@@ -207,7 +207,7 @@ func TestARunWithABudgetFromOutside(t *testing.T) {
 	if n := len(tc.budgets.sets); n != 0 {
 		t.Fatalf("%d budgets handed in before 10:00", n)
 	}
-	saysNot(t, b.get("/replay/run").body, "Budget from outside", "A budget from outside arrived")
+	saysNot(t, b.get("/replay/run").body, "Budget from outside", "An external cap arrived")
 
 	// At 10:00 it hands the budget in, to end at 12:00 on the site's
 	// clock: two site hours at 144 site seconds a second are 50 seconds.
@@ -233,12 +233,11 @@ func TestARunWithABudgetFromOutside(t *testing.T) {
 	}
 	page := b.get("/replay/run").body
 	says(t, page,
-		"Budget from outside: 1,000 W from replay, until 12:00 site time. Met after 4 seconds.",
-		"A budget from outside arrived", "Replay says the servers and their GPUs may draw 1,000 W.",
-		"WattPlane met the budget", "The limits the GPUs enforce were under it 4 seconds after it arrived.")
-	saysNot(t, page, "The budget from outside ended")
+		"External cap: 1,000 W from replay, until 12:00 site time. Met after 4 seconds.",
+		"External cap of 1,000 W arrived", "Cap met after 4 s")
+	saysNot(t, page, "External cap ended")
 	// The part of the page that reloads has the line too.
-	says(t, b.get("/replay/run/live").body, "Budget from outside: 1,000 W from replay")
+	says(t, b.get("/replay/run/live").body, "External cap: 1,000 W from replay")
 
 	// A console that restarts inside the hours finds its budget and
 	// hands in no second one.
@@ -253,7 +252,7 @@ func TestARunWithABudgetFromOutside(t *testing.T) {
 	tc.budgetStep(tick{site: siteTime(t, 2, "12:30"), pvW: 2100, loadW: 2000, chargePct: 90, limitW: 400, rule: "supply"}, 3*half/2)
 	tc.decide("supply", 120, 400, 400)
 	page = b.get("/replay/run").body
-	says(t, page, "The budget from outside ended", "The GPUs get what the site can carry again.")
+	says(t, page, "External cap ended")
 	saysNot(t, page, "Budget from outside: 1,000 W")
 
 	tc.budgetStep(tick{site: siteTime(t, 2, "14:00"), pvW: 2100, loadW: 2000, chargePct: 97, limitW: 400, rule: "supply"}, 3*half)
@@ -266,15 +265,15 @@ func TestARunWithABudgetFromOutside(t *testing.T) {
 
 	// The result: the hours in force on the charts, the card, and no
 	// fixed-limit comparison.
-	over := b.get("/").body
+	over := b.get("/results").body
 	says(t, over,
-		"data-budget-band", "data-budget-line", "Budget from outside in force", "What it left for the GPUs",
+		"data-budget-band", "data-budget-line", "External cap", "Left for the GPUs",
 		`data-card="budget"`, ">1,000 W<", ">Met<",
-		"Time to meet it", ">4 seconds<", "Readings over it", ">0 of 3<",
+		"Time to meet it", ">4 seconds<", "Readings above it", ">0 of 3<",
 		"Firm work kept", "Flexible work kept", "% of full power",
-		"Not compared with a fixed limit: this run followed a budget from outside.")
+		"Not compared: the run followed an external cap")
 	// No panel beside the chart: the Energy card says why.
-	saysNot(t, over, "data-ways", "Against a fixed limit", "so the comparison with them is not shown", "Best fixed limit", "Full power", "three ways", "The two fixed limits", "Budget from outside in force:")
+	saysNot(t, over, "data-ways", "Against a fixed limit", "so the comparison with them is not shown", "Best fixed cap", "Full power", "three ways", "The two fixed limits", "Budget from outside in force:")
 }
 
 func TestStoppingARunEndsItsBudget(t *testing.T) {
@@ -299,7 +298,10 @@ func TestStoppingARunEndsItsBudget(t *testing.T) {
 
 func TestOverviewSaysWhenABudgetIsInForce(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	saysNot(t, b.get("/").body, "Budget from outside")
+	saysNot(t, b.get("/results").body, "Budget from outside")
+	// The page says it above the last replay's result.
+	tc.gridSite("3000")
+	tc.runToItsEnd(t, b, 3000)
 
 	now := tc.clock.Now()
 	until := now.Add(10 * time.Minute)
@@ -312,9 +314,9 @@ func TestOverviewSaysWhenABudgetIsInForce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	says(t, b.get("/").body, "Budget from outside in force: 2,000 W from site-ems, until "+strings.ReplaceAll(until.In(zone).Format("15:04 MST"), "+", "&#43;")+".")
+	says(t, b.get("/results").body, "External cap: 2,000 W from site-ems, until "+strings.ReplaceAll(until.In(zone).Format("15:04 MST"), "+", "&#43;")+".")
 
 	// One that has ended, or was cleared, is not in force.
 	tc.clock.Advance(11 * time.Minute)
-	saysNot(t, b.get("/").body, "Budget from outside in force")
+	saysNot(t, b.get("/results").body, "External cap")
 }

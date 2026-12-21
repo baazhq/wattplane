@@ -22,46 +22,65 @@ func (tc *testConsole) sharedSite(limitW, peakW string) {
 	}
 }
 
-func TestASharedConnectionListsRecordedDaysOfOtherLoad(t *testing.T) {
+func TestAnEVChargingSiteListsDaysOfChargerLoad(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	tc.sharedSite("6000", "4000")
 
-	// The page opens on the day with nothing else, and names each use.
+	// The page opens on the first source's first day: the toggle names
+	// the charger sources, and an office is not one.
 	page := b.get("/replay").body
-	says(t, page, "Other load on the connection", "What shares the connection", ">Nothing else<", ">Apartment charging<", ">Office building<",
-		"Nothing else on the connection", "This day has nothing else on the connection", ">0 W all day<", ">14:00<")
-	saysNot(t, page, "data-load-shape", "A typical weekday", "Bring your own data", "Solar power", ">Region<")
-
-	// A use lists its days: the single day before the week, each tagged
-	// with what it is and its source's step.
-	page = b.get("/replay?use=" + url.QueryEscape("apartment charging")).body
-	says(t, page, ">A typical weekday<", ">A typical week<", "Tuesday 5 March 2019", "Tue 5 Mar to Mon 11 Mar 2019", ">Recorded · Hourly<",
-		`value="`+_testLoadDay+`" checked`, "data-load-shape", "A typical weekday, 5 Mar 2019", "Apartment charging · a town · one reading every hour",
-		">Other load<", ">Other load at its highest<", ">4 kW<", "100% of the peak of 4 kW", ">Energy of the other load<", ">40.0 kWh<",
-		">Left for compute at that moment<", ">2 kW<", ">00:00, the day", ">As recorded, up to 4 kW<",
-		"Source: "+_testLoadSource+".", `href="`+_testSourceURL+`"`, "Original dataset", "The other load over the day, as recorded")
-	saysNot(t, page, "The busiest day", "This day has nothing else on the connection", "Too little sun")
-	if i, j := strings.Index(page, ">A typical weekday<"), strings.Index(page, ">A typical week<"); i > j {
+	says(t, page, "Charger data", `aria-current="true" style="flex: 1; text-align: center">Apartment charging<`,
+		// One caption for the source, with its link.
+		"Meter of apartment charging, a town. Hourly. CC0.", `<a href="`+_testSourceURL+`" target="_blank" rel="noopener noreferrer"`, "Source",
+		// The days: name, date, length, the single day before the week.
+		`data-day="`+_testLoadDay+`" aria-current="true"`, ">Typical weekday<", ">Tue 5 Mar 2019<", ">1 day<",
+		`data-day="`+_testLoadWeek+`"`, ">Typical week<", ">5 to 11 Mar 2019<", ">7 days<",
+		// The chosen day: three figures, worked out from the day and the
+		// fleet, the chart and the real size.
+		"data-day-shown", ">Highest charger load<", ">4 kW<", ">Charger energy<", ">40.0 kWh<",
+		">Over the limit at full power<", ">0 h<",
+		">Chargers<", ">GPUs at full power<", "Grid connection 6 kW",
+		"Recorded peak 21 kW. Shown at this site&#39;s 4 kW charger peak.",
+		"Charger load, and the servers and GPUs at full power on top of it, over the day, as recorded",
+		// The bar at the foot.
+		"One day replays in", ">5 min<", ">10 min<", ">20 min<", "data-options-button", ">Options<", "Start replay",
+		"Reclaim power from idle GPUs", "External cap")
+	saysNot(t, page, "Office building", "Busiest day", "Nothing else", "Show this day", "Solar power", "data-over", ">Over the limit<",
+		"Starts at", "data-no-servers")
+	if i, j := strings.Index(page, ">Typical weekday<"), strings.Index(page, ">Typical week<"); i > j {
 		t.Error("the week is listed before the day")
 	}
-	// The shape is drawn flat from one reading to the next: the step up at
-	// 08:00 is a vertical line, at a third of the chart's width.
-	if !strings.Contains(page, "L333.3,183L333.3,126") {
-		t.Errorf("the chart has no vertical step at 08:00:\n%s", page[strings.Index(page, "data-load-shape"):][:1800])
+	if i, j := strings.Index(page, ">5 min<"), strings.Index(page, ">20 min<"); i > j {
+		t.Error("the speeds do not start with the fastest")
 	}
+
+	// A smaller connection: the chargers and the fleet's 2 kW at full
+	// power are above 5 kW for the two hours the chargers are at 4 kW,
+	// and that is drawn in red.
+	tc.sharedSite("5000", "4000")
+	page = b.get("/replay?use=" + url.QueryEscape("apartment charging")).body
+	says(t, page, ">Over the limit at full power<", ">2 h<", "data-over", ">Over the limit<", "Grid connection 5 kW")
 
 	// The week is drawn over its seven days.
 	page = b.get("/replay?day=" + _testLoadWeek).body
-	says(t, page, "A typical week, from 5 Mar 2019", ">Days<", "7, to midnight after Mon 11 Mar", ">Tue<", ">Mon<", "over the seven days")
+	says(t, page, `data-day="`+_testLoadWeek+`" aria-current="true"`, ">Typical week<", ">5 to 11 Mar 2019<", ">Tue<", ">Mon<", "over the seven days", ">14 h<")
 
 	// With no peak stored the day has nothing to be scaled to.
 	tc.sharedSite("6000", "")
 	page = b.get("/replay?day=" + _testLoadDay).body
-	says(t, page, "Nothing to scale the day to", "Set it in Settings.", ">100%<", ">As recorded, scaled to no peak yet<")
+	says(t, page, "Nothing to scale the day to", ">100%<", "The site has no charger peak")
+	saysNot(t, page, "data-real-size")
 	v := url.Values{"token": {b.token(b.get("/replay"))}, "day": {_testLoadDay}, "speed": {"144"}}
-	if got := b.post("/replay/start", v); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "Other load at its peak") {
+	if got := b.post("/replay/start", v); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "charger peak") {
 		t.Errorf("start with no peak stored = %d, want 422 naming the setting", got.status)
 	}
+
+	// With no server connected the bar asks for one.
+	tc.sharedSite("6000", "4000")
+	tc.nodes.set(nil, nil)
+	page = b.get("/replay").body
+	says(t, page, "data-no-servers", "No GPU server is connected yet.", `href="/gpus/add"`, ">Add servers<")
+	saysNot(t, page, "Start replay")
 }
 
 func TestOnlyASharedConnectionListsRecordedDays(t *testing.T) {
@@ -71,39 +90,39 @@ func TestOnlyASharedConnectionListsRecordedDays(t *testing.T) {
 	tc.inv.stored[_keySitePlace] = _placeRack
 	tc.inv.mu.Unlock()
 	page := b.get("/replay?day=" + _testLoadDay).body
-	says(t, page, "This day has nothing else on the connection", ">0 W all day<")
-	saysNot(t, page, "Other load on the connection", "A typical weekday", "data-load-shape", "Apartment charging")
+	says(t, page, "Nothing else draws on this day")
+	saysNot(t, page, "Charger data", "Typical weekday", "data-day-shown", "Apartment charging")
 	v := url.Values{"token": {b.token(b.get("/replay"))}, "day": {_testLoadDay}, "speed": {"144"}}
-	if got := b.post("/replay/start", v); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "Only a shared connection") {
+	if got := b.post("/replay/start", v); got.status != http.StatusUnprocessableEntity || !strings.Contains(got.body, "Only an EV charging site") {
 		t.Errorf("a rack starting a recorded day = %d, want 422: it has nothing else on it", got.status)
 	}
 	// And a solar site does not list them among its days of sun.
 	tc.inv.mu.Lock()
 	tc.inv.stored[_keySiteKind], tc.inv.stored[_keySitePlace] = _kindSolar, _placeSolar
 	tc.inv.mu.Unlock()
-	saysNot(t, b.get("/replay").body, "A typical weekday", "Apartment charging")
+	saysNot(t, b.get("/replay").body, "Typical weekday", "Apartment charging")
 }
 
-func TestSettingsAskASharedConnectionForItsOtherLoad(t *testing.T) {
+func TestTheSitePageAsksAnEVChargingSiteForItsChargerPeak(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	tc.sharedSite("6000", "")
-	page := b.get("/settings")
-	says(t, page.body, "Other load at its peak, kW", "Scales the recorded day to the size of what shares your connection.", `name="peak_kw"`)
+	page := b.get("/site")
+	says(t, page.body, ">Charger peak<", "The most all chargers draw together.", `name="peak_kw"`)
 	form := func(peak string) url.Values {
-		return url.Values{"token": {b.token(b.get("/settings"))}, "name": {"North yard"}, "place": {_placeShared}, "limit": {"6"}, "peak_kw": {peak}}
+		return url.Values{"token": {b.token(b.get("/site"))}, "name": {"North yard"}, "place": {_placeShared}, "limit": {"6"}, "peak_kw": {peak}}
 	}
-	if got := b.post("/settings", form("4")); got.status != http.StatusSeeOther {
+	if got := b.post("/site", form("4")); got.status != http.StatusSeeOther {
 		t.Fatalf("save = %d: %s", got.status, got.body)
 	}
 	if got := tc.inv.storedSettings(); !strings.Contains(got, _keySitePeak+"=4000") || !strings.Contains(got, _keySiteLimit+"=6000") {
 		t.Errorf("stored: %q, want a peak of 4000 W and a limit of 6000 W", got)
 	}
-	says(t, b.get("/settings").body, `name="peak_kw" type="text" inputmode="decimal" value="4"`)
-	if got := b.post("/settings", form("-1")); got.status != http.StatusBadRequest || !strings.Contains(got.body, "Enter a number of kW above 0.") {
+	says(t, b.get("/site").body, `name="peak_kw" type="text" inputmode="decimal" value="4"`)
+	if got := b.post("/site", form("-1")); got.status != http.StatusBadRequest || !strings.Contains(got.body, "Enter a number of kW above 0.") {
 		t.Errorf("a peak of -1 = %d, want 400 with a line under the field", got.status)
 	}
 	// Left empty, none is stored.
-	if got := b.post("/settings", form("")); got.status != http.StatusSeeOther {
+	if got := b.post("/site", form("")); got.status != http.StatusSeeOther {
 		t.Fatalf("save with no peak = %d: %s", got.status, got.body)
 	}
 	if got := tc.inv.storedSettings(); strings.Contains(got, _keySitePeak+"=") {
@@ -150,7 +169,8 @@ func TestARunOfARecordedDayOfOtherLoad(t *testing.T) {
 		tc.step(tick{site: loadTime(n, hhmm), meter: true, otherW: otherW, ceilingW: 2100, firmW: 400, limitW: flexW, rule: "supply"})
 	}
 	step(1, "00:00", 100, 300)
-	says(t, b.get("/replay/run").body, "Site time 00:00", "A typical weekday", "the other load takes 0.1 kW")
+	says(t, b.get("/replay/run").body, "00:00 at the site", ">Replaying a typical weekday<", "Tue 5 Mar 2019, apartment charging in a town",
+		">Charger load<", ">0.1 kW<", "Steady since the start")
 	step(1, "08:00", 200, 300)
 	step(1, "18:00", 400, 300)
 	step(1, "18:01", 400, 200)
@@ -163,14 +183,26 @@ func TestARunOfARecordedDayOfOtherLoad(t *testing.T) {
 		t.Fatalf("the run ended %v with %v", run.GetOutcome(), run.GetNumbers().GetGrid())
 	}
 
-	// The result lists the spell with its start and its length, and says
-	// where the other load is from.
-	page := b.get("/").body
-	says(t, page, "The site was over the connection limit at 1 reading.", "data-spells", "Spells over the limit",
-		">Started<", ">Lasted<", ">18:00<", ">60 seconds<", ">Most over<", ">100 W<",
-		"It replayed a recorded day, one reading every hour, scaled to a peak of 0.4 kW.", "Source: "+_testLoadSource+".",
-		`href="`+_testSourceURL+`"`, ">00:00<")
-	if n := strings.Count(page, "data-spell "); n != 1 {
-		t.Errorf("%d spells listed, want 1", n)
+	// The site was over for one reading, two seconds on the wall clock
+	// whatever the site's time says: the limit held. The result lists
+	// the overshoot, and says where the charger load is from.
+	if g := tc.inv.lastRun().GetNumbers().GetGrid(); g.GetOvershoots() != 1 || g.GetLongestOverWallSeconds() != 2 || g.GetOverWallSeconds() != 2 {
+		t.Errorf("stored of the overshoots: %v", g)
 	}
+	page := b.get("/results").body
+	says(t, page, `data-verdict="good"`, ">Limit held<",
+		"The site went over its 2.1 kW grid connection once. WattPlane brought it back within 2 s.",
+		">Typical weekday, 5 Mar 2019<", ">New replay<",
+		">Overshoots<", ">1<", "Longest 2 s", "data-overshoots",
+		">Time<", ">Charger load<", ">Over the limit by<", ">Back under in<",
+		">18:00<", ">0.2 to 0.4 kW<", ">0.1 kW<", ">2 s<",
+		"Power through the day", ">GPUs<", ">Chargers<", "Grid connection 2.1 kW",
+		"Charger data: meter of apartment charging, a town, hourly, CC0. Recorded peak 21 kW, shown at 0.4 kW.",
+		`href="`+_testSourceURL+`"`, ">00:00<", ">24:00<")
+	saysNot(t, page, ">Lasted<", ">Readings<", ">Workloads<", "data-grid-now", "Replay on a grid connection")
+	if n := strings.Count(page, "data-overshoot>"); n != 1 {
+		t.Errorf("%d overshoots listed, want 1", n)
+	}
+	// The site's card says the same.
+	says(t, siteArticle(t, b.get("/sites").body, "North yard"), "Last replay: Typical weekday, 5 Mar 2019", "Limit held")
 }

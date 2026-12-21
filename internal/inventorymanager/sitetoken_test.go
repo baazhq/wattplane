@@ -175,3 +175,120 @@ func TestDeleteSiteRemovesTheSiteAndItsRuns(t *testing.T) {
 		t.Errorf("a second DeleteSite: %v", err)
 	}
 }
+
+func TestSeveralSitesKeepTheirOwnSettingsAndRuns(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	set := func(changes ...*inventoryv1.SettingChange) {
+		t.Helper()
+		if _, err := h.sets.UpdateSettings(ctx, &inventoryv1.UpdateSettingsRequest{Changes: changes}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := func(key string) string {
+		t.Helper()
+		resp, err := h.sets.ListSettings(ctx, &inventoryv1.ListSettingsRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range resp.GetSettings() {
+			if st.GetKey() == key {
+				return st.GetValue()
+			}
+		}
+		return ""
+	}
+	sites := func() []*inventoryv1.Site {
+		t.Helper()
+		resp, err := h.sites.ListSites(ctx, &inventoryv1.ListSitesRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.GetSites()
+	}
+	finish := func(run *inventoryv1.Run) {
+		t.Helper()
+		if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{Id: run.GetId(), Outcome: _failed, Failure: "stopped for the test"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// A site made before sites were kept: stored settings and a run, and
+	// no site. It becomes the first site, open, with the run.
+	set(&inventoryv1.SettingChange{Key: "site.name", Value: "Yard"}, &inventoryv1.SettingChange{Key: "site.place", Value: "solar_battery"},
+		&inventoryv1.SettingChange{Key: "controller.hold_limit", Value: "150"})
+	finish(h.createRun(t, testRun()))
+	first := sites()
+	if len(first) != 1 || !first[0].GetOpen() || first[0].GetSettings()["site.name"] != "Yard" || first[0].GetLastRun() == nil {
+		t.Fatalf("the site made before = %v, want one open site named Yard with its run", first)
+	}
+	yard := first[0].GetId()
+
+	// A new site opens with nothing stored; the first one's settings are
+	// kept aside, and a setting that is not a site's stays.
+	created, err := h.sites.CreateSite(ctx, &inventoryv1.CreateSiteRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	garage := created.GetSite().GetId()
+	if !created.GetSite().GetOpen() || stored("site.name") != "" || stored("controller.hold_limit") != "150" {
+		t.Fatalf("after CreateSite: site %v, name %q, hold limit %q", created.GetSite(), stored("site.name"), stored("controller.hold_limit"))
+	}
+	set(&inventoryv1.SettingChange{Key: "site.name", Value: "Garage"}, &inventoryv1.SettingChange{Key: "site.place", Value: "shared"},
+		&inventoryv1.SettingChange{Key: "site.connection_limit", Value: "5000"})
+	run := h.createRun(t, testRun())
+	if run.GetSiteId() != garage {
+		t.Errorf("the run belongs to site %d, want the open site %d", run.GetSiteId(), garage)
+	}
+
+	// While a run is going no site is opened or added.
+	_, err = h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: yard})
+	wantCode(t, err, codes.FailedPrecondition)
+	_, err = h.sites.CreateSite(ctx, &inventoryv1.CreateSiteRequest{})
+	wantCode(t, err, codes.FailedPrecondition)
+	finish(run)
+
+	// A setting changed on the open site never changes another.
+	both := sites()
+	if len(both) != 2 || both[0].GetSettings()["site.name"] != "Yard" || both[0].GetOpen() ||
+		both[1].GetSettings()["site.name"] != "Garage" || !both[1].GetOpen() || both[0].GetSettings()["site.connection_limit"] != "" {
+		t.Fatalf("the two sites = %v", both)
+	}
+	of := func(id int64) int {
+		t.Helper()
+		resp, err := h.runs.ListRuns(ctx, &inventoryv1.ListRunsRequest{SiteId: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(resp.GetRuns())
+	}
+	if of(yard) != 1 || of(garage) != 1 || of(0) != 2 {
+		t.Errorf("runs: %d of the first, %d of the second, %d in all; want 1, 1 and 2", of(yard), of(garage), of(0))
+	}
+
+	// Opening the first puts its settings back and keeps the second's.
+	if _, err := h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: yard}); err != nil {
+		t.Fatal(err)
+	}
+	if stored("site.name") != "Yard" || stored("site.connection_limit") != "" || stored("site.place") != "solar_battery" {
+		t.Errorf("after OpenSite: name %q, connection limit %q, place %q", stored("site.name"), stored("site.connection_limit"), stored("site.place"))
+	}
+	_, err = h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: 999})
+	wantCode(t, err, codes.NotFound)
+
+	// Deleting a site that is not open leaves the open one as it is.
+	got, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: garage})
+	if err != nil || got.GetRunsRemoved() != 1 {
+		t.Fatalf("DeleteSite of the second = %v, %v; want 1 run removed", got, err)
+	}
+	if left := sites(); len(left) != 1 || left[0].GetId() != yard || stored("site.name") != "Yard" || of(0) != 1 {
+		t.Errorf("after the delete: sites %v, name %q, %d runs", left, stored("site.name"), of(0))
+	}
+	// Deleting the open site leaves none.
+	if _, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	if left := sites(); len(left) != 0 || stored("site.name") != "" || stored("controller.hold_limit") != "150" {
+		t.Errorf("after the last delete: sites %v, name %q, hold limit %q", left, stored("site.name"), stored("controller.hold_limit"))
+	}
+}

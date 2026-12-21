@@ -23,7 +23,7 @@ const (
 	// days, from midnight to midnight, as recorded.
 	_loadStart = "00:00"
 	// _noPeakStored says why a recorded day cannot be replayed yet.
-	_noPeakStored = "The site has no \"Other load at its peak\", so a recorded day has nothing to be scaled to. Set it in Settings."
+	_noPeakStored = "The site has no charger peak to scale a recorded day to."
 )
 
 // newLoadDay reads a trace of other load from the simulator's list. It
@@ -43,6 +43,10 @@ func newLoadDay(t simTrace) (day, bool, error) {
 	}
 	d.SourceURL = sourceURL(f["source_url"])
 	d.Note = strings.TrimSpace(f["note"])
+	d.Caption, d.Licence = strings.TrimSpace(f["caption"]), strings.TrimSpace(f["licence"])
+	if w, err := strconv.ParseFloat(f["peak_w"], 64); err == nil && w > 0 {
+		d.PeakW = w
+	}
 	var err error
 	if d.Date, err = time.Parse("2006-01-02 -07:00", f["date"]+" "+f["clock"]); err != nil {
 		return day{}, false, fmt.Errorf("trace %s: date %q and clock %q", t.Name, f["date"], f["clock"])
@@ -88,9 +92,10 @@ func (s *Server) loadDays(ctx context.Context) ([]day, error) {
 		case a.Days != b.Days:
 			return a.Days < b.Days
 		}
-		return a.Name < b.Name
+		return a.shortName() < b.shortName()
 	})
-	return out, nil
+	// Then the days people brought, if the inventory manager answers.
+	return append(out, s.savedDays(ctx, true)...), nil
 }
 
 // loadDayByFile returns the recorded day of other load of a file name, or
@@ -130,191 +135,347 @@ func (s *Server) gridSun(ctx context.Context, trace string, at time.Time) sun {
 	return sun{day: d, fractions: fractions}
 }
 
-// stepTag says a source's step as a tag has it: "Hourly", "1 min".
-func stepTag(seconds int) string {
+// _otherUses are the uses of recorded load that are not chargers: an EV
+// charging site does not list them.
+var _otherUses = map[string]bool{"office building": true}
+
+// shortName is a day's name without its article: "Busiest day" for "The
+// busiest day".
+func (d day) shortName() string {
+	if d.saved() {
+		// A file's name, as it was uploaded.
+		return d.Name
+	}
+	return upperFirst(strings.TrimPrefix(strings.TrimPrefix(d.Name, "The "), "A "))
+}
+
+// stepWord says how often a source has a reading: "Hourly", "Every
+// minute", "Every 4 s".
+func stepWord(seconds int) string {
 	switch {
 	case seconds == 3600:
 		return "Hourly"
+	case seconds == 60:
+		return "Every minute"
 	case seconds%3600 == 0:
-		return fmt.Sprintf("%d h", seconds/3600)
+		return fmt.Sprintf("Every %d h", seconds/3600)
 	case seconds%60 == 0:
-		return fmt.Sprintf("%d min", seconds/60)
+		return fmt.Sprintf("Every %d min", seconds/60)
 	}
-	return fmt.Sprintf("%d s", seconds)
+	return fmt.Sprintf("Every %d s", seconds)
 }
 
-// loadLine is the second line of a recorded day of other load in the
-// list: its date, or the dates of a run of several days.
-func (d day) loadLine() string {
-	if d.Days > 1 {
-		last := d.Date.AddDate(0, 0, d.Days-1)
-		return fmt.Sprintf("%s to %s", d.Date.Format("Mon 2 Jan"), last.Format("Mon 2 Jan 2006"))
+// caption is the one line about a day's source: what was measured and
+// where, how often, and the licence. A day worked out from weather
+// records says so first. A day a person uploaded says only that.
+func (d day) caption() string {
+	if d.saved() {
+		return "Uploaded."
 	}
-	return d.Date.Format("Monday 2 January 2006")
+	parts := []string{stepWord(d.StepSeconds)}
+	if d.Caption != "" {
+		parts = []string{d.Caption, stepWord(d.StepSeconds)}
+	}
+	switch {
+	case d.weather():
+		parts = append([]string{"Worked out from weather records, not recorded"}, parts...)
+	case d.calculated():
+		parts = append([]string{"Calculated for a clear sky, not recorded"}, parts...)
+	}
+	if d.Licence != "" {
+		parts = append(parts, d.Licence)
+	}
+	return strings.Join(parts, ". ") + "."
 }
 
-// fillChooseLoad fills the Replay page of a site on a shared connection:
-// the day with nothing else on the connection first, then the recorded
-// days of other load by use. file is the day asked for and use the use
-// asked for; with neither the day with nothing else is chosen. It returns
-// the chosen recorded day, if one is.
-func fillChooseLoad(view *choosePage, st siteSettings, days []day, use, file string) (day, bool) {
-	var chosen *day
-	for i := range days {
-		if days[i].File == file {
-			chosen = &days[i]
-		}
+// dates is a day's date, or the dates of a run of several days: "Tue 8
+// Oct 2019", "3 to 9 Jun 2019", "28 Jun to 4 Jul 2019".
+func (d day) dates() string {
+	if d.Days <= 1 {
+		return d.Date.Format("Mon 2 Jan 2006")
 	}
-	if chosen == nil && file == "" && use != "" {
-		for i := range days {
-			if days[i].Use == use {
-				chosen = &days[i]
-				break
-			}
-		}
+	// A run of charger days plays whole days from midnight; a solar run
+	// starts in the afternoon and ends on the day after its last.
+	last := d.Date.AddDate(0, 0, d.Days-1)
+	if !d.Load {
+		last = d.lastDate()
 	}
-	if chosen != nil {
-		use = chosen.Use
-	} else {
-		use = ""
+	switch {
+	case last.Year() != d.Date.Year():
+		return d.Date.Format("2 Jan 2006") + " to " + last.Format("2 Jan 2006")
+	case last.Month() != d.Date.Month():
+		return d.Date.Format("2 Jan") + " to " + last.Format("2 Jan 2006")
 	}
+	return d.Date.Format("2") + " to " + last.Format("2 Jan 2006")
+}
 
-	// The row of uses: nothing else first, then each use once.
-	view.Regions = []choice{{Label: "Nothing else", Chosen: use == "", URL: "/replay?speed=" + view.Speed}}
-	seen := map[string]bool{}
+// realSize is the line under a day's chart: the peak the source
+// recorded, and the size the site shows it at.
+func realSize(d day, shownW float64, shownAs string) string {
+	if d.PeakW <= 0 || shownW <= 0 {
+		return ""
+	}
+	return fmt.Sprintf("Recorded peak %s. Shown at this site's %s %s.", power(d.PeakW), power(shownW), shownAs)
+}
+
+// power writes watts as kW, or as MW from 1,000 kW.
+func power(w float64) string {
+	if w >= 1e6 {
+		return trim(w/1e6, 1) + " MW"
+	}
+	return kw(w)
+}
+
+// fillChooseLoad fills the left of the Replay page of an EV charging
+// site: the toggle of charger sources, the chosen source's caption and
+// its days. file is the day asked for and use the source asked for; with
+// neither the first source's first day is chosen. It returns the chosen
+// day, or false when the simulator has no day of charger load.
+func fillChooseLoad(view *choosePage, days []day, use, file string) (day, bool) {
+	var listed []day
 	for _, d := range days {
-		if seen[d.Use] {
-			continue
+		if !_otherUses[d.Use] {
+			listed = append(listed, d)
 		}
-		seen[d.Use] = true
-		view.Regions = append(view.Regions, choice{
-			Label: upperFirst(d.Use), Chosen: d.Use == use,
-			URL: "/replay?use=" + url.QueryEscape(d.Use) + "&speed=" + view.Speed,
-		})
 	}
-	if chosen == nil {
-		view.Days = []dayChoice{{File: _gridTrace, Name: _gridTitle, Line: "The other load is 0 W all day", Chosen: true}}
+	if len(listed) == 0 {
 		return day{}, false
 	}
-	for _, d := range days {
-		if d.Use != use {
+	chosen := listed[0]
+	for _, d := range listed {
+		if d.Use == use {
+			chosen = d
+			break
+		}
+	}
+	for _, d := range listed {
+		if d.File == file {
+			chosen = d
+		}
+	}
+	seen := map[string]bool{}
+	for _, d := range listed {
+		if !seen[d.Use] {
+			seen[d.Use] = true
+			view.Sources = append(view.Sources, choice{
+				Label: upperFirst(d.Use), Chosen: d.Use == chosen.Use,
+				URL: "/replay?use=" + url.QueryEscape(d.Use) + "&speed=" + view.Speed,
+			})
+		}
+		if d.Use != chosen.Use {
 			continue
 		}
 		view.Days = append(view.Days, dayChoice{
-			File: d.File, Name: d.Name, Line: d.loadLine(), Tag: "Recorded · " + stepTag(d.StepSeconds), Chosen: d.File == chosen.File,
+			File: d.File, Name: d.shortName(), Line: d.dates(), Tag: plural(d.Days, "day", "days"), Chosen: d.File == chosen.File,
+			URL: "/replay?day=" + url.QueryEscape(d.File) + "&speed=" + view.Speed,
 		})
 	}
+	view.Caption, view.SourceURL = chosen.caption(), chosen.SourceURL
 	view.File = chosen.File
-	return *chosen, true
+	return chosen, true
 }
 
-// fillLoadShape fills the Replay page's right-hand side for a recorded
-// day of other load: its title, three tiles, its shape drawn as a solar
-// day's is, and its source.
-func fillLoadShape(view *choosePage, st siteSettings, sn sun) {
-	d, peakW := sn.day, st.OtherLoadPeakW
-	view.Shape = true
-	view.Title = fmt.Sprintf("%s, %s", d.Name, d.Date.Format("2 Jan 2006"))
-	if d.Days > 1 {
-		view.Title = fmt.Sprintf("%s, from %s", d.Name, d.Date.Format("2 Jan 2006"))
+// fillLoadShape fills the right of the Replay page of an EV charging
+// site for a chosen day: its name and date, three figures, its chart and
+// the data's real size.
+func fillLoadShape(view *choosePage, st siteSettings, f fleet, sn sun) {
+	d, peakW, limitW := sn.day, st.OtherLoadPeakW, st.ConnectionLimitW
+	fullW := float64(f.FullDrawMW()) / 1000
+	view.Shown = true
+	view.Title, view.Date = d.shortName(), d.dates()
+	view.Legend = []legendItem{{Name: "Chargers", Colour: _colourChargers}}
+	if fullW > 0 {
+		view.Legend = append(view.Legend, legendItem{Name: "GPUs at full power", Colour: _colourGPUs})
 	}
-	view.Subtitle = fmt.Sprintf("%s · %s · one reading every %s", upperFirst(d.Use), d.Place, every(d.StepSeconds))
-	view.ShapeLegend = "Other load"
 
 	var hours, highest float64
 	for _, e := range d.Each {
 		hours += e.FullHours
 		highest = math.Max(highest, e.Highest)
 	}
+	// The hours in which the chargers and the fleet at full power are
+	// above the grid connection: worked out from the day's rows.
+	over, known := 0.0, peakW > 0 && limitW > 0 && fullW > 0 && len(sn.fractions) > 0
+	for _, v := range sn.fractions {
+		if known && v*peakW+fullW > limitW+0.5 {
+			over += float64(d.StepSeconds) / 3600
+		}
+	}
+	overText := "–"
+	if known {
+		overText = trim(over, 1) + " h"
+		if over > 0 {
+			view.Legend = append(view.Legend, legendItem{Name: "Over the limit", Colour: _colourOver})
+		}
+	}
 	if peakW > 0 {
 		view.Tiles = []tile{
-			{"Other load at its highest", kw(highest * peakW), fmt.Sprintf("%s of the peak of %s", pct(highest), kw(peakW))},
-			{"Energy of the other load", kwh(hours * peakW), "Over the " + daysWord(d.Days)},
-		}
-		if st.ConnectionLimitW > 0 {
-			left := math.Max(st.ConnectionLimitW-highest*peakW, 0)
-			view.Tiles = append(view.Tiles, tile{"Left for compute at that moment", kw(left), "Of " + st.Place.limit + ", " + kw(st.ConnectionLimitW)})
+			{Label: "Highest charger load", Value: kw(highest * peakW)},
+			{Label: "Charger energy", Value: kwh(hours * peakW)},
+			{Label: "Over the limit at full power", Value: overText},
 		}
 	} else {
 		view.Tiles = []tile{
-			{"Other load at its highest", pct(highest), "Of its peak"},
-			{"Energy of the other load", hoursOf(hours), "At its peak"},
+			{Label: "Highest charger load", Value: pct(highest), Note: "Of the charger peak"},
+			{Label: "Charger energy", Value: hoursOf(hours), Note: "At the charger peak"},
+			{Label: "Over the limit at full power", Value: overText},
 		}
-		view.Warning = _noPeakStored
+		view.WarningTitle, view.Warning = "Nothing to scale the day to", _noPeakStored
 	}
-	view.Chart = newLoadChart(sn, peakW, st.ConnectionLimitW)
-	if st.ConnectionLimitW > 0 && view.Chart.DrawY >= 0 {
-		view.DrawLegend = st.Place.LimitName
-	}
-	view.Note = d.Note
-	view.Source = sentence("Source: " + d.Source)
-	view.SourceURL = d.SourceURL
+	view.Chart = newLoadChart(sn, peakW, limitW, fullW, st.Place.LimitName)
+	view.Note = realSize(d, peakW, "charger peak")
 }
 
 // pct writes a fraction as a whole percentage.
 func pct(v float64) string { return fmt.Sprintf("%.0f%%", v*100) }
 
-// newLoadChart draws a recorded day of other load from midnight to
-// midnight, or the days of a run of several with a line at each midnight.
-// Each reading is drawn flat until the next one: nothing is worked out
-// between two readings. peakW is the site's other load at its peak, zero
-// with none stored: the chart is then in percent of the peak. limitW is
-// the connection limit, drawn as a dashed line when it fits.
-func newLoadChart(sn sun, peakW, limitW float64) sunChart {
-	d := sn.day
-	c := sunChart{TopLabel: "100%", MidLabel: "50%", DrawY: -1, Height: 300}
-	if peakW > 0 {
-		c.TopLabel, c.MidLabel = kw(peakW), kw(peakW/2)
-	}
-	y := func(share float64) float64 { return _chartH - share*_sunTop }
-	if peakW > 0 && limitW > 0 && limitW <= peakW*_chartH/_sunTop {
-		c.DrawY = round1(y(limitW / peakW))
-	}
-	n := len(sn.fractions)
-	var b strings.Builder
-	for i, v := range sn.fractions {
-		x0, x1 := float64(i)/float64(n)*_chartW, float64(i+1)/float64(n)*_chartW
-		if i == 0 {
-			fmt.Fprintf(&b, "M0,%s", trim(y(v), 1))
-		} else {
-			fmt.Fprintf(&b, "L%s,%s", trim(x0, 1), trim(y(v), 1))
-		}
-		fmt.Fprintf(&b, "L%s,%s", trim(x1, 1), trim(y(v), 1))
-	}
-	if n == 0 {
-		b.WriteString("M0,240L1000,240")
-	}
-	c.Line = b.String()
-	c.Area = c.Line + "L1000,240L0,240Z"
+// scale is a graph's one vertical scale: its top, and the round values
+// its hairlines and labels stand at.
+type scale struct {
+	Top   float64
+	Ticks []float64
+}
 
-	var highest float64
-	for _, e := range d.Each {
-		highest = math.Max(highest, e.Highest)
+// newScale is a scale that holds highest with a little room above it,
+// with two to five round values on it.
+func newScale(highest float64) scale {
+	if highest <= 0 {
+		highest = 1
 	}
-	top := pct(highest) + " of its peak"
-	if peakW > 0 {
-		top = trim(highest*peakW/1000, 2) + " kilowatts"
+	step := math.Pow(10, math.Floor(math.Log10(highest)))
+	for _, m := range []float64{0.2, 0.5, 1, 2, 5} {
+		if n := highest / (step * m); n >= 2 && n < 5 {
+			step *= m
+			break
+		}
+	}
+	sc := scale{Top: highest * 1.06}
+	for v := step; v <= sc.Top*0.97; v += step {
+		sc.Ticks = append(sc.Ticks, v)
+	}
+	return sc
+}
+
+// y is a value's height in the plot's 240 units.
+func (sc scale) y(v float64) float64 { return _chartH * (1 - v/sc.Top) }
+
+// labels are the scale's labels, written by text: "0" and each round
+// value.
+func (sc scale) labels(text func(float64) string) []axisLabel {
+	out := []axisLabel{{Text: "0", At: 100}}
+	for _, v := range sc.Ticks {
+		out = append(out, axisLabel{Text: text(v), At: round1((1 - v/sc.Top) * 100)})
+	}
+	return out
+}
+
+// steps draws values as steps across the whole plot, each held until the
+// next: nothing is worked out between two readings. back draws it from
+// right to left, to close an area along it.
+func steps(values []float64, y func(float64) float64, back bool) string {
+	n := len(values)
+	var b strings.Builder
+	point := func(x, v float64) {
+		cmd := "L"
+		if b.Len() == 0 && !back {
+			cmd = "M"
+		}
+		fmt.Fprintf(&b, "%s%s,%s", cmd, trim(x, 1), trim(y(v), 1))
+	}
+	for k := range values {
+		i := k
+		if back {
+			i = n - 1 - k
+		}
+		x0, x1 := float64(i)/float64(n)*_chartW, float64(i+1)/float64(n)*_chartW
+		if back {
+			x0, x1 = x1, x0
+		}
+		point(x0, values[i])
+		point(x1, values[i])
+	}
+	return b.String()
+}
+
+// newLoadChart draws a day of charger load from midnight to midnight, or
+// the days of a run of several: the chargers, the servers and GPUs at
+// full power on top of them as one line, the grid connection as a dashed
+// line, and what is above it in red. peakW is the site's charger peak,
+// zero with none stored: the chart is then in percent of the peak, with
+// the chargers alone. limitW and fullW are zero with none.
+func newLoadChart(sn sun, peakW, limitW, fullW float64, limitName string) (c sunChart) {
+	d := sn.day
+	c = sunChart{Height: 260}
+	unit, text := peakW, func(v float64) string { return kw(v) }
+	if peakW <= 0 {
+		unit, limitW, fullW = 1, 0, 0
+		text = pct
+	}
+	chargers := make([]float64, len(sn.fractions))
+	total := make([]float64, len(sn.fractions))
+	highest := limitW
+	for i, v := range sn.fractions {
+		chargers[i], total[i] = v*unit, v*unit+fullW
+		highest = math.Max(highest, total[i])
+	}
+	if len(chargers) == 0 {
+		highest = math.Max(highest, unit)
+	}
+	sc := newScale(highest)
+	p := plot{Height: c.Height, YLabels: sc.labels(text)}
+	if len(chargers) > 0 {
+		line := steps(chargers, sc.y, false)
+		p.Series = []plotSeries{{Colour: _colourChargers, Line: line, Area: line + "L1000,240L0,240Z"}}
+		if fullW > 0 {
+			top := steps(total, sc.y, false)
+			p.Series = append(p.Series, plotSeries{Colour: _colourGPUs, Line: top, Area: top + steps(chargers, sc.y, true) + "Z"})
+		}
+	}
+	if limitW > 0 {
+		at := round1((1 - limitW/sc.Top) * 100)
+		p.Limits = []plotLimit{{Y: round1(sc.y(limitW)), At: at, Label: limitName + " " + kw(limitW), Left: true}}
+		// What is above the limit, hour by hour.
+		var b strings.Builder
+		n := len(total)
+		for i, v := range total {
+			if v <= limitW+0.5 {
+				continue
+			}
+			x0, x1 := trim(float64(i)/float64(n)*_chartW, 1), trim(float64(i+1)/float64(n)*_chartW, 1)
+			fmt.Fprintf(&b, "M%s,%s L%s,%s L%s,%s L%s,%s Z", x0, trim(sc.y(limitW), 1), x0, trim(sc.y(v), 1), x1, trim(sc.y(v), 1), x1, trim(sc.y(limitW), 1))
+		}
+		p.Over = b.String()
+	}
+
+	var top float64
+	for _, e := range d.Each {
+		top = math.Max(top, e.Highest)
 	}
 	drawn := ""
-	if c.DrawY >= 0 {
-		drawn = fmt.Sprintf(" A dashed line marks the limit of %s kilowatts.", trim(limitW/1000, 2))
+	if limitW > 0 {
+		drawn = fmt.Sprintf(" A dashed line marks the %s of %s.", strings.ToLower(limitName), kw(limitW))
+	}
+	what := "Charger load"
+	if fullW > 0 {
+		what = "Charger load, and the servers and GPUs at full power on top of it,"
 	}
 	if d.Days > 1 {
+		p.Axis = []axisLabel{{Text: d.Date.Format("Mon")}}
 		for n := 1; n < d.Days; n++ {
-			c.Midnights = append(c.Midnights, round1(float64(n)/float64(d.Days)*_chartW))
+			x := round1(float64(n) / float64(d.Days) * _chartW)
+			c.Midnights = append(c.Midnights, x)
+			p.Axis = append(p.Axis, axisLabel{Text: d.Date.AddDate(0, 0, n).Format("Mon"), At: round1(x / 10)})
 		}
-		c.Axis = []axisLabel{{Text: d.Date.Format("Mon")}}
-		for i, x := range c.Midnights {
-			c.Axis = append(c.Axis, axisLabel{Text: d.Date.AddDate(0, 0, i+1).Format("Mon"), At: round1(x / 10)})
+		p.Description = fmt.Sprintf("%s over the %s days, as recorded, one reading every %s. The chargers' highest is %s.%s",
+			what, word(d.Days), every(d.StepSeconds), text(top*unit), drawn)
+	} else {
+		p.Spread = true
+		for _, t := range []string{"00:00", "06:00", "12:00", "18:00", "24:00"} {
+			p.Axis = append(p.Axis, axisLabel{Text: t})
 		}
-		c.Description = fmt.Sprintf("The other load over the %s days, as recorded, one reading every %s. Its highest is %s.%s",
-			word(d.Days), every(d.StepSeconds), top, drawn)
-		return c
+		p.Description = fmt.Sprintf("%s over the day, as recorded, one reading every %s. The chargers' highest is %s.%s",
+			what, every(d.StepSeconds), text(top*unit), drawn)
 	}
-	c.Spread = true
-	for _, text := range []string{"00:00", "06:00", "12:00", "18:00", "24:00"} {
-		c.Axis = append(c.Axis, axisLabel{Text: text})
-	}
-	c.Description = fmt.Sprintf("The other load over the day, as recorded, one reading every %s. Its highest is %s.%s", every(d.StepSeconds), top, drawn)
+	c.Description, c.Axis, c.Spread, c.Plot = p.Description, p.Axis, p.Spread, p
 	return c
 }

@@ -42,11 +42,11 @@ func TestCreateSiteMakesTheToken(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.browser()
 	b.signIn(_testEmail, _testPassword)
-	page := b.get("/create-site")
+	page := b.get("/sites/new")
 	if tc.siteToken() != "" {
 		t.Fatal("a token before the site is created")
 	}
-	a := b.post("/create-site", siteValues(b.token(page), "North yard", "8", "5", "20", "15"))
+	a := b.post("/sites/new", siteValues(b.token(page), "North yard", "8", "5", "20", "15"))
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Create site = %d", a.status)
 	}
@@ -55,10 +55,10 @@ func TestCreateSiteMakesTheToken(t *testing.T) {
 		t.Fatalf("token %q after Create site", token)
 	}
 
-	// Both pages show the command with that token, and the hash is all
-	// the inventory keeps of it.
+	// "Add servers" shows the command with that token, and the hash is
+	// all the inventory keeps of it.
 	want := html.EscapeString(installCommand(_testChart, "inventory.example:9090", token))
-	for _, path := range []string{"/gpus/add", "/settings"} {
+	for _, path := range []string{"/gpus/add"} {
 		body := b.get(path).body
 		says(t, body, `<pre id="install-command"`, want, `data-copy="install-command"`)
 	}
@@ -71,7 +71,7 @@ func TestCreateSiteMakesTheToken(t *testing.T) {
 	tc.start()
 	b = tc.browser()
 	b.signIn(_testEmail, _testPassword)
-	says(t, b.get("/settings").body, want)
+	says(t, b.get("/gpus/add").body, want)
 	if tc.siteToken() != token {
 		t.Error("the token changed with a restart")
 	}
@@ -84,7 +84,7 @@ func TestATokenIsMadeForASiteThatHasNone(t *testing.T) {
 	b := tc.signedIn()
 	says(t, b.get("/gpus/add").body, html.EscapeString("--set site.token="+tc.siteToken()))
 	calls := tc.inv.ensures
-	b.get("/settings")
+	b.get("/gpus/add")
 	if tc.inv.ensures != calls {
 		t.Error("the token is asked for again on every page")
 	}
@@ -106,12 +106,12 @@ func TestInstallCommandProblems(t *testing.T) {
 		tc := newTestConsole(t)
 		tc.inv.tokenErr = errors.New("down")
 		b := tc.signedIn()
-		says(t, b.get("/settings").body, "the site&#39;s token cannot be shown")
+		says(t, b.get("/gpus/add").body, "the site&#39;s token cannot be shown")
 		// Once it answers, the command is there.
 		tc.inv.mu.Lock()
 		tc.inv.tokenErr = nil
 		tc.inv.mu.Unlock()
-		says(t, b.get("/settings").body, `<pre id="install-command"`)
+		says(t, b.get("/gpus/add").body, `<pre id="install-command"`)
 	})
 	t.Run("no chart", func(t *testing.T) {
 		tc := newTestConsole(t)

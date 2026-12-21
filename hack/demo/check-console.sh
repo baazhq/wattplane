@@ -3,7 +3,8 @@
 # the way a browser would:
 #
 #   1. a page opened without a session lands on sign-in;
-#   2. a wrong password does not sign in, the right one does;
+#   2. a wrong password does not sign in, the right one does, and leads to
+#      the Sites page;
 #   3. the GPUs page lists 8 GPUs on 2 servers, each with the pod and the
 #      class of deploy/kind/demo-workloads.yaml;
 #   4. a changed class label on one pod shows on the page within a minute;
@@ -122,29 +123,28 @@ code=$(sign_in "not-the-password")
 code=$(status GET /gpus)
 [[ "${code}" == "303" ]] || fail "GET /gpus after a wrong password: status ${code}, want 303"
 code=$(sign_in "${PASSWORD}")
-# Sign-in leads to the first step of the first visit not done yet, or to
-# Overview: check-console-setup.sh checks which.
-case "$(location)" in
-  /create-site | /gpus/add | /replay | /replay/run | /) ;;
-  *) code="${code} to $(location)" ;;
-esac
-[[ "${code}" == "303" ]] \
-  || fail "sign-in with the right password: status ${code} to \"$(location)\", want 303 to a step of the first visit or to /"
+[[ "${code}" == "303" && "$(location)" == "/sites" ]] \
+  || fail "sign-in with the right password: status ${code} to \"$(location)\", want 303 to /sites"
 code=$(status GET /gpus)
 [[ "${code}" == "200" ]] || fail "GET /gpus after signing in: status ${code}, want 200"
 SIGN_OUT_TOKEN=$(token)
 echo "check-console: OK: sign-in"
 
 echo "== Check: the GPUs page lists ${WANT_GPUS} GPUs on ${WANT_SERVERS} servers with the pods and classes of demo-workloads.yaml"
-want_line="${WANT_GPUS} GPUs on ${WANT_SERVERS} servers"
+# tiles prints the words of the page in ${WORK}/body up to its table: the
+# tiles "Servers 2 Both reporting GPUs 8 ...".
+tiles() {
+  tr '\n' ' ' <"${WORK}/body" | sed 's/<table.*//; s/<[^>]*>/ /g' | tr -s ' '
+}
+want_tiles="Servers ${WANT_SERVERS} .* GPUs ${WANT_GPUS} "
 for _ in $(seq 1 30); do
   status GET /gpus >/dev/null
-  if grep -q "${want_line}" "${WORK}/body" && [[ "$(rows | grep -c ' demo/work-')" == "${WANT_GPUS}" ]]; then
+  if tiles | grep -q "${want_tiles}" && [[ "$(rows | grep -c ' demo/work-')" == "${WANT_GPUS}" ]]; then
     break
   fi
   sleep 2
 done
-grep -q "${want_line}" "${WORK}/body" || fail "the sidebar does not read \"${want_line}\""
+tiles | grep -q "${want_tiles}" || fail "the tiles of the GPUs page do not read ${WANT_SERVERS} servers and ${WANT_GPUS} GPUs: $(tiles | cut -c1-400)"
 [[ "$(rows | wc -l)" == "${WANT_GPUS}" ]] || fail "the GPUs table has $(rows | wc -l) GPU rows, want ${WANT_GPUS}"
 for n in $(seq 1 "${WANT_GPUS}"); do
   want=$("${KCTL[@]}" -n demo get pod "work-${n}" -o "jsonpath={.metadata.labels.wattplane\.baaz\.dev/class}")

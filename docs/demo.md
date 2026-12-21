@@ -53,7 +53,7 @@ To stop the agents again:
 $KC delete -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=node-agent
 ```
 
-**Or through the console's install command**, as on a real site. Do not run both sets of agents at once. Open the console (`hack/console.sh`), create the site, and copy the command from "Add your GPU servers". Run it from the repository's root with what only kind needs added at its end:
+**Or through the console's install command**, as on a real site. Do not run both sets of agents at once. Open the console (`hack/console.sh`), choose "Add servers", and copy the command from "Add your GPU servers". Run it from the repository's root with what only kind needs added at its end:
 
 ```sh
 helm install wattplane-agent \
@@ -449,7 +449,7 @@ Then it holds the site at 11:00, when the sun carries every GPU, by replaying th
 
 It writes the run's report to `out/demo-budget/report.html` and `out/demo-budget/budget.txt`, with [the budget's row](report.md#budgets-from-outside). At the end it removes the settings, ends any budget and stops the replay, so the scenarios are back.
 
-To watch the same thing from the console, turn on "Apply a budget from outside" on the Replay page ([console.md](console.md#a-budget-from-outside)).
+To watch the same thing from the console, turn on "External cap" on the Replay page ([console.md](console.md#an-external-cap)).
 
 **What this run may claim.** WattPlane brought compute under a budget it was handed within seconds, kept it there, slowed flexible work first, and went back to the site's own budget when it ended. Say nothing about what the budget is for: the demo's 2,000 W is a number, not a grid signal or a price. The fixed-limit comparison of `make demo` does not apply to a run with a budget: fixed limits are worked out from the site's own supply.
 
@@ -466,13 +466,13 @@ It runs the all-busy workloads, stores `site.kind=grid`, and starts replays of a
 1. with a connection limit of 3,000 W, below the fleet's full draw: no reading is over the limit, every firm GPU is at its highest limit and the flexible GPUs share the rest;
 2. the same with a budget from outside of 2,000 W from 09:00 to 12:00 on the site's clock: the budget is met, no reading is over it, and the limits rise again after 12:00;
 3. with a connection limit of 5,000 W, above the fleet's full draw: every GPU is at its highest limit;
-4. with no connection limit stored: every GPU goes to its safe limit with the reason `connection_limit_missing`, the site controller's log says why once, and the console's Overview says why;
+4. with no connection limit stored: every GPU goes to its safe limit with the reason `connection_limit_missing`, the site controller's log says why once, and the console's Replay page says why;
 5. switched back to solar and battery, with the connection limit still stored: `make demo` passes as before;
-6. from the console alone, over HTTP: a site on a shared connection of 3 kW is stored, a run with a budget of 2,000 W from 09:00 to 12:00 is started and runs to its end, and the Overview shows its result.
+6. from the console alone, over HTTP: the Site page of the EV charging site stores a grid connection of 3 kW and a charger peak of 1 kW, the garage's typical weekday is replayed with an external cap of 2,000 W from 09:00 to 12:00 and runs to its end, and Results shows as many overshoots as the run stored, none longer than 10 seconds, and "Limit held".
 
 Checks 1 and 2 are one run of nine site hours from 06:00, four minutes. Checks 3 and 4 hold the site at 12:00 by playing the day at the speed of a real clock. Check 5 runs last because it takes longest; `WATTPLANE_DEMO_GRID_SOLAR=skip make demo-grid` leaves it out.
 
-One thing about the simulated site shows in the run. Between replays the simulator plays the solar site again, on which the GPUs go to their highest limit, above this connection's 3,000 W. A grid run that started from there would open with readings over the limit that say nothing about the day. So the run of checks 1 and 2 starts with every GPU held at its lowest limit and lets go once the first reading of the meter is in, and the console does the same before a run it starts ([console.md](console.md#a-site-on-a-grid-connection)).
+One thing about the simulated site shows in the run. Between replays the simulator plays the solar site again, on which the GPUs go to their highest limit, above this connection's 3,000 W. A grid run that started from there would open with readings over the limit that say nothing about the day. So the run of checks 1 and 2 starts with every GPU held at its lowest limit and lets go once the first reading of the meter is in, and the console does the same before a run it starts ([console.md](console.md#what-start-replay-does)).
 
 It writes the run's report to `out/demo-grid/report.html` and `out/demo-grid/grid.txt`. At the end it puts the site's settings back as they were, ends any budget and stops the replay.
 
@@ -486,7 +486,7 @@ It writes the run's report to `out/demo-grid/report.html` and `out/demo-grid/gri
 make demo-grid-days    # about 15 minutes; brings the cluster up first if it is not
 ```
 
-It runs the all-busy workloads, stores a shared connection of 6,000 W with an other load of 4,000 W at its peak, and replays the typical weekday of apartment charging: the day's 24 site hours from 00:00 at 144 times the speed of a clock, ten minutes. The GPUs start at their lowest limit, as in `make demo-grid`. It checks:
+It runs the all-busy workloads, stores a shared connection of 6,000 W with an other load of 4,000 W at its peak, and replays the typical weekday of the apartment garage: the day's 24 site hours from 00:00 at 144 times the speed of a clock, ten minutes. The GPUs start at their lowest limit, as in `make demo-grid`. It checks:
 
 1. when the other load rises, the servers and the limits the GPUs enforce are back at or under what is left within 15 seconds of real time;
 2. the readings over the limit are counted and each spell is listed with its length. It does not ask for none: a limit can only be lowered after the reading that shows the rise. It asks that each spell ends within the time of check 1;
@@ -496,7 +496,7 @@ It runs the all-busy workloads, stores a shared connection of 6,000 W with an ot
 
 A reading is over when the servers' base power and the limit every GPU last reported that it enforces are together above what the reading says is left. The script lists each spell with its real time, and the report lists them in site time.
 
-**The apartment charging day is not in the repository yet**: its source could not be reached where this was built ([grid-site.md](grid-site.md#recorded-days-of-other-load)). Until it is, the script stops and says so. The same checks run on another recorded day:
+Another recorded day is named with `WATTPLANE_DEMO_LOAD_TRACE`:
 
 ```sh
 WATTPLANE_DEMO_LOAD_TRACE=load-charging-station-2023-06-26-typical-weekday.csv make demo-grid-days

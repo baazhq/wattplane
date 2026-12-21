@@ -222,7 +222,7 @@ func runBudgetLine(lr *liveRun) string {
 		if !b.Running || !b.EndedAt.After(last.Reading.RecordedAt) {
 			continue
 		}
-		line := fmt.Sprintf("Budget from outside: %s from %s, until %s site time.",
+		line := fmt.Sprintf("External cap: %s from %s, until %s site time.",
 			wattsLong(b.BudgetMW), sourceText(b.Source), lr.timeText(budgetEndSite(b, last, lr.run.GetSpeed())))
 		if b.Met {
 			return line + " Met after " + secondsText(b.TimeToMeet) + "."
@@ -235,8 +235,8 @@ func runBudgetLine(lr *liveRun) string {
 // budgetMoment is one line of "What has happened" about a budget from
 // outside.
 type budgetMoment struct {
-	at          time.Time
-	title, text string
+	at    time.Time
+	title string
 }
 
 // budgetMoments lists what happened to the run's budgets from outside:
@@ -244,16 +244,14 @@ type budgetMoment struct {
 func budgetMoments(lr *liveRun) []budgetMoment {
 	var out []budgetMoment
 	for _, b := range lr.summary.Budgets {
-		out = append(out, budgetMoment{b.ReceivedSite, "A budget from outside arrived",
-			fmt.Sprintf("%s says the servers and their GPUs may draw %s. WattPlane follows the lower of this and what the site can carry.", upperFirst(sourceText(b.Source)), wattsLong(b.BudgetMW))})
+		out = append(out, budgetMoment{b.ReceivedSite, fmt.Sprintf("External cap of %s arrived", wattsLong(b.BudgetMW))})
 		if b.Met {
 			// The moment after the one it arrived at, on the site's clock.
 			at := b.ReceivedSite.Add(time.Duration(float64(b.TimeToMeet) * lr.run.GetSpeed()))
-			out = append(out, budgetMoment{at, "WattPlane met the budget",
-				fmt.Sprintf("The limits the GPUs enforce were under it %s after it arrived.", secondsText(b.TimeToMeet))})
+			out = append(out, budgetMoment{at, "Cap met after " + wallText(b.TimeToMeet)})
 		}
 		if !b.Running {
-			out = append(out, budgetMoment{b.EndedSite, "The budget from outside ended", "The GPUs get what the site can carry again."})
+			out = append(out, budgetMoment{b.EndedSite, "External cap ended"})
 		}
 	}
 	return out
@@ -261,7 +259,7 @@ func budgetMoments(lr *liveRun) []budgetMoment {
 
 // _noCompareBudget is said in place of the comparison with the fixed
 // limits on the result of a run that followed a budget from outside.
-const _noCompareBudget = "This run followed a budget from outside. The fixed limits are worked out from the site's own supply and know nothing of the budget, so the comparison with them is not shown."
+const _noCompareBudget = "This run followed an external cap, so it is not compared with fixed caps."
 
 // budgetBand is the hours a budget from outside was in force on the
 // result's charts: the stretch in percent of the width, and on the chart of
@@ -357,7 +355,7 @@ func newBudgetCard(budgets []report.BudgetSummary, text func(time.Time) string) 
 	default:
 		card.Rows = append(card.Rows, labelled{"Time to meet it", "At most " + secondsText(longest)})
 	}
-	card.Rows = append(card.Rows, labelled{"Readings over it", fmt.Sprintf("%d of %s", over, thousands(readings))})
+	card.Rows = append(card.Rows, labelled{"Readings above it", fmt.Sprintf("%d of %s", over, thousands(readings))})
 	kept := func(kwhDrawn, full float64) string {
 		if !known || full <= 0 {
 			return kwh(kwhDrawn * 1000)
@@ -370,7 +368,7 @@ func newBudgetCard(budgets []report.BudgetSummary, text func(time.Time) string) 
 	if flexibleFull > 0 || flexible > 0 {
 		card.Rows = append(card.Rows, labelled{"Flexible work kept", kept(flexible, flexibleFull)})
 	}
-	card.Note = "For the servers and their GPUs together. The times in force are site time; the time to meet it is real time."
+	card.Note = "For the servers and their GPUs together"
 	return card
 }
 
@@ -402,7 +400,7 @@ func (s *Server) budgetNow(ctx context.Context) string {
 	if err != nil {
 		zone = time.UTC
 	}
-	return fmt.Sprintf("Budget from outside in force: %s from %s, until %s.",
+	return fmt.Sprintf("External cap: %s from %s, until %s.",
 		wattsLong(b.GetBudgetMw()), sourceText(b.GetSource()), b.GetValidUntil().AsTime().In(zone).Format("15:04 MST"))
 }
 

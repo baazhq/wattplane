@@ -202,7 +202,7 @@ func fmiDataset(start time.Time, rows []fmiMinute) (*dataset, error) {
 	}
 
 	d := &dataset{
-		file: "fmi-helsinki", kind: "recorded", source: _fmiSource, sourceURL: _fmiSourceURL,
+		file: "fmi-helsinki", kind: "recorded", caption: "Solar system output, Helsinki (FMI)", licence: "CC BY", source: _fmiSource, sourceURL: _fmiSourceURL,
 		region: "Nordics", place: "Helsinki, Finland", clock: _fmiClock, stepSeconds: 60, peakMW: peakW / 1e6,
 		lines: []string{"latitude: 60.20", "panel_tilt_degrees: 15"},
 	}

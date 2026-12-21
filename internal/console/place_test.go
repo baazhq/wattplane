@@ -54,12 +54,21 @@ func TestPlaceOfASiteWithNoneStored(t *testing.T) {
 	tc.inv.mu.Lock()
 	tc.inv.stored[_keySiteName] = "North yard"
 	tc.inv.mu.Unlock()
-	says(t, b.get("/settings").body, `name="place" value="solar_battery" checked`, `data-place-fields="shared" hidden`)
+	says(t, b.get("/site").body, `data-place="solar_battery"`, ">Solar &#43; battery</span>", `data-place-fields="shared" hidden`)
 	tc.gridSite("1800")
-	says(t, b.get("/settings").body, `name="place" value="shared" checked`, `data-place-fields="solar_battery" hidden`)
+	says(t, b.get("/site").body, `data-place="shared"`, ">EV charging site</span>", `data-place-fields="solar_battery" hidden`)
 }
 
-func TestEachPlaceCanBeChosenOnCreateSite(t *testing.T) {
+// setPlace stores a place as the open site's, as a site made with it
+// has it.
+func (tc *testConsole) setPlace(value string) {
+	p, _ := placeNamed(value)
+	tc.inv.mu.Lock()
+	tc.inv.stored[_keySitePlace], tc.inv.stored[_keySiteKind] = p.Value, p.Kind
+	tc.inv.mu.Unlock()
+}
+
+func TestTwoTypesAreOfferedAndTheOthersStillSave(t *testing.T) {
 	for place, tcase := range map[string]struct {
 		fields url.Values
 		want   string
@@ -76,21 +85,42 @@ func TestEachPlaceCanBeChosenOnCreateSite(t *testing.T) {
 		t.Run(place, func(t *testing.T) {
 			tc := newTestConsole(t)
 			b := tc.signedIn()
-			page := b.get("/create-site")
-			p, _ := placeNamed(place)
-			says(t, page.body, "Where are your GPUs?", `name="place" value="`+place+`"`, ">"+p.Name+"<", ">"+p.Line+"<")
+			page := b.get("/sites/new")
 			v := tcase.fields
 			v.Set("token", b.token(page))
 			v.Set("name", "North yard")
 			v.Set("place", place)
-			a := b.post("/create-site", v)
-			if a.status != http.StatusSeeOther || a.location != "/gpus/add" {
-				t.Fatalf("Create site = %d to %q, want 303 to /gpus/add: %s", a.status, a.location, a.body)
+			a := b.post("/sites/new", v)
+			if place == _placeShared || place == _placeSolar {
+				// The two types New site offers.
+				if a.status != http.StatusSeeOther || a.location != "/replay" {
+					t.Fatalf("Create site = %d to %q, want 303 to /replay: %s", a.status, a.location, a.body)
+				}
+				if got := tc.inv.storedSettings(); got != tcase.want {
+					t.Errorf("stored %q\n  want %q", got, tcase.want)
+				}
+				says(t, b.get("/site").body, `data-place="`+place+`"`)
+				return
+			}
+			// A rack, a room and a venue are not offered: nothing is
+			// stored.
+			if a.status != http.StatusBadRequest || tc.inv.storedSettings() != "" {
+				t.Fatalf("Create site = %d, stored %q; want 400 and nothing stored", a.status, tc.inv.storedSettings())
+			}
+			// A site of that type made earlier still opens, and its Site
+			// page still saves its numbers.
+			tc.setPlace(place)
+			p, _ := placeNamed(place)
+			site := b.get("/site")
+			says(t, site.body, ">"+p.Name+"</span>", `data-place="`+place+`"`)
+			v.Set("token", b.token(site))
+			v.Del("place")
+			if a := b.post("/site", v); a.status != http.StatusSeeOther || a.location != "/site?saved=1" {
+				t.Fatalf("Save = %d to %q, want 303 to /site?saved=1: %s", a.status, a.location, a.body)
 			}
 			if got := tc.inv.storedSettings(); got != tcase.want {
 				t.Errorf("stored %q\n  want %q", got, tcase.want)
 			}
-			says(t, b.get("/settings").body, `name="place" value="`+place+`" checked`)
 		})
 	}
 }
@@ -98,11 +128,13 @@ func TestEachPlaceCanBeChosenOnCreateSite(t *testing.T) {
 func TestARoomAsksForItsBreaker(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()
-	page := b.get("/create-site")
-	says(t, page.body, "Breaker, amps", ">Voltage<", ">Supply<", "Single-phase", "Three-phase", "Share of the breaker to use, %",
-		"A load that runs all day is usually kept to 80% of the breaker. Check the rule where you are.",
+	tc.setPlace(_placeRoom)
+	before := tc.inv.storedSettings()
+	page := b.get("/site")
+	says(t, page.body, "Breaker, amps", ">Voltage<", ">Supply<", "Single-phase", "Three-phase", "Breaker share",
+		"Usually 80% for a load that runs all day.",
 		`id="share" name="share" type="text" inputmode="decimal" value="80"`, `id="volts" name="volts" type="text" inputmode="decimal" value=""`,
-		`data-place-fields="room venue" hidden`, "data-breaker-sum", "Power for the rack, kW")
+		`data-place-fields="rack" hidden`, "data-breaker-sum", "Rack power")
 	token := b.token(page)
 	room := func(amps, volts, share string) url.Values {
 		return url.Values{"token": {token}, "name": {"North yard"}, "place": {"room"},
@@ -120,25 +152,25 @@ func TestARoomAsksForItsBreaker(t *testing.T) {
 		"no share":      {room("16", "230", "0"), "Enter a percentage from 1 to 100."},
 		"a share over":  {room("16", "230", "101"), "Enter a percentage from 1 to 100."},
 	} {
-		got := b.post("/create-site", bad.form)
+		got := b.post("/site", bad.form)
 		if got.status != http.StatusBadRequest {
-			t.Errorf("%s: Create site = %d, want 400", name, got.status)
+			t.Errorf("%s: Save = %d, want 400", name, got.status)
 		}
-		says(t, got.body, bad.says, `name="place" value="room" checked`)
-		if stored := tc.inv.storedSettings(); stored != "" {
+		says(t, got.body, bad.says, ">Room or closet</span>")
+		if stored := tc.inv.storedSettings(); stored != before {
 			t.Errorf("%s: a refused form stored %q", name, stored)
 		}
 	}
 
-	if a := b.post("/create-site", room("16", "230", "80")); a.status != http.StatusSeeOther {
-		t.Fatalf("Create site = %d, want 303: %s", a.status, a.body)
+	if a := b.post("/site", room("16", "230", "80")); a.status != http.StatusSeeOther {
+		t.Fatalf("Save = %d, want 303: %s", a.status, a.body)
 	}
 	if got := tc.inv.storedSettings(); !strings.Contains(got, "site.connection_limit=2944 ") {
 		t.Errorf("stored %q, want a limit of 2944 W", got)
 	}
-	// Settings opens with the four inputs again, and shows the sum.
-	settings := b.get("/settings").body
-	says(t, settings, `name="place" value="room" checked`, `name="amps" type="text" inputmode="decimal" value="16"`,
+	// The Site page opens with the four inputs again, and shows the sum.
+	settings := b.get("/site").body
+	says(t, settings, `name="amps" type="text" inputmode="decimal" value="16"`,
 		`name="volts" type="text" inputmode="decimal" value="230"`, `name="supply" value="single_phase" checked`,
 		`name="share" type="text" inputmode="decimal" value="80"`, "16 A × 230 V × 80% = 2.9 kW for your GPUs and servers")
 	saysNot(t, settings, `data-place-fields="room venue" hidden`)
@@ -164,8 +196,9 @@ func (tc *testConsole) runToItsEnd(t *testing.T, b *browser, limitW float64) {
 
 func TestPagesAreWordedForThePlace(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	settings := b.get("/settings")
-	a := b.post("/settings", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "place": {"rack"}, "rack_kw": {"3"}})
+	tc.setPlace(_placeRack)
+	settings := b.get("/site")
+	a := b.post("/site", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "rack_kw": {"3"}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Save changes = %d, want 303: %s", a.status, a.body)
 	}
@@ -173,9 +206,9 @@ func TestPagesAreWordedForThePlace(t *testing.T) {
 	// The Replay page of a rack has the line about the day, with the
 	// limit named for the place.
 	page := b.get("/replay").body
-	says(t, page, "This day has nothing else on the connection", "so the rack&#39;s power is all there is to share", ">Rack power<", ">3 kW<",
-		"Speed: one day takes", "Release power from idle GPUs", "Apply a budget from outside")
-	saysNot(t, page, "Choose a day to replay", ">Connection limit<")
+	says(t, page, "Nothing else draws on this day", "so the GPUs get all of the rack&#39;s power",
+		"One day replays in", "Reclaim power from idle GPUs", "External cap")
+	saysNot(t, page, ">Grid connection<")
 
 	if got := b.post("/replay/start", gridFields(b, "", "", "")); got.status != http.StatusSeeOther {
 		t.Fatalf("Start replay = %d, want 303: %s", got.status, got.body)
@@ -185,8 +218,8 @@ func TestPagesAreWordedForThePlace(t *testing.T) {
 	}
 	tc.step(tick{site: tc.gridTime(1, "14:00"), meter: true, ceilingW: 3000, firmW: 400, limitW: 300, rule: "supply"})
 	running := b.get("/replay/run").body
-	says(t, running, ">Data centre rack<", ">Rack power<", "The rack may carry 3 kW", "Rack power 3 kW.")
-	saysNot(t, running, ">Connection limit<", "the other load takes")
+	says(t, running, ">Data centre rack<", ">Rest of the load<", "Of the 3 kW rack power", "Rack power 3 kW")
+	saysNot(t, running, "Grid connection", "Charger")
 	for _, at := range []struct {
 		day  int
 		hhmm string
@@ -196,32 +229,33 @@ func TestPagesAreWordedForThePlace(t *testing.T) {
 	if tc.srv.live() != nil {
 		t.Fatal("the run goes on after its 24 hours")
 	}
-	over := b.get("/").body
-	says(t, over, ">Data centre rack<", "The site stayed under the rack&#39;s power.", ">Stayed under the rack&#39;s power<",
-		"At every reading the servers and the GPUs&#39; limits were together at or under 3 kW.", "Rack power, 3 kW", ">Rack power<")
-	saysNot(t, over, "Stayed under the connection limit", "Connection limit, 3 kW")
+	over := b.get("/results").body
+	says(t, over, "Limit held", "The site stayed under its 3 kW rack power all day.", "Rack power 3 kW", ">Rest of the load<")
+	saysNot(t, over, "Grid connection 3 kW", "Charger")
 }
 
 func TestARunKeepsThePlaceItRanOn(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	settings := b.get("/settings")
-	a := b.post("/settings", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "place": {"room"},
+	tc.setPlace(_placeRoom)
+	settings := b.get("/site")
+	a := b.post("/site", url.Values{"token": {b.token(settings)}, "name": {"North yard"},
 		"amps": {"16"}, "volts": {"230"}, "supply": {"single_phase"}, "share": {"80"}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Save changes = %d, want 303: %s", a.status, a.body)
 	}
 	tc.runToItsEnd(t, b, 2944)
-	says(t, b.get("/").body, ">Room or closet<", ">Stayed under the breaker<", "The site stayed under the breaker.", "Breaker, 2.94 kW")
+	says(t, b.get("/results").body, "The site stayed under its 2.9 kW breaker all day.", "Breaker 2.9 kW")
 
 	// The room becomes a shared connection: the run is still the room's.
-	settings = b.get("/settings")
-	a = b.post("/settings", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "place": {"shared"}, "limit": {"2.944"}})
+	tc.setPlace(_placeShared)
+	settings = b.get("/site")
+	a = b.post("/site", url.Values{"token": {b.token(settings)}, "name": {"North yard"}, "limit": {"2.944"}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Save changes = %d, want 303: %s", a.status, a.body)
 	}
-	over := b.get("/").body
-	says(t, over, ">Room or closet<", ">Stayed under the breaker<", ">Connection limit<")
-	saysNot(t, over, ">Shared connection<", "Stayed under the connection limit")
+	over := b.get("/results").body
+	says(t, over, "The site stayed under its 2.9 kW breaker all day.", "Breaker 2.9 kW")
+	saysNot(t, over, "grid connection", "Grid connection 2.9 kW")
 	if got := tc.inv.lastRun().GetSite().GetPlace(); got != _placeRoom {
 		t.Errorf("the kept run's place = %q, want room", got)
 	}

@@ -101,7 +101,7 @@ met                    yes      first met 3.9s after it was received
 ## In the report and the console
 
 - A report of a run that had a budget from outside has a row for each: when it was received and ended, how long it took to meet, the readings over it and what firm and flexible work kept ([report.md](report.md#budgets-from-outside)).
-- The console's Replay page can apply a budget between two times of the replayed day, and the Running page, the Result and the Overview show it ([console.md](console.md#a-budget-from-outside)).
+- The console's Replay page can apply a budget between two times of the replayed day, as "External cap", and the Running and Results pages show it ([console.md](console.md#an-external-cap)).
 
 ## Try it
 

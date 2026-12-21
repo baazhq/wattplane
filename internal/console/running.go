@@ -25,19 +25,26 @@ const (
 
 // runningPage is what the page of a running replay shows.
 type runningPage struct {
-	// Name is the run's day, such as "Sunny day, 7 Sep 2019".
-	Name string
+	// Name is the run's day, such as "Sunny day, 7 Sep 2019". Title is
+	// the page's title, "Replaying" and the day's name, and Sub the line
+	// under it: the date and the place.
+	Name       string
+	Title, Sub string
+	// ChartTitle names the chart and Legend is its legend.
+	ChartTitle string
+	Legend     []legendItem
 	// SiteTime is the site's time, with the day for a run of several.
 	// Empty before the simulator's first answer.
 	SiteTime string
 	// Progress is the share of the run's hours replayed, in percent.
+	// Percent is the same as a whole number.
 	Progress   float64
+	Percent    int
 	HoursDone  int
 	HoursTotal int
 	Left       string
 	// Ending says that the run is being ended. Empty while it goes.
 	Ending string
-	Doing  string
 	// Budget is the line about the budget from outside in force now.
 	// Empty with none.
 	Budget string
@@ -103,6 +110,8 @@ type powerChart struct {
 	LabelRight bool
 	Axis       []axisLabel
 	Spread     bool
+	// Plot is the chart as the template "plot" draws it.
+	Plot plot
 }
 
 // band is a stretch of a chart, in percent of its width.
@@ -124,11 +133,8 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request, sess sess
 	if err != nil {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
-	p := s.newPage(r, sess, "replay", "", &f)
-	p.Parent, p.ParentURL = "Replay", "/replay"
-	view := s.runningView(r, lr, f, err)
-	p.Run, p.Title = view, view.Name
-	s.withSteps(r.Context(), &p, f, _stepRun)
+	p := s.newPage(r, sess, "replay", "Replay", &f)
+	p.Run = s.runningView(r, lr, f, err)
 	s.render(w, http.StatusOK, s.pages["running"], "layout", p)
 }
 
@@ -187,12 +193,14 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		Name:       lr.run.GetTitle(),
 		HoursTotal: int(lr.hours()),
 		Left:       "Waiting for the first reading",
-		Sun:        "–", Battery: "–", Dark: "0 h", DarkNote: "The site has stayed up so far",
+		Sun:        "–", Battery: "–", Dark: "0 h", DarkNote: "None so far",
 		GPUPower:     kw(float64(f.GPUDrawMW) / 1000),
 		GPUPowerNote: fmt.Sprintf("Of %s at full power", kw(float64(f.GPUMaxMW)/1000)),
 	}
 	grid := isGrid(lr.run)
 	view.Kind = runPlace(lr.run).Name
+	view.Title, view.Sub = "Replaying", view.Name
+	view.ChartTitle, view.Legend = "Power", []legendItem{{Name: "GPUs", Colour: _colourGPUs}}
 	if lr.loaded && !grid {
 		view.Name = d.Name + ", " + d.Date.Format("2 Jan 2006")
 		if d.Days > 1 {
@@ -202,12 +210,25 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	// The tiles are worked out last, whichever way the page is left.
 	defer func() {
 		if grid {
-			view.Tiles = gridRunTiles(lr, f)
+			view.Tiles = evFigures(lr, f)
+			view.Title, view.Sub = evHead(lr)
 			return
 		}
+		if lr.loaded {
+			// "Replaying the clear day", and its dates and place.
+			view.Title = "Replaying " + withArticle(lowerFirst(d.Name))
+			if d.saved() {
+				// A file's name, as it was uploaded.
+				view.Title = "Replaying " + d.Name
+			}
+			view.Sub = d.dates()
+			if d.Place != "" {
+				view.Sub += ", " + d.Place
+			}
+		}
 		view.Tiles = []tile{
-			{"Sun now", view.Sun, view.SunNote}, {"Battery", view.Battery, view.BatteryNote},
-			{"GPU power", view.GPUPower, view.GPUPowerNote}, {"Time without power", view.Dark, view.DarkNote},
+			{"Solar", view.Sun, view.SunNote}, {"Battery", view.Battery, view.BatteryNote},
+			{"GPU power", view.GPUPower, view.GPUPowerNote}, {"Downtime", view.Dark, view.DarkNote},
 		}
 	}()
 	if lr.ending != nil {
@@ -215,12 +236,15 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	}
 	for _, g := range f.each() {
 		row := gpuNow{Name: fmt.Sprintf("%s, GPU %d", g.Server, g.Index), Firm: g.Firm, Limit: "–"}
+		if _, pod, ok := strings.Cut(g.Work, "/"); ok && pod != "" {
+			// The work on it names a GPU better than its place does.
+			row.Name = pod
+		}
 		if g.HasSample {
 			row.Limit, row.Share = g.Limit, g.SharePct()
 		}
 		view.GPUs = append(view.GPUs, row)
 	}
-	view.Doing = "The replay has started. WattPlane's first reading of the replayed site is on its way."
 	if !lr.loaded {
 		return view
 	}
@@ -246,14 +270,15 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	}
 	view.HoursDone = int(done)
 	view.Progress = round1(done / lr.hours() * 100)
+	view.Percent = int(view.Progress)
 
 	if grid {
 		if started {
-			view.Doing = gridDoing(runPlace(lr.run), last, f)
-			view.Moments = gridMoments(lr, f)
+			view.Moments = evMoments(lr, f)
 			view.Budget = runBudgetLine(lr)
 		}
-		view.Chart = newPowerChart(lr, f, first, started)
+		view.ChartTitle = "Power"
+		view.Chart.Plot, view.Legend = evLiveChart(lr, first, started)
 		return view
 	}
 	if lr.stateOK {
@@ -276,9 +301,8 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		view.BatteryNote = batteryTrend(lr.points)
 		if dark := lr.summary.DarkHours; dark > 0 {
 			view.Dark = duration(dark)
-			view.DarkNote = fmt.Sprintf("Dark for %s so far", duration(dark))
+			view.DarkNote = fmt.Sprintf("Down for %s so far", duration(dark))
 		}
-		view.Doing = doingNow(lr, last, f, margin)
 		view.Moments = moments(lr, f)
 		view.Budget = runBudgetLine(lr)
 	}
@@ -319,9 +343,9 @@ func batteryTrend(points []report.Point) string {
 	case n == 0:
 		return "Holding steady"
 	case rate > 0:
-		return fmt.Sprintf("Rising about %s an hour", plural(n, "point", "points"))
+		return fmt.Sprintf("Rising about %d%% an hour", n)
 	default:
-		return fmt.Sprintf("Falling about %s an hour", plural(n, "point", "points"))
+		return fmt.Sprintf("Falling about %d%% an hour", n)
 	}
 }
 
@@ -329,103 +353,6 @@ func batteryTrend(points []report.Point) string {
 // trace's share of the solar peak, with the day's scale.
 func (lr *liveRun) sunW(site time.Time) float64 {
 	return lr.sun.At(site) * lr.run.GetSite().GetPvPeakW()
-}
-
-// doingNow is the text of "What WattPlane is doing now", picked from the
-// latest reading. The first case that fits wins.
-func doingNow(lr *liveRun, p report.Point, f fleet, margin float64) string {
-	d, site := lr.sun.day, lr.run.GetSite()
-	sunW := lr.sunW(p.SiteTime)
-	fullW, lowestW := float64(f.FullDrawMW())/1000, float64(f.LowestDrawMW())/1000
-	held := kw(float64(f.GPULimitMW) / 1000)
-	until, ready := lr.setting(_keyBatteryUntil), lr.setting(_keyReadyBy)
-	charge := p.Reading.MinSoCPct
-	switch {
-	case p.Dark:
-		return fmt.Sprintf("The battery is at its reserve and the sun is not enough, so the site is dark. It comes back when the battery is above %s%%.", trim(lr.restartPct, 0))
-	case p.Reading.BudgetRule == _ruleNightSaving && sunW > lowestW:
-		need := site.GetBatteryReservePct() + margin
-		if p.Reading.NightNeedWh != nil && site.GetBatteryCapacityWh() > 0 {
-			need += *p.Reading.NightNeedWh / site.GetBatteryCapacityWh() * 100
-		}
-		by := ""
-		if ready != "" && beforeReady(d.secondsOfDay(p.SiteTime), until, ready) {
-			by = " by " + ready
-		}
-		return fmt.Sprintf("The battery is at %s%% and the night needs it at %s%%%s. WattPlane is holding the GPUs at %s and leaving the rest of the sun for the battery.",
-			trim(charge, 0), trim(math.Min(need, 100), 0), by, held)
-	case sunW >= float64(p.Reading.LoadMW)/1000 && sunW > 0 && f.AllAtFull():
-		if charge >= _fullPct {
-			return "The sun covers the whole load. Every GPU is at full power and the battery is full."
-		}
-		return "The sun covers the whole load. Every GPU is at full power and the battery is charging."
-	case sunW >= fullW && sunW > 0:
-		// Between the texts of the design: the sun is enough again and
-		// the limits are on their way up.
-		return "The sun covers the whole load. WattPlane is bringing every GPU back to full power."
-	case sunW > 0:
-		return fmt.Sprintf("The sun covers part of the load and the battery covers the rest. WattPlane is holding the GPUs at %s so the battery lasts until %s.", held, until)
-	}
-	text := fmt.Sprintf("It is night, so the site runs on the battery alone. WattPlane is holding the GPUs at %s so the battery lasts until the sun can carry the load again, at about %s.", held, until)
-	if lo, hi, _, ok := limitRange(f, true); ok {
-		text += fmt.Sprintf(" Firm work keeps %s per GPU.", wattRange(lo, hi))
-	}
-	if lo, hi, lowest, ok := limitRange(f, false); ok {
-		if lowest {
-			text += fmt.Sprintf(" Flexible work is at its lowest, %s.", watts(lo))
-		} else {
-			text += fmt.Sprintf(" Flexible work is at %s.", wattRange(lo, hi))
-		}
-	}
-	return text
-}
-
-// beforeReady reports whether a time of day, in seconds, is in the part
-// of the day that still leads up to ready: from until to ready, both as
-// HH:MM.
-func beforeReady(secs int, until, ready string) bool {
-	u, okU := seconds(until)
-	r, okR := seconds(ready)
-	if !okU || !okR {
-		return false
-	}
-	return secs >= u && secs < r
-}
-
-// seconds reads HH:MM as seconds since midnight.
-func seconds(hhmm string) (int, bool) {
-	t, err := time.Parse("15:04", hhmm)
-	if err != nil {
-		return 0, false
-	}
-	return t.Hour()*3600 + t.Minute()*60, true
-}
-
-// limitRange returns the lowest and the highest limit the GPUs of a class
-// enforce, and whether every one of them is at its own lowest limit. ok
-// is false with no such GPU.
-func limitRange(f fleet, firm bool) (lo, hi int64, lowest, ok bool) {
-	lowest = true
-	for _, g := range f.each() {
-		if g.Firm != firm || !g.HasSample {
-			continue
-		}
-		if !ok || g.LimitMW < lo {
-			lo = g.LimitMW
-		}
-		hi = max(hi, g.LimitMW)
-		lowest = lowest && g.LimitMW <= g.MinMW
-		ok = true
-	}
-	return lo, hi, lowest && ok, ok
-}
-
-// wattRange writes one limit, or a range of two.
-func wattRange(lo, hi int64) string {
-	if watts(lo) == watts(hi) {
-		return watts(lo)
-	}
-	return fmt.Sprintf("%d to %s", (lo+500)/1000, watts(hi))
 }
 
 // moments lists what has happened in the run, newest first.
@@ -451,8 +378,8 @@ func moments(lr *liveRun, f fleet) []moment {
 	}
 
 	var out []moment
-	add := func(p report.Point, title, text string) {
-		m := moment{Time: p.SiteTime.In(d.Zone()).Format("15:04"), Title: title, Text: text, at: p.SiteTime}
+	add := func(p report.Point, title string) {
+		m := moment{Time: p.SiteTime.In(d.Zone()).Format("15:04"), Title: title, at: p.SiteTime}
 		if lr.run.GetDays() > 1 {
 			m.Day = fmt.Sprintf("Day %d", d.DayOf(p.SiteTime))
 		}
@@ -475,54 +402,51 @@ func moments(lr *liveRun, f fleet) []moment {
 		charge := trim(p.Reading.MinSoCPct, 0)
 		switch {
 		case i == 0:
-			text := fmt.Sprintf("Battery at %s%%.", charge)
-			if lo, hi, ok := enforcedRange(p); ok && lo == hi {
-				text += fmt.Sprintf(" Every GPU at %s.", watts(lo))
-			} else if ok {
-				text += fmt.Sprintf(" The GPUs at %s.", wattRange(lo, hi))
-			}
-			add(p, "The replay started", text)
+			add(p, fmt.Sprintf("Replay started. Battery at %s%%", charge))
 		case night && !prevNight:
 			afterNight = true
-			add(p, "The sun went down", "All power now comes from the battery. WattPlane spreads it over the hours until morning.")
+			if lo, _, ok := enforcedRange(p); ok && !allFull(p) {
+				add(p, fmt.Sprintf("GPUs lowered to %s for the night", watts(lo)))
+			} else {
+				add(p, "Sun down. On battery")
+			}
 		case !night && prevNight:
-			add(p, "The sun came up", "The battery still carries most of the load.")
+			add(p, "Sun up")
 		}
 		if !night {
 			switch {
 			case sunW >= fullW && allFull(p):
 				if afterNight {
 					afterNight = false
-					add(p, "The sun carries the load again", "Every GPU is back at full power. The battery is charging.")
+					add(p, "Sun covers the GPUs. Back to full power")
 				}
 				mayLose = true
 			case sunW < fullW && mayLose && !afterNight:
 				mayLose = false
-				add(p, "The sun could no longer carry the load", "Flexible work slowed first. Firm work kept its power for longer.")
+				add(p, "Sun below the GPUs' draw. On battery")
 			}
 		}
 		switch day := d.DayOf(p.SiteTime); {
 		case p.Reading.BudgetRule == _ruleNightSaving && sunW > lowestW && day != savingDay:
 			savingDay, saving = day, true
-			add(p, "WattPlane started saving for the night",
-				fmt.Sprintf("The battery is at %s%%. The GPUs are held back until it has enough for the night.", charge))
+			add(p, fmt.Sprintf("Saving for the night. Battery at %s%%", charge))
 		case saving && p.Reading.BudgetRule != _ruleNightSaving:
 			saving = false
-			add(p, "The battery is ready for the night", "The GPUs get what the sun can carry again.")
+			add(p, "Battery ready for the night")
 		}
 		switch {
 		case p.Dark && !prevDark:
-			add(p, "The site went dark", "The battery reached its reserve.")
+			add(p, "Site down. Battery at its reserve")
 		case !p.Dark && prevDark:
-			add(p, "The site came back", "The battery is above its reserve again.")
+			add(p, "Site back up")
 		}
 		prevNight, prevDark = night, p.Dark
 	}
 	for _, im := range idleMoments(lr, f) {
-		add(im.point, im.title, im.text)
+		add(im.point, im.title)
 	}
 	for _, bm := range budgetMoments(lr) {
-		add(report.Point{SiteTime: bm.at}, bm.title, bm.text)
+		add(report.Point{SiteTime: bm.at}, bm.title)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].at.Before(out[j].at) })
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
@@ -546,7 +470,7 @@ func enforcedRange(p report.Point) (lo, hi int64, ok bool) {
 
 // newPowerChart draws GPU power at each reading since the start of the
 // run, over the run's hours, with every night shaded.
-func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerChart {
+func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) (c powerChart) {
 	d := lr.sun.day
 	hours := lr.hours()
 	// The power axis ends at the next whole kilowatt above what the GPUs
@@ -555,7 +479,27 @@ func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerCha
 	for _, p := range lr.points {
 		top = math.Max(top, math.Ceil(float64(p.GPUPowerMW())/1e6-1e-9))
 	}
-	c := powerChart{Description: "GPU power so far: no reading yet."}
+	c = powerChart{Description: "GPU power so far: no reading yet."}
+	var out readout
+	defer func() {
+		c.Plot = plot{
+			Description: c.Description, Height: 260, YLabels: c.YLabels, Axis: c.Axis, Spread: c.Spread,
+			Series: []plotSeries{{Colour: _colourGPUs, Line: c.Line, Area: c.Area}}, Readout: out.String(),
+		}
+		for i, n := range c.Nights {
+			name := ""
+			if i == 0 {
+				name = "Night"
+			}
+			c.Plot.Bands = append(c.Plot.Bands, plotBand{band: n, Name: name})
+		}
+		if c.HasNow {
+			c.Plot.Now = &plotNow{
+				Left: c.NowLeft, Label: c.NowLabel, LabelRight: !c.LabelRight,
+				Dots: []plotMarker{{Left: c.NowLeft, Top: c.NowTop, Colour: _colourGPUs}},
+			}
+		}
+	}()
 	step := math.Max(math.Ceil(top/4), 1)
 	for v := top; v > 0; v -= step {
 		c.YLabels = append(c.YLabels, axisLabel{Text: trim(v, 0) + " kW", At: round1((1 - v/top) * 100)})
@@ -603,6 +547,10 @@ func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerCha
 	for i, p := range lr.points {
 		x = math.Min(at(p.SiteTime), 1) * _chartW
 		y = _chartH - float64(p.GPUPowerMW())/1e6/top*_chartH
+		out.Points = append(out.Points, readoutPoint{
+			X: math.Round(x/_chartW*1e4) / 1e4, T: lr.timeText(p.SiteTime),
+			V: []string{kw(float64(p.GPUPowerMW()) / 1000)}, Y: []*float64{fromTop(float64(p.GPUPowerMW())/1e6, top)},
+		})
 		if i == 0 {
 			fmt.Fprintf(&b, "M%s,%s", trim(x, 1), trim(y, 1))
 			continue
@@ -616,7 +564,8 @@ func newPowerChart(lr *liveRun, f fleet, first time.Time, started bool) powerCha
 	}
 	c.HasNow, c.NowX = true, round1(x)
 	c.NowLeft, c.NowTop = round2(x/_chartW*100), round2(y/_chartH*100)
-	c.NowLabel = "Now, " + last.SiteTime.In(d.Zone()).Format("15:04")
+	c.NowLabel = last.SiteTime.In(d.Zone()).Format("15:04")
+	out.Rows = []readoutRow{{Name: "GPUs", Colour: _colourGPUs}}
 	c.NowRight, c.LabelRight = round2(100-c.NowLeft), c.NowLeft > 80
 	lowest, highest := last.GPUPowerMW(), last.GPUPowerMW()
 	for _, p := range lr.points {
@@ -638,8 +587,8 @@ func outcomeText(o inventoryv1.RunOutcome) string {
 // idleMoment is a line of "What has happened" about an idle GPU, at the
 // reading that caused it.
 type idleMoment struct {
-	point       report.Point
-	title, text string
+	point report.Point
+	title string
 }
 
 // idleMoments are the lines for the GPUs the site controller released and
@@ -658,7 +607,6 @@ func idleMoments(lr *liveRun, f fleet) []idleMoment {
 	for _, g := range f.each() {
 		rows[g.UUID] = g
 	}
-	after := idleAfterText(lr)
 	last := map[string]string{}
 	var out []idleMoment
 	for _, d := range lr.data.Decisions {
@@ -676,48 +624,34 @@ func idleMoments(lr *liveRun, f fleet) []idleMoment {
 				pod = sm.PodName
 			}
 		}
-		its, name := "Its GPU's limit", pod
+		name := pod
 		if pod == "" {
-			its, name = "Its limit", "A GPU"
+			name = "A GPU"
 			if g, ok := rows[d.GPU]; ok {
 				name = fmt.Sprintf("GPU %d on %s", g.Index, g.Server)
 			}
 		}
-		switch {
-		case d.Reason == decision.ReasonIdleWake:
-			out = append(out, idleMoment{p, "A released GPU went back to work",
-				fmt.Sprintf("%s is working again. %s is back up to %s.", name, its, watts(d.NewLimitMW))})
-		case pod == "":
-			out = append(out, idleMoment{p, "An idle GPU was released",
-				fmt.Sprintf("%s has no work. %s is down to %s, and the power it held went to working GPUs.", name, its, watts(d.NewLimitMW))})
-		case after == "":
-			out = append(out, idleMoment{p, "An idle GPU was released",
-				fmt.Sprintf("%s has done no work. %s is down to %s, and the power it held went to working GPUs.", name, its, watts(d.NewLimitMW))})
-		default:
-			out = append(out, idleMoment{p, "An idle GPU was released",
-				fmt.Sprintf("%s has done no work for %s. %s is down to %s, and the power it held went to working GPUs.", name, after, its, watts(d.NewLimitMW))})
+		if d.Reason == decision.ReasonIdleWake {
+			out = append(out, idleMoment{p, fmt.Sprintf("%s working again. Back to %s", name, watts(d.NewLimitMW))})
+		} else {
+			out = append(out, idleMoment{p, fmt.Sprintf("%s idle. Lowered to %s", name, watts(d.NewLimitMW))})
 		}
 	}
 	return out
 }
 
-// idleAfterText is the site time a GPU is idle before it is released in
-// the run, such as "30 minutes": the run's controller.idle_after at its
-// speed. Empty when the run stored none.
-func idleAfterText(lr *liveRun) string {
-	after, err := time.ParseDuration(lr.setting(_keyIdleAfter))
-	if err != nil || after <= 0 || lr.run.GetSpeed() <= 0 {
-		return ""
-	}
-	minutes := int(math.Round(after.Minutes() * lr.run.GetSpeed()))
+// withArticle puts "a" or "an" before a day's name that has no article
+// and is of one day: "a clear day", "the busiest day", "three typical
+// June days".
+func withArticle(name string) string {
+	first, _, _ := strings.Cut(name, " ")
 	switch {
-	case minutes < 1:
-		return ""
-	case minutes == 1:
-		return "1 minute"
-	case minutes < 120:
-		return fmt.Sprintf("%d minutes", minutes)
-	default:
-		return duration(float64(minutes) / 60)
+	case name == "":
+		return "a day"
+	case first == "the" || first == "a" || first == "an" || strings.HasSuffix(name, "days") || strings.Contains(name, ".") || strings.Contains(name, ","):
+		return name
+	case strings.ContainsRune("aeiou", rune(name[0])):
+		return "an " + name
 	}
+	return "a " + name
 }

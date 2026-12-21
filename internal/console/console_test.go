@@ -109,6 +109,8 @@ type testConsole struct {
 	// noBudgetToken starts the next one without it.
 	budgets       *fakeBudgets
 	noBudgetToken bool
+	// seed starts the next console with the demo's two sites asked for.
+	seed bool
 	// tokenKey is the key the next console started makes the site's
 	// token with.
 	tokenKey string
@@ -201,6 +203,8 @@ func (tc *testConsole) start() {
 		DocsURL: "https://docs.example/", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
 		TokenKey: []byte(tc.tokenKey),
 		Budgets:  tc.budgetClient(),
+		// Only TestTheDemosTwoSites asks for the demo's sites.
+		SeedDemoSites: tc.seed,
 		// The fake GPUs do not follow a held limit: no test waits for
 		// them. TestAGridRunStartsWithTheGPUsUnderTheLimit sets a wait.
 		SettleFor: -1,
@@ -388,7 +392,7 @@ func TestPagesNeedASession(t *testing.T) {
 	if a.status != http.StatusOK {
 		t.Fatalf("/sign-in: status %d", a.status)
 	}
-	wantContains(t, "sign-in", a.body, "<h1", "Sign in", "Power management for GPU fleets.",
+	wantContains(t, "sign-in", a.body, "<h1", "Sign in", "The power and efficiency layer for GPU fleets.",
 		`<label for="email"`, "Work email", `<label for="password"`, `href="https://docs.example/"`)
 	// One account, set in a Secret: no way to reset a password.
 	wantWithout(t, "sign-in", a.body, "Forgot password", "fonts.googleapis.com")
@@ -411,16 +415,16 @@ func TestSignIn(t *testing.T) {
 		if a.status != http.StatusUnauthorized {
 			t.Errorf("%s: status %d, want 401", name, a.status)
 		}
-		wantContains(t, name, a.body, "The email or the password is not right.", "border: 1px solid #FF8F8F", `aria-invalid="true"`)
-		if got := b.get("/"); got.status != http.StatusSeeOther {
+		wantContains(t, name, a.body, "The email or the password is not right.", "border: 1px solid var(--bad)", `aria-invalid="true"`)
+		if got := b.get("/results"); got.status != http.StatusSeeOther {
 			t.Errorf("%s: GET / is %d, want sign-in", name, got.status)
 		}
 	}
 
-	// The right one, with the email in other letters and spaces. The
-	// site has no name yet: sign-in leads to "Create your site".
+	// The right one, with the email in other letters and spaces.
+	// Sign-in leads to the sites.
 	a := b.signIn("  Operator@Example.com ", _testPassword)
-	if a.status != http.StatusSeeOther || a.location != "/create-site" {
+	if a.status != http.StatusSeeOther || a.location != "/sites" {
 		t.Fatalf("the right password: status %d to %q", a.status, a.location)
 	}
 	var cookie *http.Cookie
@@ -433,7 +437,7 @@ func TestSignIn(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("no session cookie")
 	}
-	page := b.get("/")
+	page := b.get("/results")
 	if page.status != http.StatusOK {
 		t.Fatalf("GET / with a session: status %d", page.status)
 	}
@@ -452,11 +456,11 @@ func TestSignIn(t *testing.T) {
 
 	// Good for 12 hours.
 	tc.clock.Advance(SessionLifetime - time.Minute)
-	if a := b.get("/"); a.status != http.StatusOK {
+	if a := b.get("/results"); a.status != http.StatusOK {
 		t.Errorf("a minute before 12 hours: status %d", a.status)
 	}
 	tc.clock.Advance(time.Minute)
-	if a := b.get("/"); a.status != http.StatusSeeOther || a.location != "/sign-in" {
+	if a := b.get("/results"); a.status != http.StatusSeeOther || a.location != "/sign-in" {
 		t.Errorf("after 12 hours: status %d to %q", a.status, a.location)
 	}
 }
@@ -512,7 +516,7 @@ func TestSignInFormNeedsItsToken(t *testing.T) {
 	if a := b.post("/sign-in", form); a.status != http.StatusForbidden {
 		t.Errorf("another browser's token: status %d, want 403", a.status)
 	}
-	if a := b.get("/"); a.status != http.StatusSeeOther {
+	if a := b.get("/results"); a.status != http.StatusSeeOther {
 		t.Errorf("signed in without a good token: GET / is %d", a.status)
 	}
 	// Neither counted as a failed sign-in.
@@ -556,7 +560,7 @@ func TestFiveFailedSignInsAMinute(t *testing.T) {
 func TestSignOutEndsTheSession(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()
-	page := b.get("/")
+	page := b.get("/results")
 	token := b.token(page)
 	u, _ := url.Parse(tc.url)
 	var old *http.Cookie
@@ -571,20 +575,20 @@ func TestSignOutEndsTheSession(t *testing.T) {
 		if a := b.post("/sign-out", form); a.status != http.StatusForbidden {
 			t.Errorf("sign-out with %s: status %d, want 403", name, a.status)
 		}
-		if a := b.get("/"); a.status != http.StatusOK {
+		if a := b.get("/results"); a.status != http.StatusOK {
 			t.Errorf("after sign-out with %s: GET / is %d", name, a.status)
 		}
 	}
 	// Another session's token is a wrong token.
 	other := tc.signedIn()
-	if a := b.post("/sign-out", url.Values{"token": {other.token(other.get("/"))}}); a.status != http.StatusForbidden {
+	if a := b.post("/sign-out", url.Values{"token": {other.token(other.get("/results"))}}); a.status != http.StatusForbidden {
 		t.Errorf("sign-out with another session's token: status %d", a.status)
 	}
 
 	if a := b.post("/sign-out", url.Values{"token": {token}}); a.status != http.StatusSeeOther || a.location != "/sign-in" {
 		t.Fatalf("sign-out: status %d to %q", a.status, a.location)
 	}
-	if a := b.get("/"); a.status != http.StatusSeeOther {
+	if a := b.get("/results"); a.status != http.StatusSeeOther {
 		t.Errorf("after sign-out: GET / is %d", a.status)
 	}
 	// The cookie it had is no longer good, wherever it is sent from.
@@ -595,7 +599,7 @@ func TestSignOutEndsTheSession(t *testing.T) {
 		t.Errorf("the signed-out cookie again: status %d, want sign-in", a.status)
 	}
 	// The other session goes on.
-	if a := other.get("/"); a.status != http.StatusOK {
+	if a := other.get("/results"); a.status != http.StatusOK {
 		t.Errorf("the other session: status %d", a.status)
 	}
 }
@@ -604,27 +608,26 @@ func TestShellAndOverview(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()
 
-	a := b.get("/")
+	a := b.get("/results")
 	wantContains(t, "overview", a.body,
-		"<title>WattPlane Console: Overview</title>",
-		"4 GPUs on 2 servers", "Controller running", "background: #3DD68C",
-		`<a href="/" aria-current="page"`, `<a href="/replay" style=`, `<a href="/gpus" style=`, `<a href="/settings" style=`,
+		"<title>WattPlane Console: Results</title>",
+		"Controller connected", "background: var(--good)",
+		`<a href="/results" aria-current="page"`, `<a href="/replay" style=`, `<a href="/gpus" style=`, `<a href="/site" style=`, `<a href="/settings" style=`,
 		`href="https://docs.example/"`, `action="/sign-out"`, "Sign out",
-		"No replay yet", "The result of the last replay shows up here.", "Choose a day to replay",
-		"Time without power", "Energy to the GPUs", "Power over the day")
-	wantWithout(t, "overview", a.body, "Controller not answering", "fonts.googleapis.com", "Demo site")
+		"No replay yet", "Replay a day")
+	wantWithout(t, "overview", a.body, "Controller not responding", "fonts.googleapis.com", "Demo site")
 	if n := strings.Count(a.body, `aria-current="page"`); n != 1 {
 		t.Errorf("overview: %d current pages in the sidebar, want 1", n)
 	}
 
 	tc.set(false, false)
 	a = b.get("/gpus")
-	wantContains(t, "gpus with the controller down", a.body, "Controller not answering", "background: #FF8F8F",
+	wantContains(t, "gpus with the controller down", a.body, "Controller not responding", "background: var(--bad)",
 		`<a href="/gpus" aria-current="page"`, "<title>WattPlane Console: GPUs</title>")
-	wantWithout(t, "gpus with the controller down", a.body, "Controller running")
+	wantWithout(t, "gpus with the controller down", a.body, "Controller connected")
 
 	// The pages of later steps open in the shell.
-	for path, title := range map[string]string{"/replay": "Replay", "/settings": "Settings"} {
+	for path, title := range map[string]string{"/replay": "Replay", "/site": "Site", "/settings": "Settings"} {
 		a := b.get(path)
 		if a.status != http.StatusOK {
 			t.Errorf("%s: status %d", path, a.status)
@@ -639,13 +642,10 @@ func TestShellAndOverview(t *testing.T) {
 	nodes := testNodes()[:1]
 	nodes[0].Gpus = nodes[0].Gpus[:1]
 	tc.nodes.set(nodes, nil)
-	wantContains(t, "one GPU", b.get("/").body, "1 GPU on 1 server")
 	// The inventory manager down: the page still opens.
 	tc.nodes.set(nil, errors.New("down"))
-	if a := b.get("/"); a.status != http.StatusOK {
+	if a := b.get("/results"); a.status != http.StatusOK {
 		t.Errorf("overview with the inventory manager down: status %d", a.status)
-	} else {
-		wantContains(t, "overview with the inventory manager down", a.body, "0 GPUs on 0 servers")
 	}
 }
 
@@ -683,7 +683,7 @@ func TestGPUsPage(t *testing.T) {
 		t.Errorf("rows:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	wantContains(t, "gpus", a.body,
-		"Every GPU on this site, the work running on it, how much of it is in use, and the power limit WattPlane has set.",
+		"GPUs on this site",
 		"Both reporting", "Test GPU, 120 to 400 W", "Keep their power first", "Slow down first",
 		"No replay running. Every GPU is at full power.",
 		"wattplane.baaz.dev/class: firm", "Read more in the docs",
@@ -762,12 +762,12 @@ func TestGPUsPageFollowsTheInventory(t *testing.T) {
 	if strings.Join(got[4:], "\n") != strings.Join(want, "\n") {
 		t.Errorf("rows of the second server:\n%s\nwant:\n%s", strings.Join(got[4:], "\n"), strings.Join(want, "\n"))
 	}
-	wantContains(t, "one server stale", body, "1 of 2 reporting", "Several models", "4 GPUs on 2 servers")
+	wantContains(t, "one server stale", body, "1 of 2 reporting", "Several models")
 
 	// No server at all.
 	tc.nodes.set(nil, nil)
 	body = b.get("/gpus").body
-	wantContains(t, "no server", body, "No server is reporting yet.", "None reporting", "0 GPUs on 0 servers")
+	wantContains(t, "no server", body, "No server is reporting yet.", "None reporting")
 
 	// The inventory manager down: the page says so and does not claim
 	// that all is well.
@@ -792,14 +792,21 @@ func TestPagesEscapeWhatTheyAreTold(t *testing.T) {
 	wantContains(t, "gpus", body, "&lt;script&gt;alert(1)")
 }
 
-func TestOverviewSaysWhenTheSiteIsNotCreated(t *testing.T) {
+func TestWithNoSiteEveryPageLeadsToTheSites(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()
-	wantContains(t, "Overview of a site with no name", b.get("/").body,
-		"This site has not been created yet", `href="/create-site"`)
-
 	tc.inv.mu.Lock()
-	tc.inv.stored["site.name"] = "Yard"
+	tc.inv.sites = nil
 	tc.inv.mu.Unlock()
-	wantWithout(t, "Overview of a site with a name", b.get("/").body, "This site has not been created yet")
+	for _, path := range []string{"/results", "/replay", "/gpus", "/site"} {
+		if a := b.get(path); a.status != http.StatusSeeOther || a.location != "/sites" {
+			t.Errorf("%s with no site: status %d to %q, want 303 to /sites", path, a.status, a.location)
+		}
+	}
+	// With no site at all, the sites page is the form for the first one.
+	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
+		t.Errorf("/sites with no site: status %d to %q, want 303 to /sites/new", a.status, a.location)
+	}
+	wantContains(t, "the first site", b.get("/sites/new").body, "Site type", "EV charging site", "Coming soon")
+	wantWithout(t, "the first site", b.get("/sites/new").body, ">Cancel<")
 }

@@ -1,5 +1,7 @@
 # source: AEMO 4-second solar generation, from "Solar Power Dataset (4 Seconds Observations)", Monash University, Zenodo, doi:10.5281/zenodo.4656027, CC BY 4.0. The recording has holes, and this far into it the dates are counted from its start: they may be a day or two off
 # source_url: https://doi.org/10.5281/zenodo.4656027
+# caption: Solar generation, Australia (AEMO)
+# licence: CC BY 4.0
 # name: Three typical days
 # region: Australia
 # place: Australia

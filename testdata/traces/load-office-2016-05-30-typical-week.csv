@@ -1,5 +1,7 @@
 # source: Whole-building electricity meter of one office building of 7,838 m² in the central United States (Hog_office_Shon, raw readings), from "The Building Data Genome Project 2", Miller, Kathirgamanathan, Picchetti, Arjunan, Park, Nagy, Raftery, Hobson, Shi and Meggers, Zenodo, doi:10.5281/zenodo.3887306, CC BY 4.0
 # source_url: https://doi.org/10.5281/zenodo.3887306
+# caption: Office building electricity meter, central United States
+# licence: CC BY 4.0
 # name: A typical week
 # use: office building
 # place: Central United States

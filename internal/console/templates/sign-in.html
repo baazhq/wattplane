@@ -4,39 +4,35 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WattPlane Console: Sign in</title>
-<link href="/static/console.css" rel="stylesheet">
+{{template "head-links"}}
 </head>
 <body>
-<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; background: #0A0E15; color: #E9EDF3; font-size: 14px">
-  <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; min-height: 64px; box-sizing: border-box; padding: 10px 32px">
-    <div style="display: flex; align-items: center; gap: 10px">
-      <svg viewBox="0 0 24 24" aria-hidden="true" style="width: 24px; height: 24px; flex: none"><rect x="1" y="1" width="22" height="22" rx="6" fill="#E9EDF3"></rect><path d="M5 14c2-7 5-7 7 0s5 7 7 0" fill="none" stroke="#0A0E15" stroke-width="2" stroke-linecap="round"></path></svg>
-      <div style="font-size: 16px; font-weight: 600; letter-spacing: -0.01em">WattPlane</div>
-    </div>
-    <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; min-height: 44px; font-size: 14px">Docs</a>
-  </div>
-  <div style="flex: 1 1 auto; box-sizing: border-box; padding: 32px 24px 96px; display: flex; align-items: center; justify-content: center">
-    <form method="post" action="/sign-in" style="width: 100%; max-width: 380px; box-sizing: border-box; padding: 32px 32px 28px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: #0E131C; display: flex; flex-direction: column; gap: 20px">
-      <input type="hidden" name="token" value="{{.Token}}">
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <h1 style="margin: 0; font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Sign in</h1>
-        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: #A3ACB9">Power management for GPU fleets.</p>
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 8px">
-        <label for="email" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Work email</label>
-        <input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required value="{{.Email}}" style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 8px">
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px">
-          <label for="password" style="font-size: 13px; font-weight: 500; color: #C9D0DB">Password</label>
+<div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-wrap: wrap; font-size: 14px">
+  <div class="sign-in-form" style="flex: 1 1 540px; max-width: 540px; min-width: 0; box-sizing: border-box; padding: 34px 56px 26px; display: flex; flex-direction: column; gap: 32px; background: var(--card)">
+    <div style="display: flex; align-items: center; gap: 10px"><svg viewBox="0 0 32 32" aria-hidden="true" style="width: 30px; height: 30px; flex: none"><path d="M3 8L8 24L13 12L18 24L21.5 14H29" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"></path></svg><div style="font-size: 18px; font-weight: 600; letter-spacing: -0.015em">WattPlane</div></div>
+    <div style="flex: 1 1 auto; display: flex; align-items: center">
+      <form method="post" action="/sign-in" style="margin: 0; width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 18px">
+        <input type="hidden" name="token" value="{{.Token}}">
+        <h1 style="margin: 0 0 6px; font-size: 30px; line-height: 1.15; font-weight: 600; letter-spacing: -0.025em">Sign in</h1>
+        <div style="display: flex; flex-direction: column; gap: 7px">
+          <label for="email" style="font-size: 13px; font-weight: 500; color: var(--label)">Work email</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required value="{{.Email}}" style="height: 46px; box-sizing: border-box; width: 100%; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-family: inherit; font-size: 15px">
         </div>
-        {{if .Error}}<input id="password" name="password" type="password" autocomplete="current-password" required aria-invalid="true" aria-describedby="password-error" style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid #FF8F8F; background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
-        <div id="password-error" role="alert" style="font-size: 13px; line-height: 1.5; color: #FF8F8F">{{.Error}}</div>
-        {{else}}<input id="password" name="password" type="password" autocomplete="current-password" required style="height: 46px; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16); background: #0A0E15; color: #E9EDF3; font-family: inherit; font-size: 15px">
-        {{end}}
-      </div>
-      <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 48px; border: 0; border-radius: 8px; background: #E9EDF3; color: #0A0E15; font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Sign in</button>
-    </form>
+        <div style="display: flex; flex-direction: column; gap: 7px">
+          <label for="password" style="font-size: 13px; font-weight: 500; color: var(--label)">Password</label>
+          {{if .Error}}<input id="password" name="password" type="password" autocomplete="current-password" required aria-invalid="true" aria-describedby="password-error" style="height: 46px; box-sizing: border-box; width: 100%; padding: 0 14px; border-radius: 8px; border: 1px solid var(--bad); background: var(--field); color: var(--text); font-family: inherit; font-size: 15px">
+          <div id="password-error" role="alert" style="font-size: 13px; line-height: 1.5; color: var(--bad)">{{.Error}}</div>
+          {{else}}<input id="password" name="password" type="password" autocomplete="current-password" required style="height: 46px; box-sizing: border-box; width: 100%; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-family: inherit; font-size: 15px">
+          {{end}}
+        </div>
+        <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 44px; margin-top: 6px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 15px; font-weight: 600; cursor: pointer">Sign in</button>
+      </form>
+    </div>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 16px; font-size: 13px"><a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; min-height: 44px">Docs<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a><span style="color: var(--muted)">Built by BaaZ</span></div>
+  </div>
+  <div class="menu sign-in-picture" style="flex: 999 1 480px; min-width: 0; box-sizing: border-box; overflow: hidden; padding: 64px 64px 0; display: flex; flex-direction: column; justify-content: space-between; gap: 48px">
+    <p style="margin: 0; max-width: 600px; text-wrap: balance; font-size: 40px; line-height: 1.12; font-weight: 600; letter-spacing: -0.03em">The power and efficiency layer for GPU fleets.</p>
+    <img src="/static/art/signin-picture.svg" alt="" style="display: block; width: calc(100% + 128px); max-width: none; height: auto; margin: 0 -64px">
   </div>
 </div>
 </body>

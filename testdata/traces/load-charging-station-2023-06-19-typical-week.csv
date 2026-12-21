@@ -1,7 +1,9 @@
 # source: AC charging power of a public fast charging station in southwestern Switzerland, the sum of its two CCS plugs, from "Level 3 electric vehicle charging dataset", Distributed Electrical Systems Laboratory (DESL), EPFL, MIT licence
 # source_url: https://github.com/DESL-EPFL/Level-3-EV-charging-dataset
+# caption: Public fast charging station, Switzerland
+# licence: MIT
 # name: A typical week
-# use: public fast charging
+# use: fast charging
 # place: Southwestern Switzerland
 # kind: recorded
 # days: 7

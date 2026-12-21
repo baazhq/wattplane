@@ -26,7 +26,11 @@ type dataset struct {
 	// source, sourceURL, region, place and clock go into the trace file's
 	// "#" lines. lines is more "#" lines, written as they are.
 	source, sourceURL, region, place, clock string
-	lines                                   []string
+	// caption is what was measured and where, in ten words or fewer, and
+	// licence the licence of the source: the console's line under the
+	// source.
+	caption, licence string
+	lines            []string
 	// stepSeconds is the time between two rows of a trace file.
 	stepSeconds int
 	// peakMW is the output the fractions are of, in megawatts.
@@ -217,6 +221,7 @@ func convertRun(out io.Writer, r *dataset, date string, days int, name, dir stri
 	if r.sourceURL != "" {
 		fmt.Fprintf(&b, "# source_url: %s\n", r.sourceURL)
 	}
+	fmt.Fprintf(&b, "# caption: %s\n# licence: %s\n", r.caption, r.licence)
 	fmt.Fprintf(&b, "# name: %s\n# region: %s\n# place: %s\n# kind: %s\n# days: %d\n", name, r.region, r.place, r.kind, days)
 	if note := runNote(r.days[first : first+days+1]); note != "" {
 		fmt.Fprintf(&b, "# note: %s\n", note)

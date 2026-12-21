@@ -3,15 +3,49 @@
    fonts/OFL.txt. */
 @font-face{font-family:Geist;font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/Geist-Variable.woff2) format("woff2")}
 @font-face{font-family:"Geist Mono";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/GeistMono-Variable.woff2) format("woff2")}
-body{margin:0;background:#0A0E15;color:#E9EDF3;font-family:Geist,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-a{color:#A3ACB9;text-decoration:none}a:hover{color:#FFFFFF}
-a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #5B8CFF;outline-offset:2px}
-input::placeholder{color:#6B7587}
+/* The colours. "Workspace" is every page's content; ".menu" is the side
+   menu and the picture panel of the sign-in page, and only overrides
+   them. docs/console.md has the table. */
+:root{
+--bg:#F6F7F9;--card:#FFFFFF;--raised:#FFFFFF;--field:#FFFFFF;
+--text:#101828;--text-2:#475467;--muted:#667085;--label:#344054;--faint:#98A2B3;
+--line:rgba(16,24,40,0.10);--line-strong:rgba(16,24,40,0.18);--line-soft:rgba(16,24,40,0.07);--soft:rgba(16,24,40,0.06);
+--button:#2F5FEA;--button-text:#FFFFFF;
+--accent:#3366FF;--link:#2B56D6;--accent-tint:rgba(51,102,255,0.08);
+--good:#0B7A4B;--good-tint:rgba(11,122,75,0.08);--good-line:rgba(11,122,75,0.25);
+--bad:#D13F37;--bad-tint:rgba(209,63,55,0.08);--bad-line:rgba(209,63,55,0.40);
+--warn:#B25E09;--warn-tint:rgba(178,94,9,0.08);--warn-line:rgba(178,94,9,0.30);
+--command:#0F172A;--command-text:#F1F4F9;
+--shadow:0 1px 2px rgba(16,24,40,0.05);
+--gpus:#3366FF;--chargers:#C8841E;--sun:#C8841E;--over:#D13F37}
+.menu{
+--bg:#0F172A;--card:#1A2338;--raised:#26324D;
+--text:#F1F4F9;--text-2:#B3BCCB;--muted:#93A0B4;--label:#D5DBE5;--faint:#4A5568;
+--line:rgba(255,255,255,0.09);--line-strong:rgba(255,255,255,0.16);--line-soft:rgba(255,255,255,0.06);--soft:rgba(255,255,255,0.07);
+--accent:#5B8CFF;--link:#A9C1FF;--accent-tint:rgba(91,140,255,0.12);
+--good:#3DD68C;
+background:var(--bg);color:var(--text)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:Geist,Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--text-2);text-decoration:none}a:hover{color:var(--text)}
+a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input::placeholder{color:var(--muted)}
 /* "Sign out" posts a form; it looks like the links beside it. */
-button.link{color:#A3ACB9}button.link:hover{color:#FFFFFF}
+button.link{color:var(--text-2)}button.link:hover{color:var(--text)}
+/* The chosen item of the side menu: its icon takes the menu's accent. */
+.menu nav a[aria-current="page"] svg{stroke:var(--accent)}
 /* The last row of a table that ends its card has no line under it. */
 table.ends-card tbody:last-child tr:last-child>*{border-bottom:0!important}
 /* A part that is switched off stays off, whatever its own display says. */
 [hidden]{display:none!important}
 /* Words for screen readers only, such as "done" after a step of the bar. */
 .visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+/* The sign-in page: under 1,000 px wide the two panels stack, the form
+   first, and under 600 px the picture panel is left out. */
+@media (max-width:999px){.sign-in-form{max-width:none!important;padding:28px 24px 20px!important;min-height:100vh}.sign-in-picture{padding:40px 24px 0!important}.sign-in-picture img{width:calc(100% + 48px)!important;margin:0 -24px!important}.sign-in-picture p{font-size:30px!important}}
+@media (max-width:599px){.sign-in-picture{display:none!important}}
+/* An option of a toggle: the chosen one is white on the soft fill. */
+button.tab,a.tab{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 12px;border:0;border-radius:7px;background:transparent;color:var(--text-2);font-family:inherit;font-size:13px;font-weight:400;cursor:pointer}
+button.tab[aria-pressed="true"],a.tab[aria-current="true"]{background:var(--raised);color:var(--text);font-weight:600;box-shadow:var(--shadow)}
+/* A chosen site type or day: the accent as its line, the accent tint as
+   its fill. */
+label.choice:has(input:checked){border-color:var(--accent)!important;background:var(--accent-tint)}

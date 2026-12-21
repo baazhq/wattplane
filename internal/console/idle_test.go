@@ -55,8 +55,8 @@ func TestGPUsPageShowsUseAndIdleGPUs(t *testing.T) {
 func TestReplayPageHasTheIdleReleaseSwitch(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	page := b.get("/replay?day=" + url.QueryEscape(_testDay) + "&speed=144")
-	says(t, page.body, "Release power from idle GPUs", `name="idle_release" value="on" aria-describedby`,
-		"Its own energy does not go down.")
+	says(t, page.body, "Reclaim power from idle GPUs", `name="idle_release" value="on" aria-describedby`,
+		"Idle GPUs give their power to working ones.")
 	// It opens as the setting is stored.
 	tc.inv.stored[_keyIdleRelease] = "on"
 	says(t, b.get("/replay?day="+url.QueryEscape(_testDay)+"&speed=144").body, `name="idle_release" value="on" checked`)
@@ -105,12 +105,8 @@ func TestARunWithAnIdleGPU(t *testing.T) {
 	// The log says when the GPU gave up its power and when it woke, each
 	// at its own site time among the other lines.
 	run := b.get("/replay/run").body
-	says(t, run,
-		"An idle GPU was released",
-		"batch-rack-a has done no work for 30 minutes. Its GPU&#39;s limit is down to 120 W, and the power it held went to working GPUs.",
-		"A released GPU went back to work",
-		"batch-rack-a is working again. Its GPU&#39;s limit is back up to 200 W.")
-	woke, released, started := strings.Index(run, "went back to work"), strings.Index(run, "An idle GPU was released"), strings.Index(run, "The replay started")
+	says(t, run, "batch-rack-a idle. Lowered to 120 W", "batch-rack-a working again. Back to 200 W")
+	woke, released, started := strings.Index(run, "working again"), strings.Index(run, "batch-rack-a idle"), strings.Index(run, "Replay started")
 	if woke > released || released > started {
 		t.Errorf("the log's lines are not newest first: woke at %d, released at %d, started at %d", woke, released, started)
 	}
@@ -124,14 +120,14 @@ func TestARunWithAnIdleGPU(t *testing.T) {
 	}
 
 	// The result: where the energy went, and no fixed-limit comparison.
-	over := b.get("/").body
+	over := b.get("/results").body
 	says(t, over,
-		"Where the energy went", "Idle GPU-hours", "data-idle-gpu-hours",
+		"Workloads", "Idle GPU-hours", "data-idle-gpu-hours",
 		"jobs/batch-rack-a", "jobs/serve-rack-a",
-		"an idle GPU draws its idle power whatever its limit, so lowering its limit saves no energy on that GPU.",
-		"Not compared with a fixed limit: this run had idle GPUs.")
+		"Idle GPUs drew",
+		"Not compared: the run had idle GPUs")
 	// No panel beside the chart: the Energy card says why.
-	saysNot(t, over, "data-ways", "Against a fixed limit", "The fixed-limit comparison assumes", "Best fixed limit", "Full power", "three ways", "best fixed limit", "At full power", "The two fixed limits")
+	saysNot(t, over, "data-ways", "Against a fixed limit", "The fixed-limit comparison assumes", "Best fixed cap", "Full power", "three ways", "best fixed limit", "At full power", "The two fixed limits")
 }
 
 // A replay does not start while no GPU does any work: it would only show

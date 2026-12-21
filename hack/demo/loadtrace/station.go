@@ -247,7 +247,7 @@ func stationRecording(plugs [][]plugMinute) (*recording, error) {
 	}
 
 	r := &recording{
-		file: "charging-station", source: _stationSource, sourceURL: _stationURL, use: "public fast charging",
+		file: "charging-station", caption: "Public fast charging station, Switzerland", licence: "MIT", source: _stationSource, sourceURL: _stationURL, use: "fast charging",
 		place: "Southwestern Switzerland", note: _stationNote, stepSeconds: 60,
 	}
 	const perDay = 24 * 60

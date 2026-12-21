@@ -59,7 +59,7 @@ That creates the cluster and installs the site. The node agents and the workload
 |---|---|
 | [Architecture](docs/architecture.md) | The services, how they talk, and what is built so far |
 | [Inventory design](docs/inventory-design.md) | The inventory manager's gRPC API and Postgres tables |
-| [Web console](docs/console.md) | The pages: sign-in, the overview and the GPUs page, `make console`, and how sign-in works |
+| [Web console](docs/console.md) | The pages: sites, replaying a day, results and GPUs, the look, `make console`, and how sign-in works |
 | [Demo](docs/demo.md) | One use case end to end on a local cluster, step by step, and `make demo`: one recorded day replayed three times and compared |
 | [Database reference](docs/database.md) | Every table and column: what it holds, its unit and where the value comes from |
 | [Configuration](docs/configuration.md) | The config file of each program, every key and flag, and where secrets and settings go |

@@ -81,6 +81,16 @@ func TestSummarizeAGridRun(t *testing.T) {
 	if g.LongestSpell() != 2*time.Hour {
 		t.Errorf("longest spell = %v, want 2h", g.LongestSpell())
 	}
+	// On the wall clock the readings are 20 s apart, whatever the site's
+	// time says: the first spell took 40 s, and the two together 40 s.
+	if first.Wall() != 40*time.Second || second.Wall() != 0 || g.LongestWall() != 40*time.Second || g.TotalWall() != 40*time.Second {
+		t.Errorf("on the wall clock: first %v, second %v, longest %v, in all %v; want 40s, 0s, 40s, 40s",
+			first.Wall(), second.Wall(), g.LongestWall(), g.TotalWall())
+	}
+	// The other load before each spell and the most during it.
+	if first.OtherBeforeMW != 2_000_000 || first.OtherMW != 2_400_000 || second.OtherBeforeMW != 2_400_000 || second.OtherMW != 2_800_000 {
+		t.Errorf("other load: first %d to %d, second %d to %d", first.OtherBeforeMW, first.OtherMW, second.OtherBeforeMW, second.OtherMW)
+	}
 	// The first five readings each stand for an hour.
 	near := func(name string, got, want float64) {
 		t.Helper()

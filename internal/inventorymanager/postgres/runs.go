@@ -56,7 +56,8 @@ const _runColumns = `id, trace, title, speed, days, day_scale_pct, rated_ac_w, p
 	over_budget_readings, fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
 	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w,
 	other_load_peak_w, limit_readings, over_limit_readings, longest_over_seconds, spare_energy_wh,
-	compute_energy_wh, other_energy_wh, site_place`
+	compute_energy_wh, other_energy_wh, site_place, site_id, overshoots, longest_over_wall_seconds,
+	over_wall_seconds`
 
 func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	var (
@@ -79,15 +80,20 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		limitReadings, overLim *int64
 		longestOver, spare     *float64
 		compute, other         *float64
+		siteID                 *int64
+		overshoots             *int64
+		longestWall, overWall  *float64
 	)
 	if err := row.Scan(&r.Id, &r.Trace, &r.Title, &r.Speed, &r.Days, &r.DayScalePct, &r.Site.RatedAcW,
 		&r.Site.PvPeakW, &r.Site.BatteryCapacityWh, &r.Site.BatteryReservePct, &startedAt, &endedAt, &first,
 		&last, &outcome, &r.Failure, &before, &during, &readings, &dark, &energy, &firm, &flexible,
 		&lowest, &lowestAt, &budget, &over, &fleetGPUs, &baseW, &minW, &maxW, &marginPct, &fullPower,
 		&bestFixed, &budgetFrom, &budgetTo, &budgetMW, &r.Site.Kind, &connectionLimit, &r.Site.OtherLoadPeakW,
-		&limitReadings, &overLim, &longestOver, &spare, &compute, &other, &r.Site.Place); err != nil {
+		&limitReadings, &overLim, &longestOver, &spare, &compute, &other, &r.Site.Place, &siteID,
+		&overshoots, &longestWall, &overWall); err != nil {
 		return nil, err
 	}
+	r.SiteId = deref(siteID)
 	r.Site.ConnectionLimitW = deref(connectionLimit)
 	r.StartedAt = timestamppb.New(startedAt)
 	r.EndedAt, r.FirstSiteTime, r.LastSiteTime = stamp(endedAt), stamp(first), stamp(last)
@@ -109,6 +115,7 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 			r.Numbers.Grid = &inventoryv1.RunGridNumbers{
 				LimitReadings: *limitReadings, OverLimitReadings: deref(overLim), LongestOverSeconds: deref(longestOver),
 				SpareEnergyWh: deref(spare), ComputeEnergyWh: deref(compute), OtherEnergyWh: deref(other),
+				Overshoots: deref(overshoots), LongestOverWallSeconds: deref(longestWall), OverWallSeconds: deref(overWall),
 			}
 		}
 	}
@@ -249,9 +256,10 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
 			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
-			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w, site_place)
+			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w, site_place,
+			site_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22, $23, $24)
+			$18, $19, $20, $21, $22, $23, $24, (SELECT id FROM sites WHERE open))
 		RETURNING `+_runColumns,
 		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
 		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
@@ -357,7 +365,10 @@ func (s *Store) UpdateRun(ctx context.Context, now time.Time, id int64, u RunUpd
 				longest_over_seconds = CASE WHEN $19 THEN $22 ELSE longest_over_seconds END,
 				spare_energy_wh = CASE WHEN $19 THEN $23 ELSE spare_energy_wh END,
 				compute_energy_wh = CASE WHEN $19 THEN $24 ELSE compute_energy_wh END,
-				other_energy_wh = CASE WHEN $19 THEN $25 ELSE other_energy_wh END
+				other_energy_wh = CASE WHEN $19 THEN $25 ELSE other_energy_wh END,
+				overshoots = CASE WHEN $19 THEN $26 ELSE overshoots END,
+				longest_over_wall_seconds = CASE WHEN $19 THEN $27 ELSE longest_over_wall_seconds END,
+				over_wall_seconds = CASE WHEN $19 THEN $28 ELSE over_wall_seconds END
 			WHERE id = $1
 			RETURNING `+_runColumns,
 			id, u.FirstSiteTime, u.LastSiteTime, _outcomeNames[outcome], endedAt, failure,
@@ -365,7 +376,8 @@ func (s *Store) UpdateRun(ctx context.Context, now time.Time, id int64, u RunUpd
 			n.GetFlexibleEnergyWh(), n.GetLowestChargePct(), lowestAt, n.GetBudgetReadings(),
 			n.GetOverBudgetReadings(), fullPower, bestFixed,
 			g != nil, g.GetLimitReadings(), g.GetOverLimitReadings(), g.GetLongestOverSeconds(),
-			g.GetSpareEnergyWh(), g.GetComputeEnergyWh(), g.GetOtherEnergyWh())
+			g.GetSpareEnergyWh(), g.GetComputeEnergyWh(), g.GetOtherEnergyWh(),
+			g.GetOvershoots(), g.GetLongestOverWallSeconds(), g.GetOverWallSeconds())
 		if err != nil {
 			return fmt.Errorf("update run %d: %w", id, err)
 		}
@@ -381,9 +393,13 @@ func (s *Store) UpdateRun(ctx context.Context, now time.Time, id int64, u RunUpd
 }
 
 // ListRuns returns up to limit runs, newest first. With outcomes, only
-// runs that stand like one of them.
-func (s *Store) ListRuns(ctx context.Context, outcomes []inventoryv1.RunOutcome, limit int) ([]*inventoryv1.Run, error) {
+// runs that stand like one of them. With a siteID other than zero, only
+// the runs of that site.
+func (s *Store) ListRuns(ctx context.Context, outcomes []inventoryv1.RunOutcome, siteID int64, limit int) ([]*inventoryv1.Run, error) {
 	var cond conditions
+	if siteID != 0 {
+		cond.add("site_id = ?", siteID)
+	}
 	if len(outcomes) > 0 {
 		names := make([]string, 0, len(outcomes))
 		for _, o := range outcomes {

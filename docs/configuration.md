@@ -220,8 +220,9 @@ timeout: 3s
 | `simulator_url` | `http://localhost:8020` | HTTP address of the simulator. The console asks it whether a replay is running | `-simulator-url` | no |
 | `controller_url` | `http://localhost:8080` | HTTP address of the site controller. The console asks its `/healthz` | `-controller-url` | no |
 | `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
-| `simulated_gpus` | `false` | Whether the site's GPUs are simulated ones, as on the kind cluster. The result of a replay then says "This run used simulated GPUs." | `-simulated-gpus` | no |
-| `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" and Settings show, such as `oci://registry.example/wattplane/node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
+| `simulated_gpus` | `false` | Whether the site's GPUs are simulated ones, as on the kind cluster. The result of a replay then says "GPUs are simulated." | `-simulated-gpus` | no |
+| `seed_demo_sites` | `false` | Whether the console makes the local demo's two sites, "Apartment garage" and "Rooftop", when there is no site, as on the kind cluster. | `-seed-demo-sites` | no |
+| `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry.example/wattplane/node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
 | `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
@@ -231,7 +232,7 @@ timeout: 3s
 
 `$WATTPLANE_CONSOLE_TOKEN_KEY`, from the same Secret, makes the site's token. It is required, at least 32 characters, and must not change: the agents run with the token it made. [console.md](console.md#the-install-command) says how.
 
-`$WATTPLANE_BUDGET_TOKEN`, the inventory manager's budget token from its Secret, lets a replay [apply a budget from outside](console.md#a-budget-from-outside). It is optional: without it that switch is off.
+`$WATTPLANE_BUDGET_TOKEN`, the inventory manager's budget token from its Secret, lets a replay apply [an external cap](console.md#an-external-cap). It is optional: without it that switch is off.
 
 ## Settings with no config key
 

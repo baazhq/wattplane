@@ -46,32 +46,53 @@ func (s *Store) SiteTokenKnown(ctx context.Context, hash []byte) (bool, error) {
 // _siteSettings matches the key of every setting of the site.
 const _siteSettings = `site.%`
 
-// DeleteSite removes the stored settings of the site, those whose key
-// starts with "site.", and every replay run, in one transaction. It
-// returns how many of each it removed and the stored settings after it.
-// While a run is going it removes nothing and returns ErrRunGoing.
-func (s *Store) DeleteSite(ctx context.Context) (settings, runs int64, after map[string]StoredSetting, err error) {
+// DeleteSite removes a site, its settings and every replay run of it, in
+// one transaction. An id of zero is the open site; with no site kept at
+// all, it is the stored settings whose key starts with "site." and the
+// runs that belong to no site. It returns how many settings and runs it
+// removed and the stored settings after it. It returns ErrNoSite for a
+// site that does not exist, and ErrRunGoing, removing nothing, while a
+// run is going.
+func (s *Store) DeleteSite(ctx context.Context, now time.Time, id int64) (settings, runs int64, after map[string]StoredSetting, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		// No setting is stored and no run starts while the site goes.
-		if _, err := tx.Exec(ctx, `LOCK TABLE settings, replay_runs IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-			return fmt.Errorf("lock the site: %w", err)
+		if err := lockSites(ctx, tx); err != nil {
+			return err
 		}
-		var going bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM replay_runs WHERE outcome = 'running')`).Scan(&going); err != nil {
-			return fmt.Errorf("look for a going run: %w", err)
+		if err := adoptSite(ctx, tx, now); err != nil {
+			return err
 		}
-		if going {
-			return ErrRunGoing
-		}
-		tag, err := tx.Exec(ctx, `DELETE FROM settings WHERE key LIKE $1`, _siteSettings)
+		sites, err := readSites(ctx, tx)
 		if err != nil {
-			return fmt.Errorf("remove the site's settings: %w", err)
+			return err
 		}
-		settings = tag.RowsAffected()
-		if tag, err = tx.Exec(ctx, `DELETE FROM replay_runs`); err != nil {
-			return fmt.Errorf("remove the replay runs: %w", err)
+		var target *inventoryv1.Site
+		for _, st := range sites {
+			if st.Id == id || (id == 0 && st.Open) {
+				target = st
+			}
+		}
+		switch {
+		case target == nil && id != 0:
+			return ErrNoSite
+		case target == nil:
+			// No site is open: nothing of a site is stored.
+			after, err = readSettings(ctx, tx)
+			return err
+		}
+		settings = int64(len(target.Settings))
+		if target.Open {
+			if _, err := tx.Exec(ctx, `DELETE FROM settings WHERE key LIKE $1`, _siteSettings); err != nil {
+				return fmt.Errorf("remove the site's settings: %w", err)
+			}
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM replay_runs WHERE site_id = $1`, target.Id)
+		if err != nil {
+			return fmt.Errorf("remove the site's replay runs: %w", err)
 		}
 		runs = tag.RowsAffected()
+		if _, err := tx.Exec(ctx, `DELETE FROM sites WHERE id = $1`, target.Id); err != nil {
+			return fmt.Errorf("remove the site: %w", err)
+		}
 		after, err = readSettings(ctx, tx)
 		return err
 	})

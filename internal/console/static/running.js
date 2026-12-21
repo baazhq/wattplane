@@ -21,6 +21,7 @@
           var next = fresh.content.querySelector('[data-live="' + part.getAttribute("data-live") + '"]');
           if (next) part.innerHTML = next.innerHTML;
         });
+        document.dispatchEvent(new Event("wattplane:live"));
       })
       .catch(function () { /* The next try is 2 seconds away. */ });
   }, 2000);

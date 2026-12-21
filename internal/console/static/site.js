@@ -1,18 +1,76 @@
-// Shows the fields of the place that is chosen, on "Create your site"
-// and on Settings, and for a room or a venue works the limit out of the
-// breaker's numbers as they are typed.
+// New site and the Site page: shows the fields of the site type that is
+// chosen, and works out the line under them as the fields change. A site
+// of a type from before, a room or a venue, has its limit worked out of
+// the breaker's numbers as they are typed.
 (function () {
   "use strict";
+  var numbers = document.querySelector("[data-site-numbers]");
+  if (!numbers) return;
   var group = document.querySelector("[data-site-place]");
-  if (!group) return;
-  var show = function () {
-    var chosen = group.querySelector("input[name=place]:checked");
-    var place = chosen ? chosen.value : "solar_battery";
-    document.querySelectorAll("[data-place-fields]").forEach(function (el) {
-      el.hidden = el.getAttribute("data-place-fields").split(" ").indexOf(place) < 0;
-    });
+  // A number as the page writes it, with at most one decimal.
+  var one = function (v) {
+    return String(Math.round(v * 10) / 10);
   };
-  group.addEventListener("change", show);
+  var read = function (id) {
+    var el = document.getElementById(id);
+    var text = el ? el.value.trim() : "";
+    return /^[0-9]*\.?[0-9]+$|^[0-9]+\.$/.test(text) ? parseFloat(text) : NaN;
+  };
+  var place = function () {
+    if (!group) return numbers.getAttribute("data-place") || "";
+    var chosen = group.querySelector("input[name=place]:checked");
+    return chosen ? chosen.value : "";
+  };
+
+  var line = document.querySelector("[data-site-check]");
+  var lineText = document.querySelector("[data-site-check-text]");
+  var gpus = parseInt(numbers.getAttribute("data-gpus"), 10) || 0;
+  var low = (parseInt(numbers.getAttribute("data-low-mw"), 10) || 0) / 1e6;
+  var full = (parseInt(numbers.getAttribute("data-full-mw"), 10) || 0) / 1e6;
+  // The same line the console writes when it draws the page.
+  var check = function () {
+    var p = place();
+    var ids = p === "shared" ? ["limit", "peak"] : ["pv", "inv"];
+    for (var i = 0; i < ids.length; i++) {
+      var v = read(ids[i]);
+      if (v >= 1000) return { text: "That is " + one(v / 1000) + " MW. These fields are in kW.", warn: true };
+    }
+    if (!gpus) return { text: "" };
+    var draw = gpus + (gpus === 1 ? " GPU" : " GPUs") + " and their servers draw " + one(low) + " to " + one(full) + " kW.";
+    if (p === "shared") {
+      var limit = read("limit");
+      if (!(limit > 0)) return { text: "" };
+      var peak = read("peak");
+      var left = Math.max(limit - (peak > 0 ? peak : 0), 0);
+      if (left < low) {
+        return { text: "At charger peak only " + one(left) + " kW is left. The GPUs need " + one(low) + " kW at their lowest.", warn: true };
+      }
+      if (left >= full) {
+        return { text: "Your GPUs draw at most " + one(full) + " kW, so this connection never holds them back.", warn: true };
+      }
+      return { text: draw + " At charger peak, " + one(left) + " kW is left for them." };
+    }
+    if (p !== "solar_battery") return { text: "" };
+    var batt = read("batt"), reserve = read("reserve");
+    if (!(batt > 0) || !(reserve >= 0 && reserve < 100) || !(full > 0)) return { text: "" };
+    var hours = Math.round(batt * (1 - reserve / 100) / full);
+    return { text: draw + " A full battery runs them at full power for about " + hours + (hours === 1 ? " hour." : " hours.") };
+  };
+  var show = function () {
+    var p = place();
+    document.querySelectorAll("[data-place-fields]").forEach(function (el) {
+      el.hidden = el.getAttribute("data-place-fields").split(" ").indexOf(p) < 0;
+    });
+    if (!line || !lineText) return;
+    var c = check();
+    // The Site page shows the line only when it warns.
+    line.hidden = !c.text || (line.hasAttribute("data-warn-only") && !c.warn);
+    lineText.textContent = c.text;
+    line.style.background = c.warn ? "var(--warn-tint)" : "var(--good-tint)";
+    line.style.color = c.warn ? "var(--warn)" : "var(--text)";
+  };
+  if (group) group.addEventListener("change", show);
+  numbers.addEventListener("input", show);
   show();
 
   var sum = document.querySelector("[data-breaker-sum]");
@@ -25,12 +83,8 @@
   var plain = function (v) {
     return String(Math.round(v * 1000) / 1000);
   };
-  var read = function (el) {
-    var text = el.value.trim();
-    return /^[0-9]*\.?[0-9]+$|^[0-9]+\.$/.test(text) ? parseFloat(text) : NaN;
-  };
   var work = function () {
-    var a = read(amps), v = read(volts), s = read(share);
+    var a = read("amps"), v = read("volts"), s = read("share");
     if (!(a > 0 && a <= 1e6 && v > 0 && v <= 1e6 && s >= 1 && s <= 100)) {
       sum.textContent = "";
       return;

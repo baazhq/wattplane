@@ -81,12 +81,12 @@ var _places = []place{
 		Tag: "Stayed under the breaker",
 	},
 	{
-		Value: _placeShared, Name: "Shared connection", Line: "Vehicle chargers or a building on the same connection.", Kind: _kindGrid,
-		LimitName: "Connection limit", limit: "the connection limit", limitNoun: "connection limit", source: "the connection",
-		Tag: "Stayed under the connection limit",
+		Value: _placeShared, Name: "EV charging site", Line: "A grid connection shared with chargers.", Kind: _kindGrid,
+		LimitName: "Grid connection", limit: "the grid connection", limitNoun: "grid connection", source: "the grid connection",
+		Tag: "Limit held",
 	},
 	{
-		Value: _placeSolar, Name: "Solar and battery", Line: "Panels and a battery, through an inverter.", Kind: _kindSolar,
+		Value: _placeSolar, Name: "Solar + battery", Line: "Solar panels with a battery.", Kind: _kindSolar,
 	},
 }
 
@@ -133,21 +133,19 @@ func (p place) Breaker() bool { return p.Value == _placeRoom || p.Value == _plac
 // Shared reports whether something else draws on the place's connection.
 func (p place) Shared() bool { return p.Value == _placeShared }
 
+// others names what else draws on the place's connection: as a label,
+// and inside a sentence.
+func (p place) others() (label, noun string) {
+	if p.Shared() {
+		return "Charger load", "the chargers"
+	}
+	return "Rest of the load", "the rest of the load"
+}
+
 // missing says why every GPU is at its safe limit on a site of this
 // place with no limit stored.
 func (p place) missing() string {
-	return fmt.Sprintf("No %s is stored for this site, so WattPlane cannot tell what %s may carry and holds every GPU at its safe limit. Set the %s in Settings.",
-		p.limitNoun, p.source, p.limitNoun)
-}
-
-// drawers names what is counted against the limit: with the other load
-// on a shared connection, and the servers and GPUs alone elsewhere,
-// where nothing else is on the connection.
-func (p place) drawers() string {
-	if p.Shared() {
-		return "the other load, the servers and the GPUs' limits"
-	}
-	return "the servers and the GPUs' limits"
+	return fmt.Sprintf("No %s is stored, so every GPU is held at its safe limit.", p.limitNoun)
 }
 
 // breakerLimitW is the limit a breaker gives, in watts: for a

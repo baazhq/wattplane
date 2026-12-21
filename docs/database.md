@@ -268,13 +268,26 @@ One row per setting a person has stored, such as `agent.report_interval`. A sett
 
 ## `running_settings`
 
-One row per setting whose value a program reported it is running with: today the site controller's `controller.` settings. It is the value in force in that program, whether it came from `settings`, the program's config file or its built-in default. The web console shows it for a setting with no stored value ([console.md](console.md#all-settings)). Written by `ReportRunningSettings`, which the controller calls when it starts and when a value changes; each report replaces the rows of the one before, and a setting with no value in force, such as `controller.hold_limit` when no limit is held, has no row.
+One row per setting whose value a program reported it is running with: today the site controller's `controller.` settings. It is the value in force in that program, whether it came from `settings`, the program's config file or its built-in default. The web console shows it for a setting with no stored value ([console.md](console.md#settings)). Written by `ReportRunningSettings`, which the controller calls when it starts and when a value changes; each report replaces the rows of the one before, and a setting with no value in force, such as `controller.hold_limit` when no limit is held, has no row.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `key` | text | The setting's name, as in `settings` | The site controller |
 | `value` | text | The value the program runs with, written as in `settings`. It can be one a person could not store, such as a poll interval below the lowest allowed, when the program's config file has it | The site controller |
 | `reported_at` | timestamptz | When the program first reported this value: it does not move while the value stays the same | The inventory manager's clock |
+
+## `sites`
+
+One row per site of the console: a name, a type and its numbers, which are the settings whose key starts with `site.` ([console.md](console.md#sites)). All sites run on the same GPU servers, so at most one is open. Written by `CreateSite`, `OpenSite` and `DeleteSite`. `ListSites` makes the first row from the stored `site.` settings when the table is empty and such settings exist, so a site from before there were several is kept with its runs.
+
+| Column | Type | What it is | Where it comes from |
+|---|---|---|---|
+| `id` | bigint | The site's number. `replay_runs.site_id` points at it | Postgres |
+| `open` | boolean | Whether this is the open site. A unique index allows one row at most with `true` | `CreateSite` and `OpenSite`, which close the one that was open in the same transaction |
+| `settings` | jsonb | The site's `site.` settings while it is not open, as `{"key": "value"}`. Empty for the open site: its settings are in [`settings`](#settings), where every service reads them. `OpenSite` moves the open site's settings into its row and this site's out of it | Console, from the New site and Site pages |
+| `created_at` | timestamptz | When the site was made. The Sites page lists by it | The inventory manager's clock |
+
+`DeleteSite` removes the row and, with it, every row of `replay_runs` that points at it; when the site was open its `site.` settings are removed too.
 
 ## `replay_runs`
 
@@ -283,6 +296,7 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `id` | bigint | The run's number | Postgres |
+| `site_id` | bigint | The site the run was replayed on: [`sites.id`](#sites), the site that was open when it started. Deleting the site removes the run. NULL only for a run stored before there were several sites, until `ListSites` gives it to the first site | The inventory manager, at `CreateRun` |
 | `trace` | text | The trace's file name in the simulator's trace directory, or `saved:` and the id of a row of [`saved_traces`](#saved_traces). On a grid run: `no-other-load` for the day with nothing else on the connection, or the file name of [a recorded day of other load](grid-site.md#recorded-days-of-other-load) | Console, from the page |
 | `title` | text | The trace's name as the page shows it, from its `# name` line | Console, from the simulator's `GET /traces` |
 | `speed` | double precision | Site seconds per real second: 72, 144 or 288 | Console, from the page |
@@ -316,7 +330,7 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `reserve_margin_pct` | double precision, points | The points of charge the controller's plan left above the reserve | Console, from the controller's `GET /status` when the run starts |
 | `full_power` | jsonb | What every GPU held at its highest limit gives for the run's days, by the simulator's model: `{"found": true, "limit_w", "hours", "dark_seconds", "gpu_energy_wh", "lowest_charge_pct"}`. NULL until the console has asked, after the run reached its end | Console, from the simulator's `POST /hold` |
 | `best_fixed` | jsonb | The same for the best fixed limit: the highest one that keeps the site up. `{"found": false, "reason": "..."}` when no limit of the GPUs' range does | Same |
-| `budget_from_s` | integer, s | The time of day from which the run applies a [budget from outside](console.md#a-budget-from-outside), in seconds since midnight on the trace's clock. This and the two columns below are NULL for a run with none | Console, from the page |
+| `budget_from_s` | integer, s | The time of day from which the run applies a [budget from outside](console.md#an-external-cap), in seconds since midnight on the trace's clock. This and the two columns below are NULL for a run with none | Console, from the page |
 | `budget_to_s` | integer, s | The time of day at which that budget ends, after `budget_from_s` in the same day | Same |
 | `budget_mw` | bigint, mW | The budget the run hands in on each of its days | Same |
 | `site_kind` | text | The kind of site the run was replayed on: `solar_battery` or `grid`. A run stored before the column existed is `solar_battery` | Console, from `site.kind` when the run starts |
@@ -325,20 +339,23 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `limit_readings` | bigint | The meter's readings of the run taken with a connection limit. This and the five columns below are NULL for a solar run, and until a grid run has ended | Console, worked out by `internal/report` from the run's rows |
 | `over_limit_readings` | bigint | Those where the other load, the servers' base power and the limits the GPUs enforced came to more than the limit | Same |
 | `longest_over_seconds` | double precision, s | The site time of the longest run of such readings in a row. 0 with none | Same |
+| `overshoots` | bigint | The stretches of readings in a row that were over the limit: the overshoots the Results page counts. This and the two columns below are NULL for a solar run, for a run stored before they existed, and until the run has ended | Same |
+| `longest_over_wall_seconds` | double precision, s | The longest overshoot in seconds on the wall clock, not in site time: how fast the site came back under its limit is the same on a real site as in a replay. The Results page says "Limit held" when it is 10 s or less | Same |
+| `over_wall_seconds` | double precision, s | All overshoots together, in seconds on the wall clock | Same |
 | `spare_energy_wh` | double precision, Wh | The connection limit less the other load, over the run: what compute could have used | Same |
 | `compute_energy_wh` | double precision, Wh | What the GPUs and the servers' base power drew | Same |
 | `other_energy_wh` | double precision, Wh | What the other load drew | Same |
-| `site_place` | text | Where the GPUs were, as the site was set up when the run started: `rack`, `room`, `venue`, `shared` or `solar_battery` ([console.md](console.md#where-are-your-gpus)). Empty for a run stored before the column existed: the console then shows the place that matches `site_kind`. Only the console's wording goes by it | Console, from `site.place` when the run starts |
+| `site_place` | text | Where the GPUs were, as the site was set up when the run started: `rack`, `room`, `venue`, `shared` or `solar_battery` ([console.md](console.md#site-types)). Empty for a run stored before the column existed: the console then shows the place that matches `site_kind`. An EV charging site is `shared`. Only the console's wording goes by it | Console, from `site.place` when the run starts |
 
 ## `saved_traces`
 
-One row per day of sun a person brought on the console's "Bring your own data" page. Written by `SaveTrace`; rows are kept, nothing removes them. The console reads a row's content once and sends it to the simulator's `POST /replay` and `POST /hold` as `trace_content`.
+One row per day a person brought on the console's "Upload your own data" page ([console.md](console.md#upload-your-own-data)): a day of sun on a solar site, a day of charger load on an EV charging site. The days are not kept by site: every site of the same type lists them. Written by `SaveTrace`; rows are kept, nothing removes them. The console reads a row's content once and sends it to the simulator's `POST /replay` and `POST /hold` as `trace_content`.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|
 | `id` | bigint | The saved day's number. The pages and `replay_runs.trace` name it `saved:` and this number | Postgres |
 | `name` | text | The name of the file it came from, up to 120 characters | Console, from the upload |
-| `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. At most 3 MiB | Console, from the file's first full day |
+| `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. A day of charger load has `# use`, `# peak_w` and `# days: 1` lines and `t_seconds,load_fraction` rows, each reading divided by the day's highest. At most 3 MiB | Console, from the file's first full day |
 | `saved_at` | timestamptz | When it was saved | Inventory manager's clock |
 
 ## `outside_budgets`
@@ -359,7 +376,7 @@ The budget token is not in the database: it is `$WATTPLANE_BUDGET_TOKEN` of the 
 
 ## `site_tokens`
 
-The site's token, which every node agent sends with each call; the inventory manager takes an `AgentService` call whose token's SHA-256 is here. Written by `EnsureSiteToken` when the console creates the site; nothing replaces or removes the row. There is one site, so at most one row; a console with several sites would key the table by site.
+The site's token, which every node agent sends with each call; the inventory manager takes an `AgentService` call whose token's SHA-256 is here. Written by `EnsureSiteToken` when the console makes the first site, or the first time it shows the install command; nothing replaces or removes the row, and deleting a site keeps it. The console's sites all run on the same GPU servers, so there is one token and at most one row.
 
 | Column | Type | What it is | Where it comes from |
 |---|---|---|---|

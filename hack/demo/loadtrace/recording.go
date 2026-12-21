@@ -32,6 +32,10 @@ type recording struct {
 	source, sourceURL, use, place string
 	// note is said in every trace file's "# note" line. Empty for none.
 	note string
+	// caption is what was measured and where, in ten words or fewer, and
+	// licence the licence of the source: the console's line under the
+	// source.
+	caption, licence string
 	// stepSeconds is the source's own step: the time between two rows of
 	// a trace file.
 	stepSeconds int
@@ -266,7 +270,7 @@ func (r *recording) traceFile(first, days int, name string) ([]byte, int) {
 		}
 	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "# source: %s\n# source_url: %s\n# name: %s\n# use: %s\n# place: %s\n# kind: recorded\n", r.source, r.sourceURL, name, r.use, r.place)
+	fmt.Fprintf(&b, "# source: %s\n# source_url: %s\n# caption: %s\n# licence: %s\n# name: %s\n# use: %s\n# place: %s\n# kind: recorded\n", r.source, r.sourceURL, r.caption, r.licence, name, r.use, r.place)
 	if days > 1 {
 		fmt.Fprintf(&b, "# days: %d\n", days)
 	}

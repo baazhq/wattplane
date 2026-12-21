@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-places demo demo-days demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-sites console-words demo demo-days demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -75,7 +75,7 @@ console-replay:
 	hack/demo/check-console-replay.sh
 
 # Brings a file of solar readings made from the recorded day to the
-# console's "Bring your own data" page, saves it and replays it, and
+# console's "Upload your own data" page, saves it and replays it, and
 # checks that a file breaking each rule is refused. About 15 minutes.
 # Brings the cluster up if it is not. See docs/console.md.
 console-upload:
@@ -89,13 +89,21 @@ console-upload:
 console-regions:
 	hack/demo/check-console-regions.sh
 
-# "Where are your GPUs?" on the console of the kind cluster: each of the
-# five places chosen on "Create your site", the limit worked out from a
-# breaker, a run on a room and one on a rack, and a site with no place
-# stored. Then make demo. About 15 minutes and the time of make demo.
-# Brings the cluster up if it is not. See docs/console.md.
-console-places:
-	hack/demo/check-console-places.sh
+# The sites of the console on the kind cluster: the Sites page, New site,
+# two sites at once, the Site page, the days of the EV charging site, the
+# apartment garage's busiest day on its 5 kW grid connection ("Limit
+# held", every overshoot under 10 seconds), the sunny day on the solar
+# site ("No downtime"), and deleting a site. About 20 minutes. Brings the
+# cluster up if it is not. See docs/console.md.
+console-sites:
+	hack/demo/check-console-sites.sh
+
+# Reads every page the console of the kind cluster serves, with each of
+# its two sites open, for the words it no longer says and the colours of
+# the old look, and runs the test that counts each page's words. A minute
+# or two. Needs the cluster up (make kind-up). See docs/console.md.
+console-words:
+	hack/demo/check-console-words.sh
 
 # The demo: one recorded day of sun, replayed three times on the kind
 # cluster, and a report that compares the runs in out/demo/report.html. A
@@ -126,13 +134,13 @@ demo-usage:
 demo-budget:
 	hack/demo/check-budget.sh
 
-# A site on a grid connection: a meter in place of an inverter, a
-# connection limit of 3,000 W with nothing else on the connection, and
-# checks that no reading is over the limit, that a budget from outside is
-# met under it, and that a site with no limit stored is held at the safe
-# limit. Then a run from the console, and make demo on the site switched
-# back to solar. About 15 minutes and the time of make demo. Brings the
-# cluster up if it is not. See docs/grid-site.md.
+# A site on a grid connection: a meter in place of an inverter, a grid
+# connection of 3,000 W with nothing else on it, and checks that no
+# reading is over the limit, that an external cap is met under it, and
+# that a site with no grid connection stored is held at the safe limit.
+# Then a run of a day of charger load from the console, and make demo on
+# the site switched back to solar. About 15 minutes and the time of make
+# demo. Brings the cluster up if it is not. See docs/grid-site.md.
 demo-grid:
 	hack/demo/check-grid.sh
 
