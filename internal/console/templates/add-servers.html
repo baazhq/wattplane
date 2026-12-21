@@ -3,7 +3,7 @@
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          <div style="box-sizing: border-box; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+          <div style="box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Install command</h2>
               {{template "copy" .}}
@@ -14,7 +14,7 @@
 {{template "live" .}}
           </div>
         </div>
-        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 20px 22px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
+        <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What the agent does</h2>
           <div style="display: flex; gap: 12px; align-items: flex-start">
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#3366FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><circle cx="11" cy="11" r="6.5"></circle><path d="M16 16l4.5 4.5"></path></svg>
@@ -45,7 +45,7 @@
 
 {{define "scripts"}}<script src="/static/live.js"></script><script src="/static/copy.js"></script>{{end}}
 
-{{define "live"}}          <div style="box-sizing: border-box; padding: 20px 22px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+{{define "live"}}          <div style="box-sizing: border-box; padding: 14px 16px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Servers found</h2>
               {{if .Servers.Error}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad)"></span>{{.Servers.Error}}</div>
@@ -64,9 +64,9 @@
                 </thead>
                 <tbody>
                   {{range .Servers.Rows}}<tr>
-                    <th scope="row" style="text-align: left; padding: 14px 12px 14px 0; font-weight: 600; border-bottom: 1px solid var(--line-soft)">{{.Name}}</th>
-                    <td style="padding: 14px 12px 14px 0; border-bottom: 1px solid var(--line-soft)">{{.GPUs}}</td>
-                    <td style="padding: 14px 12px 14px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)">{{.Range}}</td>
+                    <th scope="row" style="text-align: left; padding: 9px 12px 9px 0; font-weight: 600; border-bottom: 1px solid var(--line-soft)">{{.Name}}</th>
+                    <td style="padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line-soft)">{{.GPUs}}</td>
+                    <td style="padding: 9px 12px 9px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)">{{.Range}}</td>
                     <td style="text-align: right; padding: 14px 0; border-bottom: 1px solid var(--line-soft)">{{if .Reporting}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--good-tint); color: var(--good); white-space: nowrap">Reporting</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); white-space: nowrap">Not reporting</span>{{end}}</td>
                   </tr>
                   {{else}}<tr>
@@ -79,9 +79,9 @@
           </div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
             {{if .Servers.Ready}}<div style="font-size: 14px; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">{{.Servers.Ready}}</span> {{.Servers.ReadyVerb}} ready.</div>
-            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Continue to data</a>
+            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Continue to data</a>
             {{else}}<div style="font-size: 14px; color: var(--text-2)">Continue once the first server reports.</div>
-            <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue to data</span>
+            <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue to data</span>
             {{end}}
           </div>
 {{end}}

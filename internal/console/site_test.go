@@ -147,7 +147,7 @@ func TestAddServersWaitsForTheFirstServer(t *testing.T) {
 	page := b.get("/gpus/add")
 	says(t, page.body, "Waiting for the first server", "Continue once the first server reports.",
 		`<span role="link" aria-disabled="true"`)
-	saysNot(t, page.body, `<a href="/replay" style="display: inline-flex; align-items: center; min-height: 46px`)
+	saysNot(t, page.body, `<a href="/replay" style="display: inline-flex; align-items: center; min-height: 38px`)
 
 	// A server that stopped reporting does not count.
 	nodes := testNodes()

@@ -3,7 +3,7 @@
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
-          <div style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+          <div style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">1. The file</h2>
             <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">A CSV file with two columns: the time, and the {{if .Load}}charger load{{else}}solar power{{end}} in kW or W.</p>
             <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; line-height: 1.7; color: var(--command-text)">{{.Example}}</pre>
@@ -13,34 +13,34 @@
               <li>Times in the site's local time</li>
               <li>Up to 5 MB</li>
             </ul>
-            {{if .FileName}}<div style="display: flex; align-items: center; gap: 12px; min-height: 60px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft)">
+            {{if .FileName}}<div style="display: flex; align-items: center; gap: 12px; min-height: 50px; box-sizing: border-box; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft)">
               <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#475467" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path></svg>
               <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px">
                 <span style="font-size: 14px; font-weight: 600; overflow-wrap: anywhere">{{.FileName}}</span>
                 <span style="font-size: 12.5px; color: var(--muted)">Uploaded just now</span>
               </span>
-              <a href="/replay/upload" style="display: inline-flex; align-items: center; min-height: 44px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text); font-size: 13px">Replace</a>
+              <a href="/replay/upload" style="display: inline-flex; align-items: center; min-height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text); font-size: 13px">Replace</a>
             </div>
             {{else}}<form method="post" action="/replay/upload" enctype="multipart/form-data" style="margin: 0; display: flex; flex-direction: column; gap: 10px">
               <input type="hidden" name="token" value="{{$.Shell.Token}}">
               <label for="upload-file" style="font-size: 13px; font-weight: 500; color: var(--label)">File of readings</label>
-              <input id="upload-file" name="file" type="file" accept=".csv,text/csv" required{{if .Problem}} aria-describedby="upload-problem"{{end}} style="min-height: 44px; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-family: inherit; font-size: 13px">
-              <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 44px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Check the file</button>
+              <input id="upload-file" name="file" type="file" accept=".csv,text/csv" required{{if .Problem}} aria-describedby="upload-problem"{{end}} style="min-height: 36px; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); color: var(--text); font-family: inherit; font-size: 13px">
+              <button type="submit" style="display: flex; align-items: center; justify-content: center; min-height: 36px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Check the file</button>
             </form>
             {{end}}{{if .Problem}}<div id="upload-problem" role="alert" style="font-size: 13px; line-height: 1.5; color: var(--bad)">{{.Problem}}</div>
             {{end}}
           </div>
-          <div style="box-sizing: border-box; padding: 20px 20px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+          <div style="box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">2. Your site</h2>
             {{if .Site}}<div style="display: flex; flex-direction: column; font-size: 13.5px; border-bottom: 1px solid var(--line-soft)">
               {{range .Site}}<div style="display: flex; justify-content: space-between; gap: 16px; padding: 9px 0; border-top: 1px solid var(--line-soft)"><span style="color: var(--muted)">{{.Label}}</span><span>{{.Value}}</span></div>
               {{end}}
             </div>
             {{else}}<p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--bad)">The simulator is not answering, so the site's sizes cannot be shown.</p>
-            {{end}}<a href="/site" style="display: inline-flex; align-items: center; align-self: flex-start; min-height: 44px; font-size: 13.5px; color: var(--link)">Change on the Site page</a>
+            {{end}}<a href="/site" style="display: inline-flex; align-items: center; align-self: flex-start; min-height: 36px; font-size: 13.5px; color: var(--link)">Change on the Site page</a>
           </div>
         </div>
-        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 20px 22px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px">
+        <div style="flex: 2 1 560px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What we found in your file</h2>
             {{if .Ready}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--good-tint); color: var(--good); white-space: nowrap">Ready to replay</span>
@@ -68,8 +68,8 @@
           <form method="post" action="/replay/upload/save" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 20px; padding-top: 16px; border-top: 1px solid var(--line)">
             <input type="hidden" name="token" value="{{$.Shell.Token}}">
             <input type="hidden" name="upload" value="{{.Pending}}">
-            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 46px; font-size: 14px">Cancel</a>
-            <button type="submit" style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 22px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save and use this data</button>
+            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 38px; font-size: 14px">Cancel</a>
+            <button type="submit" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save and use this data</button>
           </form>
           {{end}}
         </div>

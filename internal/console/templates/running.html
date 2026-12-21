@@ -9,7 +9,7 @@
           </div>
           <form method="post" action="/replay/stop" style="margin: 0">
             <input type="hidden" name="token" value="{{.Shell.Token}}">
-            <button type="submit" style="display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" style="width: 12px; height: 12px"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>Stop</button>
+            <button type="submit" style="display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" style="width: 12px; height: 12px"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>Stop</button>
           </form>
         </div>
       </div>
@@ -32,7 +32,7 @@
 {{end}}
 
 {{define "body"}}      <div data-figures style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); overflow: hidden">
-        {{range .Tiles}}<div style="box-sizing: border-box; margin: 0 -1px -1px 0; padding: 20px 22px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px">
+        {{range .Tiles}}<div style="box-sizing: border-box; margin: 0 -1px -1px 0; padding: 14px 16px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px">
           <div style="font-size: 13px; color: var(--text-2)">{{.Label}}</div>
           <div style="font-size: 30px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums">{{.Value}}</div>
           <div style="font-size: 13px; color: var(--text-2)">{{.Note}}</div>
@@ -40,7 +40,7 @@
         {{end}}
       </div>
       {{if .Budget}}<p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--good-line); background: var(--good-tint); font-size: 13.5px; line-height: 1.5">{{.Budget}}</p>
-      {{end}}<div style="box-sizing: border-box; padding: 20px 20px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px">
+      {{end}}<div style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
           {{template "legend" .Legend}}
@@ -48,7 +48,7 @@
         {{template "plot" .Chart.Plot}}
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
-        <div style="flex: 5 1 480px; min-width: 0; box-sizing: border-box; padding: 20px 20px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px">
+        <div style="flex: 5 1 480px; min-width: 0; box-sizing: border-box; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px">
           <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px">
             <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPUs</h2>
             {{if .FleetProblem}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad)"></span>{{.FleetProblem}}</div>
@@ -68,9 +68,9 @@
             </tbody>
           </table>
         </div>
-        <div style="flex: 4 1 360px; min-width: 0; box-sizing: border-box; padding: 20px 20px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px">
+        <div style="flex: 4 1 360px; min-width: 0; box-sizing: border-box; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px">
           <h2 style="margin: 0 0 6px; font-size: 16px; line-height: 1.2; font-weight: 600">Events</h2>
-          {{range .Moments}}<div data-event style="display: flex; gap: 20px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; line-height: 1.45">
+          {{range .Moments}}<div data-event style="display: flex; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; line-height: 1.45">
             <div style="flex: none; min-width: 38px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; color: var(--text-2); white-space: nowrap">{{if .Day}}{{.Day}} {{end}}{{.Time}}</div>
             <div>{{.Title}}</div>
           </div>

@@ -2,7 +2,7 @@
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Delete {{.Name}}?</h1>
         <p style="margin: 0; max-width: 68ch; font-size: 15px; line-height: 1.55; color: var(--text-2)">This cannot be undone.</p>
       </div>
-      <div style="box-sizing: border-box; max-width: 720px; padding: 22px 22px 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 18px">
+      <div style="box-sizing: border-box; max-width: 720px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
         {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
         {{end}}<div style="display: flex; flex-direction: column; gap: 6px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What is deleted</h2>
@@ -21,12 +21,12 @@
         </div>
         {{if .Running}}<div data-delete-running role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5">A replay is running. <a href="/replay/run" style="color: inherit; font-weight: 600">Stop it</a> before you delete the site.</div>
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
-          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 46px; font-size: 14px">Back to Site</a>
+          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 38px; font-size: 14px">Back to Site</a>
         </div>
         {{else}}<form method="post" action="/site/delete" style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
           <input type="hidden" name="token" value="{{$.Shell.Token}}">
-          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 0 22px; border-radius: 8px; background: var(--bad); color: var(--button-text); font-size: 14px; font-weight: 600; border: 0; font-family: inherit; cursor: pointer">Delete site</button>
-          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 46px; font-size: 14px">Cancel</a>
+          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 38px; padding: 0 16px; border-radius: 8px; background: var(--bad); color: var(--button-text); font-size: 14px; font-weight: 600; border: 0; font-family: inherit; cursor: pointer">Delete site</button>
+          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 38px; font-size: 14px">Cancel</a>
         </form>
         {{end}}
       </div>

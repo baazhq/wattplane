@@ -1,5 +1,5 @@
 {{define "content"}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Site</h1>
-      {{with .Site}}<form method="post" action="/site" novalidate style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 24px; display: flex; flex-direction: column; gap: 20px">
+      {{with .Site}}<form method="post" action="/site" novalidate style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 16px; display: flex; flex-direction: column; gap: 16px">
         <input type="hidden" name="token" value="{{$.Shell.Token}}">
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Details</h2>
@@ -8,17 +8,17 @@
         {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
         {{end}}{{if .Place}}{{template "site-numbers" .}}
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 18px; border-top: 1px solid var(--line)">
-          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save</button>
+          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save</button>
           <span role="status" style="font-size: 13px; color: var(--text-2)">{{if .Saved}}Saved. {{end}}Used from the next replay.</span>
         </div>
         {{end}}
       </form>
-      {{end}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 20px 24px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+      {{end}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 340px">
           <h2 id="delete-site-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Delete site</h2>
           <p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2)">Removes this site and its replays. GPU servers stay connected.</p>
         </div>
-        <a href="/site/delete" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid var(--bad-line); background: var(--card); color: var(--bad); font-size: 14px; font-weight: 600">Delete site</a>
+        <a href="/site/delete" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--bad-line); background: var(--card); color: var(--bad); font-size: 14px; font-weight: 600">Delete site</a>
       </section>
 {{end}}
 
