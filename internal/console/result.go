@@ -27,6 +27,11 @@ type result struct {
 	// longer has it.
 	sun    sun
 	hasSun bool
+	// atLeastW is a power the scale of the run's graph reaches whatever
+	// the run drew: the Compare page sets it on its own copy of each of
+	// its two runs, so that both graphs are drawn on one scale. Zero
+	// leaves the scale to the run.
+	atLeastW float64
 }
 
 // ofReplay cuts the rows stored during a run down to the replay's own. A
@@ -98,19 +103,26 @@ func ofReplay(data *report.Run, tail bool) {
 // lastResult returns the last finished run with its rows, or nil when no
 // run has finished. The rows are read once for each run.
 func (s *Server) lastResult(ctx context.Context) (*result, error) {
+	res, _, err := s.lastResults(ctx)
+	return res, err
+}
+
+// lastResults is lastResult, and whether the open site has a finished
+// run before that one: two to compare.
+func (s *Server) lastResults(ctx context.Context) (*result, bool, error) {
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	resp, err := s.inv.ListRuns(cctx, &inventoryv1.ListRunsRequest{
-		Outcomes: []inventoryv1.RunOutcome{inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED}, PageSize: 1,
+		Outcomes: []inventoryv1.RunOutcome{inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED}, PageSize: 2,
 		SiteId: s.openSiteID(ctx),
 	})
 	cancel()
 	if err != nil {
-		return nil, fmt.Errorf("list runs: %w", err)
+		return nil, false, fmt.Errorf("list runs: %w", err)
 	}
 	if len(resp.GetRuns()) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
-	run := resp.GetRuns()[0]
+	run, two := resp.GetRuns()[0], len(resp.GetRuns()) > 1
 
 	s.resultMu.Lock()
 	defer s.resultMu.Unlock()
@@ -129,16 +141,78 @@ func (s *Server) lastResult(ctx context.Context) (*result, error) {
 	if res := s.result; res != nil && res.run.GetId() == run.GetId() {
 		if res.hasSun && res.run.GetFullPower() != nil == (run.GetFullPower() != nil) &&
 			res.run.GetBestFixed() != nil == (run.GetBestFixed() != nil) {
-			return res, nil
+			return res, two, nil
 		}
 		// The rows are the same; what has changed is beside them.
 		next := *res
 		next.run = run
 		s.loadSun(ctx, &next)
 		s.result = &next
-		return &next, nil
+		s.keep(&next)
+		return &next, two, nil
 	}
 
+	res, err := s.resultOf(ctx, run)
+	if err != nil {
+		return nil, false, err
+	}
+	s.result = res
+	return res, two, nil
+}
+
+// _keptResults is how many finished runs' rows the console keeps: the
+// two of the Compare page and a few to change either of them to.
+const _keptResults = 6
+
+// resultOf returns a finished run with its rows. A finished run's rows
+// do not change, so they are read once and kept for the last few runs
+// asked for: the Compare page reads no run again when one of its two is
+// changed.
+func (s *Server) resultOf(ctx context.Context, run *inventoryv1.Run) (*result, error) {
+	s.keptMu.Lock()
+	res := s.kept[run.GetId()]
+	s.keptMu.Unlock()
+	switch {
+	case res == nil:
+		var err error
+		if res, err = s.loadResult(ctx, run); err != nil {
+			return nil, err
+		}
+	case res.hasSun && res.run.GetFullPower() != nil == (run.GetFullPower() != nil) &&
+		res.run.GetBestFixed() != nil == (run.GetBestFixed() != nil):
+		return res, nil
+	default:
+		// The rows are the same; what has changed is beside them.
+		next := *res
+		next.run = run
+		s.loadSun(ctx, &next)
+		res = &next
+	}
+	s.keep(res)
+	return res, nil
+}
+
+// keep puts a run with its rows among the kept ones, and drops the one
+// kept longest when there are too many.
+func (s *Server) keep(res *result) {
+	s.keptMu.Lock()
+	defer s.keptMu.Unlock()
+	id := res.run.GetId()
+	if s.kept == nil {
+		s.kept = map[int64]*result{}
+	}
+	if _, ok := s.kept[id]; !ok {
+		s.keptIDs = append(s.keptIDs, id)
+	}
+	s.kept[id] = res
+	for len(s.keptIDs) > _keptResults {
+		delete(s.kept, s.keptIDs[0])
+		s.keptIDs = s.keptIDs[1:]
+	}
+}
+
+// loadResult reads a finished run's rows, timeline, summary and trace.
+func (s *Server) loadResult(ctx context.Context, run *inventoryv1.Run) (*result, error) {
 	fctx, cancel := context.WithTimeout(ctx, 6*s.cfg.Timeout)
 	defer cancel()
 	// The end is the inventory manager's clock at the call that ended the
@@ -151,7 +225,6 @@ func (s *Server) lastResult(ctx context.Context) (*result, error) {
 	ofReplay(data, true)
 	res := &result{run: run, data: data, points: report.Timeline(data), summary: report.Summarize(data)}
 	s.loadSun(ctx, res)
-	s.result = res
 	return res, nil
 }
 
@@ -494,10 +567,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	at := func(t time.Time) float64 { return t.Sub(origin).Hours() / hours }
 
 	// The small lines and the charts.
-	gpuTop := math.Max(math.Ceil(run.GetFleet().GetGpuMaxW()*float64(run.GetFleet().GetGpus())/1000-1e-9), 1)
-	for _, p := range res.points {
-		gpuTop = math.Max(gpuTop, math.Ceil(float64(p.GPUPowerMW())/1e6-1e-9))
-	}
+	gpuTop := math.Max(res.gpuTopKW(), math.Ceil(res.atLeastW/1000-1e-9))
 	sunTop := math.Max(math.Ceil(run.GetSite().GetPvPeakW()/1000-1e-9), 1)
 	gpuKW := func(p report.Point) float64 { return float64(p.GPUPowerMW()) / 1e6 }
 	chargeOf := func(p report.Point) float64 { return p.Reading.MinSoCPct }
@@ -680,6 +750,27 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.SourceURL = d.SourceURL
 	}
 	return view
+}
+
+// gpuTopKW is the top of the scale of a solar run's GPU power chart, in
+// whole kilowatts: what the GPUs take at full power, or the most they
+// drew if that was more.
+func (res *result) gpuTopKW() float64 {
+	fl := res.run.GetFleet()
+	top := math.Max(math.Ceil(fl.GetGpuMaxW()*float64(fl.GetGpus())/1000-1e-9), 1)
+	for _, p := range res.points {
+		top = math.Max(top, math.Ceil(float64(p.GPUPowerMW())/1e6-1e-9))
+	}
+	return top
+}
+
+// graphTopW is the power the run's graph has to reach on its own, in
+// watts: the Compare page draws two runs on the larger of their two.
+func (res *result) graphTopW() float64 {
+	if isGrid(res.run) {
+		return evRunOf(res).highestW(0)
+	}
+	return res.gpuTopKW() * 1000
 }
 
 // solarFoot is the last line of a solar run's Results page: the solar

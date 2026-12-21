@@ -128,8 +128,13 @@ type Server struct {
 	resultMu   sync.Mutex
 	result     *result
 	comparedAt time.Time
-	auth       *auth
-	pages      map[string]*template.Template
+	// keptMu guards kept, the last few finished runs with their rows by
+	// run id, and keptIDs, their ids from the one kept longest.
+	keptMu  sync.Mutex
+	kept    map[int64]*result
+	keptIDs []int64
+	auth    *auth
+	pages   map[string]*template.Template
 	// signIn is the page without the shell.
 	signIn *template.Template
 	static http.Handler
@@ -181,7 +186,7 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site"} {
+	for _, page := range []string{"overview", "compare", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site"} {
 		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/logo.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/plot.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
@@ -251,6 +256,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /sites/new", s.signedIn(s.handleNewSite))
 	mux.Handle("POST /sites/new", s.signedIn(s.handleNewSitePost))
 	mux.Handle("GET /results", s.inSite(s.handleOverview))
+	mux.Handle("GET /results/compare", s.inSite(s.handleCompare))
 	mux.Handle("GET /site", s.inSite(s.handleSitePage))
 	mux.Handle("POST /site", s.inSite(s.handleSitePagePost))
 	mux.Handle("GET /site/delete", s.inSite(s.handleDeleteSite))
@@ -405,9 +411,13 @@ type page struct {
 	Choose *choosePage
 	Run    *runningPage
 	// Result is set on the Overview once a replay has finished, and
-	// Problem when the result could not be read.
-	Result  *resultPage
-	Problem string
+	// Problem when the result could not be read. CanCompare is true when
+	// the open site has at least two finished replays. Compare is set on
+	// the Compare replays page.
+	Result     *resultPage
+	CanCompare bool
+	Compare    *comparePage
+	Problem    string
 	// BudgetNow is the Overview's line about a budget from outside that
 	// is in force while no replay runs. Empty with none.
 	BudgetNow string
@@ -484,13 +494,14 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 
 func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess session) {
 	p := s.newPage(r, sess, "overview", "Results", nil)
-	res, err := s.lastResult(r.Context())
+	res, two, err := s.lastResults(r.Context())
 	switch {
 	case err != nil:
 		s.cfg.Logger.Printf("console: the last result: %v", err)
 		p.Problem = "The inventory manager did not answer, so the last replay's result cannot be shown. Reload the page to try again."
 	case res != nil:
 		p.Result = newResultPage(res, s.cfg.SimulatedGPUs)
+		p.CanCompare = two
 	}
 	if s.live() == nil {
 		// A replay's own budget is on the page of the running replay.

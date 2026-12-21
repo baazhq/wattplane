@@ -32,7 +32,7 @@ PASSWORD="wattplane-dev"
 # The two sites the console makes on the kind cluster (seed_demo_sites).
 SITES=("Apartment garage" "Rooftop")
 # The pages of a site, and the pages that are no site's.
-SITE_PAGES="/replay /replay/upload /results /gpus /gpus/add /site /site/delete /settings"
+SITE_PAGES="/replay /replay/upload /results /results/compare /gpus /gpus/add /site /site/delete /settings"
 OTHER_PAGES="/sites /sites/new /sites/new?type=shared"
 # The words the console no longer says.
 OLD_WORDS='other load|left for compute|at that moment|readings over|spell|budget from outside|spare power|without power|dark for|where are your gpus|shared connection|connection limit'

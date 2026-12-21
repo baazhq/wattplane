@@ -7,7 +7,8 @@
             {{if .Line}}<p style="margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--label)">{{.Line}}</p>{{end}}
           </div>
           <span data-run-day style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 500; color: var(--label); white-space: nowrap">{{.Day}}</span>
-          <a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New replay</a>
+          {{if $.CanCompare}}<a href="/results/compare" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 500">Compare</a>
+          {{end}}<a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New replay</a>
         </div>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); overflow: hidden">
           {{range .Figures}}<div data-card="{{.Key}}" data-exact="{{.Exact}}"{{if .At}} data-at-utc="{{.At}}"{{end}} style="box-sizing: border-box; margin: 0 -1px -1px 0; padding: 20px 22px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px">

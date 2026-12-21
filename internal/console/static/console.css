@@ -49,3 +49,5 @@ button.tab[aria-pressed="true"],a.tab[aria-current="true"]{background:var(--rais
 /* A chosen site type or day: the accent as its line, the accent tint as
    its fill. */
 label.choice:has(input:checked){border-color:var(--accent)!important;background:var(--accent-tint)}
+/* Side-by-side compare cards fit within half of the 1,120 px column without scrolling. */
+[data-compare-run] [data-chart]>div{min-width:420px!important}

@@ -183,12 +183,10 @@ func evFigures(lr *liveRun, f fleet) []tile {
 	return out
 }
 
-// evPlot draws a run's readings: the chargers and, on top of them, the
-// servers and GPUs, under the grid connection. at places a site time
-// along the plot from 0 to 1 and text writes a site time for the
-// readout. It returns the plot without its axis under it, and the scale
-// it is drawn on.
-func evPlot(e evRun, pl place, at func(time.Time) float64, text func(time.Time) string, later float64) (plot, scale) {
+// highestW is the most power a run's plot has to show: its limit, the
+// most that was drawn, and later, a power still to come or one a plot
+// beside this one reaches.
+func (e evRun) highestW(later float64) float64 {
 	highest := math.Max(e.limitW, later)
 	for _, p := range e.points {
 		highest = math.Max(highest, e.total(p))
@@ -196,7 +194,26 @@ func evPlot(e evRun, pl place, at func(time.Time) float64, text func(time.Time) 
 	if highest <= 0 {
 		highest = math.Max(e.fullW, 1000)
 	}
-	sc := newScale(highest)
+	return highest
+}
+
+// evRunOf is a finished run on a grid connection as its plot draws it.
+func evRunOf(res *result) evRun {
+	run, fl := res.run, res.run.GetFleet()
+	e := newEVRun(res.points, run.GetSite().GetConnectionLimitW(), fl.GetBaseW(), fl.GetGpuMinW(), fl.GetGpuMaxW(), int(fl.GetGpus()))
+	if g := res.summary.Grid; g != nil && g.ConnectionLimitMW > 0 {
+		e.limitW = float64(g.ConnectionLimitMW) / 1000
+	}
+	return e
+}
+
+// evPlot draws a run's readings: the chargers and, on top of them, the
+// servers and GPUs, under the grid connection. at places a site time
+// along the plot from 0 to 1 and text writes a site time for the
+// readout. It returns the plot without its axis under it, and the scale
+// it is drawn on.
+func evPlot(e evRun, pl place, at func(time.Time) float64, text func(time.Time) string, later float64) (plot, scale) {
+	sc := newScale(e.highestW(later))
 	_, others := pl.others()
 	chargers := chargersName(pl)
 	p := plot{Height: 280, YLabels: sc.labels(func(v float64) string { return kw(v) })}
@@ -535,10 +552,7 @@ func newEVResultPage(res *result, simulated bool) *resultPage {
 	}
 	pl := runPlace(run)
 	fl := run.GetFleet()
-	e := newEVRun(res.points, run.GetSite().GetConnectionLimitW(), fl.GetBaseW(), fl.GetGpuMinW(), fl.GetGpuMaxW(), int(fl.GetGpus()))
-	if g.ConnectionLimitMW > 0 {
-		e.limitW = float64(g.ConnectionLimitMW) / 1000
-	}
+	e := evRunOf(res)
 	days := int(max(run.GetDays(), 1))
 	view := &resultPage{Day: runName(run, res.sun.day.Zone()), ChartTitle: "Power through the day", Grid: &gridResult{}, Verdict: "bad"}
 	if days > 1 {
@@ -590,7 +604,7 @@ func newEVResultPage(res *result, simulated bool) *resultPage {
 		origin = d.Date
 	}
 	at := func(t time.Time) float64 { return t.Sub(origin).Hours() / hours }
-	p, sc := evPlot(e, pl, at, res.timeText, 0)
+	p, sc := evPlot(e, pl, at, res.timeText, res.atLeastW)
 	if len(res.points) > 0 {
 		p.Axis, p.Spread = evAxis(d, origin, days)
 	}

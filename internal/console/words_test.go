@@ -120,6 +120,7 @@ func TestPagesKeepToTheirWords(t *testing.T) {
 		t.Fatalf("the garage's replay ended %v", run.GetOutcome())
 	}
 	says(t, look("Results", "/results"), "Limit held", "data-overshoots")
+	look("", "/results/compare")
 	look("Site", "/site")
 	look("", "/gpus")
 	look("", "/gpus/add")

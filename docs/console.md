@@ -36,6 +36,7 @@ That account is for the kind cluster only. On the kind cluster the console makes
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens Results |
 | `/replay/upload` | Upload your own data: a file of readings, what the console found in it, and "Save and use this data" |
 | `/results` | Results: the last replay of the open site that ran to its end. Until one has, "No replay yet" and the button "Replay a day" |
+| `/results/compare` | Compare: two finished replays of the open site beside each other. "Compare" on Results opens it once the site has two |
 | `/gpus` | Every server and GPU the inventory manager lists. The numbers reload every 5 seconds |
 | `/gpus/add` | Add your GPU servers: the install command and the servers found. The table reloads every 5 seconds |
 | `/site` | Site: the open site's name and numbers, its type as a tag, "Save" and "Delete site" |
@@ -278,6 +279,14 @@ Each figure carries the number as `wattplane-ctl report` prints it in a `data-ex
 **Workloads** is shown under the table when the run reclaimed power from idle GPUs or had idle GPU-hours: the workloads of [the report](report.md#energy-by-workload), largest energy first, each with its class, its energy, its share, the hours it held a GPU and the hours it was idle. "No workload" is the GPUs with no pod. Above the list is one figure, "Idle GPU-hours". There are no prices. An idle GPU draws its idle power whatever its limit, so a lower limit saves no energy on it: the gain of reclaiming it is the power it frees for working GPUs.
 
 **A run with idle GPUs is not compared with a fixed cap.** `POST /hold` takes every GPU to work all the time, at its limit. So when a run had idle GPU-hours, from 0.05, the least the figure shows as more than none, Results leaves out the table "Same day, three ways", the percentage on "GPU energy" and the dashed line. A run that followed an external cap is not compared either: the fixed caps are worked out from the site's own supply and know nothing of the cap.
+
+### Comparing two replays
+
+Once the open site has two replays that ran to their end, Results has "Compare" beside "New replay". It opens `/results/compare`, with the latest replay as Run A and the one before it as Run B. Each of the two lists has the site's last 20 finished replays, each named by its day, when it was started (in the browser's own time; `static/compare.js` writes it from the UTC time the page carries) and the options it ran with: "Idle reclaimed" or "Idle kept", and "Cap" with its kilowatts for a replay under an external cap. "Compare" loads the page with the two chosen, as `?a=` and `?b=` with the replays' ids. The same replay on both sides is not compared with itself: the page says so and asks for another.
+
+Under the lists are the figures, Run A's value and then Run B's: GPU energy, with which replay got more and by how much; on an EV charging site the spare capacity used and the overshoots with the longest of each; on a solar site the downtime and the lowest battery charge; and the idle GPU-hours. Then a card for each replay with its day, its verdict, its options and replay length, and its graph: the power on the connection for an EV charging site, the GPUs' power and the battery for a solar site. The two cards' graphs are drawn on one scale, the larger of the two, so a line that is higher in one card is higher power.
+
+The console keeps the rows of the last 6 finished replays it has shown, on Results or here, in memory: a finished replay's rows do not change, so changing one side reads only the replay that is new, and the two of a first visit are read at the same time.
 
 ## An external cap
 

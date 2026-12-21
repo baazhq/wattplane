@@ -50,6 +50,9 @@ type fakeInventory struct {
 	sites    []*inventoryv1.Site
 	sitesErr error
 	// traces is the saved days, tracesErr fails every call on them, and
+	// readingLists counts the ListSupplyReadings calls: one for each
+	// time a run's rows are read.
+	readingLists int
 	// gets counts the GetTrace calls.
 	traces    []*inventoryv1.SavedTrace
 	tracesErr error
@@ -91,6 +94,7 @@ func between(at time.Time, start, end *timestamppb.Timestamp) bool {
 func (f *fakeInventory) ListSupplyReadings(_ context.Context, in *inventoryv1.ListSupplyReadingsRequest, _ ...grpc.CallOption) (*inventoryv1.ListSupplyReadingsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.readingLists++
 	resp := &inventoryv1.ListSupplyReadingsResponse{}
 	for i := len(f.readings) - 1; i >= 0; i-- {
 		if between(f.readings[i].GetReadAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
