@@ -406,7 +406,12 @@ func moments(lr *liveRun, f fleet) []moment {
 		case night && !prevNight:
 			afterNight = true
 			if lo, _, ok := enforcedRange(p); ok && !allFull(p) {
-				add(p, fmt.Sprintf("GPUs lowered to %s for the night", watts(lo)))
+				// Firm GPUs that stayed above it were not lowered to it.
+				who := "GPUs"
+				if firmAbove(p, lo) {
+					who = "Flexible GPUs"
+				}
+				add(p, fmt.Sprintf("%s lowered to %s for the night", who, watts(lo)))
 			} else {
 				add(p, "Sun down. On battery")
 			}
@@ -466,6 +471,22 @@ func enforcedRange(p report.Point) (lo, hi int64, ok bool) {
 		ok = true
 	}
 	return lo, hi, ok
+}
+
+// firmAbove reports whether a reading has GPUs with firm work and every
+// one of them enforces a limit above lo.
+func firmAbove(p report.Point, lo int64) bool {
+	firm := false
+	for _, sm := range p.GPUs {
+		if sm.Class != _classFirm {
+			continue
+		}
+		if sm.EnforcedLimitMW <= lo {
+			return false
+		}
+		firm = true
+	}
+	return firm
 }
 
 // newPowerChart draws GPU power at each reading since the start of the

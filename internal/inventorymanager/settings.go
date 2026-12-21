@@ -240,9 +240,9 @@ func settingDefs(cfg Config) []settingDef {
 		{
 			key: KeyControllerOutsideNeeded, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _outsideRequiredOff, fromFlag: true,
 			choices: []string{_outsideRequiredOff, _outsideRequiredOn},
-			desc: "What the site controller does with no budget from outside in force: \"off\" follows the site's own supply, as it does with no such budget at all. " +
-				"\"on\" sends every GPU to its safe limit until a budget arrives, for a site whose only power figure comes from outside. " +
-				"A budget in force is a cap on top of the site's own supply either way.",
+			desc: "What the site controller does with no external cap in force: \"off\" follows the site's own supply, as it does with no such cap at all. " +
+				"\"on\" sends every GPU to its safe limit until a cap arrives, for a site whose only power figure comes from outside. " +
+				"An external cap in force comes on top of the site's own supply either way.",
 		},
 	}
 	defs = append(defs, siteDefs()...)
@@ -280,7 +280,7 @@ func siteDefs() []settingDef {
 			key: KeySiteKind, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
 			choices: []string{SiteKindGrid, SiteKindSolarBattery},
 			desc: "The site's power source: \"" + SiteKindSolarBattery + "\" is solar panels and a battery behind an inverter, \"" + SiteKindGrid +
-				"\" is a grid connection with a ceiling that compute shares with another load. With none stored the site is a solar and battery site. " +
+				"\" is a grid connection with a ceiling that compute shares with chargers. With none stored the site is a solar + battery site. " +
 				"The console asks for the figures of the kind and starts replays of it. The site controller does not read it: it goes by the device it reads, an inverter or a meter.",
 		},
 		{
@@ -290,13 +290,13 @@ func siteDefs() []settingDef {
 		},
 		{
 			key: KeySiteOtherLoadPeak, kind: watts, def: "0", min: "0",
-			desc: "The most the other load on a grid connection draws, in watts. A replay scales a recorded day of other load to it. 0 means nothing else is on the connection.",
+			desc: "The charger peak: the most the chargers on a grid connection draw, in watts. A replay scales a recorded day of charger load to it. 0 means nothing else is on the connection.",
 		},
 		{
 			key: KeySitePlace, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
 			choices: []string{SitePlaceRack, SitePlaceRoom, SitePlaceShared, SitePlaceSolarBattery, SitePlaceVenue},
-			desc: "Where the GPUs are: a data centre rack, a room or closet, a temporary venue, a shared connection, or a site with solar panels and a battery. " +
-				"The console asks for what a person at such a place knows and words its pages for it. With none stored a solar site is shown as solar and battery and a grid site as a shared connection. " +
+			desc: "Where the GPUs are: a data centre rack, a room or closet, a temporary venue, a grid connection shared with chargers, or a site with solar panels and a battery. " +
+				"The console asks for what a person at such a place knows and words its pages for it. With none stored a solar site is shown as solar + battery and a grid site as an EV charging site. " +
 				"Nothing else reads it: the site controller goes by the device it reads and by site.connection_limit.",
 		},
 		{

@@ -553,7 +553,7 @@ func (s *Server) renderUpload(w http.ResponseWriter, r *http.Request, sess sessi
 	if err != nil {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
-	p := s.newPage(r, sess, "replay", _savedRegion, &f)
+	p := s.newPage(r, sess, "replay", "Upload your own data", &f)
 	p.Parent, p.ParentURL = "Replay", "/replay"
 	view.Example = _uploadExample
 	if st := siteOf(p.settings); p.settings != nil && st.Grid() {

@@ -811,3 +811,25 @@ func TestSitePlaceSettingsAreStoredAndChecked(t *testing.T) {
 		}
 	}
 }
+
+// The console's Settings page shows each setting's description, so a
+// description says nothing the console's pages no longer say.
+func TestSettingDescriptionsKeepToTheConsolesWords(t *testing.T) {
+	h := newHarness(t)
+
+	resp, err := h.sets.ListSettings(context.Background(), &inventoryv1.ListSettingsRequest{})
+	if err != nil {
+		t.Fatalf("list settings: %v", err)
+	}
+	old := []string{
+		"other load", "left for compute", "at that moment", "readings over", "spell", "budget from outside", "spare power",
+		"without power", "dark for", "where are your gpus", "shared connection", "connection limit",
+	}
+	for _, s := range resp.GetSettings() {
+		for _, word := range old {
+			if strings.Contains(strings.ToLower(s.GetDescription()), word) {
+				t.Errorf("the description of %s says %q: %s", s.GetKey(), word, s.GetDescription())
+			}
+		}
+	}
+}

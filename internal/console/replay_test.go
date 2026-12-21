@@ -567,7 +567,7 @@ func TestRunningPageFollowsTheRun(t *testing.T) {
 	body = live()
 	says(t, body,
 		">0.7 kW<", ">250 W<", ">120 W<",
-		">0 kW<", "Back at 06:05", "GPUs lowered to 120 W for the night", ">Night<",
+		">0 kW<", "Back at 06:05", "Flexible GPUs lowered to 120 W for the night", ">Night<",
 	)
 	tc.step(tick{site: siteTime(t, 1, "19:30"), loadW: 1140, chargePct: 83.5, limitW: 150, firmW: 250, rule: "battery_paced"})
 	tc.step(tick{site: siteTime(t, 1, "20:00"), loadW: 1140, chargePct: 80, limitW: 150, firmW: 250, rule: "battery_paced"})
