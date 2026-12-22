@@ -57,7 +57,7 @@ func gridDay(at time.Time) day {
 // nothing else on the connection. A site with no connection limit stored
 // can be replayed too: the run then shows every GPU at its safe limit.
 // opMu is held.
-func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget) error {
+func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget, fixed fixedForm) error {
 	if f.GPUs == 0 {
 		return &startError{"No GPU server is reporting, so there is nothing to replay the day on."}
 	}
@@ -86,6 +86,10 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file s
 	if err := budgetClearOfEnd(budget, startSeconds); err != nil {
 		return err
 	}
+	fixedW, err := fixed.cap(st, f)
+	if err != nil {
+		return err
+	}
 	if err := s.working(ctx, f); err != nil {
 		return err
 	}
@@ -106,6 +110,9 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file s
 		{Key: _keyIdleRelease, Value: release},
 		{Key: _keyReadyBy},
 	}
+	// A fixed cap takes the place of the empty hold: the run's settings
+	// then replace the hold at the lowest limit (settle) with the cap.
+	fixedDuring(during, fixedW)
 	run := &inventoryv1.Run{
 		Trace: trace, Title: title, Speed: speed, Days: int32(days), //nolint:gosec // at most 31
 		Site: &inventoryv1.RunSite{

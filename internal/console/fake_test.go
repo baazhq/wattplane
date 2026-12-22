@@ -44,7 +44,10 @@ type fakeInventory struct {
 	// settingsErr fails UpdateSettings and runsErr every call on runs.
 	settingsErr error
 	runsErr     error
-	runs        []*inventoryv1.Run
+	// holds is every value stored for controller.hold_limit, in order:
+	// empty for a hold that was removed.
+	holds []string
+	runs  []*inventoryv1.Run
 	// sites is the sites kept: the open one's settings are in stored,
 	// the others' in their own map. sitesErr fails every call on them.
 	sites    []*inventoryv1.Site
@@ -191,6 +194,9 @@ func (f *fakeInventory) UpdateSettings(_ context.Context, in *inventoryv1.Update
 		return nil, f.settingsErr
 	}
 	for _, c := range in.GetChanges() {
+		if c.GetKey() == _keyHoldLimit {
+			f.holds = append(f.holds, c.GetValue())
+		}
 		if c.GetValue() == "" {
 			delete(f.stored, c.GetKey())
 		} else {

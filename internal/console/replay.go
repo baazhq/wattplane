@@ -81,6 +81,12 @@ type choosePage struct {
 	// cannot be used, empty when it can.
 	Budget   budgetForm
 	NoBudget string
+	// Fixed is the switch "Fixed cap" and its field: off, with the
+	// highest limit every GPU accepts, when the page opens. FixedRange
+	// is the line under the field, empty with no GPU server connected:
+	// the switch is then disabled.
+	Fixed      fixedForm
+	FixedRange string
 }
 
 // choice is one of a row of choices.
@@ -193,7 +199,7 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 			}
 		}
 		fillChooseGrid(view, st, f, parseSpeed(speed), chosen)
-		s.chooseSwitches(r, &p, view, problem)
+		s.chooseSwitches(r, &p, view, f, problem)
 		s.render(w, status, s.pages["replay"], "layout", p)
 		return
 	}
@@ -224,13 +230,17 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 		return
 	}
 	fillChoose(view, days, pl, parseSpeed(speed))
-	s.chooseSwitches(r, &p, view, problem)
+	s.chooseSwitches(r, &p, view, f, problem)
 	s.render(w, status, s.pages["replay"], "layout", p)
 }
 
-// chooseSwitches fills the Replay page's two switches and the line under
-// "Start replay". problem is why a start failed, empty if none did.
-func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, problem string) {
+// chooseSwitches fills the Replay page's three switches and the line
+// under "Start replay". problem is why a start failed, empty if none did.
+func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, f fleet, problem string) {
+	if _, high, ok := f.commonRange(); ok {
+		view.Fixed.Watts = strconv.Itoa(high)
+	}
+	view.FixedRange = fixedRange(siteOf(p.settings), f)
 	view.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
 	view.Budget = budgetForm{From: _budgetFromDefault, To: _budgetToDefault, Watts: _budgetWattsDefault}
 	if s.cfg.Budgets == nil {
@@ -240,6 +250,9 @@ func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, prob
 		// A start that failed: the switches as the form had them.
 		view.IdleRelease = r.PostFormValue("idle_release") == _on
 		view.Budget = readBudgetForm(r.PostForm)
+		view.Fixed = readFixedForm(r.PostForm)
+		// A held limit is one limit on every GPU: idle GPUs keep it.
+		view.IdleRelease = view.IdleRelease && !view.Fixed.On
 	}
 	if problem != "" {
 		view.StartProblem, view.OptionsOpen = problem, true
@@ -587,9 +600,18 @@ func (s *Server) lastRun(r *http.Request) (*inventoryv1.Run, error) {
 func (s *Server) handleReplayStart(w http.ResponseWriter, r *http.Request, sess session) {
 	file, speed := r.PostFormValue("day"), r.PostFormValue("speed")
 	var shown *startError
-	budget, err := readBudgetForm(r.PostForm).window()
+	budgetFields, fixed := readBudgetForm(r.PostForm), readFixedForm(r.PostForm)
+	var (
+		budget *inventoryv1.RunBudget
+		err    error
+	)
+	if fixed.On && budgetFields.On {
+		err = &startError{_fixedOrBudget}
+	} else {
+		budget, err = budgetFields.window()
+	}
 	if err == nil {
-		err = s.start(r.Context(), file, parseSpeed(speed), r.PostFormValue("idle_release") == _on, budget)
+		err = s.start(r.Context(), file, parseSpeed(speed), r.PostFormValue("idle_release") == _on, budget, fixed)
 	}
 	switch {
 	case err == nil:

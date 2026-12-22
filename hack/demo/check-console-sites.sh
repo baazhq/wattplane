@@ -21,13 +21,19 @@
 #      the 3.5 kW charger peak runs to its end and ends "Limit held", with
 #      every overshoot's length in seconds and under 10. While it runs,
 #      opening another site, adding one and deleting one are refused
+#   6a the same day again with a fixed cap of 350 W, full power: it ends
+#      "Over the limit", and Compare sets it beside the replay of check 6
+#   6b the same day again with a fixed cap of 125 W, what fits under the
+#      grid connection at charger peak: it ends "Limit held", and Compare
+#      says that the replay of check 6, which followed the site, got more
+#      GPU energy. After each, no limit is held any more
 #   7  the sunny day on the solar site ends "No downtime", and the run of
 #      one site is not shown under the other
 #   8  deleting one of the sites the check made keeps the others and their
 #      runs
 #
-# Check 6 replays a day at speed 144, ten minutes, and check 7 one at
-# speed 288, five minutes. About 20 minutes. Needs docker, kind, kubectl,
+# Checks 6, 6a and 6b each replay a day at speed 144, ten minutes, and
+# check 7 one at speed 288, five minutes. About 40 minutes. Needs docker, kind, kubectl,
 # helm, curl and awk. Brings the cluster up if it is not.
 set -euo pipefail
 
@@ -56,6 +62,12 @@ SUNNY="aemo-solar-2019-09-07.csv"
 # How long, in seconds of the wall clock, the site may stay over its grid
 # connection each time.
 WITHIN_S=10
+# The two fixed caps of checks 6a and 6b: full power, and what fits under
+# the grid connection at charger peak, (5,000 - 3,500 - 500) / 8.
+FIXED_FULL_W=350
+FIXED_SAFE_W=125
+# The words Compare no longer says.
+COMPARE_OLD_WORDS='Run A|Run B|·|other load|left for compute|at that moment|readings over|spell|budget from outside|spare power|without power|dark for|where are your gpus|shared connection|connection limit'
 # From deploy/kind: the fleet, and what every server draws without its
 # GPUs.
 WANT_GPUS=8
@@ -190,12 +202,16 @@ stop_replay() {
   status GET /replay/run >/dev/null
   status POST /replay/stop --data-urlencode "token=$(token)"
 }
-# run_to_end FILE SPEED starts a replay of a day on the site that is open
-# and waits for its end.
+# run_to_end FILE SPEED [DURING] [WATTS] starts a replay of a day on the
+# site that is open and waits for its end. DURING is a function to call
+# while it runs, and WATTS a fixed cap to hold every GPU at.
 run_to_end() {
-  local code waited=0 limit=$((86400 / $2 + 180))
+  local code waited=0 limit=$((86400 / $2 + 180)) fixed=()
+  if [[ -n "${4:-}" ]]; then
+    fixed=(--data-urlencode "fixed=on" --data-urlencode "fixed_w=$4")
+  fi
   status GET "/replay?day=$1&speed=$2" >/dev/null
-  code=$(status POST /replay/start --data-urlencode "token=$(token)" --data-urlencode "day=$1" --data-urlencode "speed=$2")
+  code=$(status POST /replay/start --data-urlencode "token=$(token)" --data-urlencode "day=$1" --data-urlencode "speed=$2" "${fixed[@]}")
   [[ "${code}" == 303 && "$(location)" == /replay/run ]] \
     || fail "Start replay of $1: status ${code} to \"$(location)\", want 303 to /replay/run: $(text | cut -c1-300)"
   GOING=yes
@@ -212,6 +228,41 @@ run_to_end() {
   done
   GOING=""
   [[ "$(last_run outcome)" == finished ]] || fail "the run of $1 ended as \"$(last_run outcome)\" (\"$(last_run failure)\"), want finished"
+}
+# chosen SIDE prints the id of the replay that a list of Compare, a or b,
+# has chosen on the page in ${WORK}/body.
+chosen() {
+  tr '\n' ' ' <"${WORK}/body" | sed "s/.*<select name=\"$1\"//; s/<\/select>.*//" \
+    | grep -o '<option value="[0-9]*"[^>]* selected' | sed 's/<option value="//; s/".*//'
+}
+# differs prints the line under Compare's two lists.
+differs() {
+  tr '\n' ' ' <"${WORK}/body" | sed -n 's/.*data-compare-differs[^>]*>\([^<]*\)<.*/\1/p' | sed "s/&#39;/'/g"
+}
+# compare_page PATH A B LINE reads Compare and checks the two replays it
+# has chosen, the line under its lists, that it says none of its retired
+# words, and that it ends with the data's line and its "Source" link.
+compare_page() {
+  local code
+  code=$(status GET "$1")
+  [[ "${code}" == 200 ]] || fail "GET $1: status ${code}, want 200"
+  [[ "$(chosen a)" == "$2" && "$(chosen b)" == "$3" ]] \
+    || fail "$1 has replay $(chosen a) as Replay A and $(chosen b) as Replay B, want $2 and $3"
+  [[ "$(differs)" == "$4" ]] || fail "$1 says \"$(differs)\" under its lists, want \"$4\""
+  if grep -qiE "${COMPARE_OLD_WORDS}" "${WORK}/body"; then
+    fail "$1 says a retired word: $(grep -oiE "${COMPARE_OLD_WORDS}" "${WORK}/body" | sort -u | tr '\n' ' ')"
+  fi
+  tr '\n' ' ' <"${WORK}/body" | grep -q 'data-compare-foot[^>]*>Charger data: [^<]*<a href="https://[^"]*"[^>]*>Source' \
+    || fail "$1 does not end with the charger data's line and its \"Source\" link"
+}
+# no_hold checks that no limit is held once a fixed-cap replay has ended.
+no_hold() {
+  [[ -z "$(stored controller.hold_limit)" ]] \
+    || fail "controller.hold_limit is still stored as \"$(stored controller.hold_limit)\" after the replay with a fixed cap of $1 W"
+}
+# energy_of ID prints the GPU energy a run was kept with, in kWh.
+energy_of() {
+  sql "SELECT round((gpu_energy_wh / 1000)::numeric, 2) FROM replay_runs WHERE id = $1"
 }
 # refused_while_running is check 6's second half: with a replay going,
 # another site is not opened, none is added and none is deleted.
@@ -409,6 +460,47 @@ grep -q 'data-verdict="good"' "${WORK}/body" && says "Limit held" \
   || fail "the Results page of the busiest day does not say \"Limit held\": $(text | cut -c1-400)"
 GARAGE_RUN=$(last_run id)
 ok "6: the busiest day ended \"Limit held\": ${shoots} overshoots, each in seconds and under ${WITHIN_S}, the longest ${longest} s"
+
+echo "== Check 6a: the same day with a fixed cap of ${FIXED_FULL_W} W, full power"
+status GET "/replay?day=${BUSIEST}" >/dev/null
+says "These GPUs accept 100 to 350 W. ${FIXED_SAFE_W} W fits under the grid connection at charger peak." \
+  || fail "the Replay page does not say that ${FIXED_SAFE_W} W fits: $(text | sed -n 's/.*\(These GPUs accept.\{0,120\}\).*/\1/p')"
+run_to_end "${BUSIEST}" 144 "" "${FIXED_FULL_W}"
+FULL_RUN=$(last_run id)
+no_hold "${FIXED_FULL_W}"
+code=$(status GET /results)
+[[ "${code}" == 200 ]] || fail "GET /results after the run: status ${code}, want 200"
+echo "check-console-sites: fixed cap ${FIXED_FULL_W} W: $(last_run "overshoots || ' overshoots, the longest ' || round(longest_over_wall_seconds::numeric, 1) || ' s, ' || round(over_wall_seconds::numeric, 1) || ' s in all'"), GPU energy $(energy_of "${FULL_RUN}") kWh"
+# Not tuned to pass: full power with the chargers at their evening load
+# is over the grid connection for three site hours.
+grep -q 'data-verdict="bad"' "${WORK}/body" && says "Over the limit" && says "Fixed cap ${FIXED_FULL_W} W" \
+  || fail "the Results page of the ${FIXED_FULL_W} W replay does not say \"Over the limit\" and \"Fixed cap ${FIXED_FULL_W} W\": $(text | cut -c1-400)"
+compare_page /results/compare "${FULL_RUN}" "${GARAGE_RUN}" \
+  "Same day, same site. Replay A held every GPU at ${FIXED_FULL_W} W. Replay B followed the site."
+ok "6a: the fixed cap of ${FIXED_FULL_W} W ended \"Over the limit\", and Compare sets it beside the replay that followed the site"
+
+echo "== Check 6b: the same day with a fixed cap of ${FIXED_SAFE_W} W, what fits at charger peak"
+run_to_end "${BUSIEST}" 144 "" "${FIXED_SAFE_W}"
+SAFE_RUN=$(last_run id)
+no_hold "${FIXED_SAFE_W}"
+code=$(status GET /results)
+[[ "${code}" == 200 ]] || fail "GET /results after the run: status ${code}, want 200"
+echo "check-console-sites: fixed cap ${FIXED_SAFE_W} W: $(last_run "overshoots || ' overshoots, the longest ' || round(longest_over_wall_seconds::numeric, 1) || ' s, ' || round(over_wall_seconds::numeric, 1) || ' s in all'"), GPU energy $(energy_of "${SAFE_RUN}") kWh. Following the site: $(energy_of "${GARAGE_RUN}") kWh"
+grep -q 'data-verdict="good"' "${WORK}/body" && says "Limit held" && says "Fixed cap ${FIXED_SAFE_W} W" \
+  || fail "the Results page of the ${FIXED_SAFE_W} W replay does not say \"Limit held\" and \"Fixed cap ${FIXED_SAFE_W} W\": $(text | cut -c1-400)"
+says "WattPlane brought" && fail "the Results page of a fixed-cap replay credits WattPlane with its limits"
+compare_page /results/compare "${SAFE_RUN}" "${FULL_RUN}" \
+  "Same day, same site. Replay A held every GPU at ${FIXED_SAFE_W} W. Replay B held every GPU at ${FIXED_FULL_W} W."
+compare_page "/results/compare?b=${GARAGE_RUN}" "${SAFE_RUN}" "${GARAGE_RUN}" \
+  "Same day, same site. Replay A held every GPU at ${FIXED_SAFE_W} W. Replay B followed the site."
+[[ "$(tr '\n' ' ' <"${WORK}/body" | sed 's/data-compare-run="/\n/g' | grep -c '^Replay [AB]".*Limit held')" == 2 ]] \
+  || fail "the two cards of Compare do not both say \"Limit held\": $(text | cut -c1-600)"
+# The claim, not tuned to pass: inside the same grid connection,
+# following the site gets more GPU energy than the fixed cap that is safe
+# at charger peak.
+says "Replay B: " && [[ "$(text)" =~ Replay\ B:\ [0-9.]+\ kWh\ more\ than\ Replay\ A ]] \
+  || fail "Compare does not say that the replay that followed the site got more GPU energy than the ${FIXED_SAFE_W} W one: $(energy_of "${GARAGE_RUN}") against $(energy_of "${SAFE_RUN}") kWh: $(text | sed -n 's/.*\(GPU energy.\{0,120\}\).*/\1/p')"
+ok "6b: the fixed cap of ${FIXED_SAFE_W} W ended \"Limit held\", and following the site got more GPU energy: $(text | sed -n 's/.*\(Replay B: [0-9.]* kWh more than Replay A[^ ]*\( ([0-9]*%)\)\{0,1\}\).*/\1/p')"
 
 echo "== Check 7: the sunny day on the solar site"
 open_site "${ROOFTOP}"

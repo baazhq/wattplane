@@ -92,8 +92,10 @@ console-regions:
 # The sites of the console on the kind cluster: the Sites page, New site,
 # two sites at once, the Site page, the days of the EV charging site, the
 # apartment garage's busiest day on its 5 kW grid connection ("Limit
-# held", every overshoot under 10 seconds), the sunny day on the solar
-# site ("No downtime"), and deleting a site. About 20 minutes. Brings the
+# held", every overshoot under 10 seconds), the same day twice more with
+# a fixed cap (350 W "Over the limit", 125 W "Limit held") and Compare,
+# the sunny day on the solar site ("No downtime"), and deleting a site.
+# About 40 minutes. Brings the
 # cluster up if it is not. See docs/console.md.
 console-sites:
 	hack/demo/check-console-sites.sh

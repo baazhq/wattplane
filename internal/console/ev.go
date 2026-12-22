@@ -378,6 +378,12 @@ func evMoments(lr *liveRun, f fleet) []moment {
 	if len(e.points) == 0 {
 		return nil
 	}
+	// A fixed-cap replay has one line for its hold, and none that says
+	// a limit was lowered or raised.
+	heldW, fixed := fixedCap(lr.run)
+	if fixed {
+		add(e.points[0].SiteTime, fmt.Sprintf("Every GPU held at %s W", trim(heldW, 0)))
+	}
 	// held reports whether a charger load leaves the GPUs less than
 	// their full power.
 	held := func(otherW float64) bool { return e.limitW > 0 && e.limitW-otherW < e.fullW }
@@ -403,6 +409,9 @@ func evMoments(lr *liveRun, f fleet) []moment {
 		}
 		// The limits, once they stand: at the run's last reading, or
 		// when the next reading has the same.
+		if fixed {
+			continue
+		}
 		fw, xw, hasFirm, hasFlexible := classLimits(p)
 		if i+1 < len(e.points) {
 			if nf, nx, _, _ := classLimits(e.points[i+1]); nf != fw || nx != xw {
@@ -473,8 +482,9 @@ func enforcedW(p report.Point) float64 {
 
 // evVerdict is the Results page's headline and sentence for a run on an
 // EV charging site. good is false when the site was over its limit for
-// longer than WattPlane takes to bring it back.
-func evVerdict(g *report.GridSummary, e evRun, pl place, days int) (headline, line string, good bool) {
+// longer than WattPlane takes to bring it back. fixed says that the run
+// held a fixed cap: the rules are the same.
+func evVerdict(g *report.GridSummary, e evRun, pl place, days int, fixed bool) (headline, line string, good bool) {
 	withLimit := g.Readings - g.NoLimit
 	limit := kw(float64(g.ConnectionLimitMW) / 1000)
 	switch {
@@ -483,8 +493,14 @@ func evVerdict(g *report.GridSummary, e evRun, pl place, days int) (headline, li
 	case len(g.Spells) == 0:
 		return "Limit held", fmt.Sprintf("The site stayed under its %s %s %s.", limit, pl.limitNoun, allRun(days)), true
 	case g.LongestWall() <= _heldWithin:
-		return "Limit held", fmt.Sprintf("The site went over its %s %s %s. WattPlane brought it back within %s.",
-			limit, pl.limitNoun, times(len(g.Spells)), wallText(g.LongestWall())), true
+		// A fixed-cap replay held its limits itself: the sentence does
+		// not credit WattPlane.
+		back := "WattPlane brought it back"
+		if fixed {
+			back = "It was back under"
+		}
+		return "Limit held", fmt.Sprintf("The site went over its %s %s %s. %s within %s.",
+			limit, pl.limitNoun, times(len(g.Spells)), back, wallText(g.LongestWall())), true
 	}
 	line = fmt.Sprintf("The site was over its %s %s for %s in all.", limit, pl.limitNoun, wallText(g.TotalWall()))
 	// A site that stayed over with nothing left to lower.
@@ -559,7 +575,8 @@ func newEVResultPage(res *result, simulated bool) *resultPage {
 		view.ChartTitle = "Power through the " + word(days) + " days"
 	}
 	var good bool
-	view.Headline, view.Line, good = evVerdict(g, e, pl, days)
+	view.FixedCap = fixedTag(run)
+	view.Headline, view.Line, good = evVerdict(g, e, pl, days, view.FixedCap != "")
 	plain := g.Readings-g.NoLimit == 0
 	switch {
 	case plain:

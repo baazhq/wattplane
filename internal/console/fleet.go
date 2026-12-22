@@ -55,6 +55,23 @@ func (f fleet) working(belowPct float64) int {
 	return n
 }
 
+// commonRange is the limits every GPU accepts, in whole watts: from the
+// highest of the GPUs' lowest limits to the lowest of their highest. ok
+// is false with no GPU, and when the GPUs share no limit.
+func (f fleet) commonRange() (lowW, highW int, ok bool) {
+	var low, high int64
+	for i, g := range f.each() {
+		if i == 0 || g.MinMW > low {
+			low = g.MinMW
+		}
+		if i == 0 || g.MaxMW < high {
+			high = g.MaxMW
+		}
+	}
+	lowW, highW = int((low+999)/1000), int(high/1000)
+	return lowW, highW, f.GPUs > 0 && highW > 0 && lowW <= highW
+}
+
 // each returns every GPU with the name of its server.
 func (f fleet) each() []gpu {
 	var out []gpu

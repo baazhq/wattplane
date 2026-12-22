@@ -342,11 +342,23 @@ func siteDiffers(a, b *inventoryv1.Run) string {
 }
 
 // optionSentences says how the options two replays were started with
-// differ: reclaiming power from idle GPUs, then an external cap. Each
+// differ: a fixed cap, then reclaiming power from idle GPUs, then an
+// external cap. Each
 // names first the replay that had the option. Empty when the options
 // are the same.
 func optionSentences(a, b *inventoryv1.Run) []string {
 	var out []string
+	held := func(w float64) string { return "held every GPU at " + trim(w, 0) + " W." }
+	wa, fa := fixedCap(a)
+	wb, fb := fixedCap(b)
+	switch {
+	case fa && fb && wa != wb:
+		out = append(out, fmt.Sprintf("%s %s %s %s", _replayA, held(wa), _replayB, held(wb)))
+	case fa && !fb:
+		out = append(out, fmt.Sprintf("%s %s %s followed the site.", _replayA, held(wa), _replayB))
+	case fb && !fa:
+		out = append(out, fmt.Sprintf("%s %s %s followed the site.", _replayB, held(wb), _replayA))
+	}
 	if ra, rb := reclaimed(a), reclaimed(b); ra != rb {
 		with, without := _replayA, _replayB
 		if rb {
@@ -404,7 +416,10 @@ func compareOptions(runs []*inventoryv1.Run, selectedID int64, clocks map[string
 // entry and its card name them.
 func optionTags(r *inventoryv1.Run) []string {
 	var tags []string
-	if tag := idleTag(r); tag != "" {
+	if tag := fixedTag(r); tag != "" {
+		// A held limit is one limit on every GPU: no idle tag.
+		tags = append(tags, tag)
+	} else if tag := idleTag(r); tag != "" {
 		tags = append(tags, tag)
 	}
 	if b := r.GetOutsideBudget(); b != nil {

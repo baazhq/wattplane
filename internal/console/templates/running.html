@@ -39,7 +39,8 @@
         </div>
         {{end}}
       </div>
-      {{if .Budget}}<p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--good-line); background: var(--good-tint); font-size: 13.5px; line-height: 1.5">{{.Budget}}</p>
+      {{if .Fixed}}<p data-fixed role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 13.5px; line-height: 1.5">{{.Fixed}}</p>
+      {{end}}{{if .Budget}}<p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--good-line); background: var(--good-tint); font-size: 13.5px; line-height: 1.5">{{.Budget}}</p>
       {{end}}<div style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>

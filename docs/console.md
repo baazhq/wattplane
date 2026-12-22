@@ -161,6 +161,7 @@ The EV chart draws the chargers, the servers and GPUs at full power on top of th
 
 - **Reclaim power from idle GPUs.** The switch decides `controller.idle_release` for the run: on stores `on`, off stores `off`, whatever is stored. It opens as the setting is stored. The console does not choose the workloads: what runs on the GPUs is what the cluster runs. On kind, `hack/demo/usage.sh mixed` applies the mixed workloads and `hack/demo/usage.sh` changes their use through the site's day ([demo.md](demo.md#idle-gpus-give-up-their-power)).
 - **External cap**, with From, To and Watts. See [An external cap](#an-external-cap).
+- **Fixed cap**, with Watts. It holds every GPU at one limit for the whole replay. See [A fixed cap](#a-fixed-cap).
 
 After a replay was stopped or failed, the Replay page says so in one line: "The last replay was stopped before its end." or "The last replay did not run to its end." with the reason. A run that reached its end shows on Results.
 
@@ -172,7 +173,8 @@ On a solar site, in order:
 2. Keeps a run against the open site: the trace, the speed, the site's numbers, and the settings it changes as they are stored now and as the run stores them: `controller.battery_until`, `controller.ready_by`, `controller.hold_limit`, `controller.idle_release` and `controller.idle_after`.
 3. Stores `controller.hold_limit` as empty, `controller.battery_until` as the quarter hour at or after the trace first reaches the fleet's full draw, and `controller.ready_by` by the rule of [settings.md](settings.md#ready-for-the-night). Both times come from the trace at 100%, also when later days are scaled: a site's settings are made for a clear day. For the recorded day on the kind cluster they are 07:30 and 14:30. A day that never reaches the fleet's full draw stores `battery_until` as the quarter hour at or after its highest sun and no `ready_by`; so does a day whose rule gives a `ready_by` less than an hour after `battery_until`. Then the day rule stays off.
 4. Stores `controller.idle_release` as the switch says, and `controller.idle_after` as 30 minutes of site time at the run's speed, never less than two controller ticks ([settings.md](settings.md#idle-gpus)).
-5. Starts the simulator's replay at 14:00 with full batteries, as the demo does.
+5. With "Fixed cap" on, stores `controller.hold_limit` as the watts typed and `controller.idle_release` as `off` instead ([A fixed cap](#a-fixed-cap)).
+6. Starts the simulator's replay at 14:00 with full batteries, as the demo does.
 
 A trace with a `# days` line runs for that many days, each at its level of the `# day_scale_pct` line. A trace whose rows cover several days is a recording of its run: N + 1 days of rows for `# days: N`. The run's `controller.battery_until` and `controller.ready_by` are worked out from day 1 alone, and do not change by day.
 
@@ -184,6 +186,7 @@ On an EV charging site:
 2. A run of a recorded day starts at 00:00, the day's first reading, and runs to midnight, or to the midnight after the week's last day. The day with nothing else on the connection starts at 14:00 and covers 24 site hours, on a UTC clock and today's date: it is not a recording.
 3. During the run `controller.battery_until` and `controller.ready_by` are stored empty, since a grid connection has no battery to pace, and come back when it ends.
 4. **Before the run starts the console brings the GPUs under the limit.** Between replays the simulator plays a solar site, on which the GPUs can sit at limits the connection cannot carry: a run started from there would open over the limit in a way that says nothing about the day replayed. When the servers and the limits the GPUs enforce are together above the grid connection, "Start replay" stores `controller.hold_limit` at the GPUs' lowest limit and waits, at most 15 seconds, until they are at or under it or as low as they go. It then starts the simulator's replay and only after that stores the run's settings, which remove the hold. With the fleet under the limit already, or no limit stored, nothing is held and the run starts at once.
+5. With "Fixed cap" on, the run's settings hold `controller.hold_limit` at the watts typed and `controller.idle_release` as `off`, so the hold of step 4, if there was one, is replaced by the run's own when the replay has started ([A fixed cap](#a-fixed-cap)).
 
 **The console watches the run itself**, every 2 seconds, so a closed browser changes nothing. A run finishes when the site time of its readings has moved 24 hours for each of its days since its first reading. Then, and on "Stop", and when the simulator has not answered for 30 seconds or says it is no longer replaying, the console ends the simulator's replay, stores the run's settings as they were stored before the run, and keeps how the run ended: finished, stopped or failed, with its numbers. If one of those calls fails it tries again at the next look. A console that restarts picks its running run up again, and reads the run's rows again from the inventory manager.
 
@@ -212,6 +215,7 @@ The chart, "Power", stacks chargers and GPUs under the grid connection on an EV 
 - Solar: "Replay started. Battery at 100%", "Sun below the GPUs' draw. On battery", "Saving for the night. Battery at 40%", "GPUs lowered to 170 W for the night", or "Flexible GPUs lowered to 170 W for the night" when the GPUs with firm work stayed higher, "Sun up", "Sun covers the GPUs. Back to full power", "Battery ready for the night", "Site down. Battery at its reserve", "Site back up".
 - A GPU whose power is reclaimed and one that wakes, from the controller's decisions with the reasons `idle_release` and `idle_wake`: "reserved idle. Lowered to 100 W" and "reserved working again. Back to 225 W". A GPU with no pod is named by its number and server. A GPU that was already at its lowest limit when it was released gets no line, because no decision was made for it.
 - An external cap: "External cap of 2,000 W arrived", "Cap met after 4 s", "External cap ended".
+- A fixed cap: "Every GPU held at 200 W", once, at the run's first reading. Such a run has no line for a limit lowered or raised, since none was.
 
 ## Upload your own data
 
@@ -247,7 +251,7 @@ Results shows the last run of the open site that reached its end. A stopped or f
 | Solar | Never down | No downtime | The site ran through the night on its battery. Lowest charge 11% at 07:10. |
 | Solar | Down | Down for 2 h | The battery reached its reserve at 03:40. |
 
-A run of several days says "through all three nights". When the site stayed over the limit with every GPU at its lowest, the sentence adds "The GPUs were already at their lowest."
+A run of several days says "through all three nights". When the site stayed over the limit with every GPU at its lowest, the sentence adds "The GPUs were already at their lowest." A replay that held a fixed cap has the tag "Fixed cap 200 W" beside its day, and its EV sentence reads "It was back under within 4 s.", since WattPlane changed no limit ([A fixed cap](#a-fixed-cap)).
 
 | EV charging site | Solar + battery |
 |---|---|
@@ -275,17 +279,17 @@ wattplane-ctl report run
 
 Each figure carries the number as `wattplane-ctl report` prints it in a `data-exact` attribute, which is what `hack/demo/check-console-replay.sh` compares.
 
-**The solar comparison is calculated, not run.** When a solar run reaches its end the console asks the simulator's `POST /hold` twice, for the run's trace, days, day scales, site numbers, fleet and reserve margin: once with every GPU at its highest limit ("Full power"), once with no limit, which gives the best fixed cap: the highest one that keeps the site up with the charge at least the margin above the reserve. Both answers are kept with the run. If the simulator does not answer then, Results asks again when it is opened, at most every 30 seconds. `POST /hold` takes every GPU alike, so a fleet of mixed GPUs is compared at the mean of their lowest and of their highest limits. An EV run has no such comparison: a fixed cap is compared against a battery running out, which a grid connection does not have.
+**The solar comparison is calculated, not run.** When a solar run reaches its end the console asks the simulator's `POST /hold` twice, for the run's trace, days, day scales, site numbers, fleet and reserve margin: once with every GPU at its highest limit ("Full power"), once with no limit, which gives the best fixed cap: the highest one that keeps the site up with the charge at least the margin above the reserve. Both answers are kept with the run. If the simulator does not answer then, Results asks again when it is opened, at most every 30 seconds. `POST /hold` takes every GPU alike, so a fleet of mixed GPUs is compared at the mean of their lowest and of their highest limits. An EV run has no such comparison: a fixed cap is compared against a battery running out, which a grid connection does not have. A replay with [a fixed cap](#a-fixed-cap) and Compare give one for an EV charging site: the same day run twice, once held at one limit and once following the site. That comparison is run, not calculated.
 
 **Workloads** is shown under the table when the run reclaimed power from idle GPUs or had idle GPU-hours: the workloads of [the report](report.md#energy-by-workload), largest energy first, each with its class, its energy, its share, the hours it held a GPU and the hours it was idle. "No workload" is the GPUs with no pod. Above the list is one figure, "Idle GPU-hours". There are no prices. An idle GPU draws its idle power whatever its limit, so a lower limit saves no energy on it: the gain of reclaiming it is the power it frees for working GPUs.
 
-**A run with idle GPUs is not compared with a fixed cap.** `POST /hold` takes every GPU to work all the time, at its limit. So when a run had idle GPU-hours, from 0.05, the least the figure shows as more than none, Results leaves out the table "Same day, three ways", the percentage on "GPU energy" and the dashed line. A run that followed an external cap is not compared either: the fixed caps are worked out from the site's own supply and know nothing of the cap.
+**A run with idle GPUs is not compared with a fixed cap.** `POST /hold` takes every GPU to work all the time, at its limit. So when a run had idle GPU-hours, from 0.05, the least the figure shows as more than none, Results leaves out the table "Same day, three ways", the percentage on "GPU energy" and the dashed line. A run that followed an external cap is not compared either: the fixed caps are worked out from the site's own supply and know nothing of the cap. Nor is a run that held a fixed cap itself: the console asks the simulator nothing for it, and Results says "This run held a fixed cap itself. Use Compare to set it beside another replay."
 
 ### Comparing two replays
 
 Once the open site has two replays that ran to their end, Results has "Compare" beside "New replay". It opens `/results/compare` with two replays beside each other, Replay A and Replay B.
 
-**The two lists.** Each has the site's last 20 finished replays. An entry is sentences: "Busiest day, 8 Oct 2019. Started 21 Dec 15:04. Idle reclaimed." It names the replay's day, when it was started (in the browser's own time; `static/compare.js` writes it from the UTC time the page carries) and the options it ran with: "Idle reclaimed" or "Idle kept", and "External cap 2 kW" for a replay under an external cap. "Compare" loads the page with the two chosen, as `?a=` and `?b=` with the replays' ids. The same replay on both sides is not compared with itself: the page says "Replay A and Replay B are the same replay. Choose another replay for one of them."
+**The two lists.** Each has the site's last 20 finished replays. An entry is sentences: "Busiest day, 8 Oct 2019. Started 21 Dec 15:04. Idle reclaimed." It names the replay's day, when it was started (in the browser's own time; `static/compare.js` writes it from the UTC time the page carries) and the options it ran with: "Idle reclaimed" or "Idle kept", and "External cap 2 kW" for a replay under an external cap. A replay that held a fixed cap says "Fixed cap 200 W" in place of the idle words. "Compare" loads the page with the two chosen, as `?a=` and `?b=` with the replays' ids. The same replay on both sides is not compared with itself: the page says "Replay A and Replay B are the same replay. Choose another replay for one of them."
 
 **Like for like.** Two replays are like for like when three things hold, all read from what each run keeps:
 
@@ -305,11 +309,13 @@ Under the two lists one line (`data-compare-differs`) says how the two stand:
 | Like for like, one reclaimed idle power | "Same day, same site. Replay A reclaimed power from idle GPUs. Replay B did not." |
 | Like for like, one had an external cap | "Same day, same site. Replay A had an external cap of 2 kW. Replay B had none." |
 | Like for like, two external caps | "Same day, same site. Replay A had an external cap of 2 kW. Replay B had one of 3 kW." |
+| Like for like, one held a fixed cap | "Same day, same site. Replay A held every GPU at 200 W. Replay B followed the site." |
+| Like for like, two fixed caps | "Same day, same site. Replay A held every GPU at 350 W. Replay B held every GPU at 125 W." |
 | Different day | "Different days." |
 | Different site numbers | "Different site: grid connection 5 kW in A, 8 kW in B." |
 | Different GPUs | "Different GPUs: 8 in A, 4 in B." |
 
-An option sentence names first the replay that had the option, and several follow each other in one line: idle power, then the external cap. Two caps of one size at different hours read "Replay A had an external cap of 2 kW from 09:00 to 12:00. Replay B had one from 13:00 to 15:00." When more than one thing differs the sentences come in the order day, site, GPUs. A site number is named as its page names it: the place's limit ("rack power", "breaker", "grid connection"), "charger peak", "solar", "inverter", "battery", "reserve"; two numbers that differ are joined by "and". GPUs that differ in their range and not their number read "Different GPUs: 100 to 350 W in A, 100 to 300 W in B."
+An option sentence names first the replay that had the option, and several follow each other in one line: the fixed cap, then idle power, then the external cap. Two replays that held the same fixed cap have no sentence for it. Two caps of one size at different hours read "Replay A had an external cap of 2 kW from 09:00 to 12:00. Replay B had one from 13:00 to 15:00." When more than one thing differs the sentences come in the order day, site, GPUs. A site number is named as its page names it: the place's limit ("rack power", "breaker", "grid connection"), "charger peak", "solar", "inverter", "battery", "reserve"; two numbers that differ are joined by "and". GPUs that differ in their range and not their number read "Different GPUs: 100 to 350 W in A, 100 to 300 W in B."
 
 **The figures**, Replay A's value and then Replay B's: GPU energy; on an EV charging site the spare capacity used and the overshoots with the longest of each; on a solar site the downtime and the lowest battery charge; and the idle GPU-hours. The note under "GPU energy" says which replay got more and by how much, such as "Replay B: 0.9 kWh more than Replay A (3%)". It is worked out from the two values the figure shows: each replay's energy is rounded to a tenth of a kilowatt-hour first, the difference and the percentage are taken from the two rounded values, and "The same in both" is said only when those are equal. When the two replays are not like for like the note does not say which got more. It reads "Not compared: different days", "Not compared: different site" or "Not compared: different GPUs", the first that applies, and the other figures still show both values.
 
@@ -345,6 +351,27 @@ The console watches a run every 2 seconds, so the cap arrives up to a tick after
 - the card "External cap" has the watts, the site times in force, the time to meet it in real seconds, the readings over it of those taken under it, and what firm and flexible work kept: the energy their GPUs drew while it was in force, as a share of what they would have drawn at their highest limits. The tag is "Met" when every cap was met and no reading was over one. With several caps, one for each day of a run, the card counts them together.
 
 The numbers are the report's ([report.md](report.md#budgets-from-outside)). Above a result, Results has one line while a cap is in force outside a run: its watts, its source and when it ends on the controller's clock. It reads the caps with `ListOutsideBudgets`, which needs no token.
+
+## A fixed cap
+
+A replay can hold every GPU at one limit from its first reading to its last, in place of following the site. It is the plain alternative to WattPlane, run on the same day so that Compare can set the two beside each other. It is one switch under Options.
+
+**On the Replay page**, "Fixed cap" has the line "Holds every GPU at one limit for the whole replay." and the field "Watts". The field opens with the highest limit every GPU accepts. Under it one line (`data-fixed-range`) gives the range and, on a site with a limit, what fits: "These GPUs accept 100 to 350 W. 125 W fits under the grid connection at charger peak." What fits is one sum from the site's numbers, not a search: the limit, less the charger peak on an EV charging site, less what the servers draw without their GPUs, shared among the GPUs and rounded down. When even the lowest limit does not fit the line ends "No fixed cap fits under the grid connection at charger peak." On a solar site, and on a site with no limit stored, the line gives the range alone. With "Fixed cap" on, the page switches "Reclaim power from idle GPUs" and "External cap" off and greys them.
+
+"Start replay" says what is wrong and starts nothing when:
+
+- the watts are not a whole number inside the range every GPU accepts: "The fixed cap must be a number of watts from 100 to 350, the range every GPU here accepts.";
+- "External cap" is on too: "A replay holds a fixed cap or follows an external cap, not both. Switch one off.";
+- the site has a limit to keep and none is stored: "No grid connection is stored, so there is nothing to measure a fixed cap against.";
+- the GPUs accept no limit in common: "These GPUs accept no limit in common, so one fixed cap cannot be held on all of them."
+
+**What it stores.** For the length of the replay the run's settings hold `controller.hold_limit` at the watts and `controller.idle_release` as `off`, beside the settings every replay stores. The site controller then decides that limit for every GPU, with the reason `held` ([settings.md](settings.md#holding-one-limit)). Nothing new is kept with the run: that it held a fixed cap, and at how many watts, is read from the settings the run stored. When the replay reaches its end, is stopped or fails, the console stores the settings as they were before, as for every replay, so no limit is held afterwards. A start that fails stores them back too.
+
+**While it runs** the running page says "Fixed cap: every GPU held at 200 W." (`data-fixed`) under its title, and Events has "Every GPU held at 200 W". A solar run keeps the lines of its supply, "Sun down. On battery" and "Sun up", and leaves out the ones that tell of a limit: "GPUs lowered to 170 W for the night" and "Sun covers the GPUs. Back to full power".
+
+**On Results** the tag "Fixed cap 200 W" (`data-run-fixed`) stands beside the day. An EV run is judged as every EV run is, by its overshoots: a cap that fits at charger peak ends "Limit held", one that does not ends "Over the limit". A solar run has no table "Same day, three ways", no percentage on "GPU energy", which reads "Fixed cap, 200 W per GPU" instead, and no dashed line: the run did not follow the site, so there is nothing of WattPlane's to set a calculated cap against.
+
+**On Compare** the replay's card has the tag "Fixed cap 200 W" and no idle tag, and the line under the lists says which replay held what ([Comparing two replays](#comparing-two-replays)).
 
 ## Settings
 
@@ -473,7 +500,7 @@ Every graph of the console is drawn by one piece of code: `plot.go` works the pa
 
 ## The checks
 
-Go tests in `internal/console` cover the pages with a console built on stand-ins for the inventory manager, the simulator and the controller; `go test ./internal/console` runs them in seconds. Among them: `TestPagesKeepToTheirWords` (none of the words the console no longer says is on any page, and each page keeps to its number of words outside the side menu, the charts and the tables: Sites 80, New site 110, Replay 140, Running 190, Results 130, Site 70) and `TestNoColourOfTheOldLookIsLeft`. `TestGarageBusiestDayIsBackUnderItsLimitWithinTenSeconds` in `internal/controller` plays the apartment garage's busiest day through the site controller on a 5 kW grid connection with a 3.5 kW charger peak, with the kind cluster's fleet and clocks, and fails if a stretch over the limit lasts more than 10 seconds.
+Go tests in `internal/console` cover the pages with a console built on stand-ins for the inventory manager, the simulator and the controller; `go test ./internal/console` runs them in seconds. Among them: `TestPagesKeepToTheirWords` (none of the words the console no longer says is on any page, and each page keeps to its number of words outside the side menu, the charts and the tables: Sites 80, New site 110, Replay 160, Running 190, Results 130, Site 70) and `TestNoColourOfTheOldLookIsLeft`. `TestGarageBusiestDayIsBackUnderItsLimitWithinTenSeconds` in `internal/controller` plays the apartment garage's busiest day through the site controller on a 5 kW grid connection with a 3.5 kW charger peak, with the kind cluster's fleet and clocks, and fails if a stretch over the limit lasts more than 10 seconds.
 
 The scripts under `hack/demo/` check the console on the kind cluster, over HTTP the way a browser would. They need the cluster; the `kind` workflow, which runs only when started by hand, has the first two.
 
@@ -481,7 +508,7 @@ The scripts under `hack/demo/` check the console on the kind cluster, over HTTP 
 |---|---|---|---|
 | `check-console.sh` | | Sign-in, the GPUs page with each pod and class, the Settings list with the controller's reported values, a changed class label, sign-out | 2 min |
 | `check-console-words.sh` | `console-words` | Every page with each of the two sites open, the stylesheet and the scripts: none of the old words and none of the old colours; the mark and the favicon; and it runs the two Go tests above | 2 min |
-| `check-console-sites.sh` | `console-sites` | Sites and New site, the four tiles, a site of each type, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the sunny day ending "No downtime", and deleting a site | 20 min |
+| `check-console-sites.sh` | `console-sites` | Sites and New site, the four tiles, a site of each type, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the same day with a fixed cap of 350 W ending "Over the limit" and of 125 W ending "Limit held", Compare of each pair with the replay that followed the site getting more GPU energy than the 125 W one, no limit held after either, the sunny day ending "No downtime", and deleting a site | 40 min |
 | `check-console-replay.sh` | `console-replay` | On Rooftop: stopped replays, the recorded day at each of the three speeds and the three-day run, each result against `wattplane-ctl report` and the simulator's `POST /hold` | 1 hour |
 | `check-console-upload.sh` | `console-upload` | On Rooftop: a file made from the recorded day passes, previews the built-in day's three facts, saves, and replays within 1% of the built-in day's GPU energy with no downtime; a file breaking each rule fails with that rule's line; a file over 5 MB is refused | 15 min |
 | `check-console-regions.sh` | `console-regions` | On Rooftop: the regions and their days in order, which days warn of too little sun, the week under snow, and a run of three days on each clock other than Australia's replayed to its end | 55 min |

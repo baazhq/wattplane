@@ -409,13 +409,24 @@ func (s *Server) finish(ctx context.Context, lr *liveRun) {
 	}
 	s.cfg.Logger.Printf("console: run %d of %s ended: %s", id, lr.run.GetTrace(), outcomeText(lr.ending.outcome))
 	s.setLive(nil)
-	if lr.ending.outcome == inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED && !isGrid(lr.run) {
+	if lr.ending.outcome == inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED && comparedWithFixed(lr.run) {
 		// What the run is compared with. The Overview asks again if this
 		// fails.
 		if _, err := s.compare(ctx, lr.run); err != nil {
 			s.cfg.Logger.Printf("console: run %d: the fixed limits: %v", id, err)
 		}
 	}
+}
+
+// comparedWithFixed reports whether a finished run is set beside the
+// calculated fixed limits: a run on a solar site that followed the site.
+// A run that held a fixed cap itself is not, so the simulator is never
+// asked for one.
+func comparedWithFixed(run *inventoryv1.Run) bool {
+	if _, fixed := fixedCap(run); fixed {
+		return false
+	}
+	return !isGrid(run)
 }
 
 // runFleet is the fleet as a run keeps it for the comparison with fixed
@@ -629,12 +640,16 @@ func (e *startError) Error() string { return e.text }
 // run's settings and starts the simulator's replay. idleRelease is the
 // Replay page's switch: whether idle GPUs give up their power in the run.
 // budget is the budget from outside the run applies on each of its days,
-// nil for none.
-func (s *Server) start(ctx context.Context, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget) error {
+// nil for none. fixed is the switch "Fixed cap": with it on the run holds
+// every GPU at its watts, which are checked here against the fleet.
+func (s *Server) start(ctx context.Context, file string, speed float64, idleRelease bool, budget *inventoryv1.RunBudget, fixed fixedForm) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if budget != nil && s.cfg.Budgets == nil {
 		return &startError{_noBudgetToken}
+	}
+	if budget != nil && fixed.On {
+		return &startError{_fixedOrBudget}
 	}
 	if err := s.resume(ctx); err != nil {
 		return err
@@ -653,7 +668,7 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	}
 	if st := siteOf(settings); st.Grid() {
 		// A site on a grid connection replays no day of sun.
-		return s.startGrid(ctx, st, f, file, speed, idleRelease, budget)
+		return s.startGrid(ctx, st, f, file, speed, idleRelease, budget, fixed)
 	}
 	if err := budgetClearOfEnd(budget, _replayStartSeconds); err != nil {
 		return err
@@ -675,6 +690,10 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		return &startError{"No GPU server is reporting, so there is nothing to replay the day on."}
 	case p.batteryUntil == "":
 		return &startError{"The site has no solar size. Set it on the Site page."}
+	}
+	fixedW, err := fixed.cap(siteOf(settings), f)
+	if err != nil {
+		return err
 	}
 	if err := s.working(ctx, f); err != nil {
 		return err
@@ -703,6 +722,7 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 		{Key: _keyIdleRelease, Value: release},
 		{Key: _keyReadyBy, Value: d.onClock(p.readyBy, zone)},
 	}
+	fixedDuring(during, fixedW)
 	run := &inventoryv1.Run{
 		Trace: d.File, Title: d.Name, Speed: speed, Days: int32(d.Days), DayScalePct: d.Scales,
 		Site: &inventoryv1.RunSite{

@@ -48,6 +48,9 @@ type runningPage struct {
 	// Budget is the line about the budget from outside in force now.
 	// Empty with none.
 	Budget string
+	// Fixed is the line of a fixed-cap replay, in the same place: "Fixed
+	// cap: every GPU held at 200 W." Empty for any other replay.
+	Fixed string
 
 	Sun, SunNote           string
 	Battery, BatteryNote   string
@@ -234,6 +237,9 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 	if lr.ending != nil {
 		view.Ending = "The replay is ending."
 	}
+	if w, ok := fixedCap(lr.run); ok {
+		view.Fixed = fmt.Sprintf("Fixed cap: every GPU held at %s W.", trim(w, 0))
+	}
 	for _, g := range f.each() {
 		row := gpuNow{Name: fmt.Sprintf("%s, GPU %d", g.Server, g.Index), Firm: g.Firm, Limit: "–"}
 		if _, pod, ok := strings.Cut(g.Work, "/"); ok && pod != "" {
@@ -355,9 +361,12 @@ func (lr *liveRun) sunW(site time.Time) float64 {
 	return lr.sun.At(site) * lr.run.GetSite().GetPvPeakW()
 }
 
-// moments lists what has happened in the run, newest first.
+// moments lists what has happened in the run, newest first. A fixed-cap
+// replay has one line for its hold, and none that says a limit was
+// lowered or raised.
 func moments(lr *liveRun, f fleet) []moment {
 	d := lr.sun.day
+	heldW, fixed := fixedCap(lr.run)
 	fullW, lowestW := float64(f.FullDrawMW())/1000, float64(f.LowestDrawMW())/1000
 	highest := map[string]int64{}
 	for _, g := range f.each() {
@@ -403,9 +412,12 @@ func moments(lr *liveRun, f fleet) []moment {
 		switch {
 		case i == 0:
 			add(p, fmt.Sprintf("Replay started. Battery at %s%%", charge))
+			if fixed {
+				add(p, fmt.Sprintf("Every GPU held at %s W", trim(heldW, 0)))
+			}
 		case night && !prevNight:
 			afterNight = true
-			if lo, _, ok := enforcedRange(p); ok && !allFull(p) {
+			if lo, _, ok := enforcedRange(p); ok && !allFull(p) && !fixed {
 				// Firm GPUs that stayed above it were not lowered to it.
 				who := "GPUs"
 				if firmAbove(p, lo) {
@@ -423,7 +435,9 @@ func moments(lr *liveRun, f fleet) []moment {
 			case sunW >= fullW && allFull(p):
 				if afterNight {
 					afterNight = false
-					add(p, "Sun covers the GPUs. Back to full power")
+					if !fixed {
+						add(p, "Sun covers the GPUs. Back to full power")
+					}
 				}
 				mayLose = true
 			case sunW < fullW && mayLose && !afterNight:

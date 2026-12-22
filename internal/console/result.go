@@ -126,7 +126,7 @@ func (s *Server) lastResults(ctx context.Context) (*result, bool, error) {
 
 	s.resultMu.Lock()
 	defer s.resultMu.Unlock()
-	if !isGrid(run) && (run.GetFullPower() == nil || run.GetBestFixed() == nil) {
+	if comparedWithFixed(run) && (run.GetFullPower() == nil || run.GetBestFixed() == nil) {
 		// The simulator did not answer when the run finished: ask again,
 		// though not on every page.
 		if now := s.cfg.Now(); now.Sub(s.comparedAt) >= _compareEvery {
@@ -273,8 +273,9 @@ type resultPage struct {
 	Headline, Line string
 	// Verdict colours the band the headline sits on: "good", "bad", or
 	// "plain" for a run with nothing to hold. Day names the run on it:
-	// "Busiest day, 8 Oct 2019".
-	Verdict, Day string
+	// "Busiest day, 8 Oct 2019". FixedCap is the second tag of a
+	// fixed-cap replay, "Fixed cap 200 W", empty for any other.
+	Verdict, Day, FixedCap string
 	// Figures are the four figures under the verdict. The fourth, "Firm
 	// work", is left out when the GPUs are of one class only.
 	Figures []figure
@@ -305,7 +306,8 @@ type resultPage struct {
 
 	// HadIdle is true when the run had idle GPUs. The fixed limits are
 	// worked out for GPUs that work all the time, so the comparison with
-	// them is then left out and NoCompare says so in its place.
+	// them is then left out and NoCompare says why. The page shows the
+	// sentence for a fixed-cap replay only, in the comparison's place.
 	HadIdle   bool
 	NoCompare string
 	// Compared is false when there is no fixed-limit comparison to show:
@@ -345,6 +347,10 @@ type workloadRow struct {
 // limits. The page leaves the comparison out; its Energy card says why in
 // a line.
 const _noCompare = "This run had idle GPUs, so it is not compared with fixed caps."
+
+// _noCompareFixed is said in place of the comparison with the fixed caps
+// on the Results page of a solar run that held a fixed cap.
+const _noCompareFixed = "This run held a fixed cap itself. Use Compare to set it beside another replay."
 
 // _idleShown is the idle GPU-hours from which a run counts as one with
 // idle GPUs: the least the page's figure shows as more than none.
@@ -489,6 +495,12 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		full, best = nil, nil
 		view.Budget = newBudgetCard(sum.Budgets, res.timeText)
 	}
+	heldW, fixed := fixedCap(run)
+	if fixed {
+		// A run that held a fixed cap is not set beside calculated ones.
+		view.FixedCap, view.NoCompare = fixedTag(run), _noCompareFixed
+		full, best = nil, nil
+	}
 	if view.HadIdle || reclaimed(run) {
 		view.Workloads = workloadRows(sum)
 	}
@@ -524,6 +536,8 @@ func newResultPage(res *result, simulated bool) *resultPage {
 	// The four figures.
 	energy := figure{Key: "energy", Label: "GPU energy", Value: kwh(gpuWh), Exact: fmt.Sprintf("%.2f", sum.GPUEnergyKWh)}
 	switch {
+	case fixed:
+		energy.Note = fmt.Sprintf("Fixed cap, %s W per GPU", trim(heldW, 0))
 	case hasBest && best.GetGpuEnergyWh() > 0:
 		pct := (gpuWh/best.GetGpuEnergyWh() - 1) * 100
 		energy.Note = fmt.Sprintf("%.0f%% more than the best fixed cap", pct)

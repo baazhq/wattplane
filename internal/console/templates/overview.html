@@ -7,6 +7,7 @@
             {{if .Line}}<p style="margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--label)">{{.Line}}</p>{{end}}
           </div>
           <span data-run-day style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 500; color: var(--label); white-space: nowrap">{{.Day}}</span>
+          {{if .FixedCap}}<span data-run-fixed style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 500; color: var(--label); white-space: nowrap">{{.FixedCap}}</span>{{end}}
           {{if $.CanCompare}}<a href="/results/compare" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 500">Compare</a>
           {{end}}<a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New replay</a>
         </div>
@@ -74,6 +75,7 @@
           {{end}}</tbody>
         </table></div>
       </div>
+      {{else if .FixedCap}}<p data-no-compare style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 14px; line-height: 1.5; color: var(--label)">{{.NoCompare}}</p>
       {{end}}{{end}}{{with .Budget}}<div style="display: grid">{{template "budget-card" .}}</div>
       {{end}}{{if .Workloads}}<div style="box-sizing: border-box; padding: 14px 16px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
         <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px">

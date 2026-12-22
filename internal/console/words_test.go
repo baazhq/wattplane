@@ -74,7 +74,7 @@ func TestPagesKeepToTheirWords(t *testing.T) {
 	b := tc.browser()
 	b.signIn(_testEmail, _testPassword)
 
-	limits := map[string]int{"Sites": 80, "New site": 110, "Replay": 140, "Running": 190, "Results": 130, "Site": 70}
+	limits := map[string]int{"Sites": 80, "New site": 110, "Replay": 160, "Running": 190, "Results": 130, "Site": 70}
 	look := func(kind, path string) string {
 		t.Helper()
 		page := b.get(path)
