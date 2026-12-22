@@ -410,6 +410,9 @@ type shell struct {
 	DocsURL      string
 	// Token is the session's token, for the forms.
 	Token string
+	// Others are the sites that are not open, for the list the site box
+	// at the top of the side menu opens.
+	Others []siteTile
 }
 
 // page is what a page's template gets.
@@ -506,9 +509,15 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	} else {
 		site, kind = siteName(settings), siteOf(settings).Place.Name
 	}
-	_, open, err := s.sites(r.Context())
+	all, open, err := s.sites(r.Context())
 	if err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
+	}
+	var others []siteTile
+	for _, st := range all {
+		if open != nil && st.GetId() != open.GetId() {
+			others = append(others, newSiteCard(st, 0, nil))
+		}
 	}
 	connected := newServersView(*f)
 	return page{
@@ -516,6 +525,7 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 		Shell: shell{
 			Site: site, Type: kind, InSite: open != nil, Mode: f.Mode().Tag(), Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
 			DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
+			Others: others,
 		},
 		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
 		settings: settings,

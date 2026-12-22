@@ -117,7 +117,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 		t.Errorf("stored %q, want %q", got, want)
 	}
 	page = b.get("/replay")
-	says(t, page.body, "North yard", "Solar &#43; battery", `<a href="/sites" title="All sites"`,
+	says(t, page.body, "North yard", "Solar &#43; battery", `<details class="sitebox" data-site-box`, `<a href="/sites" class="siteitem"`,
 		`<a href="/replay" aria-current="page"`, `<a href="/results" style=`, `<a href="/gpus" style=`, `<a href="/site" style=`,
 		`<a href="/settings"`)
 	saysNot(t, page.body, `aria-current="step"`, "Choose data")

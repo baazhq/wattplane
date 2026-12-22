@@ -300,7 +300,7 @@ func siteDefs() []settingDef {
 		{
 			key: KeySitePlace, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
 			choices: []string{SitePlaceRack, SitePlaceRoom, SitePlaceShared, SitePlaceSolarBattery, SitePlaceVenue},
-			desc: "Where the GPUs are: a data centre rack, a room or closet, a temporary venue, a grid connection shared with chargers, or a site with solar panels and a battery. " +
+			desc: "Where the GPUs are: a data center rack, a room or closet, a temporary venue, a grid connection shared with chargers, or a site with solar panels and a battery. " +
 				"The console asks for what a person at such a place knows and words its pages for it. With none stored a solar site is shown as solar + battery and a grid site as an EV charging site. " +
 				"Nothing else reads it: the site controller goes by the device it reads and by site.connection_limit.",
 		},

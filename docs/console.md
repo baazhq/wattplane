@@ -47,7 +47,7 @@ That account is for the kind cluster only. On the kind cluster the console makes
 
 `/create-site` leads to `/sites/new` and `/settings/delete` to `/site/delete`, for links from before.
 
-**The side menu.** Inside a site: Replay, Results, GPUs, Site. The box at its top names the open site and its type, and leads back to Sites. At its foot: "Controller connected" while the site controller answers its `/healthz` and "Controller not responding" when it does not, then Settings, Docs and Sign out. On the Sites page and New site, which belong to no site, the menu has only its foot.
+**The side menu.** Inside a site: Replay, Results, GPUs, Site. The box at its top names the open site and its type. Pressing it opens a list in place: the other sites, each a button that opens that site and its Replay page, and "All sites", which leads back to Sites. It is a `<details>` element and needs no script. While a replay runs another site is not opened, as on the Sites page. At its foot: "Controller connected" while the site controller answers its `/healthz` and "Controller not responding" when it does not, then Settings, Docs and Sign out. On the Sites page and New site, which belong to no site, the menu has only its foot.
 
 **The pages say little.** A label is one to four words. A field has one line under it at most. No page opens with a paragraph, and the longest text on a page is one sentence: the verdict, a warning or the source line. What needs explaining is here, and every page links to Docs. One thing has one name on every page:
 

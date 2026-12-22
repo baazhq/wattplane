@@ -31,6 +31,11 @@ a:focus-visible,button:focus-visible,input:focus-visible,[tabindex]:focus-visibl
 input::placeholder{color:var(--muted)}
 /* "Sign out" posts a form; it looks like the links beside it. */
 button.link{color:var(--text-2)}button.link:hover{color:var(--text)}
+/* The site box at the top of the side menu opens a list of the sites. */
+.sitebox summary{list-style:none;cursor:pointer}
+.sitebox summary::-webkit-details-marker{display:none}
+.sitebox[open] summary svg{transform:rotate(180deg)}
+.sitebox .siteitem:hover{background:var(--soft);color:var(--text)}
 /* The chosen item of the side menu: its icon takes the menu's accent. */
 .menu nav a[aria-current="page"] svg{stroke:var(--accent)}
 /* The last row of a table that ends its card has no line under it. */

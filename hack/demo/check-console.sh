@@ -97,6 +97,10 @@ expect_class() {
 }
 
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m
+# The mixed sample pods of make kind-up hold the GPUs: the all-busy set
+# takes their place.
+"${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
+  -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
 "${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
 "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m \
   || fail "the demo pods are not all running"

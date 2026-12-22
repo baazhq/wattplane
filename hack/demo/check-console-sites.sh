@@ -316,6 +316,10 @@ hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null
 
 echo "== The workloads: four firm pods and four flexible ones, one GPU each"
+# The mixed sample pods of make kind-up hold the GPUs: the all-busy set
+# takes their place.
+"${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
+  -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
 "${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
 "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
   || fail "the demo pods are not all running"
@@ -353,7 +357,7 @@ done
 code=$(status GET /sites)
 [[ "${code}" == 200 ]] || fail "GET /sites: status ${code}, want 200"
 for want in "${GARAGE}" "EV charging site" "Grid connection ${GARAGE_LIMIT_KW} kW" "Charger peak ${GARAGE_PEAK_KW} kW" \
-  "${ROOFTOP}" "Solar + battery" "Sites share this cluster's ${WANT_GPUS} GPUs. One replay runs at a time."; do
+  "${ROOFTOP}" "Solar + battery" "Sites share this cluster's ${WANT_GPUS} simulated GPUs. One replay runs at a time."; do
   says "${want}" || fail "the Sites page does not say \"${want}\": $(text | cut -c1-600)"
 done
 ok "1: the Sites page lists ${GARAGE} and ${ROOFTOP}"

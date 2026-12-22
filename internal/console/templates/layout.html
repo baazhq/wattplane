@@ -10,14 +10,24 @@
 <div style="min-height: 100vh; box-sizing: border-box; display: flex; flex-wrap: wrap; font-size: 14px">
   <aside class="menu" style="flex: 0 0 240px; box-sizing: border-box; border-right: 1px solid var(--line); padding: 14px 12px 12px; display: flex; flex-direction: column; gap: 14px">
     <div style="padding: 0 8px">{{template "logo"}}</div>
-    {{if .Shell.InSite}}<a href="/sites" title="All sites" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text); text-align: left">
+    {{if .Shell.InSite}}<details class="sitebox" data-site-box style="border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--text)">
+      <summary title="Switch site" style="display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; box-sizing: border-box; padding: 6px 12px; border-radius: 10px; text-align: left">
       <span style="display: flex; flex-direction: column; gap: 2px; min-width: 0">
         <span style="font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{.Shell.Site}}</span>
         <span style="font-size: 12.5px; color: var(--muted)">{{.Shell.Type}}</span>
         {{with .Shell.Mode}}<span data-mode style="align-self: flex-start; margin-top: 3px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}
       </span>
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none; color: var(--muted)"><path d="M6 9l6 6 6-6"></path></svg>
-    </a>
+    </summary>
+      <div data-site-list style="display: flex; flex-direction: column; gap: 2px; padding: 6px; border-top: 1px solid var(--line)">
+        {{range .Shell.Others}}<form method="post" action="/sites/open" style="margin: 0">
+          <input type="hidden" name="token" value="{{$.Shell.Token}}">
+          <input type="hidden" name="site" value="{{.ID}}">
+          <button type="submit" class="siteitem" aria-label="Switch to {{.Name}}" style="display: flex; flex-direction: column; gap: 2px; width: 100%; box-sizing: border-box; padding: 7px 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font-family: inherit; text-align: left; cursor: pointer"><span style="font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%">{{.Name}}</span><span style="font-size: 12.5px; color: var(--muted)">{{.Type}}</span></button>
+        </form>
+        {{end}}<a href="/sites" class="siteitem" style="display: block; padding: 7px 8px; border-radius: 8px; font-size: 13.5px; color: var(--text-2)">All sites</a>
+      </div>
+    </details>
     <nav style="display: flex; flex-direction: column; gap: 2px">
       <a href="/replay" {{template "nav" (eq .Page "replay")}}>
         <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none"><circle cx="12" cy="12" r="9"></circle><path d="M10 8.5l6 3.5-6 3.5z"></path></svg>Replay</a>
