@@ -29,10 +29,14 @@ imagePullSecrets: []
 
 # Every other key of the agent's config file, as docs/node-agent.md
 # describes them. What is here is for GPU servers run by the NVIDIA GPU
-# operator: limits are set through NVML, and each GPU is read from the DCGM
-# exporter on its node.
+# operator: each GPU is read from the DCGM exporter on its node, and its
+# limit range from the driver through NVML.
 config:
-  limit_mode: autonomous
+  # The agents start by setting nothing: they report each GPU and the limit
+  # WattPlane wants for it. Limits are set once the site's agent.limit_mode
+  # setting says "autonomous", which the console's Set limits page stores.
+  limit_mode: recommend
+  # NVML stays on in recommend mode: the limit range is read through it.
   nvml:
     enabled: true
   dcgm:
@@ -50,6 +54,11 @@ config:
   base_power:
     source: static
     static_watts: 0
+
+uninstall:
+  # How long "helm uninstall" waits for the agents to put every GPU back to
+  # its default limit and stop. See docs/node-agent-chart.md.
+  timeoutSeconds: 120
 
 redfish:
   # The name of a Secret in the release's namespace with the BMC account

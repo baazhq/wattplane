@@ -27,3 +27,6 @@ func (*Lib) Limits(context.Context, gpu.ID) (gpu.Limits, error) { return gpu.Lim
 
 // SetLimit implements gpu.Driver.
 func (*Lib) SetLimit(context.Context, gpu.ID, int64) error { return errNoCgo }
+
+// RestoreDefaults returns an error: NVML needs cgo.
+func (*Lib) RestoreDefaults(context.Context) ([]Restored, error) { return nil, errNoCgo }

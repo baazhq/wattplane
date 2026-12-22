@@ -111,8 +111,9 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 		err := tx.QueryRow(ctx, `
 			INSERT INTO nodes (cluster, name, labels, kernel_version, driver_version, agent_version,
 				base_power_mw, registered_at, last_seen_at, limit_mode,
-				base_power_source, total_power_mw, base_power_read_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12)
+				base_power_source, total_power_mw, base_power_read_at,
+				simulated_power, can_set_limits)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14)
 			ON CONFLICT (cluster, name) DO UPDATE SET
 				labels         = EXCLUDED.labels,
 				kernel_version = EXCLUDED.kernel_version,
@@ -124,11 +125,14 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 				limit_mode     = EXCLUDED.limit_mode,
 				base_power_source  = EXCLUDED.base_power_source,
 				total_power_mw     = EXCLUDED.total_power_mw,
-				base_power_read_at = EXCLUDED.base_power_read_at
+				base_power_read_at = EXCLUDED.base_power_read_at,
+				simulated_power    = EXCLUDED.simulated_power,
+				can_set_limits     = EXCLUDED.can_set_limits
 			RETURNING id`,
 			node.GetCluster(), node.GetName(), labels, node.GetKernelVersion(), node.GetDriverVersion(),
 			node.GetAgentVersion(), node.GetBasePowerMw(), now, int16(node.GetLimitMode()),
 			int16(node.GetBasePowerSource()), totalPower, readAt,
+			node.GetSimulatedPower(), node.GetCanSetLimits(),
 		).Scan(&nodeID)
 		if err != nil {
 			return fmt.Errorf("upsert node %s: %w", node.GetName(), err)
@@ -140,8 +144,8 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 			_, err := tx.Exec(ctx, `
 				INSERT INTO gpus (uuid, node_id, gpu_index, model, pci_bus_id, memory_bytes,
 					min_limit_mw, max_limit_mw, default_limit_mw, safe_limit_mw,
-					slowdown_temp_c, first_seen_at)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+					slowdown_temp_c, first_seen_at, limit_range_source)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 				ON CONFLICT (uuid) DO UPDATE SET
 					node_id          = EXCLUDED.node_id,
 					gpu_index        = EXCLUDED.gpu_index,
@@ -153,10 +157,11 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 					default_limit_mw = EXCLUDED.default_limit_mw,
 					safe_limit_mw    = EXCLUDED.safe_limit_mw,
 					slowdown_temp_c  = EXCLUDED.slowdown_temp_c,
+					limit_range_source = EXCLUDED.limit_range_source,
 					removed_at       = NULL`,
 				g.GetUuid(), nodeID, g.GetIndex(), g.GetModel(), g.GetPciBusId(), g.GetMemoryBytes(),
 				g.GetMinLimitMw(), g.GetMaxLimitMw(), g.GetDefaultLimitMw(), g.GetSafeLimitMw(),
-				g.GetSlowdownTempC(), now,
+				g.GetSlowdownTempC(), now, int16(g.GetLimitRangeSource()),
 			)
 			if err != nil {
 				return fmt.Errorf("upsert gpu %s: %w", g.GetUuid(), err)
@@ -270,7 +275,10 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 			res.ControllerSeenAt = *seen
 		}
 
-		recommend := inventoryv1.LimitMode(limitMode) == inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
+		// An agent in restore mode acts on no wanted limit, as one in
+		// recommend mode: what is wanted is kept for a person too.
+		mode := inventoryv1.LimitMode(limitMode)
+		recommend := mode == inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND || mode == inventoryv1.LimitMode_LIMIT_MODE_RESTORE
 		limitsValid := seen != nil && seen.After(rule.LimitsValidSince)
 		if err := syncRecommendations(ctx, tx, nodeID, now, recommend, limitsValid, rule.ToleranceMw); err != nil {
 			return fmt.Errorf("update recommendations of node %s: %w", nodeName, err)
@@ -299,6 +307,7 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 		class     = make([]int16, n)
 		namespace = make([]string, n)
 		pod       = make([]string, n)
+		limitErr  = make([]string, n)
 	)
 	for i, sm := range samples {
 		uuids[i] = sm.GetUuid()
@@ -311,6 +320,7 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 		class[i] = int16(sm.GetWorkloadClass())
 		namespace[i] = sm.GetPodNamespace()
 		pod[i] = sm.GetPodName()
+		limitErr[i] = sm.GetLimitError()
 	}
 
 	rows, err := tx.Query(ctx, `
@@ -325,10 +335,11 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 			energy_mj         = s.energy::numeric,
 			workload_class    = s.class,
 			pod_namespace     = nullif(s.namespace, ''),
-			pod_name          = nullif(s.pod, '')
+			pod_name          = nullif(s.pod, ''),
+			limit_error       = nullif(s.limit_error, '')
 		FROM unnest($3::text[], $4::bigint[], $5::bigint[], $6::integer[], $7::integer[],
-				$8::double precision[], $9::text[], $10::smallint[], $11::text[], $12::text[])
-			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy, class, namespace, pod)
+				$8::double precision[], $9::text[], $10::smallint[], $11::text[], $12::text[], $14::text[])
+			AS s (uuid, power, enforced, gpu_temp, mem_temp, util, energy, class, namespace, pod, limit_error)
 		WHERE g.uuid = s.uuid AND g.node_id = $1 AND g.removed_at IS NULL
 		RETURNING g.uuid, g.power_draw_mw, g.enforced_limit_mw, g.desired_limit_mw, g.gpu_temp_c,
 			g.utilization_pct, g.energy_mj, g.workload_class, g.pod_namespace, g.pod_name
@@ -340,7 +351,7 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 		FROM latest
 		)
 		SELECT uuid FROM latest`,
-		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod, now)
+		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod, now, limitErr)
 	if err != nil {
 		return nil, err
 	}
@@ -498,11 +509,12 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 		SELECT n.id, n.cluster, n.name, n.labels, n.kernel_version, n.driver_version, n.agent_version,
 			n.base_power_mw, n.registered_at, n.last_seen_at, n.limit_mode,
 			n.base_power_source, n.total_power_mw, n.base_power_read_at,
+			coalesce(n.simulated_power, false), coalesce(n.can_set_limits, false),
 			g.uuid, g.gpu_index, g.model, g.pci_bus_id, g.memory_bytes, g.min_limit_mw,
 			g.max_limit_mw, g.default_limit_mw, g.safe_limit_mw, g.slowdown_temp_c, g.removed_at,
 			g.sampled_at, g.power_draw_mw, g.enforced_limit_mw, g.gpu_temp_c, g.mem_temp_c,
 			g.utilization_pct, g.energy_mj::text, g.workload_class, g.pod_namespace, g.pod_name,
-			g.desired_limit_mw, g.desired_limit_set_at
+			g.desired_limit_mw, g.desired_limit_set_at, g.limit_range_source, g.limit_error
 		FROM nodes n
 		LEFT JOIN gpus g ON g.node_id = n.id AND ($1 OR g.removed_at IS NULL)
 		ORDER BY n.cluster, n.name, g.gpu_index, g.uuid`, includeRemoved)
@@ -529,11 +541,12 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 		err := rows.Scan(&nodeID, &info.Cluster, &info.Name, &info.Labels, &info.KernelVersion, &info.DriverVersion,
 			&info.AgentVersion, &info.BasePowerMw, &registeredAt, &lastSeenAt, &limitMode,
 			&powerSource, &totalPower, &powerReadAt,
+			&info.SimulatedPower, &info.CanSetLimits,
 			&g.uuid, &g.index, &g.model, &g.pciBusID, &g.memoryBytes, &g.minLimit,
 			&g.maxLimit, &g.defaultLimit, &g.safeLimit, &g.slowdownTemp, &g.removedAt,
 			&g.sampledAt, &g.powerDraw, &g.enforcedLimit, &g.gpuTemp, &g.memTemp,
 			&g.utilization, &g.energy, &g.class, &g.podNamespace, &g.podName,
-			&g.desiredLimit, &g.desiredLimitSetAt)
+			&g.desiredLimit, &g.desiredLimitSetAt, &g.rangeSource, &g.limitError)
 		if err != nil {
 			return nil, fmt.Errorf("list nodes: %w", err)
 		}
@@ -597,21 +610,24 @@ type gpuRow struct {
 	podName           *string
 	desiredLimit      *int64
 	desiredLimitSetAt *time.Time
+	rangeSource       *int16
+	limitError        *string
 }
 
 func (g *gpuRow) toProto() (*inventoryv1.Gpu, error) {
 	gpu := &inventoryv1.Gpu{
 		Info: &inventoryv1.GpuInfo{
-			Uuid:           *g.uuid,
-			Index:          deref(g.index),
-			Model:          deref(g.model),
-			PciBusId:       deref(g.pciBusID),
-			MemoryBytes:    deref(g.memoryBytes),
-			MinLimitMw:     deref(g.minLimit),
-			MaxLimitMw:     deref(g.maxLimit),
-			DefaultLimitMw: deref(g.defaultLimit),
-			SafeLimitMw:    deref(g.safeLimit),
-			SlowdownTempC:  deref(g.slowdownTemp),
+			Uuid:             *g.uuid,
+			Index:            deref(g.index),
+			Model:            deref(g.model),
+			PciBusId:         deref(g.pciBusID),
+			MemoryBytes:      deref(g.memoryBytes),
+			MinLimitMw:       deref(g.minLimit),
+			MaxLimitMw:       deref(g.maxLimit),
+			DefaultLimitMw:   deref(g.defaultLimit),
+			SafeLimitMw:      deref(g.safeLimit),
+			SlowdownTempC:    deref(g.slowdownTemp),
+			LimitRangeSource: inventoryv1.LimitRangeSource(deref(g.rangeSource)),
 		},
 		DesiredLimitMw: deref(g.desiredLimit),
 	}
@@ -642,6 +658,7 @@ func (g *gpuRow) toProto() (*inventoryv1.Gpu, error) {
 			WorkloadClass:   inventoryv1.WorkloadClass(deref(g.class)),
 			PodNamespace:    deref(g.podNamespace),
 			PodName:         deref(g.podName),
+			LimitError:      deref(g.limitError),
 		}
 	}
 	return gpu, nil

@@ -147,6 +147,7 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		{"zero retry", "register_retry: 0s\n", "must be positive", base},
 		{"retry over its longest", "register_retry: 1m\n", "must not be less than register_retry", base},
 		{"negative watts", "base_power: {static_watts: -1}\n", "must not be negative", base},
+		{"half a daemonset", "daemonset: {name: agents}\n", "both name and namespace", base},
 		{"unknown source", "base_power: {source: ipmi}\n", `"ipmi"`, base},
 		{"redfish without address", "base_power: {source: redfish}\n", "address: required", base},
 		{"unset variable", "base_power: {source: redfish, redfish: {address: '${BMC_HOST}'}}\n", "$BMC_HOST is not set", base},
@@ -196,5 +197,34 @@ func TestBMCCredentialsComeFromTheFileOrTheEnvironment(t *testing.T) {
 	}
 	if _, err := redfish.New(opts); err != nil {
 		t.Errorf("the options are not accepted: %v", err)
+	}
+}
+
+func TestRestoreLimitsNeedsNothingButNVML(t *testing.T) {
+	// No cluster, node name or token: it asks only NVML.
+	path := writeFile(t, "agent.yaml", "nvml: {enabled: true, library: /opt/lib/libnvidia-ml.so.1}\n")
+	cfg, err := loadConfig([]string{"-config", path, "-restore-limits"}, env(map[string]string{}))
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if !cfg.restoreLimits || cfg.NVML.Library != "/opt/lib/libnvidia-ml.so.1" {
+		t.Errorf("got %+v, want restore-limits with the file's library", cfg)
+	}
+}
+
+func TestRemoveDaemonSetNeedsItsName(t *testing.T) {
+	none := env(map[string]string{})
+	if _, err := loadConfig([]string{"-remove-daemonset"}, none); err == nil || !strings.Contains(err.Error(), "name and namespace") {
+		t.Errorf("with no name: got %v, want an error that asks for it", err)
+	}
+	cfg, err := loadConfig([]string{"-remove-daemonset", "-daemonset-namespace=wattplane", "-daemonset-name=agents", "-remove-timeout=90s"}, none)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if want := (daemonSet{Namespace: "wattplane", Name: "agents"}); !cfg.removeDaemonSet || cfg.DaemonSet != want || cfg.removeTimeout != 90*time.Second {
+		t.Errorf("got %+v, want remove-daemonset of %+v within 90s", cfg, want)
+	}
+	if _, err := loadConfig([]string{"-remove-daemonset", "-restore-limits"}, none); err == nil {
+		t.Error("both jobs at once: want an error")
 	}
 }

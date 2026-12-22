@@ -77,6 +77,16 @@ type Config struct {
 	// if it has the method for it. The agent then never leaves
 	// ModeRecommend, whatever the settings say.
 	NoLimitSetter bool
+	// SimulatedPower says that the backend makes up the power the GPUs
+	// draw, because they are not real GPUs. The agent only reports it.
+	SimulatedPower bool
+	// Uninstalling is asked once, when the agent has been told to stop: is
+	// the agent being uninstalled? Only on true, with no error, does the
+	// agent set every GPU to its default limit before it stops. Nil means
+	// the agent never does.
+	Uninstalling func(ctx context.Context) (bool, error)
+	// StopTimeout bounds asking Uninstalling and putting the limits back.
+	StopTimeout time.Duration
 
 	// RediscoverInterval is how often the agent lists the GPUs again and
 	// registers again if they changed.
@@ -155,6 +165,13 @@ type Agent struct {
 	// noted is the last thing logged about each GPU's wanted limit, by
 	// UUID, so that the same thing is not logged again on every tick.
 	noted map[string]limitNote
+	// limitErr is what the driver said when it refused the last limit the
+	// agent tried to set on a GPU, by UUID. A GPU whose last set went
+	// through has no entry. It is reported with the GPU's sample.
+	limitErr map[string]string
+	// restored is the GPUs dealt with since the agent entered
+	// ModeRestore, by UUID: each is put back to its default limit once.
+	restored map[string]struct{}
 }
 
 // New returns an agent that reads its node from nodes and its GPUs from
@@ -183,6 +200,9 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	if cfg.RetryMax <= 0 {
 		cfg.RetryMax = DefaultRetryMax
 	}
+	if cfg.StopTimeout <= 0 {
+		cfg.StopTimeout = DefaultStopTimeout
+	}
 	// A first wait longer than the longest wait is the longest wait.
 	cfg.RetryMax = max(cfg.RetryMax, cfg.RetryInterval)
 	if cfg.Now == nil {
@@ -192,7 +212,13 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 		cfg.Logf = log.Printf
 	}
 
-	a := &Agent{client: client, nodes: nodes, backend: backend, noted: make(map[string]limitNote), reportInterval: DefaultReportInterval}
+	a := &Agent{
+		client: client, nodes: nodes, backend: backend,
+		noted:          make(map[string]limitNote),
+		limitErr:       make(map[string]string),
+		restored:       make(map[string]struct{}),
+		reportInterval: DefaultReportInterval,
+	}
 	if !cfg.NoLimitSetter {
 		a.setter, _ = backend.(gpu.LimitSetter)
 	}
@@ -200,12 +226,12 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 	case "":
 		cfg.LimitMode = ModeRecommend
 	case ModeRecommend:
-	case ModeAutonomous:
+	case ModeAutonomous, ModeRestore:
 		if a.setter == nil {
 			return nil, fmt.Errorf("limit mode %q: the GPU backend cannot set limits", cfg.LimitMode)
 		}
 	default:
-		return nil, fmt.Errorf("limit mode %q: must be %q or %q", cfg.LimitMode, ModeRecommend, ModeAutonomous)
+		return nil, fmt.Errorf("limit mode %q: must be %q, %q or %q", cfg.LimitMode, ModeRecommend, ModeAutonomous, ModeRestore)
 	}
 	if cfg.NodePower != nil {
 		a.power = newNodePower(cfg.NodePower, cfg.NodePowerInterval, cfg.Now, cfg.Logf)
@@ -218,7 +244,17 @@ func New(client inventoryv1.AgentServiceClient, nodes NodeReader, backend gpu.Ba
 // Run registers the node and reports samples until ctx is done. A call that
 // does not go through is logged and tried again, so Run returns only when
 // ctx ends, and then returns nil.
+//
+// Before it returns it asks whether the agent is being uninstalled, and if
+// so puts every GPU back to its default limit. In every other case it
+// leaves the limits as they are: see restore.go.
 func (a *Agent) Run(ctx context.Context) error {
+	err := a.run(ctx)
+	a.restoreOnUninstall()
+	return err
+}
+
+func (a *Agent) run(ctx context.Context) error {
 	if a.power != nil {
 		ctx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -334,6 +370,8 @@ func (a *Agent) register(parent context.Context) error {
 			BasePowerMw:     a.cfg.BasePowerMW,
 			BasePowerSource: inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC,
 			LimitMode:       protoLimitMode(a.cfg.LimitMode),
+			SimulatedPower:  a.cfg.SimulatedPower,
+			CanSetLimits:    a.setter != nil,
 		},
 		Gpus: make([]*inventoryv1.GpuInfo, len(infos)),
 	}
@@ -347,15 +385,19 @@ func (a *Agent) register(parent context.Context) error {
 	}
 	for i, g := range infos {
 		req.Gpus[i] = &inventoryv1.GpuInfo{
-			Uuid:           g.UUID,
-			Index:          int32(g.Index),
-			Model:          g.Model,
-			PciBusId:       g.PCIBusID,
-			MemoryBytes:    g.MemoryBytes,
-			MinLimitMw:     g.MinLimitMW,
-			MaxLimitMw:     g.MaxLimitMW,
-			DefaultLimitMw: g.DefaultLimitMW,
-			SafeLimitMw:    g.SafeLimitMW,
+			Uuid:             g.UUID,
+			Index:            int32(g.Index),
+			Model:            g.Model,
+			PciBusId:         g.PCIBusID,
+			MemoryBytes:      g.MemoryBytes,
+			MinLimitMw:       g.MinLimitMW,
+			MaxLimitMw:       g.MaxLimitMW,
+			DefaultLimitMw:   g.DefaultLimitMW,
+			SafeLimitMw:      g.SafeLimitMW,
+			LimitRangeSource: inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_TABLE,
+		}
+		if g.LimitsFromDriver {
+			req.Gpus[i].LimitRangeSource = inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_DRIVER
 		}
 	}
 
@@ -366,6 +408,21 @@ func (a *Agent) register(parent context.Context) error {
 	}
 	a.registered = infos
 	a.registeredNode = node
+	// What is remembered about a GPU that has left the node is dropped.
+	present := make(map[string]struct{}, len(infos))
+	for _, g := range infos {
+		present[g.UUID] = struct{}{}
+	}
+	for uuid := range a.limitErr {
+		if _, ok := present[uuid]; !ok {
+			delete(a.limitErr, uuid)
+		}
+	}
+	for uuid := range a.restored {
+		if _, ok := present[uuid]; !ok {
+			delete(a.restored, uuid)
+		}
+	}
 
 	// An inventory manager that sends no settings still names the interval.
 	a.reportInterval = DefaultReportInterval
@@ -425,6 +482,10 @@ func (a *Agent) report(parent context.Context) bool {
 			a.reportFailing = true
 			a.cfg.Logf("report samples: %v; trying again every interval", err)
 		}
+		// A restore under way needs no word from the inventory manager.
+		if a.cfg.LimitMode == ModeRestore && samples != nil && parent.Err() == nil {
+			a.restoreDefaults(parent, samples)
+		}
 		// Limits the agent holds stay in force until they run out.
 		a.holdSafeIfExpired(parent, samples)
 		return false
@@ -443,6 +504,13 @@ func (a *Agent) report(parent context.Context) bool {
 	a.validUntil = time.Time{}
 	if valid := resp.GetLimitsValidFor().AsDuration(); valid > 0 {
 		a.validUntil = a.cfg.Now().Add(valid)
+	}
+	if a.cfg.LimitMode == ModeRestore {
+		// Whether or not the limits are in force: a default limit needs
+		// nobody to vouch for the supply. After it the agent acts on no
+		// wanted limit and holds no safe limit.
+		a.restoreDefaults(ctx, samples)
+		return registerAgain
 	}
 	if a.holdSafeIfExpired(parent, samples) || registerAgain {
 		return registerAgain
@@ -467,7 +535,7 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 	}
 	// A pod's labels are read again as often as the node is looked at.
 	a.classes.every = a.cfg.RediscoverInterval
-	class := a.classes.classOf(ctx, a.cfg.Now(), samples)
+	works := a.classes.workOf(ctx, a.cfg.Now(), samples)
 	for i, s := range samples {
 		req.Samples[i] = &inventoryv1.GpuSample{
 			Uuid:            s.UUID,
@@ -475,9 +543,10 @@ func (a *Agent) sendSamples(ctx context.Context) (*inventoryv1.ReportSamplesResp
 			EnforcedLimitMw: s.EnforcedLimitMW,
 			UtilizationPct:  s.UtilizationPct,
 			EnergyMj:        s.EnergyMJ,
-			WorkloadClass:   class[i],
-			PodNamespace:    s.PodNamespace,
-			PodName:         s.PodName,
+			WorkloadClass:   works[i].class,
+			PodNamespace:    works[i].pod.Namespace,
+			PodName:         works[i].pod.Name,
+			LimitError:      a.limitErr[s.UUID],
 		}
 	}
 	req.NodePower = a.measurePower(samples)

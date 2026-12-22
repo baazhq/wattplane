@@ -58,6 +58,10 @@ func TestDriverLimitsReplaceTheTable(t *testing.T) {
 	if a.MinLimitMW != 120_000 || a.MaxLimitMW != 330_000 || a.DefaultLimitMW != 320_000 || a.SafeLimitMW != 120_000 {
 		t.Errorf("GPU with driver limits: got %+v, want min 120000, max 330000, default 320000, safe 120000", a)
 	}
+	if !a.LimitsFromDriver || infos[1].LimitsFromDriver {
+		t.Errorf("limits from the driver: got %v and %v, want true for the GPU the driver knows and false for the other",
+			a.LimitsFromDriver, infos[1].LimitsFromDriver)
+	}
 	other := infos[1]
 	if other.MinLimitMW != l40s.MinLimitMW || other.MaxLimitMW != l40s.MaxLimitMW ||
 		other.DefaultLimitMW != l40s.DefaultLimitMW || other.SafeLimitMW != l40s.SafeLimitMW {

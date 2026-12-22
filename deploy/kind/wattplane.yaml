@@ -78,7 +78,7 @@ stringData:
 apiVersion: v1
 kind: Secret
 metadata:
-  name: wattplane-agent-token
+  name: wattplane-kind-agent-token
   labels: {wattplane.baaz.dev/component: inventory-manager}
   namespace: wattplane
 stringData:
@@ -137,7 +137,7 @@ spec:
           env:
             - name: WATTPLANE_AGENT_TOKEN
               valueFrom:
-                secretKeyRef: {name: wattplane-agent-token, key: token}
+                secretKeyRef: {name: wattplane-kind-agent-token, key: token}
             - name: WATTPLANE_BUDGET_TOKEN
               valueFrom:
                 secretKeyRef: {name: wattplane-budget-token, key: token}
@@ -743,7 +743,7 @@ spec:
             # The inventory manager's token for this cluster's agents.
             - name: WATTPLANE_SITE_TOKEN
               valueFrom:
-                secretKeyRef: {name: wattplane-agent-token, key: token}
+                secretKeyRef: {name: wattplane-kind-agent-token, key: token}
             # Where nvml-mock keeps the GPUs' description and the limits
             # set on them, shared by every process on the node.
             - name: MOCK_NVML_CONFIG

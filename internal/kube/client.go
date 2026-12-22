@@ -1,7 +1,8 @@
-// Package kube is a small read-only client for the Kubernetes objects the
-// node agent needs: its Node and the pods on its node. It speaks the API's JSON
-// over HTTP directly, so the agent does not carry a Kubernetes client
-// library.
+// Package kube is a small client for the Kubernetes objects the node agent
+// needs: its Node, the pods on its node and the DaemonSet it runs in. It
+// reads them, and can do one other thing: delete that DaemonSet, which is
+// how the agent's chart starts an uninstall. It speaks the API's JSON over
+// HTTP directly, so the agent does not carry a Kubernetes client library.
 package kube
 
 import (
@@ -143,12 +144,71 @@ func (c *Client) PodIPs(ctx context.Context, namespace, labelSelector, nodeName 
 	return ips, nil
 }
 
+// DaemonSetDeleting says whether the named DaemonSet is gone or is being
+// deleted. Only the API server's own word counts: any failure to ask is an
+// error, never a yes.
+func (c *Client) DaemonSetDeleting(ctx context.Context, namespace, name string) (bool, error) {
+	var obj struct {
+		Metadata struct {
+			DeletionTimestamp string `json:"deletionTimestamp"`
+		} `json:"metadata"`
+	}
+	err := c.get(ctx, daemonSetPath(namespace, name), &obj)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return true, nil
+	case err != nil:
+		return false, fmt.Errorf("get daemonset %s/%s: %w", namespace, name, err)
+	}
+	return obj.Metadata.DeletionTimestamp != "", nil
+}
+
+// DaemonSetExists says whether the API server still has the named
+// DaemonSet, being deleted or not.
+func (c *Client) DaemonSetExists(ctx context.Context, namespace, name string) (bool, error) {
+	var obj struct{}
+	err := c.get(ctx, daemonSetPath(namespace, name), &obj)
+	switch {
+	case errors.Is(err, ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("get daemonset %s/%s: %w", namespace, name, err)
+	}
+	return true, nil
+}
+
+// DeleteDaemonSet deletes the named DaemonSet and its pods. The DaemonSet
+// stays, marked as being deleted, until its last pod is gone, so each pod
+// can see why it is stopping. A DaemonSet that is already gone is not an
+// error.
+func (c *Client) DeleteDaemonSet(ctx context.Context, namespace, name string) error {
+	const body = `{"kind":"DeleteOptions","apiVersion":"v1","propagationPolicy":"Foreground"}`
+	err := c.do(ctx, http.MethodDelete, daemonSetPath(namespace, name), strings.NewReader(body), nil)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return fmt.Errorf("delete daemonset %s/%s: %w", namespace, name, err)
+	}
+	return nil
+}
+
+func daemonSetPath(namespace, name string) string {
+	return "/apis/apps/v1/namespaces/" + url.PathEscape(namespace) + "/daemonsets/" + url.PathEscape(name)
+}
+
 func (c *Client) get(ctx context.Context, path string, into any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+	return c.do(ctx, http.MethodGet, path, nil, into)
+}
+
+// do sends one request and decodes the answer into into, unless into is
+// nil.
+func (c *Client) do(ctx context.Context, method, path string, body io.Reader, into any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if c.tokenFile != "" {
 		// Read every time: the kubelet replaces the token before it expires.
 		token, err := os.ReadFile(c.tokenFile)
@@ -163,7 +223,7 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, _maxBody))
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, _maxBody))
 	if err != nil {
 		return err
 	}
@@ -171,17 +231,20 @@ func (c *Client) get(ctx context.Context, path string, into any) error {
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return ErrNotFound
-	case resp.StatusCode != http.StatusOK:
+	case resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusAccepted:
 		// A failure's body is a Status object with a message for people.
 		var st struct {
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(body, &st) == nil && st.Message != "" {
+		if json.Unmarshal(answer, &st) == nil && st.Message != "" {
 			return fmt.Errorf("%s: %s", resp.Status, st.Message)
 		}
 		return errors.New(resp.Status)
 	}
-	if err := json.Unmarshal(body, into); err != nil {
+	if into == nil {
+		return nil
+	}
+	if err := json.Unmarshal(answer, into); err != nil {
 		return fmt.Errorf("decode response: %w", err)
 	}
 	return nil

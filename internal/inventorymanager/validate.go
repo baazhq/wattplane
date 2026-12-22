@@ -101,6 +101,9 @@ func validateRegistration(req *inventoryv1.RegisterNodeRequest) error {
 			(g.GetSafeLimitMw() < g.GetMinLimitMw() || g.GetSafeLimitMw() > g.GetMaxLimitMw()):
 			return invalid("gpu %s: safe_limit_mw: must be zero or between min_limit_mw and max_limit_mw", uuid)
 		}
+		if _, ok := inventoryv1.LimitRangeSource_name[int32(g.GetLimitRangeSource())]; !ok {
+			return invalid("gpu %s: limit_range_source: unknown source %d", uuid, g.GetLimitRangeSource())
+		}
 	}
 	return nil
 }

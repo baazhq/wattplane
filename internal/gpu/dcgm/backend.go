@@ -131,10 +131,9 @@ type reading struct {
 	index  int
 	model  string
 	pciBus string
-	// podNamespace and podName name the pod using the GPU, or are empty.
-	podNamespace string
-	podName      string
-	values       map[quantity]float64
+	// pods is every pod using the GPU, ordered by namespace and then name.
+	pods   []gpu.Pod
+	values map[quantity]float64
 }
 
 // New returns a backend that reads through scraper.
@@ -181,13 +180,11 @@ func (b *Backend) scrape(ctx context.Context) ([]reading, error) {
 			}
 			byUUID[uuid] = r
 		}
-		// A GPU shared by several pods has one line per pod. The pod whose
-		// name sorts first is kept, so that the answer does not change from
-		// one scrape to the next.
+		// A GPU shared by several pods has one line per pod. Every pod is
+		// kept, in an order that does not change from one scrape to the
+		// next.
 		if ns, pod := s.labels[_labelNamespace], s.labels[_labelPod]; pod != "" {
-			if r.podName == "" || ns < r.podNamespace || (ns == r.podNamespace && pod < r.podName) {
-				r.podNamespace, r.podName = ns, pod
-			}
+			r.addPod(gpu.Pod{Namespace: ns, Name: pod})
 		}
 		if math.IsNaN(s.value) || math.IsInf(s.value, 0) {
 			continue
@@ -218,6 +215,21 @@ func (b *Backend) scrape(ctx context.Context) ([]reading, error) {
 	}
 	b.mu.Unlock()
 	return out, nil
+}
+
+// addPod puts p among the GPU's pods, keeping them ordered by namespace and
+// then name. A pod already there is not added again: every metric names it.
+func (r *reading) addPod(p gpu.Pod) {
+	i := sort.Search(len(r.pods), func(i int) bool {
+		q := r.pods[i]
+		return q.Namespace > p.Namespace || (q.Namespace == p.Namespace && q.Name >= p.Name)
+	})
+	if i < len(r.pods) && r.pods[i] == p {
+		return
+	}
+	r.pods = append(r.pods, gpu.Pod{})
+	copy(r.pods[i+1:], r.pods[i:])
+	r.pods[i] = p
 }
 
 // driverLimits reads a GPU's limits from the driver. It returns false if
@@ -276,6 +288,7 @@ func (b *Backend) Discover(ctx context.Context) ([]gpu.Info, error) {
 			out[i].MinLimitMW = lim.MinMW
 			out[i].MaxLimitMW = lim.MaxMW
 			out[i].SafeLimitMW = min(max(prof.SafeLimitMW, lim.MinMW), lim.MaxMW)
+			out[i].LimitsFromDriver = true
 			if lim.DefaultMW > 0 {
 				out[i].DefaultLimitMW = lim.DefaultMW
 			}
@@ -317,8 +330,10 @@ func (b *Backend) Sample(ctx context.Context) ([]gpu.Sample, error) {
 		s := gpu.Sample{
 			UUID:           r.uuid,
 			UtilizationPct: min(max(r.values[_utilizationPct], 0), 100),
-			PodNamespace:   r.podNamespace,
-			PodName:        r.podName,
+			Pods:           r.pods,
+		}
+		if len(r.pods) > 0 {
+			s.PodNamespace, s.PodName = r.pods[0].Namespace, r.pods[0].Name
 		}
 		limit, fromDriver := enforced[r.uuid]
 		if b.opts.SimulatePower {

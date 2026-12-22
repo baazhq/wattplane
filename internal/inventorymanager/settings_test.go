@@ -186,6 +186,15 @@ func TestSettingsAreStoredAndReachAgentsAndTheController(t *testing.T) {
 			t.Errorf("agent settings in the answer to %s: %v", name, as)
 		}
 	}
+	// The third mode reaches the agents as the other two do.
+	h.update(t, "agent.limit_mode", "restore")
+	report, err = h.agent.ReportSamples(ctx, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-a"})
+	if err != nil {
+		t.Fatalf("report: %v", err)
+	}
+	if got := report.GetSettings().GetLimitMode(); got != inventoryv1.LimitMode_LIMIT_MODE_RESTORE {
+		t.Errorf("limit mode in the answer with restore stored: got %v", got)
+	}
 	snap, err = h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)

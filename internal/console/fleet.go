@@ -83,6 +83,10 @@ type gpu struct {
 	// Limit is the enforced limit, such as "350 W". Empty before the
 	// first sample.
 	Limit string
+	// LimitRefused is what the driver said when it refused the last limit
+	// the agent tried to set on the GPU. Empty when the last set went
+	// through.
+	LimitRefused string
 	// Server is the name of the GPU's node.
 	Server string
 	// UUID identifies the GPU in the inventory, and Model is its model.
@@ -171,6 +175,7 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 			if sample != nil {
 				row.Limit = watts(sample.GetEnforcedLimitMw())
 				row.LimitMW, row.HasSample = sample.GetEnforcedLimitMw(), true
+				row.LimitRefused = sample.GetLimitError()
 				row.UsePct = sample.GetUtilizationPct()
 				row.Use = fmt.Sprintf("%.0f%%", row.UsePct)
 				row.Idle = row.UsePct < report.DefaultIdleBelowPct

@@ -55,25 +55,54 @@ func newClasses(pods PodReader, logf func(format string, args ...any)) *classes 
 	return &classes{pods: pods, logf: logf, byPod: make(map[podKey]podClass)}
 }
 
-// classOf returns the class of the work on each sampled GPU, in the order of
-// samples. A pod that cannot be read keeps the class it had, and is flexible
-// if it had none: the class that gives way.
-func (c *classes) classOf(ctx context.Context, now time.Time, samples []gpu.Sample) []inventoryv1.WorkloadClass {
-	out := make([]inventoryv1.WorkloadClass, len(samples))
+// work is the class of the work on one GPU and the pod it is reported
+// with. The pod is empty for a GPU no pod uses.
+type work struct {
+	class inventoryv1.WorkloadClass
+	pod   gpu.Pod
+}
+
+// workOf returns the class of the work on each sampled GPU and the pod
+// reported with it, in the order of samples. A pod that cannot be read
+// keeps the class it had, and is flexible if it had none: the class that
+// gives way.
+//
+// A GPU shared by several pods is firm if any of them is: work that must
+// keep its power keeps it whoever else is on the GPU. The pod reported is
+// then the first firm one by namespace and name, and with no firm pod the
+// first pod.
+func (c *classes) workOf(ctx context.Context, now time.Time, samples []gpu.Sample) []work {
+	out := make([]work, len(samples))
 	inUse := make(map[podKey]struct{}, len(samples))
 	for i, s := range samples {
-		out[i] = inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
-		if s.PodName == "" || c.pods == nil {
+		out[i].class = inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
+		pods := s.Pods
+		if len(pods) == 0 && s.PodName != "" {
+			pods = []gpu.Pod{{Namespace: s.PodNamespace, Name: s.PodName}}
+		}
+		if len(pods) == 0 {
 			continue
 		}
-		key := podKey{s.PodNamespace, s.PodName}
-		inUse[key] = struct{}{}
-		known, ok := c.byPod[key]
-		if !ok || now.Sub(known.readAt) >= c.every {
-			known = c.read(ctx, now, key, known, ok)
-			c.byPod[key] = known
+		out[i].pod = pods[0]
+		if c.pods == nil {
+			continue
 		}
-		out[i] = known.class
+		firm := false
+		for _, p := range pods {
+			key := podKey{p.Namespace, p.Name}
+			inUse[key] = struct{}{}
+			known, ok := c.byPod[key]
+			if !ok || now.Sub(known.readAt) >= c.every {
+				known = c.read(ctx, now, key, known, ok)
+				c.byPod[key] = known
+			}
+			// Every pod is still read, so that each one's answer is
+			// remembered.
+			if !firm && known.class == inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM {
+				firm = true
+				out[i] = work{class: known.class, pod: p}
+			}
+		}
 	}
 	// A pod that left its GPU is forgotten.
 	for key := range c.byPod {

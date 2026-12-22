@@ -62,7 +62,9 @@ One row per GPU node. A node is identified by its cluster and its name together.
 | `base_power_source` | smallint | Where `base_power_mw` is from. `0` the agent did not say (an agent from before this column). `1` static: the fixed `base_power.static_watts` of the agent config. `2` bmc: worked out from a BMC reading | The agent |
 | `total_power_mw` | bigint, mW | The power of the whole server as its BMC last reported it. NULL if the agent reads no BMC, or has no reading yet | BMC |
 | `base_power_read_at` | timestamptz | When the agent took that BMC reading, by the node's clock. NULL when there is none. If it stops moving, the BMC has stopped answering and `base_power_mw` is the last good value | The agent |
-| `limit_mode` | smallint | What the agent does with limits. `0` not said, `1` recommend: it sets nothing and each wanted limit becomes a row in `recommendations`. `2` autonomous: it sets the limits itself | The `agent.limit_mode` setting, or else agent config: `limit_mode` |
+| `limit_mode` | smallint | What the agent does with limits. `0` not said, `1` recommend: it sets nothing and each wanted limit becomes a row in `recommendations`. `2` autonomous: it sets the limits itself. `3` restore: it sets each GPU to its default limit once and then acts as in recommend, recommendations included | The `agent.limit_mode` setting, or else agent config: `limit_mode` |
+| `simulated_power` | boolean | True if the agent makes up the power its GPUs draw, because they are not real GPUs. NULL in a row from before this column, until the node registers again; `ListNodes` returns it as false | Agent config: `simulate_power` |
+| `can_set_limits` | boolean | True if the agent has a way to set a limit: NVML is loaded, or the power is simulated. NULL as above | The agent |
 | `registered_at` | timestamptz | When the agent last registered | The inventory manager's clock |
 | `last_seen_at` | timestamptz | When the agent last reported. A node whose last report is older than the `inventory.node_stale_after` setting counts as stale. Stale is worked out when the table is read; it is not stored | The inventory manager's clock, at every `ReportSamples` |
 
@@ -98,7 +100,8 @@ One row per physical GPU, keyed by the UUID its driver gives it. The columns fal
 | `memory_bytes` | bigint, bytes | The GPU's memory | DCGM exporter: total framebuffer, or used plus free |
 | `min_limit_mw` | bigint, mW | The lowest power limit the GPU accepts | NVML. Without NVML, the power table |
 | `max_limit_mw` | bigint, mW | The highest power limit the GPU accepts | NVML. Without NVML, the power table |
-| `default_limit_mw` | bigint, mW | The limit the GPU has when nobody has set one | NVML. Without NVML, the power table |
+| `default_limit_mw` | bigint, mW | The limit the GPU has when nobody has set one. What a restore sets | NVML. Without NVML, the power table |
+| `limit_range_source` | smallint | Where `min_limit_mw`, `max_limit_mw` and `default_limit_mw` came from. `0` not said (a row from before this column). `1` the driver, through NVML. `2` the power table, `internal/gpu/dcgm/profiles.yaml` | The agent |
 | `safe_limit_mw` | bigint, mW | The GPU model's own safe limit: what the GPU falls to when the supply cannot be seen or the site controller stops, unless the `gpu.safe_limit` setting names one value for the whole site. `0` means "use `min_limit_mw`" | The power table, moved into the range NVML reports |
 | `slowdown_temp_c` | integer, °C | The temperature at which the GPU slows itself down. Always `0` today: the agent reads no temperature | Nothing yet |
 | `first_seen_at` | timestamptz | When the GPU was first registered | The inventory manager's clock |
@@ -118,6 +121,7 @@ One row per physical GPU, keyed by the UUID its driver gives it. The columns fal
 | `workload_class` | smallint | The class of the work on the GPU: `0` unspecified, `1` firm (it keeps its power), `2` flexible (it gives way first). NULL in a row from before this column, until the next report. The agent always reports `1` or `2` | The agent: the pod's label `wattplane.baaz.dev/class`, `2` for a GPU with no pod or a pod without the label |
 | `pod_namespace` | text | The namespace of the pod using the GPU. NULL if no pod is | The agent: the DCGM exporter's `namespace` label |
 | `pod_name` | text | The name of the pod using the GPU. NULL as above | The agent: the DCGM exporter's `pod` label |
+| `limit_error` | text | What the driver said when it refused the last limit the agent tried to set on the GPU. NULL when the last set went through, or none was tried. Not in `gpu_samples` | The agent: NVML's answer to the set |
 
 **Desired.** Written by `RecordDecisions`, from the site controller.
 

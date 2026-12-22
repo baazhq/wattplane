@@ -147,6 +147,14 @@ func config(t *testing.T) nodeagent.Config {
 // an error.
 func start(t *testing.T, conn *grpc.ClientConn, nodes nodeagent.NodeReader, backend gpu.Backend, cfg nodeagent.Config) {
 	t.Helper()
+	startStoppable(t, conn, nodes, backend, cfg)
+}
+
+// startStoppable is start, and returns what stops the agent before the test
+// ends: it tells the agent to stop, as a SIGTERM does, and waits until Run
+// has returned.
+func startStoppable(t *testing.T, conn *grpc.ClientConn, nodes nodeagent.NodeReader, backend gpu.Backend, cfg nodeagent.Config) (stop func()) {
+	t.Helper()
 
 	agent, err := nodeagent.New(inventoryv1.NewAgentServiceClient(conn), nodes, backend, cfg)
 	if err != nil {
@@ -155,17 +163,22 @@ func start(t *testing.T, conn *grpc.ClientConn, nodes nodeagent.NodeReader, back
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- agent.Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-done:
-			if err != nil {
-				t.Errorf("run: %v", err)
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case err := <-done:
+				if err != nil {
+					t.Errorf("run: %v", err)
+				}
+			case <-time.After(_wait):
+				t.Error("the agent did not stop when its context ended")
 			}
-		case <-time.After(_wait):
-			t.Error("the agent did not stop when its context ended")
-		}
-	})
+		})
+	}
+	t.Cleanup(stop)
+	return stop
 }
 
 // eventually waits until cond holds.
@@ -228,6 +241,8 @@ type stubBackend struct {
 	discoverErr error
 	// pods names the pod using each GPU, by UUID, as namespace and name.
 	pods map[string][2]string
+	// shared names every pod on a GPU that several pods use, by UUID.
+	shared map[string][]gpu.Pod
 }
 
 var _ gpu.Backend = (*stubBackend)(nil)
@@ -250,6 +265,10 @@ func (s *stubBackend) Sample(context.Context) ([]gpu.Sample, error) {
 			UUID: g.UUID, PowerDrawMW: 250_000, EnforcedLimitMW: g.DefaultLimitMW,
 			UtilizationPct: 80, EnergyMJ: 12345,
 			PodNamespace: s.pods[g.UUID][0], PodName: s.pods[g.UUID][1],
+		}
+		if pods := s.shared[g.UUID]; len(pods) > 0 {
+			out[i].Pods = pods
+			out[i].PodNamespace, out[i].PodName = pods[0].Namespace, pods[0].Name
 		}
 	}
 	return out, nil
@@ -310,6 +329,7 @@ func TestAgentRegistersWhatItDiscoversThenReports(t *testing.T) {
 			Uuid: g.UUID, Index: int32(g.Index), Model: g.Model, PciBusId: g.PCIBusID,
 			MemoryBytes: g.MemoryBytes, MinLimitMw: g.MinLimitMW, MaxLimitMw: g.MaxLimitMW,
 			DefaultLimitMw: g.DefaultLimitMW, SafeLimitMw: g.SafeLimitMW,
+			LimitRangeSource: inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_TABLE,
 		}
 		if !proto.Equal(gpus[i], want) {
 			t.Errorf("GPU %d: registered %v, want %v", i, gpus[i], want)

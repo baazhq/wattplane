@@ -5,9 +5,10 @@
 1. **Discover.** It reads its node from Kubernetes and its GPUs from the DCGM exporter on the node.
 2. **Register.** It sends the node and its GPUs to the inventory manager (`RegisterNode`).
 3. **Report.** It sends a reading of every GPU (`ReportSamples`) at the interval the inventory manager asks for, 2 seconds by default.
-4. **Limit.** Each `ReportSamples` answer carries the power limit the site controller wants on each GPU. The agent either sets it through NVML or logs it as a recommendation. See [Power limits](#power-limits).
+4. **Limit.** Each `ReportSamples` answer carries the power limit the site controller wants on each GPU. The agent either sets it through NVML or logs it as a recommendation. It starts by setting nothing. See [Power limits](#power-limits).
 5. **Safe limit.** When the limits stop being renewed, the agent brings every GPU down to its safe limit. See [When limits run out](#when-limits-run-out).
 6. **Base power.** It reads the server's power from its BMC over Redfish and works out the node's base power, everything on the node that is not a GPU. See [Base power](#base-power).
+7. **Restore.** When it is told to, and when it is uninstalled, it puts every GPU back to its default limit. A restart never does. See [Putting limits back](#putting-limits-back).
 
 Each answer also carries the [settings](settings.md) in force, so a changed interval, mode or safe limit takes effect with no restart.
 
@@ -58,7 +59,7 @@ That label is all WattPlane knows about a workload. It knows none by name.
 - A GPU with no pod is `flexible`. So is a pod without the label, with any other value, or one that is gone.
 - A pod's answer is remembered and read again once per rediscover interval (30 seconds), so a changed label is seen without a restart.
 - While the Kubernetes API does not answer, a pod keeps the class it had. A pod the agent has never read is `flexible` until it can be: the class that gives way.
-- For a GPU shared by several pods, the pod whose namespace and name sort first counts.
+- A GPU shared by several pods is `firm` if any of its pods has the label `wattplane.baaz.dev/class: firm`. The pod sent with the sample is then the first firm pod, by namespace and then name. With no firm pod the GPU is `flexible`, and the pod sent is the first pod by the same order.
 
 The agent sends the class, the pod's namespace and its name with each sample. They are stored on the GPU's row, and the class with every sample in `gpu_samples` ([database.md](database.md)).
 
@@ -117,6 +118,7 @@ The inventory manager answers every report with the limit the site controller wa
 |---|---|
 | `recommend` (default) | Changes nothing on the GPU. It logs each wanted limit once, with the command that applies it, and logs again when the GPU enforces it |
 | `autonomous` | Sets each wanted limit on its GPU through NVML. The next sample reads back what the GPU enforces |
+| `restore` | Sets every GPU that enforces another limit to its default limit, once. After that it acts as in `recommend` mode. See [Putting limits back](#putting-limits-back) |
 
 A recommendation in the log looks like this:
 
@@ -124,14 +126,44 @@ A recommendation in the log looks like this:
 GPU 0 (GPU-8a1b...): recommended limit 200 W, enforcing 350 W; to apply: nvidia-smi -i GPU-8a1b... -pl 200
 ```
 
-The agent tells the inventory manager its mode when it registers. For a node in `recommend` mode the inventory manager stores each recommendation, pending until the GPU reports the wanted limit as enforced, so that a UI can list them (`RecommendationService`).
+The agent tells the inventory manager its mode when it registers. For a node in `recommend` or `restore` mode the inventory manager stores each recommendation, pending until the GPU reports the wanted limit as enforced, so that a UI can list them (`RecommendationService`).
 
-In both modes:
+In `recommend` and `autonomous` mode:
 
 - A limit is acted on only while it is valid, which is while the site controller keeps recording supply readings.
 - A wanted limit outside the range the GPU accepts is never set and never rounded into range. The agent logs it and leaves the GPU alone.
 - A GPU that already enforces the wanted limit is left alone.
-- A set that fails is logged once and tried again at every report.
+- A set that fails is logged once and tried again at every report. See [A GPU that refuses a limit](#a-gpu-that-refuses-a-limit).
+
+### A GPU that refuses a limit
+
+Some drivers and some virtual machines refuse a power limit. The agent logs the failed set once and tries again at every report. It also sends what the driver said with the GPU's next sample, and with every sample until a set on that GPU goes through or the agent stops trying, because the limit mode changed or the GPU already enforces the wanted limit.
+
+`ListNodes` returns the message in the GPU's latest sample (`limit_error`), and the console's GPUs page shows "Limit refused" in the GPU's "Limit now" cell. The site controller's plan does not change: it goes on wanting the limit.
+
+### Putting limits back
+
+To restore a GPU is to set its limit to its default limit, the one NVML reports as the default, and then leave the GPU alone. There are three ways to restore, and one thing that never does.
+
+1. **The `restore` mode.** While `agent.limit_mode` is `restore`, each agent that can set limits brings every GPU that enforces another limit to its default, once, and logs it:
+
+   ```
+   GPU 0 (GPU-8a1b...): limit set from 155 W to the default of 350 W
+   ```
+
+   After that it acts as in `recommend` mode: it acts on no wanted limit and holds no safe limit. "Once" is for each time the agent enters the mode. A GPU is done when its set went through, or when it was found at its default. A set that fails is tried again at every report. A limit a person sets afterwards is left alone. Restoring does not wait for valid limits: it works with the site controller stopped.
+
+2. **Uninstall.** `helm uninstall` of the agent's chart ends with every GPU of that cluster at its default limit, whatever the limit mode was. See [node-agent-chart.md](node-agent-chart.md#uninstalling). The agent's part: when it is told to stop (`SIGTERM`), it asks the Kubernetes API for its own DaemonSet, the one named by `daemonset` in its config file. Only if the API answers that the DaemonSet is gone or is being deleted does the agent restore, and then stop.
+
+3. **By hand.** On the server, or in the agent's pod:
+
+   ```sh
+   wattplane-node-agent -restore-limits
+   ```
+
+   It sets every GPU NVML knows on this server to its default limit, prints what it did with each, and exits. It asks only NVML, so it needs no Kubernetes API, no DCGM exporter, no inventory manager and no token. It needs root. With `-config` it takes `nvml.library` from the file. While an agent on the same server is in `autonomous` mode with valid limits, that agent sets its limits again at its next report: stop it setting limits first.
+
+**A restart never restores.** A pod that restarts, a rollout, a crash or a drained node leaves every limit as it is. So does an agent that cannot reach the Kubernetes API when it stops, or is not allowed to read its DaemonSet: with no plain answer it changes nothing, and says so in its last log lines. On a site with little power, GPUs that jump to full power while nobody is deciding is the dangerous direction.
 
 ### When limits run out
 
@@ -150,6 +182,7 @@ GPU 0 (GPU-8a1b...): limit set from 225 W to the safe limit of 150 W
 - The safe limit is the `gpu.safe_limit` setting, fitted into the range the GPU accepts. With none stored it is the GPU model's own safe limit from the power table.
 - A GPU already at or below its safe limit is left alone. With the supply unseen, the agent never raises a limit.
 - In `recommend` mode the agent sets nothing. It logs the safe limit once per GPU, with the command that applies it.
+- In `restore` mode the agent holds no safe limit.
 - When limits are valid again, the agent sets the wanted limits as usual.
 
 One gap: an agent that starts while the inventory manager is unreachable does not know its GPUs' registration yet, and touches nothing until it has registered.
@@ -163,7 +196,7 @@ On a real node the agent's container needs:
 - the driver's library, which the NVIDIA container runtime mounts into a container that asks for it (`runtimeClassName: nvidia` and `NVIDIA_VISIBLE_DEVICES=all`), or `-nvml-library` with a path mounted from the host;
 - root, to set a limit. Reading limits needs no privilege, so `recommend` mode with `-nvml` runs as any user.
 
-`-limit-mode=autonomous` needs `-nvml`. The one exception is `-simulate-power` without `-nvml`: the limit is then set on the simulated power only, which is enough to try the control loop with no NVML at all.
+`-limit-mode=autonomous` and `-limit-mode=restore` need `-nvml`. The one exception is `-simulate-power` without `-nvml`: the limit is then set on the simulated power only, which is enough to try the control loop with no NVML at all.
 
 The agent finds a GPU in NVML by the UUID the DCGM exporter reports. `-nvml-by-index` lets it fall back to the GPU's index when NVML does not know the UUID. It exists for the kind cluster below and must stay off on a real node, where the two always agree.
 
@@ -205,8 +238,17 @@ kube_api: ""
 
 # recommend: log each wanted limit for a person to apply.
 # autonomous: set it. Needs nvml.enabled.
+# restore: set each GPU to its default limit once, then as recommend.
+# Needs nvml.enabled.
 # The agent.limit_mode setting takes its place while one is stored.
 limit_mode: recommend
+# The DaemonSet the agent's pod belongs to. When the agent is told to stop
+# and this DaemonSet is gone or being deleted, the agent is being
+# uninstalled, and sets every GPU to its default limit first. Left out: the
+# agent never does that. The chart fills both in.
+daemonset:
+  namespace: ""
+  name: ""
 # How often to look for a change in the node and its GPUs. The
 # agent.rediscover_interval setting takes its place while one is stored.
 rediscover_interval: 30s
@@ -268,7 +310,11 @@ Every flag from before the config file still works, and a flag given on the comm
 | `-cluster` | `$WATTPLANE_CLUSTER` | Name of the Kubernetes cluster the node is in. Required |
 | `-node-name` | `$NODE_NAME` | Kubernetes node name. Required |
 | `-base-power-mw` | 0 | The file's `base_power.static_watts`, but in milliwatts: `200000` is 200 W |
-| `-limit-mode` | `recommend` | `recommend` logs each wanted limit for a person to apply. `autonomous` sets it. The `agent.limit_mode` setting takes its place while one is stored |
+| `-limit-mode` | `recommend` | `recommend` logs each wanted limit for a person to apply. `autonomous` sets it. `restore` sets each GPU to its default limit once. The `agent.limit_mode` setting takes its place while one is stored |
+| `-daemonset-namespace`, `-daemonset-name` | none | The file's `daemonset.namespace` and `daemonset.name` |
+| `-restore-limits` | off | Set every GPU of this server to its default limit through NVML, and exit. See [Putting limits back](#putting-limits-back) |
+| `-remove-daemonset` | off | Delete the agent's DaemonSet, wait until it is gone, and exit. What the chart runs before an uninstall; it needs only the two flags above |
+| `-remove-timeout` | 2 min | How long `-remove-daemonset` waits |
 | `-nvml` | off | Read each GPU's limits from NVML and set limits through it |
 | `-nvml-library` | the loader's search path | Path of `libnvidia-ml.so.1` |
 | `-nvml-by-index` | off | Find a GPU by index when NVML does not know its UUID. Development clusters only |
@@ -351,8 +397,9 @@ kubectl -n wattplane exec <agent pod> -c redfish-mock -- \
 | The site controller stops renewing limits | Brings its GPUs down to the safe limit, and sets the wanted limits again when the controller is back |
 | The BMC does not answer, or gives no power reading | Logs it once and tries again every poll interval. The base power stays at its last value, or at `static_watts` if there never was a reading |
 | NVML cannot be loaded at start (`-nvml`) | Exits with the error, and its pod is restarted |
-| A limit cannot be set | Logs it once and tries again at every report |
+| A limit cannot be set | Logs it once and tries again at every report. Reports what the driver said, and the console shows "Limit refused" |
+| Limits must go back to their defaults now | Store `agent.limit_mode=restore`, or run `wattplane-node-agent -restore-limits` on the server. See [Putting limits back](#putting-limits-back) |
 | The inventory manager answers `register_required` (its database was reset, or it does not know a GPU) | Registers again at once |
 | The node's labels, kernel or GPUs change | Notices at the next rediscovery and registers again |
 
-The agent stops only when it is told to (`SIGINT` or `SIGTERM`).
+The agent stops only when it is told to (`SIGINT` or `SIGTERM`). It then leaves every limit as it is, unless it is being uninstalled.

@@ -64,7 +64,7 @@ helm install wattplane-agent \
   --kube-context kind-wattplane -f deploy/kind/node-agent-values.yaml
 ```
 
-Its pods carry other labels than the manifest's, so with these agents use `ds/wattplane-agent` where the steps below say `ds/wattplane-node-agent`, and `-l app.kubernetes.io/name=node-agent` in `bmc`. Remove them with `helm --kube-context kind-wattplane -n wattplane uninstall wattplane-agent`.
+Its pods carry other labels than the manifest's, so with these agents use `ds/wattplane-agent` where the steps below say `ds/wattplane-node-agent`, and `-l app.kubernetes.io/name=node-agent` in `bmc`. Remove them with `helm --kube-context kind-wattplane -n wattplane uninstall wattplane-agent`. The uninstall puts every GPU back to its default limit in nvml-mock, as it does on a real server; `make demo-restore` checks that, and that a restart of the agents does not ([node-agent-chart.md](node-agent-chart.md#uninstalling)).
 
 ### Start the workloads
 

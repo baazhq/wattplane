@@ -29,6 +29,17 @@ type Info struct {
 	// SafeLimitMW is the limit the GPU falls to when wattplane cannot see
 	// the supply. Zero means MinLimitMW.
 	SafeLimitMW int64
+	// LimitsFromDriver says that MinLimitMW and MaxLimitMW are what the
+	// GPU's driver reported, and DefaultLimitMW too if the driver reports
+	// one. False means all three are from the backend's table of GPU
+	// products.
+	LimitsFromDriver bool
+}
+
+// Pod names one pod.
+type Pod struct {
+	Namespace string
+	Name      string
 }
 
 // Sample is one live reading of one GPU. It carries no temperature: that
@@ -43,9 +54,13 @@ type Sample struct {
 	// EnergyMJ is the GPU's lifetime energy counter.
 	EnergyMJ uint64
 	// PodNamespace and PodName name the pod using the GPU. Both are empty
-	// if no pod is, or if the backend cannot tell.
+	// if no pod is, or if the backend cannot tell. On a GPU shared by
+	// several pods it is the first of Pods.
 	PodNamespace string
 	PodName      string
+	// Pods is every pod using the GPU, ordered by namespace and then name.
+	// A backend that can name only one pod leaves it nil.
+	Pods []Pod
 }
 
 // Backend reads the GPUs of one node.

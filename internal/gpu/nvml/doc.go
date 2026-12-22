@@ -17,3 +17,19 @@ type Options struct {
 	// node: there the UUIDs agree, and a mismatch means the wrong GPU.
 	MatchByIndex bool
 }
+
+// Restored is what RestoreDefaults did with one GPU.
+type Restored struct {
+	Index int
+	UUID  string
+	// WasMW is the limit the GPU enforced before, and DefaultMW the default
+	// limit it was set to. Both are zero if they could not be read.
+	WasMW     int64
+	DefaultMW int64
+	// Changed is true if the GPU enforced another limit and was set to its
+	// default. False with a nil Err means it was at its default already.
+	Changed bool
+	// Err is why the GPU could not be put back. Nil if it is at its
+	// default limit now.
+	Err error
+}

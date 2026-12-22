@@ -7,6 +7,13 @@
 // the site controller stopped or the inventory manager cannot be reached, it
 // brings every GPU down to its safe limit.
 //
+// A third mode, -limit-mode=restore, sets every GPU to its default limit
+// once. The agent does the same when it stops because its DaemonSet is
+// being deleted, which is an uninstall, and never when it stops for another
+// reason. Two flags run one job and exit: -restore-limits sets this
+// server's GPUs to their default limits through NVML, and -remove-daemonset
+// is what the chart runs before an uninstall.
+//
 // The node's base power, everything on it that is not a GPU, is a fixed
 // value or is worked out from the power the server's BMC reports over
 // Redfish.
@@ -29,7 +36,9 @@ import (
 	"math"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -63,6 +72,10 @@ func run() error {
 		return err
 	}
 
+	if cfg.restoreLimits {
+		return restoreLimits(cfg)
+	}
+
 	var kubeClient *kube.Client
 	if cfg.KubeAPI != "" {
 		kubeClient, err = kube.New(cfg.KubeAPI, "", nil)
@@ -71,6 +84,10 @@ func run() error {
 	}
 	if err != nil {
 		return err
+	}
+
+	if cfg.removeDaemonSet {
+		return removeDaemonSet(kubeClient, cfg)
 	}
 
 	var profiles dcgm.Profiles
@@ -94,8 +111,8 @@ func run() error {
 		scraper = &dcgm.URLScraper{URL: cfg.DCGM.URL}
 	}
 	mode := nodeagent.LimitMode(cfg.LimitMode)
-	if mode == nodeagent.ModeAutonomous && !cfg.NVML.Enabled && !cfg.SimulatePower {
-		return errors.New("limit mode autonomous needs a way to set limits: turn on nvml (nvml.enabled in the config file, or -nvml)")
+	if mode != nodeagent.ModeRecommend && !cfg.NVML.Enabled && !cfg.SimulatePower {
+		return fmt.Errorf("limit mode %s needs a way to set limits: turn on nvml (nvml.enabled in the config file, or -nvml)", mode)
 	}
 
 	var driver gpu.Driver
@@ -129,9 +146,15 @@ func run() error {
 		AgentVersion:       _version,
 		LimitMode:          mode,
 		NoLimitSetter:      !cfg.NVML.Enabled && !cfg.SimulatePower,
+		SimulatedPower:     cfg.SimulatePower,
 		RediscoverInterval: cfg.RediscoverInterval,
 		RetryInterval:      cfg.RegisterRetry,
 		RetryMax:           cfg.RegisterRetryMax,
+	}
+	if ds := cfg.DaemonSet; ds.Name != "" {
+		agentCfg.Uninstalling = func(ctx context.Context) (bool, error) {
+			return kubeClient.DaemonSetDeleting(ctx, ds.Namespace, ds.Name)
+		}
 	}
 	if cfg.BasePower.Source == _sourceRedfish {
 		opts := cfg.redfishOptions()
@@ -166,4 +189,79 @@ type bmcPower struct{ client *redfish.Client }
 func (b bmcPower) ReadPowerMW(ctx context.Context) (int64, error) {
 	r, err := b.client.Read(ctx)
 	return r.PowerMW, err
+}
+
+// restoreLimits is -restore-limits: it sets every GPU of this server to its
+// default limit through NVML, prints what it did with each, and fails if
+// any GPU could not be set. It asks nothing of Kubernetes, the DCGM
+// exporter or the inventory manager.
+func restoreLimits(cfg config) error {
+	lib, err := nvml.Open(nvml.Options{LibraryPath: cfg.NVML.Library})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lib.Close() }()
+
+	gpus, err := lib.RestoreDefaults(context.Background())
+	if err != nil {
+		return err
+	}
+	failed := 0
+	for _, g := range gpus {
+		switch {
+		case g.Err != nil:
+			failed++
+			fmt.Printf("GPU %d (%s): %v\n", g.Index, g.UUID, g.Err)
+		case g.Changed:
+			fmt.Printf("GPU %d (%s): limit set from %s to the default of %s\n", g.Index, g.UUID, wattsText(g.WasMW), wattsText(g.DefaultMW))
+		default:
+			fmt.Printf("GPU %d (%s): already at the default of %s\n", g.Index, g.UUID, wattsText(g.DefaultMW))
+		}
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d GPUs could not be set to their default limit", failed, len(gpus))
+	}
+	fmt.Printf("All %d GPUs are at their default limit.\n", len(gpus))
+	return nil
+}
+
+// wattsText formats milliwatts such as "350 W". Zero is a limit that could
+// not be read.
+func wattsText(mw int64) string {
+	if mw <= 0 {
+		return "an unknown limit"
+	}
+	return strconv.FormatFloat(float64(mw)/1000, 'f', -1, 64) + " W"
+}
+
+// removeDaemonSet is -remove-daemonset: it deletes the agents' DaemonSet
+// and waits until it is gone. The DaemonSet stays, marked as being deleted,
+// until its last pod has stopped; each agent sees the mark when it is told
+// to stop and puts its GPUs back to their default limits first.
+func removeDaemonSet(client *kube.Client, cfg config) error {
+	ctx, cancel := context.WithTimeout(context.Background(), cfg.removeTimeout)
+	defer cancel()
+
+	ds := cfg.DaemonSet
+	if err := client.DeleteDaemonSet(ctx, ds.Namespace, ds.Name); err != nil {
+		return err
+	}
+	log.Printf("deleting daemonset %s/%s; waiting for its agents to put every GPU back to its default limit and stop", ds.Namespace, ds.Name)
+	for {
+		// Gone is the only answer that ends the wait: "being deleted" is
+		// the state the agents are still stopping in.
+		exists, err := client.DaemonSetExists(ctx, ds.Namespace, ds.Name)
+		switch {
+		case err != nil && ctx.Err() == nil:
+			log.Printf("%v; asking again", err)
+		case err == nil && !exists:
+			log.Printf("daemonset %s/%s is gone", ds.Namespace, ds.Name)
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("daemonset %s/%s was not gone after %s", ds.Namespace, ds.Name, cfg.removeTimeout)
+		case <-time.After(time.Second):
+		}
+	}
 }

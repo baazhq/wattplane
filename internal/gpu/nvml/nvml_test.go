@@ -215,3 +215,55 @@ func TestAgainstALibrary(t *testing.T) {
 		t.Errorf("put the limit back: %v", err)
 	}
 }
+
+func TestRestoreDefaultsSetsEveryGPUThatIsNotAtItsDefault(t *testing.T) {
+	// Three GPUs: one lowered, one at its default, one that refuses.
+	limits := []uint32{155_000, 350_000, 200_000}
+	var sets []int
+	devs := make([]nvml.Device, len(limits))
+	for i := range limits {
+		devs[i] = &mock.Device{
+			GetUUIDFunc:                        func() (string, nvml.Return) { return "GPU-" + string(rune('a'+i)), nvml.SUCCESS },
+			GetPowerManagementDefaultLimitFunc: func() (uint32, nvml.Return) { return 350_000, nvml.SUCCESS },
+			GetPowerManagementLimitFunc:        func() (uint32, nvml.Return) { return limits[i], nvml.SUCCESS },
+			SetPowerManagementLimitFunc: func(mw uint32) nvml.Return {
+				if i == 2 {
+					return nvml.ERROR_NO_PERMISSION
+				}
+				limits[i] = mw
+				sets = append(sets, i)
+				return nvml.SUCCESS
+			},
+		}
+	}
+	lib, err := open(&mock.Interface{
+		InitFunc:           func() nvml.Return { return nvml.SUCCESS },
+		DeviceGetCountFunc: func() (int, nvml.Return) { return len(devs), nvml.SUCCESS },
+		DeviceGetHandleByIndexFunc: func(index int) (nvml.Device, nvml.Return) {
+			return devs[index], nvml.SUCCESS
+		},
+	}, Options{})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	got, err := lib.RestoreDefaults(context.Background())
+	if err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d GPUs, want 3", len(got))
+	}
+	if g := got[0]; g.UUID != "GPU-a" || g.WasMW != 155_000 || g.DefaultMW != 350_000 || !g.Changed || g.Err != nil {
+		t.Errorf("the lowered GPU: %+v", g)
+	}
+	if g := got[1]; g.Changed || g.Err != nil || g.DefaultMW != 350_000 {
+		t.Errorf("the GPU at its default: %+v", g)
+	}
+	if g := got[2]; g.Changed || !errors.Is(g.Err, nvml.ERROR_NO_PERMISSION) {
+		t.Errorf("the GPU that refuses: %+v", g)
+	}
+	if len(sets) != 1 || sets[0] != 0 || limits[0] != 350_000 {
+		t.Errorf("sets: %v, limits now %v; want only the first GPU set, to 350000", sets, limits)
+	}
+}

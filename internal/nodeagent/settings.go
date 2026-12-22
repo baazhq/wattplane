@@ -66,13 +66,15 @@ func (a *Agent) applySettings(set *inventoryv1.AgentSettings) (modeChanged bool)
 		mode = ModeAutonomous
 	case inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND:
 		mode = ModeRecommend
+	case inventoryv1.LimitMode_LIMIT_MODE_RESTORE:
+		mode = ModeRestore
 	case inventoryv1.LimitMode_LIMIT_MODE_UNSPECIFIED:
 	}
-	if mode == ModeAutonomous && a.setter == nil {
+	if mode != ModeRecommend && a.setter == nil {
 		if !a.modeRefused {
 			a.modeRefused = true
 			a.cfg.Logf("settings: asked for %s mode, but this agent has no way to set limits (it was started without -nvml); staying in %s mode",
-				ModeAutonomous, ModeRecommend)
+				mode, ModeRecommend)
 		}
 		mode = ModeRecommend
 	} else {
@@ -83,7 +85,11 @@ func (a *Agent) applySettings(set *inventoryv1.AgentSettings) (modeChanged bool)
 	}
 	a.cfg.Logf("settings: limit mode %s, was %s", mode, a.cfg.LimitMode)
 	a.cfg.LimitMode = mode
-	// What was logged about limits was logged for the other mode.
+	// What was logged about limits was logged for the other mode, and a
+	// set that failed there is no longer being tried. Every GPU is put
+	// back anew each time the agent enters restore mode.
 	clear(a.noted)
+	clear(a.limitErr)
+	clear(a.restored)
 	return true
 }

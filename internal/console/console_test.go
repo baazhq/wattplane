@@ -780,6 +780,34 @@ func TestGPUsPageFollowsTheInventory(t *testing.T) {
 	wantWithout(t, "inventory manager down", a.body, "Every GPU is at full power.")
 }
 
+func TestGPUsPageSaysWhenADriverRefusedALimit(t *testing.T) {
+	tc := newTestConsole(t)
+	b := tc.signedIn()
+	wantWithout(t, "no refusal", b.get("/gpus").body, "Limit refused")
+
+	nodes := testNodes()
+	for _, g := range nodes[0].Gpus {
+		if g.GetInfo().GetIndex() == 1 {
+			g.Sample.LimitError = `NVML: GPU GPU-1: set the limit to 155000 mW: Insufficient Permissions <root>`
+		}
+	}
+	tc.nodes.set(nodes, nil)
+	for _, path := range []string{"/gpus", "/gpus/live"} {
+		body := b.get(path).body
+		got := rows(body)
+		// Only that GPU, in its "Limit now" cell, before the limit it
+		// still enforces.
+		if got[2] != "GPU 0 jobs/serve-1 Firm 100% Working 400 W –" || got[3] != "GPU 1 jobs/batch-1 Flexible 100% Working Limit refused 400 W –" {
+			t.Errorf("%s: rows of the first server:\n%s", path, strings.Join(got[2:4], "\n"))
+		}
+		if n := strings.Count(body, "Limit refused"); n != 1 {
+			t.Errorf("%s: \"Limit refused\" %d times, want once", path, n)
+		}
+		// The driver's own words are the tag's tooltip, escaped.
+		wantContains(t, path, body, `title="NVML: GPU GPU-1: set the limit to 155000 mW: Insufficient Permissions &lt;root&gt;"`)
+	}
+}
+
 func TestPagesEscapeWhatTheyAreTold(t *testing.T) {
 	tc := newTestConsole(t)
 	b := tc.signedIn()

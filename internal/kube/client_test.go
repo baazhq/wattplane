@@ -3,6 +3,7 @@ package kube_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,6 +43,25 @@ func apiServer(t *testing.T) *kube.Client {
 	})
 	mux.HandleFunc("GET /api/v1/namespaces/demo/pods/bare", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"metadata":{"name":"bare","namespace":"demo"}}`))
+	})
+	ds := "/apis/apps/v1/namespaces/wattplane/daemonsets/"
+	mux.HandleFunc("GET "+ds+"running", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"metadata":{"name":"running","namespace":"wattplane"}}`))
+	})
+	mux.HandleFunc("GET "+ds+"going", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"metadata":{"name":"going","deletionTimestamp":"2026-01-02T03:04:05Z","finalizers":["foregroundDeletion"]}}`))
+	})
+	mux.HandleFunc("GET "+ds+"forbidden", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"kind":"Status","message":"daemonsets.apps \"forbidden\" is forbidden"}`))
+	})
+	mux.HandleFunc("DELETE "+ds+"running", func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"propagationPolicy":"Foreground"`) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"metadata":{"name":"running","deletionTimestamp":"2026-01-02T03:04:05Z"}}`))
 	})
 	mux.HandleFunc("GET /api/v1/nodes/forbidden", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
@@ -150,5 +170,40 @@ func TestMissingTokenFileIsAnError(t *testing.T) {
 	}
 	if _, err := c.Node(context.Background(), "n"); err == nil {
 		t.Error("got no error")
+	}
+}
+
+func TestDaemonSetDeletingTakesOnlyTheServersWord(t *testing.T) {
+	c := apiServer(t)
+	ctx := context.Background()
+
+	for name, want := range map[string]bool{"running": false, "going": true, "gone": true} {
+		got, err := c.DaemonSetDeleting(ctx, "wattplane", name)
+		if err != nil || got != want {
+			t.Errorf("daemonset %s: got %v, %v; want %v", name, got, err, want)
+		}
+	}
+	// No answer is never a yes.
+	if got, err := c.DaemonSetDeleting(ctx, "wattplane", "forbidden"); err == nil || got {
+		t.Errorf("a daemonset the agent may not read: got %v, %v; want false and an error", got, err)
+	}
+
+	for name, want := range map[string]bool{"running": true, "going": true, "gone": false} {
+		got, err := c.DaemonSetExists(ctx, "wattplane", name)
+		if err != nil || got != want {
+			t.Errorf("daemonset %s exists: got %v, %v; want %v", name, got, err, want)
+		}
+	}
+}
+
+func TestDeleteDaemonSet(t *testing.T) {
+	c := apiServer(t)
+	ctx := context.Background()
+
+	if err := c.DeleteDaemonSet(ctx, "wattplane", "running"); err != nil {
+		t.Errorf("delete: %v", err)
+	}
+	if err := c.DeleteDaemonSet(ctx, "wattplane", "gone"); err != nil {
+		t.Errorf("delete a daemonset that is gone: %v", err)
 	}
 }

@@ -50,9 +50,27 @@ type config struct {
 	DCGM               dcgmConfig    `yaml:"dcgm"`
 	NVML               nvmlConfig    `yaml:"nvml"`
 	BasePower          basePower     `yaml:"base_power"`
+	DaemonSet          daemonSet     `yaml:"daemonset"`
 
 	// siteToken is $WATTPLANE_SITE_TOKEN.
 	siteToken string
+	// restoreLimits is -restore-limits: set this server's GPUs to their
+	// default limits and exit.
+	restoreLimits bool
+	// removeDaemonSet is -remove-daemonset: delete the DaemonSet named by
+	// DaemonSet, wait until it is gone and exit.
+	removeDaemonSet bool
+	// removeTimeout is how long -remove-daemonset waits.
+	removeTimeout time.Duration
+}
+
+// daemonSet names the DaemonSet the agent's pod belongs to. When the agent
+// is told to stop and that DaemonSet is gone or being deleted, the agent is
+// being uninstalled, and it puts every GPU back to its default limit. With
+// no name the agent never does that.
+type daemonSet struct {
+	Namespace string `yaml:"namespace"`
+	Name      string `yaml:"name"`
 }
 
 type dcgmConfig struct {
@@ -134,7 +152,12 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.IntVar(&f.DCGM.Port, "dcgm-port", def.DCGM.Port, "metrics port of the DCGM exporter pods")
 	fs.StringVar(&f.PowerProfiles, "power-profiles", "", "YAML file with the power limits of each GPU product (default: built in)")
 	fs.BoolVar(&f.SimulatePower, "simulate-power", false, "simulate each GPU's power draw, enforced limit and energy; for fake GPUs, whose DCGM exporter reports no power")
-	fs.StringVar(&f.LimitMode, "limit-mode", def.LimitMode, "what to do with the limit wanted for a GPU: \"recommend\" logs it for a person to apply, \"autonomous\" sets it")
+	fs.StringVar(&f.LimitMode, "limit-mode", def.LimitMode, "what to do with the limit wanted for a GPU: \"recommend\" logs it for a person to apply, \"autonomous\" sets it, \"restore\" sets each GPU to its default limit once and then acts as \"recommend\"")
+	fs.StringVar(&f.DaemonSet.Namespace, "daemonset-namespace", "", "namespace of the DaemonSet this agent's pod belongs to")
+	fs.StringVar(&f.DaemonSet.Name, "daemonset-name", "", "name of the DaemonSet this agent's pod belongs to; when the agent stops because that DaemonSet is being deleted, it sets every GPU to its default limit")
+	fs.BoolVar(&f.restoreLimits, "restore-limits", false, "set every GPU of this server to its default limit through NVML, and exit; needs root")
+	fs.BoolVar(&f.removeDaemonSet, "remove-daemonset", false, "delete the agent's DaemonSet, wait until its pods have put every limit back and stopped, and exit; what the chart runs before an uninstall")
+	fs.DurationVar(&f.removeTimeout, "remove-timeout", 2*time.Minute, "how long -remove-daemonset waits for the DaemonSet to be gone")
 	fs.BoolVar(&f.NVML.Enabled, "nvml", false, "read each GPU's limits from NVML and set limits through it; needs libnvidia-ml.so.1, and root to set a limit")
 	fs.StringVar(&f.NVML.Library, "nvml-library", "", "path of libnvidia-ml.so.1 (default: the dynamic loader's search path)")
 	fs.BoolVar(&f.NVML.ByIndex, "nvml-by-index", false, "address a GPU by index when NVML does not know its UUID; only for a development cluster whose mock NVML and fake DCGM exporter disagree on UUIDs")
@@ -178,6 +201,10 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.SimulatePower = f.SimulatePower
 		case "limit-mode":
 			cfg.LimitMode = f.LimitMode
+		case "daemonset-namespace":
+			cfg.DaemonSet.Namespace = f.DaemonSet.Namespace
+		case "daemonset-name":
+			cfg.DaemonSet.Name = f.DaemonSet.Name
 		case "nvml":
 			cfg.NVML.Enabled = f.NVML.Enabled
 		case "nvml-library":
@@ -203,6 +230,23 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	}
 	token, _ := getenv(_siteTokenEnv)
 	cfg.siteToken = strings.TrimSpace(token)
+	cfg.restoreLimits, cfg.removeDaemonSet = f.restoreLimits, f.removeDaemonSet
+	switch {
+	case cfg.restoreLimits && cfg.removeDaemonSet:
+		return config{}, errors.New("-restore-limits and -remove-daemonset: give one")
+	case cfg.restoreLimits:
+		// It asks only NVML, so nothing else has to be right.
+		return cfg, nil
+	case cfg.removeDaemonSet:
+		if cfg.DaemonSet.Name == "" || cfg.DaemonSet.Namespace == "" {
+			return config{}, errors.New("-remove-daemonset: needs the DaemonSet's name and namespace (daemonset in the config file, or -daemonset-name and -daemonset-namespace)")
+		}
+		cfg.removeTimeout = f.removeTimeout
+		if cfg.removeTimeout <= 0 {
+			return config{}, fmt.Errorf("-remove-timeout %s: must be positive", cfg.removeTimeout)
+		}
+		return cfg, nil
+	}
 	if err := cfg.check(); err != nil {
 		return config{}, err
 	}
@@ -240,6 +284,8 @@ func (c *config) check() error {
 		return fmt.Errorf("register_retry_max %s: must not be less than register_retry %s", c.RegisterRetryMax, c.RegisterRetry)
 	case c.BasePower.StaticWatts < 0:
 		return fmt.Errorf("base_power.static_watts %v: must not be negative", c.BasePower.StaticWatts)
+	case (c.DaemonSet.Name == "") != (c.DaemonSet.Namespace == ""):
+		return errors.New("daemonset: give both name and namespace, or neither")
 	}
 
 	switch c.BasePower.Source {

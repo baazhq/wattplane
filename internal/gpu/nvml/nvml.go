@@ -128,6 +128,57 @@ func (l *Lib) SetLimit(_ context.Context, id gpu.ID, limitMW int64) error {
 	return check(dev.SetPowerManagementLimit(uint32(limitMW)), id, fmt.Sprintf("set the limit to %d mW", limitMW))
 }
 
+// RestoreDefaults sets every GPU NVML knows on this server to its default
+// limit, the one NVML reports as the default, and says what it did with
+// each. It asks nothing but NVML, so it works when nothing else does. The
+// error is for NVML not listing its GPUs at all; one GPU's failure is in
+// its Restored.
+func (l *Lib) RestoreDefaults(_ context.Context) ([]Restored, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	count, ret := l.api.DeviceGetCount()
+	if !errors.Is(ret, nvml.SUCCESS) {
+		return nil, fmt.Errorf("NVML: count the GPUs: %w", ret)
+	}
+	out := make([]Restored, count)
+	for i := range out {
+		out[i] = l.restoreDefault(i)
+	}
+	return out, nil
+}
+
+// restoreDefault sets the GPU at index to its default limit.
+func (l *Lib) restoreDefault(index int) Restored {
+	r := Restored{Index: index}
+	dev, ret := l.api.DeviceGetHandleByIndex(index)
+	if !errors.Is(ret, nvml.SUCCESS) {
+		r.Err = fmt.Errorf("NVML: find GPU %d: %w", index, ret)
+		return r
+	}
+	if uuid, ret := dev.GetUUID(); errors.Is(ret, nvml.SUCCESS) {
+		r.UUID = uuid
+	}
+	id := gpu.ID{UUID: r.UUID, Index: index}
+
+	def, ret := dev.GetPowerManagementDefaultLimit()
+	if r.Err = check(ret, id, "read the default limit"); r.Err != nil {
+		return r
+	}
+	r.DefaultMW = int64(def)
+	// Without the limit in force the GPU is set all the same.
+	was, ret := dev.GetPowerManagementLimit()
+	if errors.Is(ret, nvml.SUCCESS) {
+		r.WasMW = int64(was)
+		if was == def {
+			return r
+		}
+	}
+	r.Err = check(dev.SetPowerManagementLimit(def), id, fmt.Sprintf("set the limit to the default of %d mW", def))
+	r.Changed = r.Err == nil
+	return r
+}
+
 // check turns an NVML return code into an error that says what failed.
 func check(ret nvml.Return, id gpu.ID, what string) error {
 	switch {

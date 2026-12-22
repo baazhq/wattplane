@@ -89,6 +89,7 @@ const (
 const (
 	_modeRecommend  = "recommend"
 	_modeAutonomous = "autonomous"
+	_modeRestore    = "restore"
 )
 
 // The words of the controller.idle_release setting.
@@ -154,8 +155,9 @@ func settingDefs(cfg Config) []settingDef {
 		},
 		{
 			key: KeyAgentLimitMode, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE, def: _modeRecommend, fromFlag: true,
-			choices: []string{_modeAutonomous, _modeRecommend},
+			choices: []string{_modeAutonomous, _modeRecommend, _modeRestore},
 			desc: "What node agents do with limits: \"autonomous\" sets them on the GPUs, \"recommend\" only records them for a person to apply. " +
+				"\"restore\" sets every GPU to its default limit once, and after that acts as \"recommend\". " +
 				"An agent that has no way to set limits stays in recommend mode.",
 		},
 		{
@@ -604,8 +606,11 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 	}
 	if mode, isStored := value(KeyAgentLimitMode); isStored {
 		e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
-		if mode == _modeAutonomous {
+		switch mode {
+		case _modeAutonomous:
 			e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS
+		case _modeRestore:
+			e.agent.LimitMode = inventoryv1.LimitMode_LIMIT_MODE_RESTORE
 		}
 	}
 	e.controller = &inventoryv1.ControllerSettings{

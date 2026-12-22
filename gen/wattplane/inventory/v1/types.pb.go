@@ -263,6 +263,10 @@ const (
 	LimitMode_LIMIT_MODE_RECOMMEND LimitMode = 1
 	// The agent applies the limits itself.
 	LimitMode_LIMIT_MODE_AUTONOMOUS LimitMode = 2
+	// The agent sets every GPU that enforces another limit to its default
+	// limit, once, and after that acts as in recommend mode. An agent that
+	// cannot set limits acts as in recommend mode from the start.
+	LimitMode_LIMIT_MODE_RESTORE LimitMode = 3
 )
 
 // Enum value maps for LimitMode.
@@ -271,11 +275,13 @@ var (
 		0: "LIMIT_MODE_UNSPECIFIED",
 		1: "LIMIT_MODE_RECOMMEND",
 		2: "LIMIT_MODE_AUTONOMOUS",
+		3: "LIMIT_MODE_RESTORE",
 	}
 	LimitMode_value = map[string]int32{
 		"LIMIT_MODE_UNSPECIFIED": 0,
 		"LIMIT_MODE_RECOMMEND":   1,
 		"LIMIT_MODE_AUTONOMOUS":  2,
+		"LIMIT_MODE_RESTORE":     3,
 	}
 )
 
@@ -304,6 +310,61 @@ func (x LimitMode) Number() protoreflect.EnumNumber {
 // Deprecated: Use LimitMode.Descriptor instead.
 func (LimitMode) EnumDescriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{4}
+}
+
+// LimitRangeSource says where the limits a GPU is registered with came
+// from.
+type LimitRangeSource int32
+
+const (
+	// The agent did not say.
+	LimitRangeSource_LIMIT_RANGE_SOURCE_UNSPECIFIED LimitRangeSource = 0
+	// The GPU's driver reported them.
+	LimitRangeSource_LIMIT_RANGE_SOURCE_DRIVER LimitRangeSource = 1
+	// The agent's table of GPU products, for a GPU whose driver was not
+	// asked or reported none.
+	LimitRangeSource_LIMIT_RANGE_SOURCE_TABLE LimitRangeSource = 2
+)
+
+// Enum value maps for LimitRangeSource.
+var (
+	LimitRangeSource_name = map[int32]string{
+		0: "LIMIT_RANGE_SOURCE_UNSPECIFIED",
+		1: "LIMIT_RANGE_SOURCE_DRIVER",
+		2: "LIMIT_RANGE_SOURCE_TABLE",
+	}
+	LimitRangeSource_value = map[string]int32{
+		"LIMIT_RANGE_SOURCE_UNSPECIFIED": 0,
+		"LIMIT_RANGE_SOURCE_DRIVER":      1,
+		"LIMIT_RANGE_SOURCE_TABLE":       2,
+	}
+)
+
+func (x LimitRangeSource) Enum() *LimitRangeSource {
+	p := new(LimitRangeSource)
+	*p = x
+	return p
+}
+
+func (x LimitRangeSource) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (LimitRangeSource) Descriptor() protoreflect.EnumDescriptor {
+	return file_wattplane_inventory_v1_types_proto_enumTypes[5].Descriptor()
+}
+
+func (LimitRangeSource) Type() protoreflect.EnumType {
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[5]
+}
+
+func (x LimitRangeSource) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use LimitRangeSource.Descriptor instead.
+func (LimitRangeSource) EnumDescriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
 }
 
 // RecommendationStatus says what became of a recommendation. Only a pending
@@ -357,11 +418,11 @@ func (x RecommendationStatus) String() string {
 }
 
 func (RecommendationStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_wattplane_inventory_v1_types_proto_enumTypes[5].Descriptor()
+	return file_wattplane_inventory_v1_types_proto_enumTypes[6].Descriptor()
 }
 
 func (RecommendationStatus) Type() protoreflect.EnumType {
-	return &file_wattplane_inventory_v1_types_proto_enumTypes[5]
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[6]
 }
 
 func (x RecommendationStatus) Number() protoreflect.EnumNumber {
@@ -370,7 +431,7 @@ func (x RecommendationStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use RecommendationStatus.Descriptor instead.
 func (RecommendationStatus) EnumDescriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{6}
 }
 
 // SettingKind says how the value of a setting is written.
@@ -438,11 +499,11 @@ func (x SettingKind) String() string {
 }
 
 func (SettingKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_wattplane_inventory_v1_types_proto_enumTypes[6].Descriptor()
+	return file_wattplane_inventory_v1_types_proto_enumTypes[7].Descriptor()
 }
 
 func (SettingKind) Type() protoreflect.EnumType {
-	return &file_wattplane_inventory_v1_types_proto_enumTypes[6]
+	return &file_wattplane_inventory_v1_types_proto_enumTypes[7]
 }
 
 func (x SettingKind) Number() protoreflect.EnumNumber {
@@ -451,7 +512,7 @@ func (x SettingKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use SettingKind.Descriptor instead.
 func (SettingKind) EnumDescriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{6}
+	return file_wattplane_inventory_v1_types_proto_rawDescGZIP(), []int{7}
 }
 
 // NodeInfo is what a node agent discovers about its node. It changes rarely.
@@ -482,8 +543,14 @@ type NodeInfo struct {
 	// When the BMC reading behind base_power_mw and total_power_mw was taken.
 	// Unset when there is none.
 	BasePowerReadAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=base_power_read_at,json=basePowerReadAt,proto3" json:"base_power_read_at,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// True if the agent makes up the power its GPUs draw, because they are
+	// not real GPUs. False for real GPUs.
+	SimulatedPower bool `protobuf:"varint,12,opt,name=simulated_power,json=simulatedPower,proto3" json:"simulated_power,omitempty"`
+	// True if the agent has a way to set a GPU's limit. False for an agent
+	// started without NVML on real GPUs: it stays in recommend mode.
+	CanSetLimits  bool `protobuf:"varint,13,opt,name=can_set_limits,json=canSetLimits,proto3" json:"can_set_limits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *NodeInfo) Reset() {
@@ -593,6 +660,20 @@ func (x *NodeInfo) GetBasePowerReadAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *NodeInfo) GetSimulatedPower() bool {
+	if x != nil {
+		return x.SimulatedPower
+	}
+	return false
+}
+
+func (x *NodeInfo) GetCanSetLimits() bool {
+	if x != nil {
+		return x.CanSetLimits
+	}
+	return false
+}
+
 // NodePower is one reading of a node's power from its BMC, and the base
 // power worked out from it.
 type NodePower struct {
@@ -680,8 +761,10 @@ type GpuInfo struct {
 	SafeLimitMw int64 `protobuf:"varint,9,opt,name=safe_limit_mw,json=safeLimitMw,proto3" json:"safe_limit_mw,omitempty"`
 	// The temperature at which the GPU slows itself down. Zero if unknown.
 	SlowdownTempC int32 `protobuf:"varint,10,opt,name=slowdown_temp_c,json=slowdownTempC,proto3" json:"slowdown_temp_c,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	// Where min_limit_mw, max_limit_mw and default_limit_mw came from.
+	LimitRangeSource LimitRangeSource `protobuf:"varint,11,opt,name=limit_range_source,json=limitRangeSource,proto3,enum=wattplane.inventory.v1.LimitRangeSource" json:"limit_range_source,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *GpuInfo) Reset() {
@@ -784,6 +867,13 @@ func (x *GpuInfo) GetSlowdownTempC() int32 {
 	return 0
 }
 
+func (x *GpuInfo) GetLimitRangeSource() LimitRangeSource {
+	if x != nil {
+		return x.LimitRangeSource
+	}
+	return LimitRangeSource_LIMIT_RANGE_SOURCE_UNSPECIFIED
+}
+
 // GpuSample is one live reading of one GPU.
 type GpuSample struct {
 	state       protoimpl.MessageState `protogen:"open.v1"`
@@ -799,8 +889,12 @@ type GpuSample struct {
 	// The class of the work on the GPU.
 	WorkloadClass WorkloadClass `protobuf:"varint,8,opt,name=workload_class,json=workloadClass,proto3,enum=wattplane.inventory.v1.WorkloadClass" json:"workload_class,omitempty"`
 	// The pod using the GPU. Both empty if no pod is.
-	PodNamespace  string `protobuf:"bytes,9,opt,name=pod_namespace,json=podNamespace,proto3" json:"pod_namespace,omitempty"`
-	PodName       string `protobuf:"bytes,10,opt,name=pod_name,json=podName,proto3" json:"pod_name,omitempty"`
+	PodNamespace string `protobuf:"bytes,9,opt,name=pod_namespace,json=podNamespace,proto3" json:"pod_namespace,omitempty"`
+	PodName      string `protobuf:"bytes,10,opt,name=pod_name,json=podName,proto3" json:"pod_name,omitempty"`
+	// What the driver said when it refused the last limit the agent tried to
+	// set on the GPU. Empty if the last set went through, or the agent has
+	// set none. Kept with the GPU's latest sample, not in the history.
+	LimitError    string `protobuf:"bytes,11,opt,name=limit_error,json=limitError,proto3" json:"limit_error,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -901,6 +995,13 @@ func (x *GpuSample) GetPodNamespace() string {
 func (x *GpuSample) GetPodName() string {
 	if x != nil {
 		return x.PodName
+	}
+	return ""
+}
+
+func (x *GpuSample) GetLimitError() string {
+	if x != nil {
+		return x.LimitError
 	}
 	return ""
 }
@@ -2742,7 +2843,7 @@ var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
-	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd6\x04\n" +
+	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa5\x05\n" +
 	"\bNodeInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12D\n" +
 	"\x06labels\x18\x02 \x03(\v2,.wattplane.inventory.v1.NodeInfo.LabelsEntryR\x06labels\x12%\n" +
@@ -2756,14 +2857,16 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x11base_power_source\x18\t \x01(\x0e2'.wattplane.inventory.v1.BasePowerSourceR\x0fbasePowerSource\x12$\n" +
 	"\x0etotal_power_mw\x18\n" +
 	" \x01(\x03R\ftotalPowerMw\x12G\n" +
-	"\x12base_power_read_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0fbasePowerReadAt\x1a9\n" +
+	"\x12base_power_read_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0fbasePowerReadAt\x12'\n" +
+	"\x0fsimulated_power\x18\f \x01(\bR\x0esimulatedPower\x12$\n" +
+	"\x0ecan_set_limits\x18\r \x01(\bR\fcanSetLimits\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8a\x01\n" +
 	"\tNodePower\x12\"\n" +
 	"\rbase_power_mw\x18\x01 \x01(\x03R\vbasePowerMw\x12$\n" +
 	"\x0etotal_power_mw\x18\x02 \x01(\x03R\ftotalPowerMw\x123\n" +
-	"\aread_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\"\xc4\x02\n" +
+	"\aread_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x06readAt\"\x9c\x03\n" +
 	"\aGpuInfo\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\x14\n" +
 	"\x05index\x18\x02 \x01(\x05R\x05index\x12\x14\n" +
@@ -2778,7 +2881,8 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x10default_limit_mw\x18\b \x01(\x03R\x0edefaultLimitMw\x12\"\n" +
 	"\rsafe_limit_mw\x18\t \x01(\x03R\vsafeLimitMw\x12&\n" +
 	"\x0fslowdown_temp_c\x18\n" +
-	" \x01(\x05R\rslowdownTempC\"\xff\x02\n" +
+	" \x01(\x05R\rslowdownTempC\x12V\n" +
+	"\x12limit_range_source\x18\v \x01(\x0e2(.wattplane.inventory.v1.LimitRangeSourceR\x10limitRangeSource\"\xa0\x03\n" +
 	"\tGpuSample\x12\x12\n" +
 	"\x04uuid\x18\x01 \x01(\tR\x04uuid\x12\"\n" +
 	"\rpower_draw_mw\x18\x02 \x01(\x03R\vpowerDrawMw\x12*\n" +
@@ -2792,7 +2896,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x0eworkload_class\x18\b \x01(\x0e2%.wattplane.inventory.v1.WorkloadClassR\rworkloadClass\x12#\n" +
 	"\rpod_namespace\x18\t \x01(\tR\fpodNamespace\x12\x19\n" +
 	"\bpod_name\x18\n" +
-	" \x01(\tR\apodName\"\xd7\x04\n" +
+	" \x01(\tR\apodName\x12\x1f\n" +
+	"\vlimit_error\x18\v \x01(\tR\n" +
+	"limitError\"\xd7\x04\n" +
 	"\x0fGpuSampleRecord\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x18\n" +
 	"\acluster\x18\x02 \x01(\tR\acluster\x12\x1b\n" +
@@ -3025,11 +3131,16 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\rWorkloadClass\x12\x1e\n" +
 	"\x1aWORKLOAD_CLASS_UNSPECIFIED\x10\x00\x12\x17\n" +
 	"\x13WORKLOAD_CLASS_FIRM\x10\x01\x12\x1b\n" +
-	"\x17WORKLOAD_CLASS_FLEXIBLE\x10\x02*\\\n" +
+	"\x17WORKLOAD_CLASS_FLEXIBLE\x10\x02*t\n" +
 	"\tLimitMode\x12\x1a\n" +
 	"\x16LIMIT_MODE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14LIMIT_MODE_RECOMMEND\x10\x01\x12\x19\n" +
-	"\x15LIMIT_MODE_AUTONOMOUS\x10\x02*\xf1\x01\n" +
+	"\x15LIMIT_MODE_AUTONOMOUS\x10\x02\x12\x16\n" +
+	"\x12LIMIT_MODE_RESTORE\x10\x03*s\n" +
+	"\x10LimitRangeSource\x12\"\n" +
+	"\x1eLIMIT_RANGE_SOURCE_UNSPECIFIED\x10\x00\x12\x1d\n" +
+	"\x19LIMIT_RANGE_SOURCE_DRIVER\x10\x01\x12\x1c\n" +
+	"\x18LIMIT_RANGE_SOURCE_TABLE\x10\x02*\xf1\x01\n" +
 	"\x14RecommendationStatus\x12%\n" +
 	"!RECOMMENDATION_STATUS_UNSPECIFIED\x10\x00\x12!\n" +
 	"\x1dRECOMMENDATION_STATUS_PENDING\x10\x01\x12!\n" +
@@ -3060,7 +3171,7 @@ func file_wattplane_inventory_v1_types_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_types_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 7)
+var file_wattplane_inventory_v1_types_proto_enumTypes = make([]protoimpl.EnumInfo, 8)
 var file_wattplane_inventory_v1_types_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_wattplane_inventory_v1_types_proto_goTypes = []any{
 	(NodeStatus)(0),               // 0: wattplane.inventory.v1.NodeStatus
@@ -3068,88 +3179,90 @@ var file_wattplane_inventory_v1_types_proto_goTypes = []any{
 	(BasePowerSource)(0),          // 2: wattplane.inventory.v1.BasePowerSource
 	(WorkloadClass)(0),            // 3: wattplane.inventory.v1.WorkloadClass
 	(LimitMode)(0),                // 4: wattplane.inventory.v1.LimitMode
-	(RecommendationStatus)(0),     // 5: wattplane.inventory.v1.RecommendationStatus
-	(SettingKind)(0),              // 6: wattplane.inventory.v1.SettingKind
-	(*NodeInfo)(nil),              // 7: wattplane.inventory.v1.NodeInfo
-	(*NodePower)(nil),             // 8: wattplane.inventory.v1.NodePower
-	(*GpuInfo)(nil),               // 9: wattplane.inventory.v1.GpuInfo
-	(*GpuSample)(nil),             // 10: wattplane.inventory.v1.GpuSample
-	(*GpuSampleRecord)(nil),       // 11: wattplane.inventory.v1.GpuSampleRecord
-	(*NodePowerRecord)(nil),       // 12: wattplane.inventory.v1.NodePowerRecord
-	(*GpuLimit)(nil),              // 13: wattplane.inventory.v1.GpuLimit
-	(*Gpu)(nil),                   // 14: wattplane.inventory.v1.Gpu
-	(*Node)(nil),                  // 15: wattplane.inventory.v1.Node
-	(*InverterReading)(nil),       // 16: wattplane.inventory.v1.InverterReading
-	(*SupplyReading)(nil),         // 17: wattplane.inventory.v1.SupplyReading
-	(*OutsideBudget)(nil),         // 18: wattplane.inventory.v1.OutsideBudget
-	(*Decision)(nil),              // 19: wattplane.inventory.v1.Decision
-	(*Recommendation)(nil),        // 20: wattplane.inventory.v1.Recommendation
-	(*Setting)(nil),               // 21: wattplane.inventory.v1.Setting
-	(*RunningSetting)(nil),        // 22: wattplane.inventory.v1.RunningSetting
-	(*AgentSettings)(nil),         // 23: wattplane.inventory.v1.AgentSettings
-	(*ControllerSettings)(nil),    // 24: wattplane.inventory.v1.ControllerSettings
-	nil,                           // 25: wattplane.inventory.v1.NodeInfo.LabelsEntry
-	(*timestamppb.Timestamp)(nil), // 26: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 27: google.protobuf.Duration
+	(LimitRangeSource)(0),         // 5: wattplane.inventory.v1.LimitRangeSource
+	(RecommendationStatus)(0),     // 6: wattplane.inventory.v1.RecommendationStatus
+	(SettingKind)(0),              // 7: wattplane.inventory.v1.SettingKind
+	(*NodeInfo)(nil),              // 8: wattplane.inventory.v1.NodeInfo
+	(*NodePower)(nil),             // 9: wattplane.inventory.v1.NodePower
+	(*GpuInfo)(nil),               // 10: wattplane.inventory.v1.GpuInfo
+	(*GpuSample)(nil),             // 11: wattplane.inventory.v1.GpuSample
+	(*GpuSampleRecord)(nil),       // 12: wattplane.inventory.v1.GpuSampleRecord
+	(*NodePowerRecord)(nil),       // 13: wattplane.inventory.v1.NodePowerRecord
+	(*GpuLimit)(nil),              // 14: wattplane.inventory.v1.GpuLimit
+	(*Gpu)(nil),                   // 15: wattplane.inventory.v1.Gpu
+	(*Node)(nil),                  // 16: wattplane.inventory.v1.Node
+	(*InverterReading)(nil),       // 17: wattplane.inventory.v1.InverterReading
+	(*SupplyReading)(nil),         // 18: wattplane.inventory.v1.SupplyReading
+	(*OutsideBudget)(nil),         // 19: wattplane.inventory.v1.OutsideBudget
+	(*Decision)(nil),              // 20: wattplane.inventory.v1.Decision
+	(*Recommendation)(nil),        // 21: wattplane.inventory.v1.Recommendation
+	(*Setting)(nil),               // 22: wattplane.inventory.v1.Setting
+	(*RunningSetting)(nil),        // 23: wattplane.inventory.v1.RunningSetting
+	(*AgentSettings)(nil),         // 24: wattplane.inventory.v1.AgentSettings
+	(*ControllerSettings)(nil),    // 25: wattplane.inventory.v1.ControllerSettings
+	nil,                           // 26: wattplane.inventory.v1.NodeInfo.LabelsEntry
+	(*timestamppb.Timestamp)(nil), // 27: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 28: google.protobuf.Duration
 }
 var file_wattplane_inventory_v1_types_proto_depIdxs = []int32{
-	25, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
+	26, // 0: wattplane.inventory.v1.NodeInfo.labels:type_name -> wattplane.inventory.v1.NodeInfo.LabelsEntry
 	4,  // 1: wattplane.inventory.v1.NodeInfo.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
 	2,  // 2: wattplane.inventory.v1.NodeInfo.base_power_source:type_name -> wattplane.inventory.v1.BasePowerSource
-	26, // 3: wattplane.inventory.v1.NodeInfo.base_power_read_at:type_name -> google.protobuf.Timestamp
-	26, // 4: wattplane.inventory.v1.NodePower.read_at:type_name -> google.protobuf.Timestamp
-	3,  // 5: wattplane.inventory.v1.GpuSample.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
-	26, // 6: wattplane.inventory.v1.GpuSampleRecord.sampled_at:type_name -> google.protobuf.Timestamp
-	26, // 7: wattplane.inventory.v1.GpuSampleRecord.recorded_at:type_name -> google.protobuf.Timestamp
-	3,  // 8: wattplane.inventory.v1.GpuSampleRecord.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
-	26, // 9: wattplane.inventory.v1.NodePowerRecord.read_at:type_name -> google.protobuf.Timestamp
-	26, // 10: wattplane.inventory.v1.NodePowerRecord.recorded_at:type_name -> google.protobuf.Timestamp
-	2,  // 11: wattplane.inventory.v1.NodePowerRecord.source:type_name -> wattplane.inventory.v1.BasePowerSource
-	9,  // 12: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
-	10, // 13: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
-	26, // 14: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
-	26, // 15: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
-	26, // 16: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
-	7,  // 17: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
-	0,  // 18: wattplane.inventory.v1.Node.status:type_name -> wattplane.inventory.v1.NodeStatus
-	26, // 19: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
-	26, // 20: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
-	14, // 21: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
-	26, // 22: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
-	1,  // 23: wattplane.inventory.v1.InverterReading.battery_state:type_name -> wattplane.inventory.v1.BatteryState
-	26, // 24: wattplane.inventory.v1.InverterReading.site_time:type_name -> google.protobuf.Timestamp
-	26, // 25: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
-	16, // 26: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
-	26, // 27: wattplane.inventory.v1.SupplyReading.site_time:type_name -> google.protobuf.Timestamp
-	26, // 28: wattplane.inventory.v1.SupplyReading.recorded_at:type_name -> google.protobuf.Timestamp
-	26, // 29: wattplane.inventory.v1.OutsideBudget.received_at:type_name -> google.protobuf.Timestamp
-	26, // 30: wattplane.inventory.v1.OutsideBudget.valid_until:type_name -> google.protobuf.Timestamp
-	26, // 31: wattplane.inventory.v1.OutsideBudget.cleared_at:type_name -> google.protobuf.Timestamp
-	26, // 32: wattplane.inventory.v1.OutsideBudget.first_met_at:type_name -> google.protobuf.Timestamp
-	26, // 33: wattplane.inventory.v1.OutsideBudget.replaced_at:type_name -> google.protobuf.Timestamp
-	26, // 34: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
-	3,  // 35: wattplane.inventory.v1.Decision.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
-	26, // 36: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
-	5,  // 37: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
-	26, // 38: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
-	6,  // 39: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
-	26, // 40: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
-	26, // 41: wattplane.inventory.v1.Setting.running_reported_at:type_name -> google.protobuf.Timestamp
-	27, // 42: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
-	27, // 43: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
-	27, // 44: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
-	4,  // 45: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
-	27, // 46: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
-	27, // 47: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
-	27, // 48: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
-	27, // 49: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
-	27, // 50: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
-	27, // 51: wattplane.inventory.v1.ControllerSettings.idle_after:type_name -> google.protobuf.Duration
-	52, // [52:52] is the sub-list for method output_type
-	52, // [52:52] is the sub-list for method input_type
-	52, // [52:52] is the sub-list for extension type_name
-	52, // [52:52] is the sub-list for extension extendee
-	0,  // [0:52] is the sub-list for field type_name
+	27, // 3: wattplane.inventory.v1.NodeInfo.base_power_read_at:type_name -> google.protobuf.Timestamp
+	27, // 4: wattplane.inventory.v1.NodePower.read_at:type_name -> google.protobuf.Timestamp
+	5,  // 5: wattplane.inventory.v1.GpuInfo.limit_range_source:type_name -> wattplane.inventory.v1.LimitRangeSource
+	3,  // 6: wattplane.inventory.v1.GpuSample.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	27, // 7: wattplane.inventory.v1.GpuSampleRecord.sampled_at:type_name -> google.protobuf.Timestamp
+	27, // 8: wattplane.inventory.v1.GpuSampleRecord.recorded_at:type_name -> google.protobuf.Timestamp
+	3,  // 9: wattplane.inventory.v1.GpuSampleRecord.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	27, // 10: wattplane.inventory.v1.NodePowerRecord.read_at:type_name -> google.protobuf.Timestamp
+	27, // 11: wattplane.inventory.v1.NodePowerRecord.recorded_at:type_name -> google.protobuf.Timestamp
+	2,  // 12: wattplane.inventory.v1.NodePowerRecord.source:type_name -> wattplane.inventory.v1.BasePowerSource
+	10, // 13: wattplane.inventory.v1.Gpu.info:type_name -> wattplane.inventory.v1.GpuInfo
+	11, // 14: wattplane.inventory.v1.Gpu.sample:type_name -> wattplane.inventory.v1.GpuSample
+	27, // 15: wattplane.inventory.v1.Gpu.sampled_at:type_name -> google.protobuf.Timestamp
+	27, // 16: wattplane.inventory.v1.Gpu.desired_limit_set_at:type_name -> google.protobuf.Timestamp
+	27, // 17: wattplane.inventory.v1.Gpu.removed_at:type_name -> google.protobuf.Timestamp
+	8,  // 18: wattplane.inventory.v1.Node.info:type_name -> wattplane.inventory.v1.NodeInfo
+	0,  // 19: wattplane.inventory.v1.Node.status:type_name -> wattplane.inventory.v1.NodeStatus
+	27, // 20: wattplane.inventory.v1.Node.registered_at:type_name -> google.protobuf.Timestamp
+	27, // 21: wattplane.inventory.v1.Node.last_seen_at:type_name -> google.protobuf.Timestamp
+	15, // 22: wattplane.inventory.v1.Node.gpus:type_name -> wattplane.inventory.v1.Gpu
+	27, // 23: wattplane.inventory.v1.InverterReading.read_at:type_name -> google.protobuf.Timestamp
+	1,  // 24: wattplane.inventory.v1.InverterReading.battery_state:type_name -> wattplane.inventory.v1.BatteryState
+	27, // 25: wattplane.inventory.v1.InverterReading.site_time:type_name -> google.protobuf.Timestamp
+	27, // 26: wattplane.inventory.v1.SupplyReading.read_at:type_name -> google.protobuf.Timestamp
+	17, // 27: wattplane.inventory.v1.SupplyReading.inverters:type_name -> wattplane.inventory.v1.InverterReading
+	27, // 28: wattplane.inventory.v1.SupplyReading.site_time:type_name -> google.protobuf.Timestamp
+	27, // 29: wattplane.inventory.v1.SupplyReading.recorded_at:type_name -> google.protobuf.Timestamp
+	27, // 30: wattplane.inventory.v1.OutsideBudget.received_at:type_name -> google.protobuf.Timestamp
+	27, // 31: wattplane.inventory.v1.OutsideBudget.valid_until:type_name -> google.protobuf.Timestamp
+	27, // 32: wattplane.inventory.v1.OutsideBudget.cleared_at:type_name -> google.protobuf.Timestamp
+	27, // 33: wattplane.inventory.v1.OutsideBudget.first_met_at:type_name -> google.protobuf.Timestamp
+	27, // 34: wattplane.inventory.v1.OutsideBudget.replaced_at:type_name -> google.protobuf.Timestamp
+	27, // 35: wattplane.inventory.v1.Decision.decided_at:type_name -> google.protobuf.Timestamp
+	3,  // 36: wattplane.inventory.v1.Decision.workload_class:type_name -> wattplane.inventory.v1.WorkloadClass
+	27, // 37: wattplane.inventory.v1.Recommendation.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 38: wattplane.inventory.v1.Recommendation.status:type_name -> wattplane.inventory.v1.RecommendationStatus
+	27, // 39: wattplane.inventory.v1.Recommendation.resolved_at:type_name -> google.protobuf.Timestamp
+	7,  // 40: wattplane.inventory.v1.Setting.kind:type_name -> wattplane.inventory.v1.SettingKind
+	27, // 41: wattplane.inventory.v1.Setting.updated_at:type_name -> google.protobuf.Timestamp
+	27, // 42: wattplane.inventory.v1.Setting.running_reported_at:type_name -> google.protobuf.Timestamp
+	28, // 43: wattplane.inventory.v1.AgentSettings.report_interval:type_name -> google.protobuf.Duration
+	28, // 44: wattplane.inventory.v1.AgentSettings.rediscover_interval:type_name -> google.protobuf.Duration
+	28, // 45: wattplane.inventory.v1.AgentSettings.call_timeout:type_name -> google.protobuf.Duration
+	4,  // 46: wattplane.inventory.v1.AgentSettings.limit_mode:type_name -> wattplane.inventory.v1.LimitMode
+	28, // 47: wattplane.inventory.v1.AgentSettings.base_power_poll_interval:type_name -> google.protobuf.Duration
+	28, // 48: wattplane.inventory.v1.ControllerSettings.poll_interval:type_name -> google.protobuf.Duration
+	28, // 49: wattplane.inventory.v1.ControllerSettings.supply_stale_after:type_name -> google.protobuf.Duration
+	28, // 50: wattplane.inventory.v1.ControllerSettings.inverter_timeout:type_name -> google.protobuf.Duration
+	28, // 51: wattplane.inventory.v1.ControllerSettings.raise_cooldown:type_name -> google.protobuf.Duration
+	28, // 52: wattplane.inventory.v1.ControllerSettings.idle_after:type_name -> google.protobuf.Duration
+	53, // [53:53] is the sub-list for method output_type
+	53, // [53:53] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_types_proto_init() }
@@ -3164,7 +3277,7 @@ func file_wattplane_inventory_v1_types_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_types_proto_rawDesc), len(file_wattplane_inventory_v1_types_proto_rawDesc)),
-			NumEnums:      7,
+			NumEnums:      8,
 			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   0,

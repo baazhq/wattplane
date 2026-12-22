@@ -62,6 +62,22 @@ enum LimitMode {
   LIMIT_MODE_RECOMMEND = 1;
   // The agent applies the limits itself.
   LIMIT_MODE_AUTONOMOUS = 2;
+  // The agent sets every GPU that enforces another limit to its default
+  // limit, once, and after that acts as in recommend mode. An agent that
+  // cannot set limits acts as in recommend mode from the start.
+  LIMIT_MODE_RESTORE = 3;
+}
+
+// LimitRangeSource says where the limits a GPU is registered with came
+// from.
+enum LimitRangeSource {
+  // The agent did not say.
+  LIMIT_RANGE_SOURCE_UNSPECIFIED = 0;
+  // The GPU's driver reported them.
+  LIMIT_RANGE_SOURCE_DRIVER = 1;
+  // The agent's table of GPU products, for a GPU whose driver was not
+  // asked or reported none.
+  LIMIT_RANGE_SOURCE_TABLE = 2;
 }
 
 // RecommendationStatus says what became of a recommendation. Only a pending
@@ -109,6 +125,12 @@ message NodeInfo {
   // When the BMC reading behind base_power_mw and total_power_mw was taken.
   // Unset when there is none.
   google.protobuf.Timestamp base_power_read_at = 11;
+  // True if the agent makes up the power its GPUs draw, because they are
+  // not real GPUs. False for real GPUs.
+  bool simulated_power = 12;
+  // True if the agent has a way to set a GPU's limit. False for an agent
+  // started without NVML on real GPUs: it stays in recommend mode.
+  bool can_set_limits = 13;
 }
 
 // NodePower is one reading of a node's power from its BMC, and the base
@@ -143,6 +165,8 @@ message GpuInfo {
   int64 safe_limit_mw = 9;
   // The temperature at which the GPU slows itself down. Zero if unknown.
   int32 slowdown_temp_c = 10;
+  // Where min_limit_mw, max_limit_mw and default_limit_mw came from.
+  LimitRangeSource limit_range_source = 11;
 }
 
 // GpuSample is one live reading of one GPU.
@@ -161,6 +185,10 @@ message GpuSample {
   // The pod using the GPU. Both empty if no pod is.
   string pod_namespace = 9;
   string pod_name = 10;
+  // What the driver said when it refused the last limit the agent tried to
+  // set on the GPU. Empty if the last set went through, or the agent has
+  // set none. Kept with the GPU's latest sample, not in the history.
+  string limit_error = 11;
 }
 
 // GpuSampleRecord is one stored sample of one GPU: a row of the history

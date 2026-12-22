@@ -1,4 +1,4 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-sites console-words demo demo-days demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-sites console-words demo demo-days demo-restore demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -118,6 +118,15 @@ demo:
 # cluster up if it is not. See docs/demo.md.
 demo-days:
 	hack/demo/check-days.sh
+
+# Safe on real GPUs, checked against nvml-mock: the agent's chart starts
+# in recommend mode and changes no limit; agent.limit_mode=restore,
+# "wattplane-node-agent -restore-limits" and "helm uninstall" each put
+# every GPU back to its default limit, and a restart of the agents does
+# not. About 6 minutes. Needs the cluster up (make kind-up). See
+# docs/node-agent-chart.md.
+demo-restore:
+	hack/demo/check-restore.sh
 
 # Idle GPUs give up their power: the mixed workloads through three recorded
 # days, with controller.idle_release off and then on, and a report that

@@ -110,7 +110,8 @@ outside_budget_required: false
 | none | `$WATTPLANE_SITE_TOKEN` | The site's token, sent with every call to the inventory manager. Required. It comes from a Secret, so it has no key in the file | none | no |
 | `node_name` | `$NODE_NAME` | Kubernetes node name. Left out in a DaemonSet, which sets `$NODE_NAME` per pod | `-node-name` | no |
 | `kube_api` | the cluster the pod runs in | Address of the Kubernetes API | `-kube-api` | no |
-| `limit_mode` | `recommend` | `recommend` logs each wanted limit, `autonomous` sets it | `-limit-mode` | `agent.limit_mode` |
+| `limit_mode` | `recommend` | `recommend` logs each wanted limit, `autonomous` sets it, `restore` sets each GPU to its default limit once | `-limit-mode` | `agent.limit_mode` |
+| `daemonset.namespace`, `daemonset.name` | none | The DaemonSet the agent's pod belongs to. An agent that stops while that DaemonSet is being deleted is being uninstalled, and puts every GPU back to its default limit first. Left out: it never does. The chart fills both in | `-daemonset-namespace`, `-daemonset-name` | no |
 | `rediscover_interval` | `30s` | How often to look for a change in the node and its GPUs | `-rediscover-interval` | `agent.rediscover_interval` |
 | `register_retry` | `1s` | Wait before the first retry of a registration that did not go through. It doubles each time | `-register-retry` | no |
 | `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |

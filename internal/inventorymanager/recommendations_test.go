@@ -2,10 +2,12 @@ package inventorymanager_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -176,6 +178,93 @@ func TestRecommendationsOnlyInRecommendMode(t *testing.T) {
 	h.registerMode(t, inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, "node-rec", "GPU-c")
 	h.reportEnforced(t, "node-rec", map[string]int64{"GPU-c": 300_000})
 	h.wantRecs(t, "after leaving recommend mode", recWant{"GPU-c", 150_000, _superseded})
+}
+
+// An agent in restore mode acts on no wanted limit, as one in recommend
+// mode, so what is wanted for its GPUs is kept for a person too.
+func TestRecommendationsAreKeptInRestoreMode(t *testing.T) {
+	h := newHarness(t)
+	h.registerMode(t, inventoryv1.LimitMode_LIMIT_MODE_RESTORE, "node-1", "GPU-a")
+	if got := h.listNodes(t, false)[0].GetInfo().GetLimitMode(); got != inventoryv1.LimitMode_LIMIT_MODE_RESTORE {
+		t.Errorf("stored limit mode: got %v, want restore", got)
+	}
+
+	h.tick(t, map[string]int64{"GPU-a": 150_000})
+	h.reportEnforced(t, "node-1", map[string]int64{"GPU-a": 300_000})
+	h.wantRecs(t, "in restore mode", recWant{"GPU-a", 150_000, _pending})
+}
+
+func TestNodesKeepWhatTheirAgentsSayTheyAre(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+
+	table, driver := gpuInfo("GPU-a", 0), gpuInfo("GPU-b", 1)
+	table.LimitRangeSource = inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_TABLE
+	driver.LimitRangeSource = inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_DRIVER
+	for _, req := range []*inventoryv1.RegisterNodeRequest{
+		{Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-real", CanSetLimits: true}, Gpus: []*inventoryv1.GpuInfo{table, driver}},
+		{Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-sim", SimulatedPower: true}, Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-c", 0)}},
+	} {
+		if _, err := h.agent.RegisterNode(ctx, req); err != nil {
+			t.Fatalf("register %s: %v", req.GetNode().GetName(), err)
+		}
+	}
+
+	nodes := h.listNodes(t, false)
+	if len(nodes) != 2 {
+		t.Fatalf("got %d nodes, want 2", len(nodes))
+	}
+	realNode, sim := nodes[0], nodes[1]
+	if info := realNode.GetInfo(); info.GetSimulatedPower() || !info.GetCanSetLimits() {
+		t.Errorf("the real node: simulated %v, can set limits %v; want false and true", info.GetSimulatedPower(), info.GetCanSetLimits())
+	}
+	if info := sim.GetInfo(); !info.GetSimulatedPower() || info.GetCanSetLimits() {
+		t.Errorf("the simulated node: simulated %v, can set limits %v; want true and false", info.GetSimulatedPower(), info.GetCanSetLimits())
+	}
+	if a, b := realNode.GetGpus()[0].GetInfo().GetLimitRangeSource(), realNode.GetGpus()[1].GetInfo().GetLimitRangeSource(); a != inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_TABLE || b != inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_DRIVER {
+		t.Errorf("limit range sources: got %v and %v, want table and driver", a, b)
+	}
+	if got := sim.GetGpus()[0].GetInfo().GetLimitRangeSource(); got != inventoryv1.LimitRangeSource_LIMIT_RANGE_SOURCE_UNSPECIFIED {
+		t.Errorf("an agent that names no source: got %v, want unspecified", got)
+	}
+
+	bad := gpuInfo("GPU-d", 0)
+	bad.LimitRangeSource = 42
+	_, err := h.agent.RegisterNode(ctx, &inventoryv1.RegisterNodeRequest{
+		Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-bad"}, Gpus: []*inventoryv1.GpuInfo{bad},
+	})
+	if status.Code(err) != codes.InvalidArgument {
+		t.Errorf("an unknown limit range source: got %v, want InvalidArgument", err)
+	}
+}
+
+func TestRefusedLimitIsKeptWithTheLatestSample(t *testing.T) {
+	h := newHarness(t)
+	h.registerMode(t, inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, "node-1", "GPU-a", "GPU-b")
+
+	refused := func() []string {
+		var out []string
+		for _, g := range h.listNodes(t, false)[0].GetGpus() {
+			out = append(out, g.GetSample().GetLimitError())
+		}
+		return out
+	}
+	h.report(t, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{
+		{Uuid: "GPU-a", EnforcedLimitMw: 300_000, LimitError: "Insufficient Permissions"},
+		{Uuid: "GPU-b", EnforcedLimitMw: 300_000},
+	}})
+	if got := refused(); !slices.Equal(got, []string{"Insufficient Permissions", ""}) {
+		t.Errorf("after a refusal: got %q", got)
+	}
+
+	// The next set went through: the message is gone.
+	h.report(t, &inventoryv1.ReportSamplesRequest{Cluster: "c1", NodeName: "node-1", Samples: []*inventoryv1.GpuSample{
+		{Uuid: "GPU-a", EnforcedLimitMw: 200_000},
+		{Uuid: "GPU-b", EnforcedLimitMw: 300_000},
+	}})
+	if got := refused(); !slices.Equal(got, []string{"", ""}) {
+		t.Errorf("after a set that went through: got %q", got)
+	}
 }
 
 func TestRecommendationForRemovedGPUIsSuperseded(t *testing.T) {

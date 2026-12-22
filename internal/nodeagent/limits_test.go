@@ -60,6 +60,20 @@ func (s *settableBackend) SetLimit(_ context.Context, uuid string, limitMW int64
 	return nil
 }
 
+// force makes a GPU enforce a limit, as a person with nvidia-smi would.
+func (s *settableBackend) force(uuid string, limitMW int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.enforced[uuid] = limitMW
+}
+
+// failing makes the next n SetLimit calls fail.
+func (s *settableBackend) failing(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failSets = n
+}
+
 func (s *settableBackend) setCalls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

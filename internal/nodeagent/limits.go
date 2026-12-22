@@ -18,13 +18,21 @@ const (
 	ModeRecommend LimitMode = "recommend"
 	// ModeAutonomous sets each wanted limit on its GPU.
 	ModeAutonomous LimitMode = "autonomous"
+	// ModeRestore sets every GPU that enforces another limit to its
+	// default limit, once, and after that leaves the GPUs alone as
+	// ModeRecommend does.
+	ModeRestore LimitMode = "restore"
 )
 
 // protoLimitMode is the mode as the inventory manager is told it. The
 // inventory manager keeps recommendations only for a node in recommend mode.
 func protoLimitMode(m LimitMode) inventoryv1.LimitMode {
-	if m == ModeAutonomous {
+	switch m {
+	case ModeAutonomous:
 		return inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS
+	case ModeRestore:
+		return inventoryv1.LimitMode_LIMIT_MODE_RESTORE
+	case ModeRecommend:
 	}
 	return inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND
 }
@@ -45,6 +53,8 @@ const (
 	_noteSafeRecommended
 	_noteSafeSet
 	_noteSafeSetFailed
+	_noteRestoreFailed
+	_noteNoDefault
 )
 
 // handleLimits acts on the limits in a report's answer. samples are the
@@ -85,6 +95,7 @@ func (a *Agent) handleLimits(ctx context.Context, resp *inventoryv1.ReportSample
 				a.cfg.Logf("GPU %d (%s) now enforces the recommended %s", info.Index, uuid, watts(want))
 			}
 			delete(a.noted, uuid)
+			delete(a.limitErr, uuid)
 		case want < info.MinLimitMW || want > info.MaxLimitMW:
 			// Never moved into range without a word: a limit the GPU
 			// cannot take means the controller works from old figures.
@@ -183,12 +194,16 @@ func (a *Agent) holdSafeIfExpired(parent context.Context, samples []gpu.Sample) 
 		default:
 			if err := a.setter.SetLimit(ctx, info.UUID, safe); err != nil {
 				// A call cut short because the agent is stopping is not a failure.
-				if parent.Err() == nil && a.note(info.UUID, safe, _noteSafeSetFailed) {
-					a.cfg.Logf("GPU %d (%s): set the safe limit of %s: %v; trying again every interval",
-						info.Index, info.UUID, watts(safe), err)
+				if parent.Err() == nil {
+					a.limitErr[info.UUID] = err.Error()
+					if a.note(info.UUID, safe, _noteSafeSetFailed) {
+						a.cfg.Logf("GPU %d (%s): set the safe limit of %s: %v; trying again every interval",
+							info.Index, info.UUID, watts(safe), err)
+					}
 				}
 				continue
 			}
+			delete(a.limitErr, info.UUID)
 			if a.note(info.UUID, safe, _noteSafeSet) {
 				a.cfg.Logf("GPU %d (%s): limit set from %s to the safe limit of %s",
 					info.Index, info.UUID, enforcedText(now, sampled), watts(safe))
@@ -213,12 +228,18 @@ func enforcedText(mw int64, sampled bool) string {
 func (a *Agent) setLimit(ctx context.Context, info gpu.Info, nowMW, wantMW int64) {
 	if err := a.setter.SetLimit(ctx, info.UUID, wantMW); err != nil {
 		// A call cut short because the agent is stopping is not a failure.
-		if ctx.Err() == nil && a.note(info.UUID, wantMW, _noteSetFailed) {
-			a.cfg.Logf("GPU %d (%s): set the limit to %s: %v; trying again every interval",
-				info.Index, info.UUID, watts(wantMW), err)
+		if ctx.Err() == nil {
+			// Reported with the GPU's next sample, and until a set goes
+			// through.
+			a.limitErr[info.UUID] = err.Error()
+			if a.note(info.UUID, wantMW, _noteSetFailed) {
+				a.cfg.Logf("GPU %d (%s): set the limit to %s: %v; trying again every interval",
+					info.Index, info.UUID, watts(wantMW), err)
+			}
 		}
 		return
 	}
+	delete(a.limitErr, info.UUID)
 	if a.note(info.UUID, wantMW, _noteSet) {
 		a.cfg.Logf("GPU %d (%s): limit set from %s to %s", info.Index, info.UUID, watts(nowMW), watts(wantMW))
 	}

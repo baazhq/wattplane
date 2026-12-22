@@ -122,6 +122,7 @@ On the GPUs page:
 - "Use now" is the use of the GPU's latest sample, in percent.
 - "State" is "Working", or "Idle" with how long: "Idle for 35 min". Which GPUs are idle and since when comes from the site controller's `GET /status` (`idle_gpus`), so it follows `controller.idle_below`. While a replay runs the time is site time: the real time at the replay's speed. A time under a minute is left out. If the controller does not answer, a GPU whose use is below 5% reads "Idle" with no time.
 - A GPU whose power was reclaimed ([settings.md](settings.md#idle-gpus)) has the tag "Released" beside its limit.
+- A GPU whose driver refused the last limit the agent tried to set has the tag "Limit refused" beside its limit in "Limit now". The driver's own words are the tag's tooltip. The tag goes when a set goes through ([node-agent.md](node-agent.md#a-gpu-that-refuses-a-limit)).
 - "Lowest in the last replay" is the lowest limit the GPU enforced in the open site's last replay that ran to its end, from the GPU samples stored during it. It shows a dash until one has, and for a GPU that was not part of it.
 
 "Add servers" in the page's top bar opens `/gpus/add`. **Add your GPU servers** shows [the install command](#the-install-command) and lists the servers `ListNodes` gives: the GPUs of each by model, the range of limits per GPU, and "Reporting" or "Not reporting". With no server the table reads "Waiting for the first server". "Continue to data" opens the Replay page once one server reports. "Copy" puts the command on the clipboard, and is hidden where the browser has no clipboard. While no server reports, the Replay page has the line "No GPU server is connected yet." and the button "Add servers" in place of "Start replay".
@@ -413,7 +414,7 @@ helm install wattplane-agent \
 
 The token travels as the gRPC metadata `authorization: Bearer <token>` over the same unencrypted connection as everything else: TLS between the agents and the inventory manager is still to come.
 
-On kind the manifest's agents start before anybody signs in, so they carry a fixed token, `kind-only-agent-token` in the Secret `wattplane-agent-token`, which the inventory manager also takes (`$WATTPLANE_AGENT_TOKEN`).
+On kind the manifest's agents start before anybody signs in, so they carry a fixed token, `kind-only-agent-token` in the Secret `wattplane-kind-agent-token`, which the inventory manager also takes (`$WATTPLANE_AGENT_TOKEN`).
 
 ## The look
 

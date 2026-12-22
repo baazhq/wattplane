@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -118,9 +119,12 @@ func TestSimulatedPowerFollowsUtilization(t *testing.T) {
 	first := sample()
 	for i, want := range []gpu.Sample{
 		{UUID: _l40a, PowerDrawMW: 50_000, EnforcedLimitMW: 300_000, UtilizationPct: 0},
-		{UUID: _l40b, PowerDrawMW: 290_000, EnforcedLimitMW: 300_000, UtilizationPct: 80, PodNamespace: "default", PodName: "train-0"},
+		{
+			UUID: _l40b, PowerDrawMW: 290_000, EnforcedLimitMW: 300_000, UtilizationPct: 80,
+			PodNamespace: "default", PodName: "train-0", Pods: []gpu.Pod{{Namespace: "default", Name: "train-0"}},
+		},
 	} {
-		if first[i] != want {
+		if !reflect.DeepEqual(first[i], want) {
 			t.Errorf("GPU %d: got %+v, want %+v", i, first[i], want)
 		}
 	}
@@ -193,7 +197,7 @@ func TestMeasuredPowerFromRealExporter(t *testing.T) {
 				UUID: _h100, PowerDrawMW: 412_537, EnforcedLimitMW: tt.wantEnforced,
 				UtilizationPct: 63, EnergyMJ: 1_234_567_800,
 			}
-			if len(samples) != 1 || samples[0] != wantSample {
+			if len(samples) != 1 || !reflect.DeepEqual(samples[0], wantSample) {
 				t.Errorf("sampled %+v, want %+v", samples, wantSample)
 			}
 		})
@@ -241,6 +245,32 @@ DCGM_FI_DEV_GPU_TEMP{gpu="0",UUID="GPU-1",modelName="M"} 55
 	}
 	if len(s) != 1 || s[0].UUID != "GPU-1" || s[0].UtilizationPct != 40 {
 		t.Errorf("got %+v, want one GPU at 40%%", s)
+	}
+}
+
+func TestEveryPodOfASharedGPUIsKeptInOrder(t *testing.T) {
+	// Three pods on one GPU, each named by two metrics, out of order.
+	const text = `DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-1",modelName="M",namespace="b",pod="serve"} 40
+DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-1",modelName="M",namespace="a",pod="train"} 40
+DCGM_FI_DEV_GPU_UTIL{gpu="0",UUID="GPU-1",modelName="M",namespace="a",pod="notebook"} 40
+DCGM_FI_DEV_FB_USED{gpu="0",UUID="GPU-1",modelName="M",namespace="b",pod="serve"} 10
+DCGM_FI_DEV_FB_USED{gpu="0",UUID="GPU-1",modelName="M",namespace="a",pod="notebook"} 10
+DCGM_FI_DEV_GPU_UTIL{gpu="1",UUID="GPU-2",modelName="M"} 0
+`
+	b := newBackend(t, page(text), Options{SimulatePower: true})
+	s, err := b.Sample(context.Background())
+	if err != nil {
+		t.Fatalf("sample: %v", err)
+	}
+	if len(s) != 2 {
+		t.Fatalf("got %d GPUs, want 2", len(s))
+	}
+	want := []gpu.Pod{{Namespace: "a", Name: "notebook"}, {Namespace: "a", Name: "train"}, {Namespace: "b", Name: "serve"}}
+	if !reflect.DeepEqual(s[0].Pods, want) || s[0].PodNamespace != "a" || s[0].PodName != "notebook" {
+		t.Errorf("shared GPU: pods %v, reported with %s/%s; want %v and a/notebook", s[0].Pods, s[0].PodNamespace, s[0].PodName, want)
+	}
+	if len(s[1].Pods) != 0 || s[1].PodName != "" {
+		t.Errorf("GPU with no pod: %+v", s[1])
 	}
 }
 

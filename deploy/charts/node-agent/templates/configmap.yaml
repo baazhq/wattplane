@@ -12,6 +12,12 @@ data:
   node-agent.yaml: |
     inventory: {{ required "inventory.address: the inventory manager's host:port, from the console's install command" .Values.inventory.address | quote }}
     cluster: {{ required "cluster: a name for this cluster" .Values.cluster | quote }}
+    # The DaemonSet these agents belong to. An agent that stops while it is
+    # being deleted, which is an uninstall, puts every GPU back to its
+    # default limit. An agent that stops for any other reason does not.
+    daemonset:
+      namespace: {{ .Release.Namespace | quote }}
+      name: {{ include "node-agent.fullname" . | quote }}
     {{- with .Values.config }}
     {{- toYaml . | nindent 4 }}
     {{- end }}

@@ -449,7 +449,7 @@ check "9: when the budget ended every GPU went back to the held limit: compute i
 # 10. A call with no token, and one with the agents' token. Each is made
 # from a pod of its own: wattplane-ctl takes the token from its environment.
 IMAGE=$("${KCTL[@]}" -n wattplane get deployment wattplane-inventory-manager -o 'jsonpath={.spec.template.spec.containers[0].image}')
-AGENT_TOKEN=$("${KCTL[@]}" -n wattplane get secret wattplane-agent-token -o 'jsonpath={.data.token}' | base64 --decode)
+AGENT_TOKEN=$("${KCTL[@]}" -n wattplane get secret wattplane-kind-agent-token -o 'jsonpath={.data.token}' | base64 --decode)
 # refused NAME [ENV] makes a budget call from a pod with the environment
 # given, and says whether the inventory manager refused it.
 refused() {
