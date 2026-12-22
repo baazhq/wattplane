@@ -30,7 +30,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
-# From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
+# From deploy/kind/fleets/l40s.env.
 WANT_GPUS=8
 CHART="deploy/charts/wattplane-node-agent"
 VALUES="deploy/kind/node-agent-values.yaml"

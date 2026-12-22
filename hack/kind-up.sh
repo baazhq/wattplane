@@ -9,6 +9,14 @@
 #                            (hack/demo/usage.sh mixed), so that a replay
 #                            can start from the console with nothing else
 #                            to set up. It ends by printing "make console"
+#                            WATTPLANE_FLEET (make kind-up FLEET=l40s)
+#                            names the simulated fleet, a file of
+#                            deploy/kind/fleets: h100, the default, is 32
+#                            H100 on four servers, and l40s is 8 L40S on
+#                            two. WATTPLANE_SERVERS (make kind-up
+#                            SERVERS=n), from 1 to 8, changes the number of
+#                            servers, and the sample sites with it. A
+#                            cluster keeps the fleet it was made with
 #                            WATTPLANE_SEED_SITES=0 (make kind-up SEED=0)
 #                            leaves out the console's two sample sites,
 #                            "Apartment garage" and "Rooftop": the console
@@ -21,8 +29,8 @@
 #   hack/kind-up.sh agents   start the node agents of
 #                            deploy/kind/wattplane.yaml, each with its mock
 #                            BMC, unless agents run already
-#   hack/kind-up.sh check    all of the above, then one use case checked end
-#                            to end:
+#   hack/kind-up.sh check    all of the above on the l40s fleet, then one
+#                            use case checked end to end:
 #
 #   1. every GPU is in Postgres with a fresh reading, and every node's base
 #      power is the one its BMC reports over Redfish;
@@ -50,21 +58,11 @@ FAKE_GPU_OPERATOR_VERSION="${FAKE_GPU_OPERATOR_VERSION:-0.2.1}"
 # A release of NVIDIA's nvml-mock (github.com/NVIDIA/k8s-test-infra). It
 # must be 0.5.0 or later: earlier ones cannot set a power limit.
 NVML_MOCK_VERSION="${NVML_MOCK_VERSION:-0.9.0}"
-# What the mock inverter can supply in every scenario but at_reserve.
-SITE_SUPPLY_W=10000
-# What each node's BMC reports from the moment its pod starts: the hook of
-# the redfish-mock container sets it (deploy/kind/wattplane.yaml and
-# deploy/kind/node-agent-values.yaml).
-NODE_BASE_W=250
 # What the check makes each BMC report for a moment, to see the base power
 # follow: PowerWatts of chassis 1U in the mockup DMTF's server ships,
 # public-rackmount1.
 BMC_OTHER_W=374
 BMC_POWER_URL=http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
-# From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
-GPUS_PER_NODE=4
-GPU_NODES=2
-WANT_GPUS=$((GPUS_PER_NODE * GPU_NODES))
 KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
@@ -94,6 +92,167 @@ for tool in docker kind kubectl helm; do
   command -v "${tool}" >/dev/null || { echo "kind-up: ${tool} is not installed" >&2; exit 1; }
 done
 
+# The fleet the check was written for.
+CHECK_FLEET=l40s
+# The scenarios the simulator serves with no replay running: the file of a
+# 10 kW inverter, and the same inverter 6.3 times the size for a fleet that
+# draws more. Both are in the image, with what they supply at rest.
+SMALL_DATA=/etc/wattplane/sunspec-mock.yaml
+SMALL_SUPPLY_W=10000
+LARGE_DATA=/etc/wattplane/sunspec-mock-large.yaml
+LARGE_SUPPLY_W=63000
+
+# load_fleet NAME [SERVERS] reads the fleet's file and sizes the sample
+# sites for that number of servers: the fleet's own when none is given.
+load_fleet() {
+  local file="deploy/kind/fleets/$1.env" servers="${2:-}" name
+  if [[ ! -f "${file}" ]]; then
+    echo "kind-up: there is no fleet \"$1\". The fleets are: $(cd deploy/kind/fleets && ls ./*.env | sed 's|^\./||; s|\.env$||' | tr '\n' ' ')" >&2
+    exit 2
+  fi
+  # shellcheck source=/dev/null
+  source "${file}"
+  FLEET_SERVERS="${SERVERS}"
+  SERVERS="${servers:-${FLEET_SERVERS}}"
+  if ! [[ "${SERVERS}" =~ ^[1-8]$ ]]; then
+    echo "kind-up: SERVERS is \"${SERVERS}\": want a number from 1 to 8" >&2
+    exit 2
+  fi
+  if ((SERVERS % SERVERS_STEP != 0)); then
+    echo "kind-up: the ${FLEET} fleet takes its servers in steps of ${SERVERS_STEP}, so that the GPUs come in eights. SERVERS is ${SERVERS}." >&2
+    exit 2
+  fi
+  GPU_NODES="${SERVERS}"
+  WANT_GPUS=$((GPUS_PER_SERVER * SERVERS))
+  # Each size of the sample sites, times the servers over the fleet's own.
+  for name in GARAGE_LIMIT_W GARAGE_PEAK_W SOLAR_PV_W SOLAR_INVERTER_W SOLAR_BATTERY_WH \
+    SOLAR_CHARGE_W SOLAR_DISCHARGE_W SOLAR_OWN_USE_W; do
+    printf -v "${name}" '%d' $((${!name} * SERVERS / FLEET_SERVERS))
+  done
+  # What the servers and GPUs draw at full power.
+  FULL_W=$((SERVERS * NODE_BASE_W + WANT_GPUS * GPU_MAX_W))
+  # At rest the simulator supplies more than the fleet can use.
+  if ((FULL_W < SMALL_SUPPLY_W)); then
+    SIM_DATA="${SMALL_DATA}" SITE_SUPPLY_W="${SMALL_SUPPLY_W}"
+  else
+    SIM_DATA="${LARGE_DATA}" SITE_SUPPLY_W="${LARGE_SUPPLY_W}"
+  fi
+}
+
+# cluster_fleet prints the fleet and the number of servers the cluster was
+# made with, as "FLEET SERVERS", or nothing when it keeps no record.
+cluster_fleet() {
+  "${KCTL[@]}" -n wattplane get configmap wattplane-fleet \
+    -o jsonpath='{.data.FLEET} {.data.SERVERS}' 2>/dev/null | grep -E '^[a-z0-9]+ [0-9]+$' || true
+}
+
+HAVE_CLUSTER=""
+kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" && HAVE_CLUSTER=1
+HAVE_FLEET=""
+[[ -n "${HAVE_CLUSTER}" ]] && HAVE_FLEET=$(cluster_fleet)
+
+WANT_FLEET="${WATTPLANE_FLEET:-}"
+WANT_SERVERS="${WATTPLANE_SERVERS:-}"
+if [[ "${COMMAND}" == check ]]; then
+  if [[ -n "${WANT_FLEET}" && "${WANT_FLEET}" != "${CHECK_FLEET}" ]]; then
+    echo "kind-up: the check is written for the ${CHECK_FLEET} fleet. Run it without FLEET, or with FLEET=${CHECK_FLEET}." >&2
+    exit 2
+  fi
+  WANT_FLEET="${CHECK_FLEET}" WANT_SERVERS=""
+elif [[ "${COMMAND}" == agents && -z "${WANT_FLEET}" && -n "${HAVE_FLEET}" ]]; then
+  # The agents of the cluster that is up, whatever its fleet.
+  WANT_FLEET="${HAVE_FLEET% *}" WANT_SERVERS="${HAVE_FLEET#* }"
+fi
+load_fleet "${WANT_FLEET:-h100}" "${WANT_SERVERS}"
+
+# A cluster keeps the fleet it was made with: on another one nothing is
+# changed.
+if [[ -n "${HAVE_CLUSTER}" ]]; then
+  if [[ -z "${HAVE_FLEET}" ]]; then
+    WORKERS=$("${KCTL[@]}" get nodes -l '!node-role.kubernetes.io/control-plane' --no-headers 2>/dev/null | wc -l | tr -d ' ')
+    if "${KCTL[@]}" get namespace gpu-operator >/dev/null 2>&1; then
+      # A cluster from before there were fleets: it has what l40s is now.
+      HAVE_FLEET="l40s ${WORKERS}"
+    elif [[ "${WORKERS}" != "${SERVERS}" ]]; then
+      echo "kind-up: this cluster has ${WORKERS} workers and the ${FLEET} fleet needs ${SERVERS}. Run make kind-down first." >&2
+      exit 1
+    fi
+  fi
+  if [[ -n "${HAVE_FLEET}" && "${HAVE_FLEET}" != "${FLEET} ${SERVERS}" ]]; then
+    if [[ "${COMMAND}" == check ]]; then
+      echo "kind-up: the check is written for the ${CHECK_FLEET} fleet. This cluster has the ${HAVE_FLEET% *} fleet with ${HAVE_FLEET#* } servers. Run make kind-down first." >&2
+    else
+      echo "kind-up: this cluster has the ${HAVE_FLEET% *} fleet with ${HAVE_FLEET#* } servers. Run make kind-down first." >&2
+    fi
+    exit 1
+  fi
+fi
+
+# kind_config prints the kind configuration: a control plane and one worker
+# for each server.
+kind_config() {
+  echo "kind: Cluster"
+  echo "apiVersion: kind.x-k8s.io/v1alpha4"
+  echo "nodes:"
+  echo "  - role: control-plane"
+  for _ in $(seq 1 "${SERVERS}"); do
+    echo "  - role: worker"
+  done
+}
+
+# record_fleet keeps the fleet in the cluster, as the ConfigMap
+# wattplane-fleet: what the cluster was made with, and where each mock BMC
+# takes its base power from.
+record_fleet() {
+  "${KCTL[@]}" create namespace wattplane --dry-run=client -o yaml | "${KCTL[@]}" apply -f - >/dev/null
+  "${KCTL[@]}" -n wattplane create configmap wattplane-fleet --dry-run=client -o yaml \
+    --from-literal=FLEET="${FLEET}" --from-literal=SERVERS="${SERVERS}" \
+    --from-literal=GPUS="${WANT_GPUS}" --from-literal=GPUS_PER_SERVER="${GPUS_PER_SERVER}" \
+    --from-literal=GPU_PRODUCT="${GPU_PRODUCT}" \
+    --from-literal=GPU_MIN_W="${GPU_MIN_W}" --from-literal=GPU_MAX_W="${GPU_MAX_W}" \
+    --from-literal=NODE_BASE_W="${NODE_BASE_W}" \
+    --from-literal=GARAGE_LIMIT_W="${GARAGE_LIMIT_W}" --from-literal=GARAGE_PEAK_W="${GARAGE_PEAK_W}" \
+    --from-literal=SOLAR_PV_W="${SOLAR_PV_W}" --from-literal=SOLAR_INVERTER_W="${SOLAR_INVERTER_W}" \
+    --from-literal=SOLAR_BATTERY_WH="${SOLAR_BATTERY_WH}" \
+    | "${KCTL[@]}" apply -f - >/dev/null
+}
+
+# manifest prints deploy/kind/wattplane.yaml with the fleet's numbers in
+# place of the l40s ones the file holds: the simulator's site in its four
+# config files, the scenarios it rests on, and the sample garage.
+manifest() {
+  sed -E \
+    -e "s|^( +rated_ac_w:) .*|\1 ${SOLAR_INVERTER_W}|" \
+    -e "s|^( +pv_peak_w:) .*|\1 ${SOLAR_PV_W}|" \
+    -e "s|^( +own_use_w:) .*|\1 ${SOLAR_OWN_USE_W}|" \
+    -e "s|^( +capacity_wh:) .*|\1 ${SOLAR_BATTERY_WH}|" \
+    -e "s|^( +max_charge_w:) .*|\1 ${SOLAR_CHARGE_W}|" \
+    -e "s|^( +max_discharge_w:) .*|\1 ${SOLAR_DISCHARGE_W}|" \
+    -e "s|^( +demo_garage_limit_w:) .*|\1 ${GARAGE_LIMIT_W}|" \
+    -e "s|^( +demo_garage_peak_w:) .*|\1 ${GARAGE_PEAK_W}|" \
+    -e "s|^( +data:) ${SMALL_DATA}\$|\1 ${SIM_DATA}|" \
+    deploy/kind/wattplane.yaml
+}
+
+# wait_fleet waits, for up to three minutes, until every GPU of the fleet
+# has reported with the fleet's range of limits.
+wait_fleet() {
+  local got=""
+  for _ in $(seq 1 90); do
+    got=$("${PSQL[@]}" -AtF' ' -c "SELECT count(*), count(*) FILTER (WHERE min_limit_mw = ${GPU_MIN_W} * 1000
+      AND max_limit_mw = ${GPU_MAX_W} * 1000) FROM gpus WHERE removed_at IS NULL" 2>/dev/null || true)
+    [[ "${got}" == "${WANT_GPUS} ${WANT_GPUS}" ]] && break
+    sleep 2
+  done
+  if [[ "${got}" != "${WANT_GPUS} ${WANT_GPUS}" ]]; then
+    "${PSQL[@]}" -c "SELECT n.name AS node, g.gpu_index, g.model, g.min_limit_mw, g.max_limit_mw
+      FROM gpus g JOIN nodes n ON n.id = g.node_id WHERE g.removed_at IS NULL ORDER BY 1, 2" >&2 || true
+    echo "kind-up: FAILED: want ${WANT_GPUS} GPUs, each with limits from ${GPU_MIN_W} to ${GPU_MAX_W} W" >&2
+    exit 1
+  fi
+  echo "kind-up: OK: ${WANT_GPUS} GPUs have reported, each with limits from ${GPU_MIN_W} to ${GPU_MAX_W} W"
+}
+
 # wait_base_power waits until every row of nodes has the base power its
 # mock BMC starts with, read from the BMC, for up to three minutes.
 wait_base_power() {
@@ -117,9 +276,11 @@ wait_base_power() {
 # up creates the cluster and installs the site, with no node agents.
 up() {
   local node ds
-  if ! kind get clusters | grep -qx "${CLUSTER}"; then
-    kind create cluster --name "${CLUSTER}" --config deploy/kind/cluster.yaml
+  echo "== The ${FLEET} fleet: ${WANT_GPUS} GPUs of ${GPU_MIN_W} to ${GPU_MAX_W} W on ${SERVERS} servers of ${NODE_BASE_W} W"
+  if [[ -z "${HAVE_CLUSTER}" ]]; then
+    kind_config | kind create cluster --name "${CLUSTER}" --config -
   fi
+  record_fleet
 
   echo "== Fake GPU operator ${FAKE_GPU_OPERATOR_VERSION}"
   for node in $("${KCTL[@]}" get nodes -l '!node-role.kubernetes.io/control-plane' -o name); do
@@ -129,14 +290,20 @@ up() {
     oci://ghcr.io/run-ai/fake-gpu-operator/fake-gpu-operator \
     --namespace gpu-operator --create-namespace \
     --version "${FAKE_GPU_OPERATOR_VERSION}" \
-    -f deploy/kind/fake-gpu-operator-values.yaml --wait --timeout 5m
+    -f deploy/kind/fake-gpu-operator-values.yaml \
+    --set "topology.nodePools.default.gpuProduct=${GPU_PRODUCT}" \
+    --set "topology.nodePools.default.gpuCount=${GPUS_PER_SERVER}" \
+    --set "topology.nodePools.default.gpuMemory=${GPU_MEMORY_MIB}" \
+    --wait --timeout 5m
 
   echo "== nvml-mock ${NVML_MOCK_VERSION}"
   "${HELM[@]}" upgrade -i nvml-mock \
     oci://ghcr.io/nvidia/k8s-test-infra/chart/nvml-mock \
     --namespace nvml-mock --create-namespace \
     --version "${NVML_MOCK_VERSION}" \
-    -f deploy/kind/nvml-mock-values.yaml --wait --timeout 5m
+    -f deploy/kind/nvml-mock-values.yaml \
+    --set "gpu.profile=${NVML_PROFILE}" --set "gpu.count=${GPUS_PER_SERVER}" \
+    --wait --timeout 5m
   "${KCTL[@]}" -n nvml-mock rollout status daemonset/nvml-mock --timeout 3m
 
   echo "== wattplane image"
@@ -145,7 +312,7 @@ up() {
 
   echo "== wattplane"
   # Everything of the manifest but the node agents.
-  "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL/=/!=}"
+  manifest | "${KCTL[@]}" apply -f - -l "${AGENT_LABEL/=/!=}"
   if [[ "${SEED_SITES}" == 0 ]]; then
     # The manifest has the console make two sites when there is none.
     "${KCTL[@]}" -n wattplane get configmap wattplane-console -o yaml \
@@ -183,7 +350,7 @@ agents() {
   done
   echo "== node agents"
   "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL}"
-  "${KCTL[@]}" -n wattplane rollout status "daemonset/${AGENTS}" --timeout 3m
+  "${KCTL[@]}" -n wattplane rollout status "daemonset/${AGENTS}" --timeout 5m
 }
 
 # next_steps prints what is left to do by hand.
@@ -197,8 +364,8 @@ Start the node agents, one on each GPU node with its mock BMC:
   ${k} apply -f deploy/kind/wattplane.yaml -l ${AGENT_LABEL}
   ${k} -n wattplane rollout status daemonset/${AGENTS}
 
-Start the workloads, eight pods that keep the eight GPUs busy:
-  ${k} apply -f deploy/kind/demo-workloads.yaml
+Start the workloads, one pod on each of the ${WANT_GPUS} GPUs:
+  hack/demo/usage.sh busy
 
 Open the console (Ctrl-C stops it):
   make console
@@ -213,11 +380,12 @@ case "${COMMAND}" in
     up
     agents
     wait_base_power
+    wait_fleet
     echo "== sample workloads"
     hack/demo/usage.sh mixed
     cat <<EOF
 
-kind-up: OK: the cluster is up with the site, the node agents and the sample workloads.
+kind-up: OK: the cluster is up with the ${FLEET} fleet, the site, the node agents and the sample workloads.
 
 Open the console:
   make console
@@ -236,6 +404,7 @@ EOF
   agents)
     agents
     wait_base_power
+    wait_fleet
     exit 0
     ;;
 esac

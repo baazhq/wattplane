@@ -224,6 +224,8 @@ timeout: 3s
 | `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
 | `source_url` | `https://github.com/baazhq/wattplane` | Where the "Source code" links on the sign-in page and at the foot of the side menu lead: the source of the console that is running. WattPlane is under AGPL-3.0, which has a program used over a network offer its source to its users, so a changed version sets this to its own source | `-source-url` | no |
 | `seed_demo_sites` | `false` | Whether the console makes the local demo's two sites, "Apartment garage" and "Rooftop", when there is no site, as on the kind cluster. | `-seed-demo-sites` | no |
+| `demo_garage_limit_w` | `5000` | Grid connection of the demo's "Apartment garage", in watts. On the kind cluster it comes from the fleet's file, `deploy/kind/fleets/` | `-demo-garage-limit-w` | no |
+| `demo_garage_peak_w` | `3500` | Charger peak of the demo's "Apartment garage", in watts | `-demo-garage-peak-w` | no |
 | `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry-1.docker.io/baazhq/wattplane-node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |

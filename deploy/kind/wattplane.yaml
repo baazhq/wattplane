@@ -186,7 +186,7 @@ data:
   sim.yaml: |
     # The scenarios, a file in the image.
     data: /etc/wattplane/sunspec-mock.yaml
-    # Strong sun: more power than the eight GPUs can use.
+    # Strong sun: more power than the GPUs can use.
     scenario: midday_surplus
     listen: ":5020"
     unit: 1
@@ -202,7 +202,7 @@ data:
       start: "14:00"
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # Invented numbers, sized for this cluster's GPUs. The two
       # efficiencies and the own use are working values, until a power
       # engineer has reviewed the model.
       site:
@@ -244,7 +244,7 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # Invented numbers, sized for this cluster's GPUs. The two
       # efficiencies and the own use are working values, until a power
       # engineer has reviewed the model.
       site:
@@ -286,7 +286,7 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # Invented numbers, sized for this cluster's GPUs. The two
       # efficiencies and the own use are working values, until a power
       # engineer has reviewed the model.
       site:
@@ -331,7 +331,7 @@ data:
       day_scale_pct: [100, 54, 45, 100]
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's eight GPUs. The two
+      # Invented numbers, sized for this cluster's GPUs. The two
       # efficiencies and the own use are working values, until a power
       # engineer has reviewed the model.
       site:
@@ -502,6 +502,10 @@ data:
     # Where the "Docs" links lead. There is no docs site yet.
     docs_url: https://docs.wattplane.example/
     seed_demo_sites: true
+    # The grid connection and the charger peak of "Apartment garage", in
+    # watts.
+    demo_garage_limit_w: 5000
+    demo_garage_peak_w: 3500
     # The install command of "Add your GPU servers": the node agent's chart
     # and where the agents reach the inventory manager. Nothing is
     # published, so the chart is the one in the repository, run from its
@@ -730,7 +734,7 @@ spec:
       containers:
         # The node's BMC: DMTF's Redfish mockup server with the mockup it
         # ships, public-rackmount1. Its one chassis reports 374 W, so the
-        # hook below sets this cluster's base power, 250 W, each time the
+        # hook below sets the fleet's base power, BMC_BASE_W, each time the
         # container starts. The container comes first: the agent starts
         # only when the hook has ended. A PATCH changes a reading until the
         # container restarts:
@@ -742,6 +746,12 @@ spec:
           ports:
             - name: redfish
               containerPort: 8000
+          env:
+            # The fleet's base power, from the ConfigMap hack/kind-up.sh
+            # makes of the fleet's file.
+            - name: BMC_BASE_W
+              valueFrom:
+                configMapKeyRef: {name: wattplane-fleet, key: NODE_BASE_W}
           readinessProbe:
             httpGet:
               path: /redfish/v1
@@ -758,7 +768,7 @@ spec:
                     while [ "$i" -lt 240 ]; do
                       curl -fsS -o /dev/null -X PATCH \
                         -H 'Content-Type: application/json' \
-                        -d '{"PowerWatts": {"Reading": 250}}' \
+                        -d "{\"PowerWatts\": {\"Reading\": ${BMC_BASE_W}}}" \
                         http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics \
                         2>/dev/null && exit 0
                       i=$((i + 1))

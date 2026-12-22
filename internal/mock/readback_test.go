@@ -18,7 +18,12 @@ import (
 	"github.com/baazhq/wattplane/internal/mock"
 )
 
-const _dataFile = "../../testdata/wattplane-sunspec-mock.yaml"
+const (
+	_dataFile = "../../testdata/wattplane-sunspec-mock.yaml"
+	// _largeDataFile is the same inverter 6.3 times the size, for a
+	// simulated fleet that draws more than 10 kW.
+	_largeDataFile = "../../testdata/wattplane-sunspec-mock-large.yaml"
+)
 
 func loadData(t *testing.T) *mock.Data {
 	t.Helper()
@@ -117,7 +122,16 @@ func check(p *sunspec.Point, ps mock.PointSpec) error {
 // every point the data file lists, and that nothing else decodes as
 // implemented.
 func TestReadBack(t *testing.T) {
-	d := loadData(t)
+	for _, file := range []string{_dataFile, _largeDataFile} {
+		t.Run(file, func(t *testing.T) { readBack(t, file) })
+	}
+}
+
+func readBack(t *testing.T, file string) {
+	d, err := mock.Load(file)
+	if err != nil {
+		t.Fatal(err)
+	}
 	srv, c := startMock(t, d, d.Scenarios[0].ID)
 
 	total := 0

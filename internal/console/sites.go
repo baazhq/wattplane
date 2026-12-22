@@ -18,7 +18,9 @@ import (
 )
 
 // The two sites a console with Config.SeedDemoSites makes when the
-// inventory manager keeps none: the local demo's.
+// inventory manager keeps none: the local demo's. The garage's two sizes
+// are Config.DemoGarageLimitW and Config.DemoGaragePeakW, and these when
+// the config names none.
 const (
 	_demoGarageName   = "Apartment garage"
 	_demoGarageLimitW = 5000
@@ -73,12 +75,19 @@ func (s *Server) seedSites(ctx context.Context) error {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	garage, _ := placeNamed(_placeShared)
+	limitW, peakW := s.cfg.DemoGarageLimitW, s.cfg.DemoGaragePeakW
+	if limitW <= 0 {
+		limitW = _demoGarageLimitW
+	}
+	if peakW <= 0 {
+		peakW = _demoGaragePeakW
+	}
 	first, err := s.addSite(ctx, []*inventoryv1.SettingChange{
 		{Key: _keySiteName, Value: _demoGarageName},
 		{Key: _keySitePlace, Value: garage.Value},
 		{Key: _keySiteKind, Value: garage.Kind},
-		{Key: _keySiteLimit, Value: number(_demoGarageLimitW)},
-		{Key: _keySitePeak, Value: number(_demoGaragePeakW)},
+		{Key: _keySiteLimit, Value: number(limitW)},
+		{Key: _keySitePeak, Value: number(peakW)},
 	})
 	if err != nil {
 		return err

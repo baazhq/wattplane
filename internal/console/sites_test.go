@@ -26,6 +26,25 @@ func siteArticle(t *testing.T, body, name string) string {
 	return ""
 }
 
+// TestTheDemosGarageTakesItsSizesFromTheConfig: the garage of a larger
+// simulated fleet has that fleet's grid connection and charger peak.
+func TestTheDemosGarageTakesItsSizesFromTheConfig(t *testing.T) {
+	tc, _ := newReplayConsole(t)
+	tc.inv.mu.Lock()
+	tc.inv.sites = nil
+	tc.inv.mu.Unlock()
+	tc.seed, tc.garageLimitW, tc.garagePeakW = true, 40000, 24000
+	tc.start()
+	b := tc.browser()
+	b.signIn(_testEmail, _testPassword)
+	garage := siteArticle(t, b.get("/sites").body, "Apartment garage")
+	for _, want := range []string{"Grid connection 40 kW", "Charger peak 24 kW"} {
+		if !strings.Contains(garage, want) {
+			t.Errorf("the garage's card has no %q: %q", want, garage)
+		}
+	}
+}
+
 func TestTheDemosTwoSites(t *testing.T) {
 	tc, _ := newReplayConsole(t)
 	tc.inv.mu.Lock()

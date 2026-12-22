@@ -89,6 +89,10 @@ type Config struct {
 	// SeedDemoSites makes the local demo's two sites, "Apartment garage"
 	// and "Rooftop", when the inventory manager keeps no site.
 	SeedDemoSites bool
+	// DemoGarageLimitW and DemoGaragePeakW are the grid connection and the
+	// charger peak of the demo's "Apartment garage", in watts. Zero means
+	// 5,000 and 3,500 W, the garage of the smaller simulated fleet.
+	DemoGarageLimitW, DemoGaragePeakW float64
 	// WatchEvery is how often the console looks at a run that is going.
 	// Zero means 2 seconds.
 	WatchEvery time.Duration

@@ -114,6 +114,9 @@ type testConsole struct {
 	noBudgetToken bool
 	// seed starts the next console with the demo's two sites asked for.
 	seed bool
+	// garageLimitW and garagePeakW, when set, are the sizes the next
+	// console's config gives the demo's garage.
+	garageLimitW, garagePeakW float64
 	// tokenKey is the key the next console started makes the site's
 	// token with.
 	tokenKey string
@@ -207,7 +210,8 @@ func (tc *testConsole) start() {
 		TokenKey: []byte(tc.tokenKey),
 		Budgets:  tc.budgetClient(),
 		// Only TestTheDemosTwoSites asks for the demo's sites.
-		SeedDemoSites: tc.seed,
+		SeedDemoSites:    tc.seed,
+		DemoGarageLimitW: tc.garageLimitW, DemoGaragePeakW: tc.garagePeakW,
 		// The fake GPUs do not follow a held limit: no test waits for
 		// them. TestAGridRunStartsWithTheGPUsUnderTheLimit sets a wait.
 		SettleFor: -1,

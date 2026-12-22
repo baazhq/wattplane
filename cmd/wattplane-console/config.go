@@ -56,6 +56,11 @@ type config struct {
 	// SeedDemoSites makes the local demo's two sites, "Apartment garage"
 	// and "Rooftop", when the inventory manager keeps no site.
 	SeedDemoSites bool `yaml:"seed_demo_sites"`
+	// DemoGarageLimitW and DemoGaragePeakW are the grid connection and the
+	// charger peak of the demo's "Apartment garage", in watts. Zero means
+	// 5,000 and 3,500 W.
+	DemoGarageLimitW float64 `yaml:"demo_garage_limit_w"`
+	DemoGaragePeakW  float64 `yaml:"demo_garage_peak_w"`
 	// AgentChart is the address of the node agent's Helm chart in the
 	// install command the pages show for adding GPU servers, such as
 	// oci://registry.example/team/wattplane-node-agent.
@@ -114,6 +119,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.StringVar(&f.DocsURL, "docs-url", def.DocsURL, "where the Docs links lead")
 	fs.StringVar(&f.SourceURL, "source-url", def.SourceURL, "where the Source code links lead: the source of this program, changes included")
 	fs.BoolVar(&f.SeedDemoSites, "seed-demo-sites", def.SeedDemoSites, "make the local demo's two sites when there is no site")
+	fs.Float64Var(&f.DemoGarageLimitW, "demo-garage-limit-w", def.DemoGarageLimitW, "grid connection of the demo's Apartment garage, in watts (default 5000)")
+	fs.Float64Var(&f.DemoGaragePeakW, "demo-garage-peak-w", def.DemoGaragePeakW, "charger peak of the demo's Apartment garage, in watts (default 3500)")
 	fs.StringVar(&f.AgentChart, "agent-chart", def.AgentChart, "address of the node agent's Helm chart in the install command the pages show")
 	fs.StringVar(&f.AgentInventory, "agent-inventory", def.AgentInventory, "the inventory manager's host:port as the agents reach it, in the install command (default: -inventory)")
 	fs.DurationVar(&f.Timeout, "timeout", def.Timeout, "longest wait for an answer from another program")
@@ -142,6 +149,10 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.SourceURL = f.SourceURL
 		case "seed-demo-sites":
 			cfg.SeedDemoSites = f.SeedDemoSites
+		case "demo-garage-limit-w":
+			cfg.DemoGarageLimitW = f.DemoGarageLimitW
+		case "demo-garage-peak-w":
+			cfg.DemoGaragePeakW = f.DemoGaragePeakW
 		case "agent-chart":
 			cfg.AgentChart = f.AgentChart
 		case "agent-inventory":

@@ -4,7 +4,8 @@
 # with the same NVML calls it makes on a real node.
 #
 # The GPUs here match the fake GPU operator's pool in
-# fake-gpu-operator-values.yaml: four L40S per node.
+# fake-gpu-operator-values.yaml. The two values below are the l40s fleet's:
+# hack/kind-up.sh sets them from the fleet's file, deploy/kind/fleets/.
 gpu:
   profile: l40s
   count: 4

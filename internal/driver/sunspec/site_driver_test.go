@@ -15,10 +15,20 @@ import (
 	"github.com/baazhq/wattplane/internal/site"
 )
 
-const _dataFile = "../../../testdata/wattplane-sunspec-mock.yaml"
+const (
+	_dataFile = "../../../testdata/wattplane-sunspec-mock.yaml"
+	// _largeDataFile is the same inverter 6.3 times the size.
+	_largeDataFile = "../../../testdata/wattplane-sunspec-mock-large.yaml"
+)
 
 func TestSiteReaderScenarios(t *testing.T) {
-	d, err := mock.Load(_dataFile)
+	for _, file := range []string{_dataFile, _largeDataFile} {
+		t.Run(file, func(t *testing.T) { siteReaderScenarios(t, file) })
+	}
+}
+
+func siteReaderScenarios(t *testing.T, file string) {
+	d, err := mock.Load(file)
 	if err != nil {
 		t.Fatal(err)
 	}

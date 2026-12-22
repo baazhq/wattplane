@@ -24,6 +24,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -43,6 +45,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -62,6 +66,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -81,6 +87,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -100,6 +108,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -119,6 +129,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -138,6 +150,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -157,6 +171,8 @@ metadata:
   namespace: demo
   labels:
     wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: busy
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:

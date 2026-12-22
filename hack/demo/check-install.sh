@@ -37,7 +37,7 @@ AGENT_RELEASE="wattplane-agent"
 AGENT_NS="wattplane"
 EMAIL="owner@example.com"
 PASSWORD="check-install-password"
-# From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
+# From deploy/kind/fleets/l40s.env.
 WANT_GPUS=8
 WANT_SERVERS=2
 KCTL=(kubectl --context "kind-${CLUSTER}")

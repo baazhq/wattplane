@@ -11,7 +11,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
-# From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
+# From deploy/kind/fleets/l40s.env.
 WANT_GPUS=8
 # The range of limits an L40S accepts, in watts.
 LOW_W=100

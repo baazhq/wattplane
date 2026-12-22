@@ -68,17 +68,26 @@ publish:
 #
 # make kind-up SEED=0 leaves out the console's two sample sites, so the
 # console opens on New site. Sites that are there already stay.
+#
+# The simulated fleet is 32 H100 on four servers. make kind-up FLEET=l40s
+# brings up the smaller one, 8 L40S on two servers, and SERVERS=n, from 1
+# to 8, changes the number of servers. The fleets are the files of
+# deploy/kind/fleets. A cluster keeps the fleet it was made with: make
+# kind-down first for another.
 SEED ?= 1
+FLEET ?=
+SERVERS ?=
 kind-up:
-	WATTPLANE_SEED_SITES=$(SEED) hack/kind-up.sh
+	WATTPLANE_SEED_SITES=$(SEED) WATTPLANE_FLEET=$(FLEET) WATTPLANE_SERVERS=$(SERVERS) hack/kind-up.sh
 
 # The cluster and the site only, with no node agents and no workloads: the
 # steps of docs/demo.md that start them by hand begin here.
 kind-bare:
-	WATTPLANE_SEED_SITES=$(SEED) hack/kind-up.sh bare
+	WATTPLANE_SEED_SITES=$(SEED) WATTPLANE_FLEET=$(FLEET) WATTPLANE_SERVERS=$(SERVERS) hack/kind-up.sh bare
 
-# make kind-up, the node agents, and one use case checked end to end. The
-# other targets below start the agents and workloads they need themselves.
+# make kind-up FLEET=l40s, the node agents, and one use case checked end to
+# end: the check is written for the l40s fleet. The other targets below
+# start the agents and workloads they need themselves.
 kind-check:
 	hack/kind-up.sh check
 

@@ -40,7 +40,7 @@ BASE="http://127.0.0.1:${PORT}"
 # From deploy/kind/wattplane.yaml: the sign-in of the development cluster.
 EMAIL="admin@example.com"
 PASSWORD="wattplane-dev"
-# From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
+# From deploy/kind/fleets/l40s.env.
 WANT_GPUS=8
 CHART="deploy/charts/wattplane-node-agent"
 VALUES="deploy/kind/node-agent-values.yaml"

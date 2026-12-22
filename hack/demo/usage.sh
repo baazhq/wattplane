@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Makes the use of the demo GPUs change over the day.
 #
-#   hack/demo/usage.sh mixed   remove the all-busy pods of
-#                              deploy/kind/demo-workloads.yaml and apply the
-#                              seven pods of demo-workloads-mixed.yaml
+#   hack/demo/usage.sh mixed   remove the all-busy pods and apply the mixed
+#                              pods: the seven of
+#                              deploy/kind/demo-workloads-mixed.yaml once
+#                              for every 8 GPUs of the cluster's fleet
 #   hack/demo/usage.sh run     until stopped, set each mixed pod's simulated
 #                              use from the time at the site (the default)
 #   hack/demo/usage.sh once    set each pod's use once, and print it
@@ -11,7 +12,17 @@
 #                              and time how long the GPU takes to report
 #                              it, then put the all-busy pods back
 #   hack/demo/usage.sh busy    remove the mixed pods and apply the all-busy
-#                              pods again
+#                              pods again: one for every GPU, half of them
+#                              firm and half flexible, as in
+#                              deploy/kind/demo-workloads.yaml
+#
+# The number of GPUs is the cluster's fleet's, from the ConfigMap
+# wattplane-fleet hack/kind-up.sh makes: 8 when there is none. Every 8 GPUs
+# get one more copy of the mixed pods. The first copy has the names below.
+# Copy n has llm-server-(2n-1), llm-server-2n, embeddings-n, reserved-n,
+# finetune-(2n-1), finetune-2n and notebook-n. Each pod carries its span of
+# use as the label wattplane.baaz.dev/demo-use, and the script finds its
+# pods by that label and by wattplane.baaz.dev/demo-set, not by name.
 #
 # The time at the site is site_time of the simulator's /state, which is
 # there while a replay runs. With no replay running nothing is changed: the
@@ -42,19 +53,8 @@ CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
 # day in five minutes, two seconds are ten minutes at the site.
 EVERY="${WATTPLANE_USAGE_EVERY:-2}"
 ANNOTATION=run.ai/simulated-gpu-utilization
-BUSY_SET=deploy/kind/demo-workloads.yaml
-MIXED_SET=deploy/kind/demo-workloads-mixed.yaml
-# Each mixed pod, and the span of the site's day in which its use is 100%,
-# as HHMM. Outside the span it is 0%. "never" is 0% all day.
-SCHEDULE=(
-  "llm-server-1 0800 2200"
-  "llm-server-2 0800 2200"
-  "embeddings 0000 2400"
-  "reserved never"
-  "finetune-1 0000 2400"
-  "finetune-2 0000 2400"
-  "notebook 1000 1200"
-)
+SET_LABEL=wattplane.baaz.dev/demo-set
+USE_LABEL=wattplane.baaz.dev/demo-use
 KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
@@ -71,20 +71,92 @@ site_hhmm() {
     | sed -n 's/.*"site_time": *"[0-9-]*T\([0-9][0-9]\):\([0-9][0-9]\).*/\1\2/p'
 }
 
-# use_at POD HHMM prints the pod's use at that time of the site's day.
-use_at() {
-  local entry pod from to
-  for entry in "${SCHEDULE[@]}"; do
-    read -r pod from to <<<"${entry}"
-    [[ "${pod}" == "$1" ]] || continue
-    if [[ "${from}" != never ]] && ((10#$2 >= 10#${from} && 10#$2 < 10#${to})); then
-      echo 100
-    else
-      echo 0
-    fi
-    return
+# The cluster's GPUs, and the copies of the mixed pods they take.
+GPUS=$("${KCTL[@]}" -n wattplane get configmap wattplane-fleet -o jsonpath='{.data.GPUS}' 2>/dev/null || true)
+[[ "${GPUS}" =~ ^[0-9]+$ ]] || GPUS=8
+COPIES=$((GPUS / 8))
+
+# pod NAME CLASS SET SPAN USE prints one sample pod. SPAN is the span of
+# the site's day in which a mixed pod's use is 100%, as HHMM-HHMM, or
+# "never". USE is the use the pod starts with.
+pod() {
+  cat <<EOF
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: $1
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: $2
+    ${SET_LABEL}: $3
+    ${USE_LABEL}: "$4"
+  annotations:
+    ${ANNOTATION}: "$5"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+EOF
+}
+
+namespace() {
+  printf 'apiVersion: v1\nkind: Namespace\nmetadata:\n  name: demo\n'
+}
+
+# mixed_set prints the mixed pods: for every 8 GPUs, four firm pods and
+# three flexible ones, and one GPU with none.
+mixed_set() {
+  local c n
+  namespace
+  for c in $(seq 1 "${COPIES}"); do
+    n=""
+    ((c > 1)) && n="-${c}"
+    pod "llm-server-$((2 * c - 1))" firm mixed 0800-2200 100
+    pod "llm-server-$((2 * c))" firm mixed 0800-2200 100
+    pod "embeddings${n}" firm mixed 0000-2400 100
+    pod "reserved${n}" firm mixed never 0
+    pod "finetune-$((2 * c - 1))" flexible mixed 0000-2400 100
+    pod "finetune-$((2 * c))" flexible mixed 0000-2400 100
+    pod "notebook${n}" flexible mixed 1000-1200 0
   done
-  fail "no pod $1 in the schedule"
+}
+
+# busy_set prints the all-busy pods: one for every GPU, the first half
+# firm and the second half flexible.
+busy_set() {
+  local i class
+  namespace
+  for i in $(seq 1 "${GPUS}"); do
+    class=firm
+    ((i > GPUS / 2)) && class=flexible
+    pod "work-${i}" "${class}" busy 0000-2400 100
+  done
+}
+
+# SCHEDULE holds each mixed pod that runs and its span, as "POD SPAN".
+SCHEDULE=()
+schedule() {
+  mapfile -t SCHEDULE < <("${KCTL[@]}" -n demo get pods -l "${SET_LABEL}=mixed" \
+    -o jsonpath="{range .items[*]}{.metadata.name} {.metadata.labels.wattplane\.baaz\.dev/demo-use}{'\n'}{end}" \
+    | grep -E '^[^ ]+ [^ ]+$' || true)
+  [[ "${#SCHEDULE[@]}" -gt 0 ]] || fail "no mixed pods run: start them with hack/demo/usage.sh mixed"
+}
+
+# use_of SPAN HHMM prints the use of a pod with that span at that time of
+# the site's day.
+use_of() {
+  local from="${1%-*}" to="${1#*-}"
+  if [[ "$1" != never ]] && ((10#$2 >= 10#${from} && 10#$2 < 10#${to})); then
+    echo 100
+  else
+    echo 0
+  fi
 }
 
 # LAST is the use last set on each pod, so that a pod is annotated only
@@ -96,7 +168,7 @@ set_all() {
   local entry pod want
   for entry in "${SCHEDULE[@]}"; do
     pod="${entry%% *}"
-    want=$(use_at "${pod}" "$1")
+    want=$(use_of "${entry#* }" "$1")
     [[ "${LAST[${pod}]:-}" == "${want}" ]] && continue
     if "${KCTL[@]}" -n demo annotate pod "${pod}" --overwrite "${ANNOTATION}=${want}" >/dev/null; then
       LAST[${pod}]="${want}"
@@ -108,22 +180,22 @@ set_all() {
 }
 
 mixed() {
-  # Only the pods: deleting the file would delete the namespace too.
+  # Only the pods: the namespace stays.
   "${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
-    work-1 work-2 work-3 work-4 work-5 work-6 work-7 work-8 >/dev/null 2>&1 || true
-  "${KCTL[@]}" apply -f "${MIXED_SET}" >/dev/null
-  "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
+    -l "${SET_LABEL}!=mixed" >/dev/null 2>&1 || true
+  mixed_set | "${KCTL[@]}" apply -f - >/dev/null
+  "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 5m >/dev/null \
     || fail "the mixed pods are not all running"
-  echo "usage: the mixed pods run: seven pods, one GPU with none"
+  echo "usage: the mixed pods run: $((7 * COPIES)) pods, ${COPIES} of the ${GPUS} GPUs with none"
 }
 
 busy() {
   "${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
-    -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
-  "${KCTL[@]}" apply -f "${BUSY_SET}" >/dev/null
-  "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
+    -l "${SET_LABEL}=mixed" >/dev/null 2>&1 || true
+  busy_set | "${KCTL[@]}" apply -f - >/dev/null
+  "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 5m >/dev/null \
     || fail "the all-busy pods are not all running"
-  echo "usage: the all-busy pods run again"
+  echo "usage: the all-busy pods run again: ${GPUS} pods"
 }
 
 # reported POD prints the use the pod's GPU last reported, or nothing.
@@ -155,12 +227,12 @@ check() {
   follow notebook 0
   after=$("${KCTL[@]}" -n demo get pod notebook -o jsonpath='{.metadata.uid}')
   [[ "${before}" == "${after}" ]] || fail "the pod notebook was replaced"
-  # The GPU with no pod reports no use and no pod.
+  # One GPU of every 8 has no pod, and reports no use and no pod.
   local empty
   empty=$("${PSQL[@]}" -Atc "SELECT count(*) FROM gpus WHERE removed_at IS NULL AND pod_name IS NULL
     AND utilization_pct = 0 AND sampled_at > now() - interval '10 seconds'")
-  [[ "${empty}" == 1 ]] || fail "${empty} GPUs have no pod and no use, want 1"
-  echo "usage: OK: one GPU has no pod and reports 0%"
+  [[ "${empty}" == "${COPIES}" ]] || fail "${empty} GPUs have no pod and no use, want ${COPIES}"
+  echo "usage: OK: ${COPIES} of the ${GPUS} GPUs have no pod and report 0%"
   busy
 }
 
@@ -171,9 +243,11 @@ case "${1:-run}" in
   once)
     now=$(site_hhmm)
     [[ -n "${now}" ]] || fail "no replay runs: the simulator's /state has no site_time"
+    schedule
     set_all "${now}"
     ;;
   run)
+    schedule
     echo "usage: following the time at the site every ${EVERY} s; stop with Ctrl-C"
     while true; do
       now=$(site_hhmm || true)

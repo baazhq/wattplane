@@ -15,6 +15,10 @@
 #
 # The eighth GPU has no pod.
 #
+# This file is the set for 8 GPUs. hack/demo/usage.sh mixed applies one copy
+# of it for every 8 GPUs of the cluster's fleet, and finds each pod's span
+# of use in its label wattplane.baaz.dev/demo-use.
+#
 # The containers do no work. The annotation is the fake GPU operator's
 # (github.com/run-ai/fake-gpu-operator): its exporter reports that
 # utilization for the GPU of a running pod. The values here are what each
@@ -35,6 +39,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: firm
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0800-2200"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -56,6 +61,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: firm
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0800-2200"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -77,6 +83,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: firm
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -98,6 +105,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: firm
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "never"
   annotations:
     run.ai/simulated-gpu-utilization: "0"
 spec:
@@ -119,6 +127,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: flexible
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -140,6 +149,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: flexible
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
   annotations:
     run.ai/simulated-gpu-utilization: "100"
 spec:
@@ -161,6 +171,7 @@ metadata:
   labels:
     wattplane.baaz.dev/class: flexible
     wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "1000-1200"
   annotations:
     run.ai/simulated-gpu-utilization: "0"
 spec:

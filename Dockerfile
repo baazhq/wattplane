@@ -19,5 +19,6 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \
 COPY --from=build /out/ /usr/local/bin/
 # The scenarios the mock inverter (wattplane-sim) serves.
 COPY testdata/wattplane-sunspec-mock.yaml /etc/wattplane/sunspec-mock.yaml
+COPY testdata/wattplane-sunspec-mock-large.yaml /etc/wattplane/sunspec-mock-large.yaml
 # The days of sun it can replay.
 COPY testdata/traces/ /etc/wattplane/traces/
