@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package nodeagent_test
 
 import (
@@ -495,5 +498,38 @@ func TestNewChecksTheLimitMode(t *testing.T) {
 	cfg.LimitMode = "sometimes"
 	if _, err := nodeagent.New(client, nodeA(), settable(), cfg); err == nil {
 		t.Error("an unknown mode: got no error")
+	}
+}
+
+func TestAgentReportsAtOnceAfterItSetsALimit(t *testing.T) {
+	// A long interval, so that a second report within it can only be the
+	// one the agent makes because it set a limit.
+	const interval = 2 * time.Second
+	rec := &recorder{reportInterval: interval, limits: []*inventoryv1.GpuLimit{limit("GPU-1", 200_000)}, limitsValidFor: time.Minute}
+	conn := serve(t, func(s *grpc.Server) { inventoryv1.RegisterAgentServiceServer(s, rec) })
+	backend := settable()
+	cfg := config(t)
+	cfg.LimitMode = nodeagent.ModeAutonomous
+	start(t, conn, nodeA(), backend, cfg)
+
+	eventually(t, "the limit is set", func() bool { return len(backend.setCalls()) > 0 })
+	set := time.Now()
+	eventually(t, "the report after the set arrives", func() bool {
+		_, reports := rec.counts()
+		return reports >= 2
+	})
+	if took := time.Since(set); took > interval/2 {
+		t.Errorf("the report after the set came %s later, want it at once", took)
+	}
+	rec.mu.Lock()
+	got := rec.reports[1].GetSamples()[0].GetEnforcedLimitMw()
+	rec.mu.Unlock()
+	if got != 200_000 {
+		t.Errorf("enforced limit of GPU-1 in the report after the set: got %d, want 200000", got)
+	}
+	// With nothing more to set, the agent is back to one report an interval.
+	time.Sleep(interval / 4)
+	if _, reports := rec.counts(); reports != 2 {
+		t.Errorf("reports a quarter interval later: got %d, want 2", reports)
 	}
 }

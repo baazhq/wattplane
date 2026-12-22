@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package report
 
 import (
@@ -119,15 +122,32 @@ func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	var simulated, real int
+	var models []string
 	for _, n := range nodes.GetNodes() {
+		if n.GetInfo().GetSimulatedPower() {
+			simulated++
+		} else {
+			real++
+		}
 		for _, g := range n.GetGpus() {
 			info := g.GetInfo()
+			if g.GetRemovedAt() == nil {
+				models = append(models, info.GetModel())
+			}
 			run.GPUs = append(run.GPUs, GPU{
 				Cluster: n.GetInfo().GetCluster(), Node: n.GetInfo().GetName(), UUID: info.GetUuid(), Model: info.GetModel(),
 				MinLimitMW: info.GetMinLimitMw(), MaxLimitMW: info.GetMaxLimitMw(),
 			})
 		}
 	}
+	switch {
+	case simulated > 0 && real == 0:
+		run.Meta.GPUMode = GPUModeSimulation
+	case real > 0 && simulated == 0:
+		run.Meta.GPUMode = GPUModeReal
+	}
+	run.Meta.GPUModels = CountModels(models)
 	run.sort()
 	return run, nil
 }

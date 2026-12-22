@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package inventory is the site controller's view of the cluster inventory:
 // the nodes and GPUs the inventory manager holds, and the three calls the
 // control loop makes to it on every tick. Client makes them over gRPC.

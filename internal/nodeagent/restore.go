@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package nodeagent
 
 import (
@@ -79,6 +82,7 @@ func (a *Agent) restoreOne(ctx context.Context, info gpu.Info, nowMW int64, know
 		return false
 	}
 	delete(a.limitErr, info.UUID)
+	a.limitsSet = true
 	delete(a.noted, info.UUID)
 	a.cfg.Logf("GPU %d (%s): limit set from %s to the default of %s",
 		info.Index, info.UUID, enforcedText(nowMW, known), watts(def))

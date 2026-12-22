@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package postgres is the inventory manager's database layer: the SQL behind
 // each API method, and the schema migrations.
 //

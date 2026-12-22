@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package report
 
 import (
@@ -15,6 +18,10 @@ const ClassUnspecified = "unspecified"
 // Summary is the numbers of one run.
 type Summary struct {
 	Label string
+	// RunLine says what the run was replayed on and how fast, such as
+	// "Simulation. 8 × L40S. One day replayed in 10 min." Empty for a run
+	// exported before that was kept.
+	RunLine string
 	// Readings is the number of good supply readings.
 	Readings int
 	// SiteStart and SiteEnd are the site time of the first and the last
@@ -268,7 +275,7 @@ func (m Meta) Zone() *time.Location {
 
 // Summarize works out the numbers of a run.
 func Summarize(run *Run) Summary {
-	s := Summary{Label: run.Meta.Label, EnergyByClassKWh: map[string]float64{}}
+	s := Summary{Label: run.Meta.Label, RunLine: run.Meta.RunLine(), EnergyByClassKWh: map[string]float64{}}
 	tl := newTimeline(run)
 	s.Readings = len(tl)
 	for _, d := range run.Decisions {

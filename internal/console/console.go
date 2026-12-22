@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package console is WattPlane's web console: pages made on the server
 // from what the inventory manager, the simulator and the site controller
 // answer. What it must keep, the replays it starts, it keeps in the
@@ -58,8 +61,12 @@ type Config struct {
 	ControllerURL string
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string
+	// SourceURL is where the "Source code" links lead: the source of the
+	// program that is running, which its licence has it offer to everyone
+	// who uses it over a network.
+	SourceURL string
 	// AgentChart is the address of the node agent's Helm chart, such as
-	// "oci://registry.example/wattplane/node-agent", and AgentInventory
+	// "oci://registry.example/team/wattplane-node-agent", and AgentInventory
 	// the inventory manager's host:port as the agents reach it. The
 	// install command that "Add your GPU servers" and Settings show is
 	// made of them and the site's token. AgentChart empty: the pages say
@@ -82,9 +89,6 @@ type Config struct {
 	// SeedDemoSites makes the local demo's two sites, "Apartment garage"
 	// and "Rooftop", when the inventory manager keeps no site.
 	SeedDemoSites bool
-	// SimulatedGPUs says that the site's GPUs are simulated ones: the
-	// result of a replay then says so.
-	SimulatedGPUs bool
 	// WatchEvery is how often the console looks at a run that is going.
 	// Zero means 2 seconds.
 	WatchEvery time.Duration
@@ -112,6 +116,9 @@ type Server struct {
 	// been looked for.
 	opMu    sync.Mutex
 	resumed bool
+	// restoring says that the console waits for the GPUs to come back to
+	// their default limits, to leave the agents in recommend mode then.
+	restoring restoreWatch
 	// mu guards current, the run that is going, rows, the traces' days
 	// read so far, saved, the saved days read so far, and uploads, the
 	// files that passed their checks and wait to be saved.
@@ -186,7 +193,7 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "compare", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site"} {
+	for _, page := range []string{"overview", "compare", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site", "set-limits", "stop-limits"} {
 		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/logo.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/plot.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
@@ -271,7 +278,13 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /replay/upload", s.inSite(s.handleUpload))
 	mux.HandleFunc("POST /replay/upload", s.handleUploadPost)
 	mux.Handle("POST /replay/upload/save", s.signedIn(s.handleUploadSave))
-	mux.Handle("GET /gpus/add", s.inSite(s.handleAddServers))
+	// Add your GPU servers opens with no site too: a new installation
+	// adds its servers first.
+	mux.Handle("GET /gpus/set-limits", s.inSite(s.handleSetLimits))
+	mux.Handle("POST /gpus/set-limits", s.inSite(s.handleSetLimitsPost))
+	mux.Handle("GET /gpus/stop-limits", s.inSite(s.handleStopLimits))
+	mux.Handle("POST /gpus/stop-limits", s.inSite(s.handleStopLimitsPost))
+	mux.Handle("GET /gpus/add", s.signedIn(s.handleAddServers))
 	mux.Handle("GET /gpus/add/live", s.signedIn(s.handleAddServersLive))
 	mux.Handle("GET /settings", s.signedIn(s.handleSettings))
 	// Where the site's form and "Delete site" were before the Site page.
@@ -327,8 +340,10 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, session)
 // signInPage is what the sign-in template shows.
 type signInPage struct {
 	DocsURL string
-	Token   string
-	Email   string
+	// SourceURL is where "Source code" leads.
+	SourceURL string
+	Token     string
+	Email     string
 	// Error is the line under the password field. Empty with none.
 	Error string
 }
@@ -342,7 +357,7 @@ func (s *Server) handleSignInPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderSignIn(w http.ResponseWriter, r *http.Request, status int, email, problem string) {
-	page := signInPage{DocsURL: s.cfg.DocsURL, Token: s.auth.visitorToken(w, r), Email: email, Error: problem}
+	page := signInPage{DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.visitorToken(w, r), Email: email, Error: problem}
 	s.render(w, status, s.signIn, "sign-in.html", page)
 }
 
@@ -383,6 +398,11 @@ type shell struct {
 	// then holds "Sites" only.
 	Site, Type string
 	InSite     bool
+	// SourceURL is where "Source code" at the foot of the side menu leads.
+	SourceURL string
+	// Mode is the installation's tag, "Simulation" or "Real GPUs", under
+	// the site type. Empty with no server, and with servers of both kinds.
+	Mode string
 	// Fleet is the line under the site's name, such as "8 GPUs on 2
 	// servers".
 	Fleet        string
@@ -426,10 +446,14 @@ type page struct {
 	// Servers is set on "Add your GPU servers", Site on New site and on
 	// the Site page, and Sites on the Sites page. CancelURL is where
 	// "Cancel" on New site leads; empty leaves the button out.
-	Servers   *serversView
-	Site      *siteForm
-	Sites     *sitesPage
-	CancelURL string
+	// SetLimits and StopLimits are set on the two pages that change what
+	// the agents do with limits.
+	SetLimits  *setLimitsPage
+	StopLimits *stopLimitsPage
+	Servers    *serversView
+	Site       *siteForm
+	Sites      *sitesPage
+	CancelURL  string
 	// All is the read-only list under the site form on Settings; nil
 	// when the settings could not be read.
 	All *allSettings
@@ -457,6 +481,12 @@ type gpusView struct {
 	// Error says that the inventory manager did not answer. Empty when it
 	// did.
 	Error string
+	// Limits is the bar under the four figures on real GPUs, nil in
+	// Simulation. Wants is true in Recommend only: the last column is
+	// then what WattPlane wants, and WantsText the line above the table.
+	Limits    *limitsBar
+	Wants     bool
+	WantsText string
 }
 
 // newPage reads what the shell shows and returns the page's data with it.
@@ -484,8 +514,8 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	return page{
 		Page: name, Title: title, DocsURL: s.cfg.DocsURL,
 		Shell: shell{
-			Site: site, Type: kind, InSite: open != nil, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
-			DocsURL: s.cfg.DocsURL, Token: s.auth.token(sess),
+			Site: site, Type: kind, InSite: open != nil, Mode: f.Mode().Tag(), Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
 		},
 		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
 		settings: settings,
@@ -500,7 +530,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 		s.cfg.Logger.Printf("console: the last result: %v", err)
 		p.Problem = "The inventory manager did not answer, so the last replay's result cannot be shown. Reload the page to try again."
 	case res != nil:
-		p.Result = newResultPage(res, s.cfg.SimulatedGPUs)
+		p.Result = newResultPage(res)
 		p.CanCompare = two
 	}
 	if s.live() == nil {
@@ -545,7 +575,19 @@ func (s *Server) gpusView(ctx context.Context) gpusView {
 	}
 	lr := s.live()
 	s.markIdle(ctx, &f, lr)
-	return gpusView{fleet: f, AtRest: f.BelowFull == 0 && lr == nil && !s.replayRunning(ctx)}
+	view := gpusView{fleet: f, AtRest: f.BelowFull == 0 && lr == nil && !s.replayRunning(ctx)}
+	if f.Mode() == _modeReal {
+		settings, err := s.settings(ctx)
+		if err != nil {
+			s.cfg.Logger.Printf("console: list settings: %v", err)
+		}
+		state := limitStateOf(f, settings)
+		view.Limits = newLimitsBar(f, state)
+		if state == _limitsRecommended {
+			view.Wants, view.WantsText = true, f.wantsText()
+		}
+	}
+	return view
 }
 
 // markIdle sets which of f's GPUs are idle, for how long, and which have

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -15,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/report"
 )
 
 // The settings of the site: its name and the sizes of its power source.
@@ -175,24 +179,33 @@ type siteForm struct {
 	Fleet fleet
 }
 
-// siteType is one tile of "Site type" on New site.
+// siteType is one tile of "Site type" on New site: a place.
 type siteType struct {
-	// Value is the place the tile stands for; empty for one that cannot
-	// be chosen yet.
 	Value, Name, Line string
-	// Soon is set on a tile that is shown and cannot be chosen.
-	Soon bool
 }
 
-// Types are the four tiles of "Site type".
-func (f *siteForm) Types() []siteType {
-	solar, _ := placeNamed(_placeSolar)
-	shared, _ := placeNamed(_placeShared)
-	return []siteType{
-		{Value: solar.Value, Name: solar.Name, Line: solar.Line},
-		{Value: shared.Value, Name: shared.Name, Line: shared.Line},
-		{Name: "Data centre rack", Soon: true},
-		{Name: "Room or venue", Soon: true},
+// siteTypeGroup is the tiles under one heading of "Site type".
+type siteTypeGroup struct {
+	// ID is the heading's id, and Title the heading.
+	ID, Title string
+	Types     []siteType
+}
+
+// TypeGroups are the five tiles of "Site type" in their two groups: the
+// places whose limit is one number, and those whose limit moves through
+// the day.
+func (f *siteForm) TypeGroups() []siteTypeGroup {
+	tiles := func(values ...string) []siteType {
+		var out []siteType
+		for _, v := range values {
+			p, _ := placeNamed(v)
+			out = append(out, siteType{Value: p.Value, Name: p.Name, Line: p.Line})
+		}
+		return out
+	}
+	return []siteTypeGroup{
+		{ID: "type-fixed", Title: "The limit is fixed", Types: tiles(_placeRack, _placeRoom, _placeVenue)},
+		{ID: "type-moves", Title: "The limit moves", Types: tiles(_placeShared, _placeSolar)},
 	}
 }
 
@@ -201,10 +214,6 @@ func (f *siteForm) TypeName() string {
 	p, _ := placeNamed(f.Place)
 	return p.Name
 }
-
-// Offered reports whether the form's type is one New site offers: a
-// solar site or an EV charging site.
-func (f *siteForm) Offered() bool { return f.Place == _placeSolar || f.Place == _placeShared }
 
 // siteCheck is the one line under the fields: what the numbers mean for
 // the GPUs. Warn is set on a line that warns; the form is never refused
@@ -223,8 +232,13 @@ func (f *siteForm) Check() siteCheck {
 		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
 	}
 	fields := []string{f.PV, f.Inverter}
-	if f.Place == _placeShared {
+	switch f.Place {
+	case _placeShared:
 		fields = []string{f.Limit, f.Peak}
+	case _placeRack:
+		fields = []string{f.Rack}
+	case _placeRoom, _placeVenue:
+		fields = nil
 	}
 	for _, raw := range fields {
 		if v, ok := kw(raw); ok && v >= 1000 {
@@ -250,6 +264,25 @@ func (f *siteForm) Check() siteCheck {
 			return siteCheck{Text: fmt.Sprintf("Your GPUs draw at most %s kW, so this connection never holds them back.", trim(full, 1)), Warn: true}
 		}
 		return siteCheck{Text: fmt.Sprintf("%s At charger peak, %s kW is left for them.", draw, trim(left, 1))}
+	}
+	if p, _ := placeNamed(f.Place); p.Kind == _kindGrid {
+		// A rack, a room or a venue: one limit, the place's own.
+		limit, ok := kw(f.Rack)
+		if p.Breaker() {
+			amps, volts, share, good := f.breaker()
+			limit, ok = math.Round(breakerLimitW(amps, volts, share, f.Supply)/100)/10, good
+		}
+		if !ok {
+			return siteCheck{}
+		}
+		source := upperFirst(p.source)
+		switch {
+		case limit < low:
+			return siteCheck{Text: fmt.Sprintf("%s gives only %s kW. The GPUs need %s kW at their lowest.", source, trim(limit, 1), trim(low, 1)), Warn: true}
+		case limit >= full:
+			return siteCheck{Text: fmt.Sprintf("Your GPUs draw at most %s kW, so %s never holds them back.", trim(full, 1), p.source), Warn: true}
+		}
+		return siteCheck{Text: fmt.Sprintf("%s %s gives them %s kW.", draw, source, trim(limit, 1))}
 	}
 	if f.Place != _placeSolar {
 		return siteCheck{}
@@ -345,10 +378,13 @@ func (f *siteForm) Input(id string) siteInput {
 	case "reserve", "share":
 		in.Unit = "%"
 	}
-	// A solar site's four sizes have no hint under them.
+	// A solar site's sizes have a hint under them on New site only. The
+	// battery has none.
 	switch id {
-	case "pv", "inv", "batt", "reserve":
-		in.Help = ""
+	case "pv", "inv", "reserve":
+		if f.Fixed {
+			in.Help = ""
+		}
 	}
 	return in
 }
@@ -541,8 +577,8 @@ func (s *Server) newSiteDefaults(ctx context.Context) *siteForm {
 func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess session) {
 	form := s.newSiteDefaults(r.Context())
 	// A link may name the type the page opens with.
-	if r.URL.Query().Get("type") == _placeShared {
-		form.Place = _placeShared
+	if p, ok := placeNamed(r.URL.Query().Get("type")); ok {
+		form.Place = p.Value
 	}
 	s.renderNewSite(w, r, sess, http.StatusOK, form)
 }
@@ -550,13 +586,6 @@ func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess sess
 func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess session) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	form := siteFormOf(r)
-	if !form.Offered() {
-		// Only the two types that can be chosen are stored.
-		form.Place = _placeSolar
-		form.Problem = "Choose a site type."
-		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
-		return
-	}
 	changes := form.changes()
 	if changes == nil {
 		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
@@ -662,8 +691,21 @@ type serversView struct {
 	// servers"; empty while no server reports. ReadyVerb is "is" or
 	// "are", to go with it.
 	Ready, ReadyVerb string
+	// ReadyLine is the line beside "Continue": "2 servers ready."
+	ReadyLine string
 	// Error says that the inventory manager did not answer.
 	Error string
+	// Mode is the installation's tag beside the page's title, empty
+	// until a server is known. Real says that the servers have real GPUs
+	// or that none is known yet: the page then says that the agents
+	// start in Recommend only.
+	Mode string
+	Real bool
+	// Mixed is said while simulated and real servers are connected.
+	Mixed string
+	// Next is where "Continue" leads: New site with no site, else the
+	// Replay page. Remove is the command that takes the agents off.
+	Next, Remove string
 }
 
 // serverRow is one server of the table.
@@ -672,6 +714,8 @@ type serverRow struct {
 	GPUs      string
 	Range     string
 	Reporting bool
+	// Mode is "Recommend only", "Setting limits" or "Cannot set limits".
+	Mode string
 }
 
 // newServersView builds the table from the fleet.
@@ -679,7 +723,7 @@ func newServersView(f fleet) serversView {
 	var v serversView
 	var gpus, servers int
 	for _, sv := range f.Servers {
-		row := serverRow{Name: sv.Name, Reporting: sv.Reporting}
+		row := serverRow{Name: sv.Name, Reporting: sv.Reporting, Mode: sv.ModeText()}
 		models := map[string]int{}
 		var lo, hi int64
 		for i, g := range sv.GPUs {
@@ -696,7 +740,7 @@ func newServersView(f fleet) serversView {
 		sort.Strings(names)
 		var parts []string
 		for _, model := range names {
-			parts = append(parts, fmt.Sprintf("%d × %s", models[model], model))
+			parts = append(parts, fmt.Sprintf("%d × %s", models[model], report.ShortModel(model)))
 		}
 		row.GPUs = strings.Join(parts, ", ")
 		if len(sv.GPUs) == 0 {
@@ -713,35 +757,51 @@ func newServersView(f fleet) serversView {
 	if servers > 0 {
 		v.Ready = plural(gpus, "GPU", "GPUs") + " on " + plural(servers, "server", "servers")
 		v.ReadyVerb = "are"
+		v.ReadyLine = plural(servers, "server", "servers") + " ready."
 		if gpus == 1 {
 			v.ReadyVerb = "is"
 		}
 	}
+	mode := f.Mode()
+	v.Mode, v.Real = mode.Tag(), mode == _modeReal || mode == _modeNone
+	if mode == _modeMixed {
+		v.Mixed = _mixedServers
+	}
+	v.Next, v.Remove = "/replay", removeCommand()
 	return v
 }
 
-func (s *Server) handleAddServers(w http.ResponseWriter, r *http.Request, sess session) {
-	ctx := r.Context()
+// serversView reads the servers for "Add your GPU servers".
+func (s *Server) serversView(ctx context.Context) (serversView, fleet) {
 	f, err := s.fleet(ctx)
 	view := newServersView(f)
 	if err != nil {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 		view.Error = "The inventory manager did not answer. Trying again."
 	}
+	// With no site the next step is to make one.
+	if all, _, err := s.sites(ctx); err == nil && len(all) == 0 {
+		view.Next = "/sites/new"
+	}
+	return view, f
+}
+
+func (s *Server) handleAddServers(w http.ResponseWriter, r *http.Request, sess session) {
+	ctx := r.Context()
+	view, f := s.serversView(ctx)
 	p := s.newPage(r, sess, "gpus", "Add servers", &f)
 	p.Parent, p.ParentURL = "GPUs", "/gpus"
+	if !p.Shell.InSite {
+		// With no site the page stands alone, as New site does.
+		p.Page, p.Parent, p.ParentURL = "sites", "", ""
+	}
 	p.Servers = &view
 	s.withInstall(ctx, &p)
 	s.render(w, http.StatusOK, s.pages["add-servers"], "layout", p)
 }
 
 func (s *Server) handleAddServersLive(w http.ResponseWriter, r *http.Request, _ session) {
-	f, err := s.fleet(r.Context())
-	view := newServersView(f)
-	if err != nil {
-		s.cfg.Logger.Printf("console: list nodes: %v", err)
-		view.Error = "The inventory manager did not answer. Trying again."
-	}
+	view, _ := s.serversView(r.Context())
 	s.render(w, http.StatusOK, s.pages["add-servers"], "live", page{Servers: &view})
 }
 

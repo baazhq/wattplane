@@ -1,5 +1,9 @@
 {{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
-        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Add your GPU servers</h1>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
+          <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Add your GPU servers</h1>
+          {{with .Servers.Mode}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}
+        </div>
+        {{with .Servers.Mixed}}<div role="alert" data-mixed style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>{{end}}
       </div>
       <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
         <div style="flex: 2 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
@@ -9,9 +13,15 @@
               {{template "copy" .}}
             </div>
             {{template "install" .}}
+            {{if and .Install .Servers.Real}}<p data-starts style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">Starts in Recommend only.</span> It reads your GPUs and sets nothing.</p>{{end}}
           </div>
           <div id="live" data-src="/gpus/add/live" style="display: contents">
 {{template "live" .}}
+          </div>
+          <div style="box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Remove</h2>
+            <pre id="remove-command" style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text)">{{.Servers.Remove}}</pre>
+            <p style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Every GPU goes back to its default limit.</p>
           </div>
         </div>
         <div style="flex: 1 1 320px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
@@ -34,7 +44,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="#3366FF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 18px; height: 18px; flex: none; margin-top: 2px"><path d="M4 7h9M19 7h1M4 17h3M13 17h7"></path><circle cx="16" cy="7" r="2.5"></circle><circle cx="10" cy="17" r="2.5"></circle></svg>
             <div style="display: flex; flex-direction: column; gap: 3px">
               <div style="font-weight: 600">Sets the power limit</div>
-              <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">When WattPlane sends a new limit, the agent applies it to the GPU.</div>
+              <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Only after you turn on Set limits. Until then it shows the limit it wants.</div>
             </div>
           </div>
           <div style="padding-top: 14px; border-top: 1px solid var(--line); font-size: 13.5px; line-height: 1.5; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">It never stops or moves your work.</span> It only changes how much power a GPU may draw.</div>
@@ -53,12 +63,13 @@
               {{end}}
             </div>
             <div style="overflow-x: auto">
-              <table class="ends-card" style="width: 100%; min-width: 480px; border-collapse: collapse; font-size: 14px">
+              <table class="ends-card" style="width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px">
                 <thead>
                   <tr>
                     <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Server</th>
                     <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">GPUs</th>
                     <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Power per GPU</th>
+                    <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Mode</th>
                     <th scope="col" style="text-align: right; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Status</th>
                   </tr>
                 </thead>
@@ -67,10 +78,11 @@
                     <th scope="row" style="text-align: left; padding: 9px 12px 9px 0; font-weight: 600; border-bottom: 1px solid var(--line-soft)">{{.Name}}</th>
                     <td style="padding: 9px 12px 9px 0; border-bottom: 1px solid var(--line-soft)">{{.GPUs}}</td>
                     <td style="padding: 9px 12px 9px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)">{{.Range}}</td>
+                    <td style="padding: 9px 12px 9px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)">{{.Mode}}</td>
                     <td style="text-align: right; padding: 14px 0; border-bottom: 1px solid var(--line-soft)">{{if .Reporting}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--good-tint); color: var(--good); white-space: nowrap">Reporting</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: var(--warn-tint); color: var(--warn); white-space: nowrap">Not reporting</span>{{end}}</td>
                   </tr>
                   {{else}}<tr>
-                    <td colspan="4" style="padding: 14px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)"><span style="display: inline-flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent)"></span>Waiting for the first server</span></td>
+                    <td colspan="5" style="padding: 14px 0; color: var(--text-2); border-bottom: 1px solid var(--line-soft)"><span style="display: inline-flex; align-items: center; gap: 8px"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent)"></span>Waiting for the first server</span></td>
                   </tr>
                   {{end}}
                 </tbody>
@@ -78,10 +90,10 @@
             </div>
           </div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
-            {{if .Servers.Ready}}<div style="font-size: 14px; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">{{.Servers.Ready}}</span> {{.Servers.ReadyVerb}} ready.</div>
-            <a href="/replay" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Continue to data</a>
+            {{if .Servers.ReadyLine}}<div style="font-size: 14px; color: var(--text-2)">{{.Servers.ReadyLine}}</div>
+            <a href="{{.Servers.Next}}" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Continue</a>
             {{else}}<div style="font-size: 14px; color: var(--text-2)">Continue once the first server reports.</div>
-            <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue to data</span>
+            <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue</span>
             {{end}}
           </div>
 {{end}}

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -30,6 +33,90 @@ type fleet struct {
 	BaseMW, GPUMinMW, GPUMaxMW, GPULimitMW, GPUDrawMW int64
 	// HighestLimitMW is the highest limit any GPU takes.
 	HighestLimitMW int64
+	// Simulated and Real count the servers whose agent says its GPU
+	// power is simulated, and those whose agent says it is real.
+	Simulated, Real int
+}
+
+// gpuMode is what kind of GPU servers an installation has. It is a fact
+// about the installation, read from its servers, not a choice per site.
+type gpuMode int
+
+const (
+	// _modeNone: no server is known.
+	_modeNone gpuMode = iota
+	// _modeSimulation: every known server has simulated GPUs.
+	_modeSimulation
+	// _modeReal: every known server has real GPUs.
+	_modeReal
+	// _modeMixed: some of each, which is refused.
+	_modeMixed
+)
+
+// The tags of the two modes. A run has its own: report.RunTag.
+const (
+	_tagSimulation = report.TagSimulation
+	_tagReal       = "Real GPUs"
+)
+
+// _mixedServers is what the pages say while simulated and real servers
+// are connected at once.
+const _mixedServers = "Simulated and real GPU servers are connected. Remove one kind."
+
+// Tag is what the pages show for the mode. Empty with no server, and
+// with servers of both kinds.
+func (m gpuMode) Tag() string {
+	switch m {
+	case _modeSimulation:
+		return _tagSimulation
+	case _modeReal:
+		return _tagReal
+	default:
+		return ""
+	}
+}
+
+// Mode is the mode of the installation these servers make.
+func (f fleet) Mode() gpuMode {
+	switch {
+	case f.Simulated > 0 && f.Real > 0:
+		return _modeMixed
+	case f.Simulated > 0:
+		return _modeSimulation
+	case f.Real > 0:
+		return _modeReal
+	default:
+		return _modeNone
+	}
+}
+
+// Models counts the GPUs of each model, ordered by model.
+func (f fleet) Models() []report.ModelCount {
+	var models []string
+	for _, g := range f.each() {
+		models = append(models, g.Model)
+	}
+	return report.CountModels(models)
+}
+
+// runLineOf is the line under a result that says what the run was
+// replayed on: its tag, "Simulation" or "Real GPUs, recorded day", and
+// then its fleet and its speed, such as "8 × L40S. One day replayed in 10
+// min." Both come from what the run kept when it started, never from the
+// servers connected now.
+func runLineOf(run *inventoryv1.Run) (tag, line string) {
+	fl := run.GetFleet()
+	switch fl.GetGpuMode() {
+	case inventoryv1.RunGpuMode_RUN_GPU_MODE_SIMULATION:
+		tag = report.TagSimulation
+	case inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL:
+		tag = report.TagRealRun
+	}
+	var models []report.ModelCount
+	for _, m := range fl.GetGpuModels() {
+		models = append(models, report.ModelCount{Model: m.GetModel(), Count: int(m.GetCount())})
+	}
+	return tag, report.RunLine(models, int(fl.GetGpus()), run.GetSpeed())
 }
 
 // FullDrawMW is what the fleet draws with every GPU at its highest limit:
@@ -89,7 +176,33 @@ type server struct {
 	// 350 W each".
 	Kind string
 	GPUs []gpu
+	// Simulated says that the server's agent makes up its GPU power.
+	Simulated bool
+	// CanSetLimits says that the agent has a way to set a limit, and
+	// LimitMode what it does with the limits wanted now.
+	CanSetLimits bool
+	LimitMode    inventoryv1.LimitMode
 }
+
+// ModeText is the server's row in the "Mode" column of "Servers found".
+func (s server) ModeText() string {
+	switch {
+	case !s.CanSetLimits:
+		return "Cannot set limits"
+	case s.LimitMode == inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS:
+		return _wordSetting
+	default:
+		return _wordRecommend
+	}
+}
+
+// The words for the limit modes, the same on every page.
+const (
+	_wordRecommend = "Recommend only"
+	_wordSetting   = "Setting limits"
+	_wordSet       = "Set limits"
+	_wordRestore   = "Back to default limits"
+)
 
 // gpu is one row of the GPUs table.
 type gpu struct {
@@ -115,6 +228,13 @@ type gpu struct {
 	// SafeMW is the GPU's own safe limit, zero when it has none: its
 	// lowest limit is then the safe one.
 	SafeMW int64
+	// DefaultMW is the limit the GPU has with nothing set, zero when it
+	// names none. WantMW is the limit the site controller wants on it,
+	// zero when it has decided none, and Wants the same as the page shows
+	// it. WantsDiffers says that it is not the limit the GPU enforces.
+	DefaultMW, WantMW int64
+	Wants             string
+	WantsDiffers      bool
 	// Lowest is the lowest limit the GPU enforced in the last finished
 	// replay, such as "100 W". Empty when no replay has finished, or the
 	// GPU was not part of it.
@@ -165,6 +285,13 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 		s := server{
 			Name:      n.GetInfo().GetName(),
 			Reporting: n.GetStatus() == inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			Simulated: n.GetInfo().GetSimulatedPower(), CanSetLimits: n.GetInfo().GetCanSetLimits(),
+			LimitMode: n.GetInfo().GetLimitMode(),
+		}
+		if s.Simulated {
+			f.Simulated++
+		} else {
+			f.Real++
 		}
 		if s.Reporting {
 			f.Reporting++
@@ -181,6 +308,11 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 			row := gpu{
 				Index: info.GetIndex(), Server: s.Name, UUID: info.GetUuid(), Model: info.GetModel(),
 				MinMW: info.GetMinLimitMw(), MaxMW: info.GetMaxLimitMw(), SafeMW: info.GetSafeLimitMw(),
+				DefaultMW: info.GetDefaultLimitMw(), WantMW: g.GetDesiredLimitMw(),
+			}
+			if row.WantMW > 0 {
+				row.Wants = watts(row.WantMW)
+				row.WantsDiffers = sample != nil && watts(sample.GetEnforcedLimitMw()) != row.Wants
 			}
 			f.GPUMinMW += row.MinMW
 			f.GPUMaxMW += row.MaxMW
@@ -275,9 +407,9 @@ func (f fleet) KindText() string {
 // BelowFullText says how many GPUs are below full power.
 func (f fleet) BelowFullText() string {
 	if f.BelowFull == 1 {
-		return fmt.Sprintf("1 of %s is below full power.", plural(f.GPUs, "GPU", "GPUs"))
+		return "1 GPU is below full power."
 	}
-	return fmt.Sprintf("%d of %s are below full power.", f.BelowFull, plural(f.GPUs, "GPU", "GPUs"))
+	return fmt.Sprintf("%d GPUs are below full power.", f.BelowFull)
 }
 
 // watts writes milliwatts the way the pages show a GPU's power, such as
@@ -291,4 +423,22 @@ func plural(n int, one, many string) string {
 		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, many)
+}
+
+// _recommendedOnly is what the Replay page says on real GPUs whose agents
+// set no limit: a replay that sets nothing would only show the site
+// without WattPlane.
+const _recommendedOnly = "Limits are recommended only."
+
+// replayProblem is why no replay starts on these servers whatever the
+// site is. Empty when one may.
+func (f fleet) replayProblem(state limitState) string {
+	switch {
+	case f.Mode() == _modeMixed:
+		return _mixedServers
+	case f.Mode() == _modeReal && state != _limitsSet:
+		return _recommendedOnly
+	default:
+		return ""
+	}
 }

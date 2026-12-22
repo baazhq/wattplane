@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -17,6 +20,7 @@ import (
 var _oldWords = []string{
 	"other load", "left for compute", "at that moment", "readings over", "spell", "budget from outside", "spare power",
 	"without power", "dark for", "where are your gpus", "shared connection", "connection limit",
+	"gpus are simulated", "coming soon", "data centre rack", "room or venue",
 }
 
 var _anyTagRE = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)([^>]*)>`)

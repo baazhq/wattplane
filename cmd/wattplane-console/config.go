@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package main
 
 import (
@@ -47,15 +50,15 @@ type config struct {
 	ControllerURL string `yaml:"controller_url"`
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string `yaml:"docs_url"`
+	// SourceURL is where the "Source code" links lead: the source of the
+	// program that is running. A changed version points at its own.
+	SourceURL string `yaml:"source_url"`
 	// SeedDemoSites makes the local demo's two sites, "Apartment garage"
 	// and "Rooftop", when the inventory manager keeps no site.
 	SeedDemoSites bool `yaml:"seed_demo_sites"`
-	// SimulatedGPUs says that the site's GPUs are simulated ones. The
-	// result of a replay then says so.
-	SimulatedGPUs bool `yaml:"simulated_gpus"`
 	// AgentChart is the address of the node agent's Helm chart in the
 	// install command the pages show for adding GPU servers, such as
-	// oci://registry.example/wattplane/node-agent.
+	// oci://registry.example/team/wattplane-node-agent.
 	AgentChart string `yaml:"agent_chart"`
 	// AgentInventory is the inventory manager's host:port as the agents
 	// reach it, in the install command. Empty: Inventory.
@@ -88,6 +91,7 @@ func defaults() config {
 		SimulatorURL:  "http://localhost:8020",
 		ControllerURL: "http://localhost:8080",
 		DocsURL:       "https://docs.wattplane.example/",
+		SourceURL:     "https://github.com/baazhq/wattplane",
 		Timeout:       3 * time.Second,
 	}
 }
@@ -108,8 +112,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.StringVar(&f.SimulatorURL, "simulator-url", def.SimulatorURL, "HTTP address of the simulator")
 	fs.StringVar(&f.ControllerURL, "controller-url", def.ControllerURL, "HTTP address of the site controller")
 	fs.StringVar(&f.DocsURL, "docs-url", def.DocsURL, "where the Docs links lead")
+	fs.StringVar(&f.SourceURL, "source-url", def.SourceURL, "where the Source code links lead: the source of this program, changes included")
 	fs.BoolVar(&f.SeedDemoSites, "seed-demo-sites", def.SeedDemoSites, "make the local demo's two sites when there is no site")
-	fs.BoolVar(&f.SimulatedGPUs, "simulated-gpus", def.SimulatedGPUs, "the site's GPUs are simulated ones: a replay's result says so")
 	fs.StringVar(&f.AgentChart, "agent-chart", def.AgentChart, "address of the node agent's Helm chart in the install command the pages show")
 	fs.StringVar(&f.AgentInventory, "agent-inventory", def.AgentInventory, "the inventory manager's host:port as the agents reach it, in the install command (default: -inventory)")
 	fs.DurationVar(&f.Timeout, "timeout", def.Timeout, "longest wait for an answer from another program")
@@ -134,8 +138,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.ControllerURL = f.ControllerURL
 		case "docs-url":
 			cfg.DocsURL = f.DocsURL
-		case "simulated-gpus":
-			cfg.SimulatedGPUs = f.SimulatedGPUs
+		case "source-url":
+			cfg.SourceURL = f.SourceURL
 		case "seed-demo-sites":
 			cfg.SeedDemoSites = f.SeedDemoSites
 		case "agent-chart":
@@ -195,6 +199,7 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	}
 	for key, value := range map[string]string{
 		"simulator_url": cfg.SimulatorURL, "controller_url": cfg.ControllerURL, "docs_url": cfg.DocsURL,
+		"source_url": cfg.SourceURL,
 	} {
 		u, err := url.Parse(value)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {

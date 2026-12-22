@@ -281,7 +281,9 @@ check_result() {
   grep -q 'data-verdict="good"' "${WORK}/body" && text | grep -qF "${headline}" \
     || fail "the Results page does not say \"${headline}\" in its good colour: $(text | cut -c1-400)"
   [[ "$(exact dark)" == "0.00" ]] || fail "the Results page shows $(exact dark) hours of downtime, want 0.00"
-  text | grep -qF "GPUs are simulated." || fail "the Results page does not say that the GPUs are simulated"
+  grep -q 'data-run-tag[^>]*>Simulation<' "${WORK}/body" || fail "the Results page's run line has no \"Simulation\" tag"
+  text | grep -qE "[0-9]+ × [A-Za-z0-9 ]+\. One day replayed in " \
+    || fail "the Results page's run line does not name the GPUs and the speed: $(text | grep -o 'Simulation.\{0,80\}' | head -1)"
   cp "${WORK}/body" "${WORK}/overview"
 
   # The run's window: from the time its first reading was read to the

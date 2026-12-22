@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-query reads a SunSpec device over Modbus TCP and prints
 // its decoded points. It only reads.
 //

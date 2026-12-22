@@ -1,6 +1,6 @@
 # Third-party software
 
-wattplane is proprietary. It bundles or links the following third-party components, which keep their own licenses.
+WattPlane is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only); see [LICENSE](../LICENSE). It bundles or links the following third-party components, which keep their own licenses.
 
 ## Bundled files
 
@@ -63,14 +63,37 @@ Six files `testdata/traces/load-*.csv`, copied into the simulator's image, are r
 
 **An apartment garage**, the three files `load-apartment-garage-*.csv`: Åse Lekang Sørensen (2021). Residential electric vehicle charging datasets from apartment buildings. Mendeley Data, version 2. doi:10.17632/jbks2rcwyj.2, <https://data.mendeley.com/datasets/jbks2rcwyj/2>, CC BY 4.0 as the dataset's page states, checked on 18 December 2026. The file read is `Dataset 5_AMS data from garage Bl2.csv`, and of it only the column `AMS_kWh`, the garage's smart meter; its synthetic columns are not used. The article that describes the data is by Åse Lekang Sørensen, Karen Byskov Lindberg, Igor Sartori and Inger Andresen (Data in Brief, volume 36, 2021, doi:10.1016/j.dib.2021.107105). What was changed: each hourly reading is divided by the recorded peak, the series' 99.9th percentile, 24 kW, with kWh in an hour taken as kW; each file's note says so. The raw file is not in the repository.
 
-## Go modules linked into the binaries
+## Go modules
 
-| Module | License |
-|---|---|
-| `github.com/simonvetter/modbus` | MIT |
-| `github.com/goburrow/serial` | MIT |
-| `gopkg.in/yaml.v3` | MIT and Apache-2.0 |
-| `golang.org/x/crypto` (bcrypt, in `wattplane-console`) | BSD-3-Clause |
+Every module of `go.mod`, with the licence read from the module's own licence file at the version named. "Linked" says whether its code is in a WattPlane binary.
+
+| Module | Version | License | Linked |
+|---|---|---|---|
+| `github.com/NVIDIA/go-nvml` | v0.13.5-0 | Apache-2.0 | yes, in `wattplane-node-agent`. It loads NVIDIA's own `libnvidia-ml.so.1` from the server at run time; that library is not in the image |
+| `github.com/jackc/pgx/v5` | v5.8.0 | MIT | yes |
+| `github.com/jackc/pgpassfile` | v1.0.0 | MIT | yes, through pgx |
+| `github.com/jackc/pgservicefile` | v0.0.0-20240606120523-5a60cdf6a761 | MIT | yes, through pgx |
+| `github.com/jackc/puddle/v2` | v2.2.2 | MIT | yes, through pgx |
+| `github.com/simonvetter/modbus` | v1.6.4 | MIT | yes |
+| `github.com/goburrow/serial` | v0.1.0 | MIT | yes, through modbus |
+| `gopkg.in/yaml.v3` | v3.0.1 | MIT and Apache-2.0 | yes |
+| `golang.org/x/crypto` | v0.47.0 | BSD-3-Clause | yes: bcrypt, in `wattplane-console` |
+| `golang.org/x/net` | v0.49.0 | BSD-3-Clause | yes, through grpc |
+| `golang.org/x/sync` | v0.19.0 | BSD-3-Clause | yes, through pgx |
+| `golang.org/x/sys` | v0.40.0 | BSD-3-Clause | yes |
+| `golang.org/x/text` | v0.33.0 | BSD-3-Clause | yes |
+| `google.golang.org/grpc` | v1.80.0 | Apache-2.0 | yes |
+| `google.golang.org/protobuf` | v1.36.11 | BSD-3-Clause | yes |
+| `google.golang.org/genproto/googleapis/rpc` | v0.0.0-20260120221211-b8f7ae30c516 | Apache-2.0 | yes, through grpc |
+| `github.com/kr/text` | v0.2.0 | MIT | no: tests of other modules only |
+| `github.com/rogpeppe/go-internal` | v1.14.1 | BSD-3-Clause | no: tests of other modules only |
+
+## In the image and beside it
+
+| Component | Where | License |
+|---|---|---|
+| [Distroless](https://github.com/GoogleContainerTools/distroless) `base-debian12`, the image WattPlane's is built on | every WattPlane image | Apache-2.0 for the image's build; the Debian packages inside it (glibc, libssl, CA certificates, time zone data) keep their own, listed under `/usr/share/doc` in the image |
+| [PostgreSQL](https://www.postgresql.org) 16, the image `postgres:16` | pulled by the `wattplane-server` chart unless `postgres.enabled` is `false`. Not part of WattPlane's image | PostgreSQL License |
 
 ## Used on the development cluster only
 
@@ -82,6 +105,6 @@ Not part of any wattplane binary or image. `deploy/kind/wattplane.yaml` and `dep
 
 ## Tools
 
-[Helm](https://helm.sh) 3 (Apache-2.0) installs the node agent's chart, `deploy/charts/node-agent`, and `make chart` packages it. Helm is not in any binary or image, and the chart has no dependencies: its templates are wattplane's own.
+[Helm](https://helm.sh) 3 (Apache-2.0) installs the two charts, `deploy/charts/wattplane-server` and `deploy/charts/wattplane-node-agent`, and `make chart` packages them. Helm is not in any binary or image, and the charts have no dependencies: their templates are WattPlane's own.
 
-Update this file whenever a dependency is added or removed. Do not copy code from AGPL or GPL projects.
+Update this file whenever a dependency is added or removed. Do not add a dependency whose licence is not compatible with AGPL-3.0.

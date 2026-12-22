@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -34,7 +37,7 @@ func replayNodes(firmW, flexibleW int64) []*inventoryv1.Node {
 			g.Sample.PowerDrawMw = g.Sample.EnforcedLimitMw
 		}
 		nodes = append(nodes, &inventoryv1.Node{
-			Info: &inventoryv1.NodeInfo{Name: name, BasePowerMw: 200_000}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			Info: &inventoryv1.NodeInfo{Name: name, BasePowerMw: 200_000, SimulatedPower: true}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
 			Gpus: gpus,
 		})
 	}
@@ -129,7 +132,7 @@ func TestReplayPageShowsTheChosenDay(t *testing.T) {
 	saysNot(t, page.body, `aria-label="Region"`, "unlisted.csv", "broken.csv", "Your data")
 	// The run of two days names no dataset page, so it has no link; the
 	// one day does.
-	saysNot(t, page.body, "Source")
+	saysNot(t, page.body, ">Source <svg")
 	says(t, b.get("/replay?day="+_testDay).body, `<a href="https://example.org/dataset" target="_blank" rel="noopener noreferrer"`, ">Source <svg")
 	says(t, page.body, `href="/replay/upload"`, "Upload your own data")
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -64,6 +67,13 @@ type choosePage struct {
 	// NoServers is true when no GPU server is connected: the bar then
 	// asks for one in place of "Start replay".
 	NoServers bool
+	// Gate is said in place of "Start replay" when the servers cannot
+	// replay whatever the day is: "Limits are recommended only." on real
+	// GPUs that set no limit, with the button "Set limits" when
+	// SetLimits is true, or that simulated and real servers are both
+	// connected.
+	Gate      string
+	SetLimits bool
 	// StartProblem says why this day cannot be replayed. Empty when it
 	// can.
 	StartProblem string
@@ -237,6 +247,10 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 // chooseSwitches fills the Replay page's three switches and the line
 // under "Start replay". problem is why a start failed, empty if none did.
 func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, f fleet, problem string) {
+	if !view.NoServers {
+		view.Gate = f.replayProblem(limitStateOf(f, p.settings))
+		view.SetLimits = view.Gate == _recommendedOnly
+	}
 	if _, high, ok := f.commonRange(); ok {
 		view.Fixed.Watts = strconv.Itoa(high)
 	}
@@ -260,13 +274,18 @@ func (s *Server) chooseSwitches(r *http.Request, p *page, view *choosePage, f fl
 	view.LastRun = s.lastRunLine(r)
 }
 
-// fillSpeeds fills the bar's three speeds, the fastest first.
+// fillSpeeds fills the bar's speeds, the fastest first and "Real time"
+// last.
 func fillSpeeds(view *choosePage, speed float64) {
 	view.Speed = trim(speed, 0)
 	for i := len(_speeds) - 1; i >= 0; i-- {
 		sp := _speeds[i]
+		label := fmt.Sprintf("%d min", sp.Minutes)
+		if sp.Speed == _realTime {
+			label = "Real time"
+		}
 		view.Speeds = append(view.Speeds, choice{
-			Label: fmt.Sprintf("%d min", sp.Minutes), Value: trim(sp.Speed, 0), Chosen: sp.Speed == speed,
+			Label: label, Value: trim(sp.Speed, 0), Chosen: sp.Speed == speed,
 			URL: "/replay?" + url.Values{"day": {view.File}, "speed": {trim(sp.Speed, 0)}}.Encode(),
 		})
 	}

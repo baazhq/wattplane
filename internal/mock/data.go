@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package mock serves the scenarios of the SunSpec mock data file over
 // Modbus TCP, the way a hybrid inverter would.
 package mock

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-inventory-manager runs the inventory manager: the gRPC service
 // that node agents, the site controller and query tools call, and the only
 // program that connects to the inventory database.

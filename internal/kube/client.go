@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package kube is a small client for the Kubernetes objects the node agent
 // needs: its Node, the pods on its node and the DaemonSet it runs in. It
 // reads them, and can do one other thing: delete that DaemonSet, which is

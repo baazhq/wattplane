@@ -1,4 +1,4 @@
-# What the node agent chart (deploy/charts/node-agent) needs on the kind
+# What the node agent chart (deploy/charts/wattplane-node-agent) needs on the kind
 # cluster beside the console's install command: the image built by
 # hack/kind-up.sh, NVIDIA's nvml-mock in place of the driver, simulated GPU
 # power and a mock BMC beside each agent, as in deploy/kind/wattplane.yaml.

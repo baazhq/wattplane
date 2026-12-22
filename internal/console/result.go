@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -300,6 +303,10 @@ type resultPage struct {
 	Ways []way
 	// Foot is the last line of the page.
 	Foot string
+	// RunTag and RunLine are the line above it that says what the run
+	// was replayed on: "Simulation" or "Real GPUs, recorded day", then
+	// the fleet and the speed. RunTag is empty for a run that kept none.
+	RunTag, RunLine string
 	// SourceURL is the page of the dataset the run's trace was made
 	// from, which the last line links to. Empty for a trace with none.
 	SourceURL string
@@ -461,11 +468,16 @@ func daysWord(days int) string {
 	return word(days) + " days"
 }
 
-// newResultPage works the Overview out from a finished run. simulated
-// says that the GPUs are simulated ones.
-func newResultPage(res *result, simulated bool) *resultPage {
+// newResultPage works the Overview out from a finished run.
+func newResultPage(res *result) *resultPage {
+	view := buildResultPage(res)
+	view.RunTag, view.RunLine = runLineOf(res.run)
+	return view
+}
+
+func buildResultPage(res *result) *resultPage {
 	if isGrid(res.run) {
-		return newEVResultPage(res, simulated)
+		return newEVResultPage(res)
 	}
 	run, sum := res.run, res.summary
 	days := int(run.GetDays())
@@ -759,7 +771,7 @@ func newResultPage(res *result, simulated bool) *resultPage {
 		view.Ways = nil
 	}
 
-	view.Foot = solarFoot(d, res.hasSun, run.GetSite().GetPvPeakW(), full != nil || best != nil, simulated)
+	view.Foot = solarFoot(d, res.hasSun, run.GetSite().GetPvPeakW(), full != nil || best != nil)
 	if res.hasSun {
 		view.SourceURL = d.SourceURL
 	}
@@ -788,16 +800,24 @@ func (res *result) graphTopW() float64 {
 }
 
 // solarFoot is the last line of a solar run's Results page: the solar
-// data's caption and its real size, that the fixed caps are calculated,
-// and that the GPUs are simulated while they are.
-func solarFoot(d day, hasSun bool, shownW float64, compared, simulated bool) string {
+// data's caption and its real size, and that the fixed caps are
+// calculated.
+func solarFoot(d day, hasSun bool, shownW float64, compared bool) string {
 	var parts []string
 	if hasSun {
 		switch {
 		case d.saved():
 			parts = append(parts, "Solar data: uploaded.")
 		default:
-			parts = append(parts, "Solar data: "+lowerFirst(d.caption()))
+			// One sentence, as the charger data's line is.
+			var bits []string
+			for _, bit := range strings.Split(strings.TrimSuffix(d.caption(), "."), ". ") {
+				if bit != d.Licence {
+					bit = lowerFirst(bit)
+				}
+				bits = append(bits, bit)
+			}
+			parts = append(parts, "Solar data: "+strings.Join(bits, ", ")+".")
 		}
 		if d.PeakW > 0 && shownW > 0 && !d.saved() {
 			parts = append(parts, fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW)))
@@ -805,9 +825,6 @@ func solarFoot(d day, hasSun bool, shownW float64, compared, simulated bool) str
 	}
 	if compared {
 		parts = append(parts, "Fixed caps are calculated, not run.")
-	}
-	if simulated {
-		parts = append(parts, "GPUs are simulated.")
 	}
 	return strings.Join(parts, " ")
 }

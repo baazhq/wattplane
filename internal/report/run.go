@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package report reads and writes an exported run, the CSV files and
 // run.json that wattplane-ctl export makes, and works out the numbers and
 // the charts of a run from them.
@@ -95,6 +98,13 @@ type Meta struct {
 	// Sim is the simulator's /state when the run was exported: the fields
 	// of its trace and its speed. Absent if no simulator was asked.
 	Sim json.RawMessage `json:"sim,omitempty"`
+	// GPUMode is what the servers were when the run was exported:
+	// GPUModeSimulation when every one reported simulated GPU power,
+	// GPUModeReal when every one reported real GPUs, and empty with no
+	// server, with some of each, and in a run exported before it was
+	// kept. GPUModels is each GPU model then, with its count.
+	GPUMode   string       `json:"gpu_mode,omitempty"`
+	GPUModels []ModelCount `json:"gpu_models,omitempty"`
 }
 
 // Reading is one supply reading. A failed read has only its times and

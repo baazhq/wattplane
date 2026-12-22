@@ -1,0 +1,114 @@
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "console" -}}
+{{- $ns := .Release.Namespace -}}
+{{- /* The agents' chart beside this one in the registry, unless told. */ -}}
+{{- $agentChart := .Values.console.agentChart -}}
+{{- if and (not $agentChart) .Values.registry -}}
+{{- $agentChart = printf "%s/wattplane-node-agent" (include "wattplane.chartRegistry" .) -}}
+{{- end -}}
+# The web console's config file. Its account and keys are in a Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-console
+  namespace: {{ $ns }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+data:
+  console.yaml: |
+    listen: ":8090"
+    inventory: {{ include "wattplane.inventory" . | quote }}
+    simulator_url: {{ printf "http://%s-sim.%s:8020" $full $ns | quote }}
+    controller_url: {{ printf "http://%s-controller.%s:8080" $full $ns | quote }}
+    docs_url: {{ .Values.console.docsUrl | quote }}
+    source_url: {{ .Values.console.sourceUrl | quote }}
+    # A real installation starts with no site.
+    seed_demo_sites: false
+    # The install command of "Add your GPU servers": the agents' chart, and
+    # where the agents reach the inventory manager.
+    agent_chart: {{ $agentChart | quote }}
+    agent_inventory: {{ .Values.console.agentInventory | default (include "wattplane.inventory" .) | quote }}
+    timeout: {{ .Values.console.timeout }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-console
+  namespace: {{ $ns }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        # A changed config file, account or key restarts it.
+        checksum/config: {{ toJson (list .Values.console .Values.registry .Values.budget) | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: console
+          image: {{ include "wattplane.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/wattplane-console]
+          args: [-config=/etc/wattplane/config/console.yaml]
+          env:
+            {{- range $env, $key := dict "WATTPLANE_CONSOLE_EMAIL" "email" "WATTPLANE_CONSOLE_PASSWORD_HASH" "password-hash" "WATTPLANE_CONSOLE_SESSION_KEY" "session-key" "WATTPLANE_CONSOLE_TOKEN_KEY" "token-key" }}
+            - name: {{ $env }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wattplane.consoleSecret" $ }}
+                  key: {{ $key }}
+            {{- end }}
+            # With the budget token a replay can apply a budget from
+            # outside, as any system outside WattPlane would.
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wattplane.budgetSecret" . }}
+                  key: token
+          ports:
+            - {name: http, containerPort: 8090}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          {{- with .Values.console.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-console
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-console
+  namespace: {{ $ns }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+  {{- with .Values.console.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.console.service.type }}
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: http, port: {{ .Values.console.service.port }}, targetPort: http}

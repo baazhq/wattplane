@@ -28,7 +28,7 @@ PASSWORD="wattplane-dev"
 # From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
 WANT_GPUS=8
 WANT_SERVERS=2
-CHART="deploy/charts/node-agent"
+CHART="deploy/charts/wattplane-node-agent"
 VALUES="deploy/kind/node-agent-values.yaml"
 # The release of the console's install command.
 RELEASE="wattplane-agent"

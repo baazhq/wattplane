@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package gpu defines how the node agent sees the GPUs of its node. A
 // Backend hides where the numbers come from.
 //

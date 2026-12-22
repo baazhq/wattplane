@@ -1,5 +1,5 @@
 apiVersion: v2
-name: node-agent
+name: wattplane-node-agent
 description: >-
   The WattPlane node agent on every GPU server of a Kubernetes cluster: it
   reports each GPU to the site's inventory manager and sets the power
@@ -7,5 +7,9 @@ description: >-
 type: application
 # make chart packages this version. See docs/node-agent-chart.md.
 version: 0.1.0
-# The image tag the agents run unless image.tag says otherwise.
-appVersion: "dev"
+# The image tag the agents run unless image.tag says otherwise. The
+# wattplane-server chart carries the same one: make publish tags the image with it.
+appVersion: "0.1.0"
+annotations:
+  licenses: AGPL-3.0-only
+  artifacthub.io/license: AGPL-3.0-only

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -84,7 +87,10 @@ const (
 var _speeds = []struct {
 	Speed   float64
 	Minutes int
-}{{72, 20}, {144, 10}, {288, 5}}
+}{{_realTime, 24 * 60}, {72, 20}, {144, 10}, {288, 5}}
+
+// _realTime is the speed of "Real time": a day in 24 hours.
+const _realTime = 1
 
 // _defaultSpeed is the speed chosen when the page opens.
 const _defaultSpeed = 144
@@ -176,6 +182,7 @@ func (s *Server) Watch(ctx context.Context) {
 // Tick is one look at the run that is going: it reads what is new of it,
 // and ends it when it has covered its hours or cannot go on.
 func (s *Server) Tick(ctx context.Context) {
+	s.finishRestore(ctx)
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if err := s.resume(ctx); err != nil {
@@ -446,6 +453,16 @@ func (s *Server) runFleet(ctx context.Context, f fleet) *inventoryv1.RunFleet {
 		}
 	}
 	out.ReserveMarginPct = margin
+	// What the run line is made of, kept with the run.
+	switch f.Mode() {
+	case _modeSimulation:
+		out.GpuMode = inventoryv1.RunGpuMode_RUN_GPU_MODE_SIMULATION
+	case _modeReal:
+		out.GpuMode = inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL
+	}
+	for _, m := range f.Models() {
+		out.GpuModels = append(out.GpuModels, &inventoryv1.RunGpuModel{Model: m.Model, Count: int32(m.Count)})
+	}
 	return out
 }
 
@@ -471,6 +488,12 @@ func (s *Server) compare(ctx context.Context, run *inventoryv1.Run) (*inventoryv
 		return run, err
 	}
 	h.simPlay, h.Speed, h.Start, h.DayScalePct = play, run.GetSpeed(), _replayStart, run.GetDayScalePct()
+	if h.Speed < _speeds[1].Speed {
+		// The fixed caps of a run in real time are worked out in the
+		// steps of the default speed: in its own, a day is more steps
+		// than the simulator plays for an answer.
+		h.Speed = _defaultSpeed
+	}
 	h.Site.RatedACW, h.Site.PVPeakW = run.GetSite().GetRatedAcW(), run.GetSite().GetPvPeakW()
 	h.Site.Battery = &simBattery{CapacityWh: run.GetSite().GetBatteryCapacityWh(), ReservePct: run.GetSite().GetBatteryReservePct()}
 
@@ -665,6 +688,9 @@ func (s *Server) start(ctx context.Context, file string, speed float64, idleRele
 	settings, err := s.settings(ctx)
 	if err != nil {
 		return fmt.Errorf("list settings: %w", err)
+	}
+	if problem := f.replayProblem(limitStateOf(f, settings)); problem != "" {
+		return &startError{problem}
 	}
 	if st := siteOf(settings); st.Grid() {
 		// A site on a grid connection replays no day of sun.

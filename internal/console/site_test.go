@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -58,8 +61,13 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 	}
 	says(t, page.body, "<title>WattPlane Console: New site</title>", "New site", "Site type",
 		`name="place" value="solar_battery" checked`, `name="place" value="shared"`,
-		"Solar &#43; battery", "Solar panels with a battery.", "EV charging site", "A grid connection shared with chargers.",
-		"Data centre rack", "Room or venue", "Coming soon",
+		"Solar &#43; battery", "What the sun and battery can give.", "EV charging site", "What the chargers leave unused.",
+		// Five types in two groups, each one to be chosen.
+		">The limit is fixed<", ">The limit moves<",
+		"Data center rack", "A set amount of power per rack.", "Room or closet", "One wall circuit behind a breaker.",
+		"Temporary venue", "The power you are given.",
+		`name="place" value="rack"`, `name="place" value="room"`, `name="place" value="venue"`,
+		">Rack power<", ">Breaker, amps<", ">Breaker share<",
 		`id="site-name" name="name" type="text" value=""`,
 		`id="pv" name="pv" type="text" inputmode="decimal" value="8"`,
 		`id="inv" name="inverter" type="text" inputmode="decimal" value="5"`,
@@ -70,9 +78,8 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 		// 400 W on two servers of 200 W.
 		"4 GPUs and their servers draw 0.9 to 2 kW. A full battery runs them at full power for about 9 hours.",
 		`<a href="/sites" aria-current="page"`, `href="https://docs.example/"`)
-	// The two types that are coming cannot be chosen, and the side menu
-	// holds no page of a site.
-	saysNot(t, page.body, `value="rack"`, `value="room"`, `value="venue"`, `href="/replay"`, `href="/site"`, ">Cancel<",
+	// No type is held back, and the side menu holds no page of a site.
+	saysNot(t, page.body, "Coming soon", "Data centre rack", "Room or venue", `href="/replay"`, `href="/site"`, ">Cancel<",
 		"Other load", "Where are your GPUs")
 
 	// Each number must be above zero, the reserve from 0 to 50, and the
@@ -83,7 +90,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 		t.Fatalf("a form with no right value = %d, want 400", a.status)
 	}
 	says(t, a.body, "Give the site a name.", "Enter a number of kW above 0.", "Enter a number of kWh above 0.",
-		"Enter a percentage from 0 to 50.", `aria-invalid="true"`, `aria-describedby="pv-error"`,
+		"Enter a percentage from 0 to 50.", `aria-invalid="true"`, `aria-describedby="pv-error pv-help"`,
 		`value="many"`, `value="51"`)
 	if got := tc.inv.storedSettings(); got != "" || len(tc.inv.sites) != 0 {
 		t.Errorf("a refused form stored %q and %d sites", got, len(tc.inv.sites))
@@ -91,12 +98,12 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 	if a := b.post("/sites/new", siteValues(token, strings.Repeat("x", 61), "1", "1", "1", "0")); !strings.Contains(a.body, "Keep the name to 60 characters.") {
 		t.Errorf("a name of 61 characters: %d", a.status)
 	}
-	// A type that is coming is not stored.
+	// A rack with no power is refused with a line under its field.
 	rack := siteValues(token, "Rack", "1", "1", "1", "0")
 	rack.Set("place", "rack")
-	rack.Set("rack_kw", "3")
-	if a := b.post("/sites/new", rack); a.status != http.StatusBadRequest || !strings.Contains(a.body, "Choose a site type.") {
-		t.Errorf("a rack = %d, want 400 and a line that says why", a.status)
+	rack.Set("rack_kw", "0")
+	if a := b.post("/sites/new", rack); a.status != http.StatusBadRequest || !strings.Contains(a.body, `aria-describedby="rack-error`) {
+		t.Errorf("a rack of 0 kW = %d, want 400 and a line under the field", a.status)
 	}
 
 	// Kilowatts are stored as watts, kilowatt-hours as watt-hours, and
@@ -161,7 +168,8 @@ func TestAddServersWaitsForTheFirstServer(t *testing.T) {
 	// start.
 	nodes[1].Status = inventoryv1.NodeStatus_NODE_STATUS_LIVE
 	live = b.get("/gpus/add/live")
-	says(t, live.body, "2 GPUs on 1 server", "are ready.", "Continue to data")
+	says(t, live.body, "1 server ready.", `href="/replay"`, ">Continue<")
+	saysNot(t, live.body, "Continue to data")
 
 	// The inventory manager down.
 	tc.nodes.set(nil, errors.New("down"))

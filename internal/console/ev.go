@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -517,9 +520,9 @@ func evVerdict(g *report.GridSummary, e evRun, pl place, days int, fixed bool) (
 	return "Over the limit", line, false
 }
 
-// evFoot is the Results page's last line: the charger data's caption,
-// its real size, and that the GPUs are simulated while they are.
-func evFoot(d day, shownW float64, simulated bool) string {
+// evFoot is the Results page's last line: the charger data's caption and
+// its real size.
+func evFoot(d day, shownW float64) string {
 	var parts []string
 	if d.Load {
 		if d.saved() || d.Caption == "" {
@@ -534,9 +537,6 @@ func evFoot(d day, shownW float64, simulated bool) string {
 		if d.PeakW > 0 && shownW > 0 {
 			parts = append(parts, fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW)))
 		}
-	}
-	if simulated {
-		parts = append(parts, "GPUs are simulated.")
 	}
 	return strings.Join(parts, " ")
 }
@@ -559,8 +559,8 @@ type overshootRow struct {
 }
 
 // newEVResultPage works the Results page out from a finished run on a
-// grid connection. simulated says that the GPUs are simulated ones.
-func newEVResultPage(res *result, simulated bool) *resultPage {
+// grid connection.
+func newEVResultPage(res *result) *resultPage {
 	run, sum := res.run, res.summary
 	g := sum.Grid
 	if g == nil {
@@ -660,7 +660,7 @@ func newEVResultPage(res *result, simulated bool) *resultPage {
 		view.Workloads = workloadRows(sum)
 	}
 
-	view.Foot = evFoot(d, run.GetSite().GetOtherLoadPeakW(), simulated)
+	view.Foot = evFoot(d, run.GetSite().GetOtherLoadPeakW())
 	view.SourceURL = d.SourceURL
 	return view
 }

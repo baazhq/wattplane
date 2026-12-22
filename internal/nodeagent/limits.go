@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package nodeagent
 
 import (
@@ -204,6 +207,7 @@ func (a *Agent) holdSafeIfExpired(parent context.Context, samples []gpu.Sample) 
 				continue
 			}
 			delete(a.limitErr, info.UUID)
+			a.limitsSet = true
 			if a.note(info.UUID, safe, _noteSafeSet) {
 				a.cfg.Logf("GPU %d (%s): limit set from %s to the safe limit of %s",
 					info.Index, info.UUID, enforcedText(now, sampled), watts(safe))
@@ -240,6 +244,7 @@ func (a *Agent) setLimit(ctx context.Context, info gpu.Info, nowMW, wantMW int64
 		return
 	}
 	delete(a.limitErr, info.UUID)
+	a.limitsSet = true
 	if a.note(info.UUID, wantMW, _noteSet) {
 		a.cfg.Logf("GPU %d (%s): limit set from %s to %s", info.Index, info.UUID, watts(nowMW), watts(wantMW))
 	}

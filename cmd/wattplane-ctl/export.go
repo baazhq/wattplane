@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package main
 
 import (
@@ -79,6 +82,8 @@ func export(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 	if err != nil {
 		return rpcError(err)
 	}
+	// What Fetch read of the servers goes with the label and the times.
+	meta.GPUMode, meta.GPUModels = run.Meta.GPUMode, run.Meta.GPUModels
 	run.Meta = meta
 	settings, err := inventoryv1.NewSettingsServiceClient(conn).ListSettings(ctx, &inventoryv1.ListSettingsRequest{})
 	if err != nil {

@@ -68,6 +68,8 @@
           <span style="flex: 1 1 0"></span>
           {{if .NoServers}}<span data-no-servers role="status" style="font-size: 13.5px; color: var(--text-2)">No GPU server is connected yet.</span>
           <a href="/gpus/add" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Add servers</a>
+          {{else if .Gate}}<span data-gate role="status" style="font-size: 13.5px; color: var(--text-2)">{{.Gate}}</span>
+          {{if .SetLimits}}<a href="/gpus/set-limits" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Set limits</a>{{end}}
           {{else}}<button type="submit"{{if .StartProblem}} aria-describedby="start-problem"{{end}} style="display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 36px; padding: 0 14px; border: 0; border-radius: 8px; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px"><path d="M7 5l12 7-12 7z"></path></svg>Start replay</button>{{end}}
         </div>
         {{if .StartProblem}}<div id="start-problem" role="alert" style="font-size: 13px; line-height: 1.5; color: var(--bad)">{{.StartProblem}}</div>

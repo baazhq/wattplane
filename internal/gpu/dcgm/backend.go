@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package dcgm is the GPU backend that reads a node's GPUs from the DCGM
 // exporter running on that node. On a real node that is NVIDIA's
 // dcgm-exporter; on a development cluster it is the exporter of the fake GPU

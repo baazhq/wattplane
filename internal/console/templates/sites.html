@@ -1,4 +1,28 @@
-{{define "content"}}      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+{{define "content"}}{{if and .Sites .Sites.Start}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Get started</h1>
+      <div data-get-started style="display: flex; flex-wrap: wrap; gap: 16px">
+        <div data-start="simulation" style="flex: 1 1 380px; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--soft); color: var(--label)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px"><rect x="5" y="5" width="14" height="10" rx="1.5"></rect><path d="M3 19h18"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600">Simulation</h2><div style="font-size: 13.5px; line-height: 1.45; color: var(--text-2)">Simulated GPUs on a laptop. Nothing real is touched.</div></div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 12.5px; color: var(--muted)">From the repository</div>
+            <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text)">make kind-up
+make console</pre>
+          </div>
+          <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--link); font-weight: 500">Quick start<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>
+        </div>
+        <div data-start="real" style="flex: 1 1 380px; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent-tint); color: var(--accent)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px"><rect x="5" y="5" width="14" height="14" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600">Real GPUs</h2><div style="font-size: 13.5px; line-height: 1.45; color: var(--text-2)">Your own GPU servers. Starts in Recommend only.</div></div>
+          </div>
+          <div style="flex: 1 1 auto"></div>
+          <a href="/gpus/add" style="align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--button); color: var(--button-text)">Add your GPU servers</a>
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: var(--muted)">No GPU server is connected yet.</p>
+{{else}}      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Sites</h1>
         <a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">New site</a>
       </div>
@@ -25,8 +49,9 @@
         </article>
         {{end}}
       </div>
-      <p style="margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{.Shared}}</p>
+      {{if .Mixed}}<div role="alert" data-mixed style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.Mixed}}</div>
+      {{else}}<p style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{with .Mode}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}<span>{{.Shared}}</span></p>{{end}}
       {{end}}
-{{end}}
+{{end}}{{end}}
 
 {{define "scripts"}}{{end}}

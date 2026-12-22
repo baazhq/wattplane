@@ -1,7 +1,7 @@
 // New site and the Site page: shows the fields of the site type that is
-// chosen, and works out the line under them as the fields change. A site
-// of a type from before, a room or a venue, has its limit worked out of
-// the breaker's numbers as they are typed.
+// chosen, and works out the line under them as the fields change. A room
+// or a venue has its limit worked out of the breaker's numbers as they
+// are typed.
 (function () {
   "use strict";
   var numbers = document.querySelector("[data-site-numbers]");
@@ -22,6 +22,16 @@
     return chosen ? chosen.value : "";
   };
 
+  // What a breaker gives in kW, to one decimal as the sum line shows it.
+  // NaN while one of its numbers is not in its range.
+  var breakerKW = function () {
+    var a = read("amps"), v = read("volts"), s = read("share");
+    if (!(a > 0 && a <= 1e6 && v > 0 && v <= 1e6 && s >= 1 && s <= 100)) return NaN;
+    var three = document.querySelector("input[name=supply]:checked");
+    three = three && three.value === "three_phase";
+    return Math.round(a * v * s / 100 * (three ? 1.732 : 1) / 100) / 10;
+  };
+
   var line = document.querySelector("[data-site-check]");
   var lineText = document.querySelector("[data-site-check-text]");
   var gpus = parseInt(numbers.getAttribute("data-gpus"), 10) || 0;
@@ -30,7 +40,7 @@
   // The same line the console writes when it draws the page.
   var check = function () {
     var p = place();
-    var ids = p === "shared" ? ["limit", "peak"] : ["pv", "inv"];
+    var ids = p === "shared" ? ["limit", "peak"] : p === "rack" ? ["rack"] : p === "solar_battery" ? ["pv", "inv"] : [];
     for (var i = 0; i < ids.length; i++) {
       var v = read(ids[i]);
       if (v >= 1000) return { text: "That is " + one(v / 1000) + " MW. These fields are in kW.", warn: true };
@@ -49,6 +59,21 @@
         return { text: "Your GPUs draw at most " + one(full) + " kW, so this connection never holds them back.", warn: true };
       }
       return { text: draw + " At charger peak, " + one(left) + " kW is left for them." };
+    }
+    if (p === "rack" || p === "room" || p === "venue") {
+      // One limit, the place's own: the rack's power, or what the
+      // breaker's numbers give.
+      var source = p === "rack" ? "the rack" : "the breaker";
+      var given = p === "rack" ? read("rack") : breakerKW();
+      if (!(given > 0)) return { text: "" };
+      var Source = source.charAt(0).toUpperCase() + source.slice(1);
+      if (given < low) {
+        return { text: Source + " gives only " + one(given) + " kW. The GPUs need " + one(low) + " kW at their lowest.", warn: true };
+      }
+      if (given >= full) {
+        return { text: "Your GPUs draw at most " + one(full) + " kW, so " + source + " never holds them back.", warn: true };
+      }
+      return { text: draw + " " + Source + " gives them " + one(given) + " kW." };
     }
     if (p !== "solar_battery") return { text: "" };
     var batt = read("batt"), reserve = read("reserve");
@@ -71,6 +96,7 @@
   };
   if (group) group.addEventListener("change", show);
   numbers.addEventListener("input", show);
+  numbers.addEventListener("change", show);
   show();
 
   var sum = document.querySelector("[data-breaker-sum]");

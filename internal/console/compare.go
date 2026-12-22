@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -70,6 +73,9 @@ type compareRun struct {
 	Tags     []string
 	Legend   []legendItem
 	Plots    []comparePlot
+	// RunTag and RunLine are the line under the card's title that says
+	// what the replay ran on, as its Results page has it.
+	RunTag, RunLine string
 	// Foot is the card's own last line, with the page SourceURL it
 	// links to: set only when the two replays' lines differ.
 	Foot, SourceURL string
@@ -177,8 +183,8 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request, sess sess
 		resA, resB = &a, &b
 	}
 	p.Compare.Figures = compareFigures(resA, resB, like)
-	cardA := buildCompareRun(_replayA, resA, newResultPage(resA, s.cfg.SimulatedGPUs), s.cfg.SimulatedGPUs)
-	cardB := buildCompareRun(_replayB, resB, newResultPage(resB, s.cfg.SimulatedGPUs), s.cfg.SimulatedGPUs)
+	cardA := buildCompareRun(_replayA, resA, newResultPage(resA))
+	cardB := buildCompareRun(_replayB, resB, newResultPage(resB))
 	if cardA.Foot == cardB.Foot && cardA.SourceURL == cardB.SourceURL {
 		// One line under both cards.
 		p.Compare.Foot, p.Compare.SourceURL = cardA.Foot, cardA.SourceURL
@@ -445,6 +451,8 @@ func idleTag(r *inventoryv1.Run) string {
 
 func speedTag(speed float64) string {
 	switch int(math.Round(speed)) {
+	case _realTime:
+		return "Real-time replay"
 	case 288:
 		return "5 min replay"
 	case 144:
@@ -459,7 +467,7 @@ func speedTag(speed float64) string {
 // buildCompareRun is one replay's card. Its last line is the one its
 // Results page ends with, built by the same functions, without "Fixed
 // caps are calculated, not run.": the page shows no calculated cap.
-func buildCompareRun(side string, res *result, view *resultPage, simulated bool) *compareRun {
+func buildCompareRun(side string, res *result, view *resultPage) *compareRun {
 	cr := &compareRun{
 		Side:      side,
 		Title:     view.Day,
@@ -468,9 +476,12 @@ func buildCompareRun(side string, res *result, view *resultPage, simulated bool)
 		Tags:      optionTags(res.run),
 		Foot:      view.Foot,
 		SourceURL: view.SourceURL,
+		// The run's own, kept when it started.
+		RunTag:  view.RunTag,
+		RunLine: view.RunLine,
 	}
 	if !isGrid(res.run) {
-		cr.Foot = solarFoot(res.sun.day, res.hasSun, res.run.GetSite().GetPvPeakW(), false, simulated)
+		cr.Foot = solarFoot(res.sun.day, res.hasSun, res.run.GetSite().GetPvPeakW(), false)
 	}
 	if st := speedTag(res.run.GetSpeed()); st != "" {
 		cr.Tags = append(cr.Tags, st)

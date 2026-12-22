@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package inventorymanager implements the inventory manager's gRPC API: the
 // AgentService, BudgetService, ControlService, QueryService,
 // RecommendationService, RunService, SettingsService and SiteService of

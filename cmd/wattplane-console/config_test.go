@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package main
 
 import (
@@ -51,9 +54,9 @@ inventory: inventory.wattplane:9090
 simulator_url: http://sim.wattplane:8020
 controller_url: http://controller.wattplane:8080
 docs_url: https://docs.example/console/
-simulated_gpus: true
+source_url: https://code.example/wattplane
 seed_demo_sites: true
-agent_chart: oci://registry.example/wattplane/node-agent
+agent_chart: oci://registry.example/team/wattplane-node-agent
 agent_inventory: inventory.example.com:9090
 timeout: 5s
 `
@@ -72,8 +75,8 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 	want := config{
 		Listen: ":9191", Inventory: "inventory.wattplane:9090",
 		SimulatorURL: "http://sim.wattplane:8020", ControllerURL: "http://controller.wattplane:8080",
-		DocsURL: "https://docs.example/console/", SimulatedGPUs: true, SeedDemoSites: true, Timeout: 5 * time.Second,
-		AgentChart: "oci://registry.example/wattplane/node-agent", AgentInventory: "inventory.example.com:9090",
+		DocsURL: "https://docs.example/console/", SourceURL: "https://code.example/wattplane", SeedDemoSites: true, Timeout: 5 * time.Second,
+		AgentChart: "oci://registry.example/team/wattplane-node-agent", AgentInventory: "inventory.example.com:9090",
 		SignIn: signInConfig{Email: "operator@example.com", PasswordHash: hash},
 	}
 	if string(cfg.sessionKey) != key {
@@ -115,8 +118,8 @@ func TestDefaultsFlagsAndTheSignInKeys(t *testing.T) {
 	path := writeFile(t, _fullFile+"sign_in:\n  email: file@example.com\n  password_hash: "+hash+"\n")
 	cfg, err = loadConfig([]string{
 		"-config", path, "-listen", ":7070", "-inventory", "other:9090", "-simulator-url", "http://other:1",
-		"-controller-url", "http://other:2", "-docs-url", "https://other.example/", "-simulated-gpus=false", "-timeout", "1s",
-		"-agent-chart", "./deploy/charts/node-agent", "-agent-inventory", "10.0.0.9:9090",
+		"-controller-url", "http://other:2", "-docs-url", "https://other.example/", "-source-url", "https://code.other.example/fork", "-timeout", "1s",
+		"-agent-chart", "./deploy/charts/wattplane-node-agent", "-agent-inventory", "10.0.0.9:9090",
 	}, env(map[string]string{_emailEnv: "env@example.com", _passwordHashEnv: "not used"}))
 	if err != nil {
 		t.Fatal(err)
@@ -124,8 +127,8 @@ func TestDefaultsFlagsAndTheSignInKeys(t *testing.T) {
 	cfg.tokenKey = nil
 	want := config{
 		Listen: ":7070", Inventory: "other:9090", SimulatorURL: "http://other:1", ControllerURL: "http://other:2",
-		DocsURL: "https://other.example/", SeedDemoSites: true, Timeout: time.Second,
-		AgentChart: "./deploy/charts/node-agent", AgentInventory: "10.0.0.9:9090",
+		DocsURL: "https://other.example/", SourceURL: "https://code.other.example/fork", SeedDemoSites: true, Timeout: time.Second,
+		AgentChart: "./deploy/charts/wattplane-node-agent", AgentInventory: "10.0.0.9:9090",
 		SignIn: signInConfig{Email: "file@example.com", PasswordHash: hash},
 	}
 	if !reflect.DeepEqual(cfg, want) {

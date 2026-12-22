@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-node-agent runs on every GPU node. It reads its node
 // from Kubernetes and its GPUs from the DCGM exporter on the node, registers
 // them with the inventory manager and reports a sample of each GPU every few
@@ -110,6 +113,9 @@ func run() error {
 	if cfg.DCGM.URL != "" {
 		scraper = &dcgm.URLScraper{URL: cfg.DCGM.URL}
 	}
+	if cfg.TestReportRealPower {
+		log.Printf("TEST ONLY: test_report_real_power is set: this agent reports its GPU power as real. Never set it on a real server")
+	}
 	mode := nodeagent.LimitMode(cfg.LimitMode)
 	if mode != nodeagent.ModeRecommend && !cfg.NVML.Enabled && !cfg.SimulatePower {
 		return fmt.Errorf("limit mode %s needs a way to set limits: turn on nvml (nvml.enabled in the config file, or -nvml)", mode)
@@ -146,7 +152,7 @@ func run() error {
 		AgentVersion:       _version,
 		LimitMode:          mode,
 		NoLimitSetter:      !cfg.NVML.Enabled && !cfg.SimulatePower,
-		SimulatedPower:     cfg.SimulatePower,
+		SimulatedPower:     cfg.SimulatePower && !cfg.TestReportRealPower,
 		RediscoverInterval: cfg.RediscoverInterval,
 		RetryInterval:      cfg.RegisterRetry,
 		RetryMax:           cfg.RegisterRetryMax,

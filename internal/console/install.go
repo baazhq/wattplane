@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -25,6 +28,12 @@ var errTokenKey = errors.New("the site's token was made with another token key")
 func installCommand(chart, inventory, token string) string {
 	return fmt.Sprintf("helm install %s \\\n  %s \\\n  --namespace %s --create-namespace \\\n  --set inventory.address=%s \\\n  --set site.token=%s",
 		_installRelease, chart, _installNamespace, inventory, token)
+}
+
+// removeCommand is the command that takes the node agent off a cluster's
+// GPU servers again. It puts every GPU back to its default limit.
+func removeCommand() string {
+	return fmt.Sprintf("helm uninstall %s --namespace %s", _installRelease, _installNamespace)
 }
 
 // siteToken returns the site's token, and makes it first when the site

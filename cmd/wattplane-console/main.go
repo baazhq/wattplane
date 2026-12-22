@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-console serves WattPlane's web console: sign-in, the
 // overview and the GPUs of the site. It reads the fleet from the inventory
 // manager and asks the site controller and the simulator how they are. It
@@ -99,7 +102,7 @@ func run(args []string) (err error) {
 		SimulatorURL:   cfg.SimulatorURL,
 		ControllerURL:  cfg.ControllerURL,
 		DocsURL:        cfg.DocsURL,
-		SimulatedGPUs:  cfg.SimulatedGPUs,
+		SourceURL:      cfg.SourceURL,
 		SeedDemoSites:  cfg.SeedDemoSites,
 		AgentChart:     cfg.AgentChart,
 		AgentInventory: cfg.AgentInventory,

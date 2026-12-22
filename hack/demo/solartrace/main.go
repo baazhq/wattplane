@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command solartrace turns one day of a public recording of a solar plant,
 // or several days in a row, into a trace file the simulator replays.
 //

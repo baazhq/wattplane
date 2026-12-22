@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -68,7 +71,7 @@ func (tc *testConsole) setPlace(value string) {
 	tc.inv.mu.Unlock()
 }
 
-func TestTwoTypesAreOfferedAndTheOthersStillSave(t *testing.T) {
+func TestFiveTypesAreOfferedAndSaved(t *testing.T) {
 	for place, tcase := range map[string]struct {
 		fields url.Values
 		want   string
@@ -91,28 +94,17 @@ func TestTwoTypesAreOfferedAndTheOthersStillSave(t *testing.T) {
 			v.Set("name", "North yard")
 			v.Set("place", place)
 			a := b.post("/sites/new", v)
-			if place == _placeShared || place == _placeSolar {
-				// The two types New site offers.
-				if a.status != http.StatusSeeOther || a.location != "/replay" {
-					t.Fatalf("Create site = %d to %q, want 303 to /replay: %s", a.status, a.location, a.body)
-				}
-				if got := tc.inv.storedSettings(); got != tcase.want {
-					t.Errorf("stored %q\n  want %q", got, tcase.want)
-				}
-				says(t, b.get("/site").body, `data-place="`+place+`"`)
-				return
+			// Every one of the five is offered, stored and opened.
+			if a.status != http.StatusSeeOther || a.location != "/replay" {
+				t.Fatalf("Create site = %d to %q, want 303 to /replay: %s", a.status, a.location, a.body)
 			}
-			// A rack, a room and a venue are not offered: nothing is
-			// stored.
-			if a.status != http.StatusBadRequest || tc.inv.storedSettings() != "" {
-				t.Fatalf("Create site = %d, stored %q; want 400 and nothing stored", a.status, tc.inv.storedSettings())
+			if got := tc.inv.storedSettings(); got != tcase.want {
+				t.Errorf("stored %q\n  want %q", got, tcase.want)
 			}
-			// A site of that type made earlier still opens, and its Site
-			// page still saves its numbers.
-			tc.setPlace(place)
+			// Its Site page shows the type and saves its numbers again.
 			p, _ := placeNamed(place)
 			site := b.get("/site")
-			says(t, site.body, ">"+p.Name+"</span>", `data-place="`+place+`"`)
+			says(t, site.body, ">"+strings.ReplaceAll(p.Name, "+", "&#43;")+"</span>", `data-place="`+place+`"`)
 			v.Set("token", b.token(site))
 			v.Del("place")
 			if a := b.post("/site", v); a.status != http.StatusSeeOther || a.location != "/site?saved=1" {
@@ -218,7 +210,7 @@ func TestPagesAreWordedForThePlace(t *testing.T) {
 	}
 	tc.step(tick{site: tc.gridTime(1, "14:00"), meter: true, ceilingW: 3000, firmW: 400, limitW: 300, rule: "supply"})
 	running := b.get("/replay/run").body
-	says(t, running, ">Data centre rack<", ">Rest of the load<", "Of the 3 kW rack power", "Rack power 3 kW")
+	says(t, running, ">Data center rack<", ">Rest of the load<", "Of the 3 kW rack power", "Rack power 3 kW")
 	saysNot(t, running, "Grid connection", "Charger")
 	for _, at := range []struct {
 		day  int

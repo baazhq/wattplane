@@ -51,7 +51,7 @@ The site controller needs an inventory manager with GPUs in it, which node agent
 make kind-up
 ```
 
-That creates the cluster and installs the site. The node agents and the workloads are started by hand, with the commands it prints at its end. [The demo](docs/demo.md) walks through it. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun. `make console` opens the [web console](docs/console.md) of the cluster.
+That creates the cluster, installs the site and starts the node agents and the sample workloads. `make console` then opens the [web console](docs/console.md): sign in, open a site and press "Start replay". [The demo](docs/demo.md) walks through the same by hand, from `make kind-bare`. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun.
 
 ## Docs
 
@@ -77,6 +77,4 @@ That creates the cluster and installs the site. The node agents and the workload
 
 ## License
 
-Proprietary. All rights reserved. No license is granted to use, copy or distribute this software.
-
-Third-party components keep their own licenses; see [docs/third-party.md](docs/third-party.md).
+WattPlane is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE). Third-party components keep their own licenses; see [docs/third-party.md](docs/third-party.md).

@@ -33,9 +33,9 @@ PASSWORD="wattplane-dev"
 SITES=("Apartment garage" "Rooftop")
 # The pages of a site, and the pages that are no site's.
 SITE_PAGES="/replay /replay/upload /results /results/compare /gpus /gpus/add /site /site/delete /settings"
-OTHER_PAGES="/sites /sites/new /sites/new?type=shared"
+OTHER_PAGES="/sites /sites/new /sites/new?type=shared /sites/new?type=rack /sites/new?type=room /sites/new?type=venue"
 # The words the console no longer says.
-OLD_WORDS='other load|left for compute|at that moment|readings over|spell|budget from outside|spare power|without power|dark for|where are your gpus|shared connection|connection limit'
+OLD_WORDS='other load|left for compute|at that moment|readings over|spell|budget from outside|spare power|without power|dark for|where are your gpus|shared connection|connection limit|gpus are simulated|coming soon|data centre rack|room or venue'
 # The colours of the old look, as hex and as the numbers of an rgb().
 OLD_COLOURS='#0A0E15|#0B1019|#0E131C|#1D2532|#1B2230|#151C29|#E9EDF3|#A3ACB9|#8690A2|#7D8694|#6B7587|#C9D0DB|#D6DCE6|#2E3644|#9DB8FF|#FF8F8F|#FFB938|#FFCB6B|#FFD27A|#080B11|255, ?122, ?122|255, ?143, ?143|255, ?185, ?56'
 # The path of the mark, as the pages draw it.

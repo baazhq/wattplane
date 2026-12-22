@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package report
 
 import (
@@ -506,8 +509,8 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 <body>
 <main>
 <h1>WattPlane run report</h1>
-{{if .Solar}}<p class="note">The sun is a recorded or made-up trace. The battery, the inverter and the GPUs are simulated. Times are the site's own clock.</p>{{end}}
-{{if .Grid}}<p class="note">On a grid connection the meter and the GPUs are simulated. The other load is what the meter reported. Times are the site's own clock.</p>{{end}}
+{{if .Solar}}<p class="note">The sun is a recorded or made-up trace. The battery and the inverter are simulated. Each run says what its GPUs were. Times are the site's own clock.</p>{{end}}
+{{if .Grid}}<p class="note">On a grid connection the meter is simulated. The other load is what the meter reported. Each run says what its GPUs were. Times are the site's own clock.</p>{{end}}
 
 <h2>The numbers</h2>
 <div class="wide">
@@ -535,6 +538,7 @@ pre { background: var(--surface-2); padding: 10px 12px; border-radius: 6px; over
 
 {{range $n, $run := .Runs}}
 <h2>{{.Summary.Label}}</h2>
+{{with .Summary.RunLine}}<p class="note runline">{{.}}</p>{{end}}
 {{if .Start}}<p class="note">{{.Start}} to {{.End}} at the site ({{.Zone}}), {{.Summary.Readings}} readings.</p>{{else}}<p class="note">No readings.</p>{{end}}
 {{if .Summary.Workloads}}
 <h3>Where the energy went</h3>

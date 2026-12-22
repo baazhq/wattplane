@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package nodeagent is the node agent's loop: discover the node's GPUs,
 // register them with the inventory manager, then report a sample of every
 // GPU at the interval the inventory manager asks for. Each report's answer
@@ -156,6 +159,8 @@ type Agent struct {
 	// setter sets limits in ModeAutonomous. Nil if the backend cannot set
 	// limits; the agent then stays in ModeRecommend.
 	setter gpu.LimitSetter
+	// limitsSet says that the agent set a limit since it last reported.
+	limitsSet bool
 	// validUntil is when the limits last handed to the agent run out. The
 	// zero time means they are not in force.
 	validUntil time.Time
@@ -287,9 +292,24 @@ func (a *Agent) run(ctx context.Context) error {
 		case <-report.C:
 			registerAgain = a.report(ctx)
 		}
+		// What a report changed is reported at once, not an interval
+		// later: after a new limit mode the agent registers and reports
+		// again to act in it, and after it set a limit it reports again
+		// so that the inventory manager sees the GPU enforce it.
+		again := registerAgain || a.takeLimitsSet()
 		if registerAgain && !a.registerUntilDone(ctx) {
 			return nil
 		}
+		for range _followUps {
+			if !again || ctx.Err() != nil {
+				break
+			}
+			if a.report(ctx) && !a.registerUntilDone(ctx) {
+				return nil
+			}
+			again = a.takeLimitsSet()
+		}
+		a.limitsSet = false
 
 		// A report's or a registration's answer may have changed either
 		// interval.
@@ -517,6 +537,19 @@ func (a *Agent) report(parent context.Context) bool {
 	}
 	a.handleLimits(ctx, resp, samples)
 	return false
+}
+
+// _followUps is the most reports the agent makes at once after a report
+// that changed something: one to act in a new limit mode, one to show the
+// limits it then set.
+const _followUps = 2
+
+// takeLimitsSet says whether the agent set a limit since it was last
+// asked.
+func (a *Agent) takeLimitsSet() bool {
+	set := a.limitsSet
+	a.limitsSet = false
+	return set
 }
 
 // sendSamples samples every GPU and reports the samples. The samples are

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -68,12 +71,12 @@ func testNodes() []*inventoryv1.Node {
 	firm, flexible := inventoryv1.WorkloadClass_WORKLOAD_CLASS_FIRM, inventoryv1.WorkloadClass_WORKLOAD_CLASS_FLEXIBLE
 	return []*inventoryv1.Node{
 		{
-			Info: &inventoryv1.NodeInfo{Name: "rack-a"}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			Info: &inventoryv1.NodeInfo{Name: "rack-a", SimulatedPower: true}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
 			// Out of order: the page orders GPUs by index.
 			Gpus: []*inventoryv1.Gpu{testGPU(1, "batch-1", flexible, 400), testGPU(0, "serve-1", firm, 400)},
 		},
 		{
-			Info: &inventoryv1.NodeInfo{Name: "rack-b"}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
+			Info: &inventoryv1.NodeInfo{Name: "rack-b", SimulatedPower: true}, Status: inventoryv1.NodeStatus_NODE_STATUS_LIVE,
 			Gpus: []*inventoryv1.Gpu{testGPU(0, "serve-2", firm, 400), testGPU(1, "", firm, 400)},
 		},
 	}
@@ -120,7 +123,7 @@ type testConsole struct {
 const _testTokenKey = "the test consoles' token key, of 32 bytes or more"
 
 // _testChart is the chart address of the test consoles' install command.
-const _testChart = "oci://registry.example/wattplane/node-agent"
+const _testChart = "oci://registry.example/team/wattplane-node-agent"
 
 type testClock struct {
 	mu  sync.Mutex
@@ -200,7 +203,7 @@ func (tc *testConsole) start() {
 	srv, err := New(tc.inv, Config{
 		Email: _testEmail, PasswordHash: hash, SessionKey: []byte(strings.Repeat("k", 32)),
 		SimulatorURL: tc.others + "/sim", ControllerURL: tc.others + "/controller/",
-		DocsURL: "https://docs.example/", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
+		DocsURL: "https://docs.example/", SourceURL: "https://code.example/wattplane", AgentChart: _testChart, AgentInventory: "inventory.example:9090",
 		TokenKey: []byte(tc.tokenKey),
 		Budgets:  tc.budgetClient(),
 		// Only TestTheDemosTwoSites asks for the demo's sites.
@@ -709,7 +712,7 @@ func TestGPUsPageLineAboveTheTable(t *testing.T) {
 	// A replay running, every GPU at full power: not both true.
 	tc.set(true, true)
 	body := b.get("/gpus/live").body
-	wantContains(t, "replay running", body, "0 of 4 GPUs are below full power.")
+	wantContains(t, "replay running", body, "0 GPUs are below full power.")
 	wantWithout(t, "replay running", body, atRest)
 
 	// No replay, one GPU below full power, then two.
@@ -718,11 +721,11 @@ func TestGPUsPageLineAboveTheTable(t *testing.T) {
 	nodes[0].Gpus[0].Sample.EnforcedLimitMw = 399_000
 	tc.nodes.set(nodes, nil)
 	body = b.get("/gpus/live").body
-	wantContains(t, "one GPU below", body, "1 of 4 GPUs is below full power.", "399 W")
+	wantContains(t, "one GPU below", body, "1 GPU is below full power.", "399 W")
 	wantWithout(t, "one GPU below", body, atRest)
 	nodes[1].Gpus[0].Sample.EnforcedLimitMw = 120_000
 	body = b.get("/gpus/live").body
-	wantContains(t, "two GPUs below", body, "2 of 4 GPUs are below full power.", "120 W")
+	wantContains(t, "two GPUs below", body, "2 GPUs are below full power.", "120 W")
 
 	// The simulator not answering: no replay is running.
 	tc.nodes.set(testNodes(), nil)
@@ -835,6 +838,17 @@ func TestWithNoSiteEveryPageLeadsToTheSites(t *testing.T) {
 	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
 		t.Errorf("/sites with no site: status %d to %q, want 303 to /sites/new", a.status, a.location)
 	}
-	wantContains(t, "the first site", b.get("/sites/new").body, "Site type", "EV charging site", "Coming soon")
+	wantContains(t, "the first site", b.get("/sites/new").body, "Site type", "EV charging site", "Data center rack")
 	wantWithout(t, "the first site", b.get("/sites/new").body, ">Cancel<")
+}
+
+// The console offers its own source on the sign-in page and at the foot
+// of the side menu, at the address it was given.
+func TestTheConsoleOffersItsSource(t *testing.T) {
+	tc := newTestConsole(t)
+	link := `<a href="https://code.example/wattplane" data-source-code target="_blank" rel="noopener"`
+	says(t, tc.browser().get("/sign-in").body, link, "Source code")
+	b := tc.signedIn()
+	says(t, b.get("/sites").body, link, "Source code")
+	says(t, b.get("/gpus").body, link)
 }

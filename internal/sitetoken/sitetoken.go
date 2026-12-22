@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package sitetoken is the token that ties a node agent to a site: how the
 // console makes it, how the agent sends it and how the inventory manager
 // checks it.

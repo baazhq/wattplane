@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package main
 
 import (
@@ -47,10 +50,14 @@ type config struct {
 	RegisterRetryMax   time.Duration `yaml:"register_retry_max"`
 	PowerProfiles      string        `yaml:"power_profiles"`
 	SimulatePower      bool          `yaml:"simulate_power"`
-	DCGM               dcgmConfig    `yaml:"dcgm"`
-	NVML               nvmlConfig    `yaml:"nvml"`
-	BasePower          basePower     `yaml:"base_power"`
-	DaemonSet          daemonSet     `yaml:"daemonset"`
+	// TestReportRealPower makes the agent say its GPU power is real while
+	// SimulatePower makes it up. Test only: it is how the pages and checks
+	// for real GPUs are reached on a cluster with fake ones.
+	TestReportRealPower bool       `yaml:"test_report_real_power"`
+	DCGM                dcgmConfig `yaml:"dcgm"`
+	NVML                nvmlConfig `yaml:"nvml"`
+	BasePower           basePower  `yaml:"base_power"`
+	DaemonSet           daemonSet  `yaml:"daemonset"`
 
 	// siteToken is $WATTPLANE_SITE_TOKEN.
 	siteToken string
@@ -152,6 +159,7 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.IntVar(&f.DCGM.Port, "dcgm-port", def.DCGM.Port, "metrics port of the DCGM exporter pods")
 	fs.StringVar(&f.PowerProfiles, "power-profiles", "", "YAML file with the power limits of each GPU product (default: built in)")
 	fs.BoolVar(&f.SimulatePower, "simulate-power", false, "simulate each GPU's power draw, enforced limit and energy; for fake GPUs, whose DCGM exporter reports no power")
+	fs.BoolVar(&f.TestReportRealPower, "test-report-real-power", false, "test only: with -simulate-power, report the GPU power as real, so that what is built for real GPUs can be checked on fake ones")
 	fs.StringVar(&f.LimitMode, "limit-mode", def.LimitMode, "what to do with the limit wanted for a GPU: \"recommend\" logs it for a person to apply, \"autonomous\" sets it, \"restore\" sets each GPU to its default limit once and then acts as \"recommend\"")
 	fs.StringVar(&f.DaemonSet.Namespace, "daemonset-namespace", "", "namespace of the DaemonSet this agent's pod belongs to")
 	fs.StringVar(&f.DaemonSet.Name, "daemonset-name", "", "name of the DaemonSet this agent's pod belongs to; when the agent stops because that DaemonSet is being deleted, it sets every GPU to its default limit")
@@ -199,6 +207,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.PowerProfiles = f.PowerProfiles
 		case "simulate-power":
 			cfg.SimulatePower = f.SimulatePower
+		case "test-report-real-power":
+			cfg.TestReportRealPower = f.TestReportRealPower
 		case "limit-mode":
 			cfg.LimitMode = f.LimitMode
 		case "daemonset-namespace":

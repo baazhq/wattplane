@@ -135,6 +135,30 @@ message RunFleet {
   // The points of charge above the reserve that the controller's plan
   // left in the batteries.
   double reserve_margin_pct = 5;
+  // Whether the GPUs were simulated or real when the run started. The run
+  // keeps it: its result never takes it from the servers connected later.
+  // Unspecified for a run stored without it.
+  RunGpuMode gpu_mode = 6;
+  // Each GPU model of the fleet with its count, ordered by model. Empty
+  // for a run stored without them.
+  repeated RunGpuModel gpu_models = 7;
+}
+
+// RunGpuMode says what kind of GPUs a run was replayed on.
+enum RunGpuMode {
+  RUN_GPU_MODE_UNSPECIFIED = 0;
+  // Every server reported simulated GPU power.
+  RUN_GPU_MODE_SIMULATION = 1;
+  // Every server reported real GPUs.
+  RUN_GPU_MODE_REAL = 2;
+}
+
+// RunGpuModel is one GPU model of a run's fleet.
+message RunGpuModel {
+  // The model as the agents report it, such as "NVIDIA L40S".
+  string model = 1;
+  // How many GPUs of it the fleet had.
+  int32 count = 2;
 }
 
 // RunHold is what one fixed limit on every GPU gives for a run's days, by

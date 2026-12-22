@@ -1,4 +1,8 @@
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart kind-up kind-check kind-down console console-replay console-upload console-regions console-sites console-words demo demo-days demo-restore demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+# Where make publish pushes the image and both charts, and what make chart
+# writes into the packaged charts: the account baazhq on Docker Hub.
+REGISTRY ?= baazhq
+
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -9,6 +13,7 @@ test:
 # Needs golangci-lint v2: https://golangci-lint.run/docs/welcome/install/
 lint:
 	golangci-lint run ./...
+	hack/check-headers.sh
 
 fmt:
 	golangci-lint fmt ./...
@@ -38,20 +43,35 @@ controller: build
 inventory-manager: build
 	bin/wattplane-inventory-manager
 
-# Needs helm. Checks the node agent's Helm chart and packages it as
-# out/chart/node-agent-<version>.tgz. Nothing is published: see
-# docs/node-agent-chart.md for what publishing takes.
+# Needs helm. Checks both Helm charts and packages them as
+# out/chart/wattplane-server-<version>.tgz and
+# out/chart/wattplane-node-agent-<version>.tgz. The packaged charts name
+# REGISTRY for the image and for the console's install command. Nothing is
+# pushed. See docs/install.md.
 chart:
-	helm lint deploy/charts/node-agent --set inventory.address=inventory.example:9090 --set site.token=wp_lint
-	helm package deploy/charts/node-agent --destination out/chart
+	REGISTRY=$(REGISTRY) hack/chart.sh
+
+# Run by hand: no workflow publishes. Needs docker and helm, and a sign-in
+# to Docker Hub. Builds the image, tags it with the charts' appVersion, and
+# pushes baazhq/wattplane and the charts baazhq/wattplane-server and
+# baazhq/wattplane-node-agent. PUBLISH_DRY_RUN=1 prints each push in place of running it. See
+# docs/install.md.
+publish:
+	REGISTRY=$(REGISTRY) hack/publish.sh
 
 # Needs docker, kind, kubectl and helm. Creates a local cluster with fake
 # GPUs and installs the site on it: Postgres, the inventory manager, the
-# mock inverter, the site controller and the web console. It starts no
-# node agents and no workloads, and checks nothing: it prints the commands
-# that start them by hand. See docs/demo.md.
+# mock inverter, the site controller and the web console. Then it starts
+# the node agents and the mixed sample workloads, and ends by printing
+# "make console": after the two, a replay starts from the console with
+# nothing else to set up. It checks nothing. See docs/demo.md.
 kind-up:
 	hack/kind-up.sh
+
+# The cluster and the site only, with no node agents and no workloads: the
+# steps of docs/demo.md that start them by hand begin here.
+kind-bare:
+	hack/kind-up.sh bare
 
 # make kind-up, the node agents, and one use case checked end to end. The
 # other targets below start the agents and workloads they need themselves.
@@ -60,6 +80,14 @@ kind-check:
 
 kind-down:
 	hack/kind-up.sh down
+
+# The first-run check on real GPUs: five steps against a real cluster with
+# both charts installed (docs/install.md), and a report in
+# out/real-check/report.txt. IT CHANGES THE POWER LIMIT OF EVERY GPU for a
+# few minutes, and ends with each at its default. It refuses to run where a
+# server reports simulated power: kind has make kind-check. Needs kubectl.
+real-check:
+	hack/real-check.sh
 
 # Forwards a local port to the web console on the kind cluster and prints
 # its address and the sign-in. Needs the cluster up (make kind-up). See
@@ -129,6 +157,24 @@ demo-days:
 # docs/node-agent-chart.md.
 demo-restore:
 	hack/demo/check-restore.sh
+
+# The console's flow on real GPUs, checked on kind: with the agent chart
+# in recommend mode no limit changes, "Set limits" makes every GPU enforce
+# its wanted limit, "Back to default limits" and helm uninstall bring
+# every GPU to its default, and a restarted agent leaves every limit as
+# it was. The agents run with the test-only key test_report_real_power,
+# which makes them say their GPU power is real. About 5 minutes. Needs the
+# cluster up (make kind-up). See docs/console.md.
+console-modes:
+	hack/demo/check-console-modes.sh
+
+# The install for a real cluster, checked on kind: the wattplane-server chart in
+# a namespace of its own with nothing set but the console's account, its
+# Secrets, the console's install command run as shown, and an upgrade and
+# an uninstall. About 6 minutes. Needs the cluster up with its agents
+# (make kind-check). See docs/install.md.
+demo-install:
+	hack/demo/check-install.sh
 
 # Idle GPUs give up their power: the mixed workloads through three recorded
 # days, with controller.idle_release off and then on, and a report that

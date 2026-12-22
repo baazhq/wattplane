@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -119,7 +122,6 @@ func count(body, part string) int { return strings.Count(body, part) }
 
 func TestOverviewOfARunThatWentDark(t *testing.T) {
 	tc, b := newReplayConsole(t)
-	tc.srv.cfg.SimulatedGPUs = true
 	// The simulator does not answer POST /hold when the run finishes.
 	tc.sim.set(func(f *fakeSim) { f.holdDown = true })
 
@@ -145,7 +147,7 @@ func TestOverviewOfARunThatWentDark(t *testing.T) {
 		"The best fixed cap is not worked out yet",
 		"At 02:00 on day 2. Reserve",
 		"Through the two days", ">Day 1<", ">Day 2<", ">Day 3<",
-		"GPUs are simulated.",
+		`data-run-tag`, ">Simulation<", "One day replayed in 10 min.",
 	)
 	saysNot(t, body, "calculated", "No downtime", "Against", "data-ways")
 

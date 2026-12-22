@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package controller runs the Site Controller's Supply Reader and Decision Loop.
 // Every tick it records the supply in the inventory, reads the cluster from
 // it, and records the per-GPU limit decisions in it.

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -27,9 +30,9 @@ func (tc *testConsole) siteToken() string {
 }
 
 func TestInstallCommand(t *testing.T) {
-	got := installCommand("oci://r.example/wattplane/node-agent", "im.example:9090", "wp_abc")
+	got := installCommand("oci://r.example/team/wattplane-node-agent", "im.example:9090", "wp_abc")
 	want := `helm install wattplane-agent \
-  oci://r.example/wattplane/node-agent \
+  oci://r.example/team/wattplane-node-agent \
   --namespace wattplane --create-namespace \
   --set inventory.address=im.example:9090 \
   --set site.token=wp_abc`

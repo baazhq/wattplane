@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package report
 
 import (
@@ -16,6 +19,9 @@ func WriteText(w io.Writer, s Summary, zone *time.Location) error {
 	p := func(format string, args ...any) { _, _ = fmt.Fprintf(tw, format, args...) }
 
 	p("run\t%s\n", s.Label)
+	if s.RunLine != "" {
+		p("replayed on\t%s\n", s.RunLine)
+	}
 	if s.Readings == 0 {
 		p("readings\tnone\n")
 		return tw.Flush()

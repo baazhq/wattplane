@@ -32,7 +32,7 @@ cd "$(dirname "$0")/../.."
 CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
 # From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
 WANT_GPUS=8
-CHART="deploy/charts/node-agent"
+CHART="deploy/charts/wattplane-node-agent"
 VALUES="deploy/kind/node-agent-values.yaml"
 # The release of the console's install command.
 RELEASE="wattplane-agent"

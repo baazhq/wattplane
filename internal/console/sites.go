@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -152,11 +155,16 @@ type siteTile struct {
 // sitesPage is what the Sites page shows.
 type sitesPage struct {
 	Cards []siteTile
-	// Shared is the line under the cards.
-	Shared string
+	// Shared is the line under the cards, and Mode the installation's
+	// tag before it. Mixed is said in their place while simulated and
+	// real servers are connected at once.
+	Shared, Mode, Mixed string
 	// Problem is why a site was not opened, or why the sites cannot be
 	// listed. Empty with none.
 	Problem string
+	// Start shows "Get started" in place of the sites: there is no site
+	// and no GPU server is known.
+	Start bool
 }
 
 // newSiteCard builds the card of a site on a cluster of gpus GPUs.
@@ -268,6 +276,13 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 	case err != nil:
 		s.cfg.Logger.Printf("console: %v", err)
 		view.Problem, code = "The inventory manager did not answer, so the sites cannot be listed. Reload the page to try again.", http.StatusBadGateway
+	case len(all) == 0 && len(f.Servers) == 0:
+		// Nothing yet: the two ways to start.
+		p.Title = "Get started"
+		view.Start = true
+		p.Sites = view
+		s.render(w, code, s.pages["sites"], "layout", p)
+		return
 	case len(all) == 0:
 		http.Redirect(w, r, "/sites/new", http.StatusSeeOther)
 		return
@@ -276,7 +291,16 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 	for _, st := range all {
 		view.Cards = append(view.Cards, newSiteCard(st, f.GPUs, clocks))
 	}
-	view.Shared = fmt.Sprintf("Sites share this cluster's %s. One replay runs at a time.", plural(f.GPUs, "GPU", "GPUs"))
+	view.Mode = f.Mode().Tag()
+	switch f.Mode() {
+	case _modeMixed:
+		// Said in place of the line about shared GPUs: nothing replays.
+		view.Mixed = _mixedServers
+	case _modeSimulation:
+		view.Shared = fmt.Sprintf("Sites share this cluster's %s. One replay runs at a time.", plural(f.GPUs, "simulated GPU", "simulated GPUs"))
+	default:
+		view.Shared = fmt.Sprintf("Sites share this cluster's %s. One replay runs at a time.", plural(f.GPUs, "GPU", "GPUs"))
+	}
 	p.Sites = view
 	s.render(w, code, s.pages["sites"], "layout", p)
 }

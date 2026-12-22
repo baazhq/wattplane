@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-controller runs the Site Controller's multi-inverter Supply Reader
 // and per-GPU Decision Loop. Every tick it records the supply in the inventory
 // manager, reads the cluster from it and records its decisions in it.

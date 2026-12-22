@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package configfile reads the YAML config file every wattplane program
 // takes with -config. The rules are the same for all of them:
 //

@@ -126,7 +126,7 @@ internal/console/             the console's pages, sign-in, templates and static
 internal/sitetoken/           the site's token: made by the console, sent by the agent, checked by the inventory manager
 testdata/                     mock inverter scenarios, DCGM exporter pages
 deploy/kind/, hack/           the local kind cluster and its setup script
-deploy/charts/node-agent/     the node agent's Helm chart, for a real cluster
+deploy/charts/wattplane-node-agent/     the node agent's Helm chart, for a real cluster
 ```
 
 The decision loop depends only on two interfaces: a supply reader and `inventory.Store`. The store is `inventory.Client`, a gRPC client of the inventory manager. There is no other implementation: tests run the loop on a real inventory manager and Postgres.

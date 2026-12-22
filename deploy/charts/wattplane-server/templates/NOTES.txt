@@ -1,0 +1,10 @@
+WattPlane is starting in the namespace {{ .Release.Namespace }}. When its pods are ready:
+
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "wattplane.fullname" . }}-console 8090:{{ .Values.console.service.port }}
+
+and open http://localhost:8090. Sign in with the account you gave the chart.
+The console shows the command that adds your GPU servers. Their agents
+start in recommend mode: they read your GPUs and set no limit.
+
+The agents and the inventory manager talk without TLS in this release. Keep
+both on the same cluster network.

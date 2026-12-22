@@ -1,0 +1,15 @@
+apiVersion: v2
+name: wattplane-server
+description: >-
+  WattPlane for one installation: Postgres, the inventory manager, the site
+  controller, the simulator and the web console. The node agents on the GPU
+  servers are the wattplane-node-agent chart, installed with the console's command.
+type: application
+# make chart packages this version. See docs/install.md.
+version: 0.1.0
+# The image tag every program runs unless image.tag says otherwise. The
+# wattplane-node-agent chart carries the same one: make publish tags the image with it.
+appVersion: "0.1.0"
+annotations:
+  licenses: AGPL-3.0-only
+  artifacthub.io/license: AGPL-3.0-only

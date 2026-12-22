@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-ctl shows and changes the settings stored in the
 // inventory manager, sets the budget from outside, switches the scenario
 // of the mock inverter, and exports a run and reports on it.
@@ -10,6 +13,13 @@
 //	                                             compute may use 2,000 W for ten minutes
 //	wattplane-ctl budget clear                   end the budget in force
 //	wattplane-ctl budget status [--json]         the budget, what compute draws, whether it is met
+//	wattplane-ctl gpus                           every GPU on one tab-separated line
+//	wattplane-ctl await -limits wanted -within 10s
+//	                                             wait until every GPU enforces its wanted limit
+//	wattplane-ctl await -set agent.limit_mode=restore -limits default
+//	                                             store a setting, then wait for the default limits
+//	wattplane-ctl await -limits unchanged -within 30s
+//	                                             fail if any GPU's enforced limit changes
 //	wattplane-ctl scenario                       show the mock inverter's scenarios
 //	wattplane-ctl scenario at_reserve            switch the mock inverter to one
 //	wattplane-ctl export -from T -label NAME -out DIR [-to T] [-sim-url URL]
@@ -77,7 +87,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	simURL := fs.String("sim", envOr(_simEnv, "http://localhost:8020"),
 		"URL of the mock inverter's HTTP control (default: $"+_simEnv+", then http://localhost:8020)")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | budget set|clear|status ... | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | budget set|clear|status ... | gpus | await FLAGS | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -127,6 +137,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 			return errors.New("scenario takes at most one scenario ID")
 		}
 		return scenario(ctx, out, *simURL, fs.Arg(1))
+	case "gpus":
+		return gpus(ctx, out, *inventoryAddr, rest[1:])
+	case "await":
+		// A wait takes its own time.
+		return await(whole, out, *inventoryAddr, rest[1:])
 	case "export":
 		return export(whole, out, *inventoryAddr, rest[1:])
 	case "report":
@@ -135,7 +150,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.Usage()
 		return errors.New("no command")
 	default:
-		return fmt.Errorf("unknown command %q: want settings, set, budget, scenario, export or report", cmd)
+		return fmt.Errorf("unknown command %q: want settings, set, budget, gpus, await, scenario, export or report", cmd)
 	}
 }
 

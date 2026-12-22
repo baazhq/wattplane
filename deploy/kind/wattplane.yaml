@@ -501,16 +501,13 @@ data:
     controller_url: http://wattplane-controller.wattplane:8080
     # Where the "Docs" links lead. There is no docs site yet.
     docs_url: https://docs.wattplane.example/
-    # The GPUs of this cluster come from the fake GPU operator: the result
-    # of a replay says so.
-    simulated_gpus: true
     seed_demo_sites: true
     # The install command of "Add your GPU servers": the node agent's chart
     # and where the agents reach the inventory manager. Nothing is
     # published, so the chart is the one in the repository, run from its
     # root. On this cluster the node agents come with the manifest;
     # hack/demo/check-agent-chart.sh runs the command in their place.
-    agent_chart: ./deploy/charts/node-agent
+    agent_chart: ./deploy/charts/wattplane-node-agent
     agent_inventory: wattplane-inventory-manager.wattplane:9090
     timeout: 3s
 ---

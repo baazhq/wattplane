@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command wattplane-sim is a mock hybrid inverter. It serves the SunSpec
 // registers of one scenario from the data file over Modbus TCP, or plays
 // one day of a solar trace forward in place of the scenarios: from its

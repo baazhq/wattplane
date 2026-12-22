@@ -332,6 +332,8 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `gpu_min_w` | double precision, W | A GPU's lowest limit: the mean over the fleet | Same |
 | `gpu_max_w` | double precision, W | A GPU's highest limit: the mean over the fleet | Same |
 | `reserve_margin_pct` | double precision, points | The points of charge the controller's plan left above the reserve | Console, from the controller's `GET /status` when the run starts |
+| `gpu_mode` | smallint | What the run was replayed on: 1 simulated GPUs, 2 real GPUs. Kept with the run: its result never takes it from the servers connected later. NULL for a run stored without a fleet | Console, from what the agents registered with, when the run starts |
+| `gpu_models` | jsonb | Each GPU model of the fleet with its count, such as `[{"model": "NVIDIA L40S", "count": 8}]`. NULL for a run stored before the models were kept | Console, from `ListNodes` when the run starts |
 | `full_power` | jsonb | What every GPU held at its highest limit gives for the run's days, by the simulator's model: `{"found": true, "limit_w", "hours", "dark_seconds", "gpu_energy_wh", "lowest_charge_pct"}`. NULL until the console has asked, after the run reached its end | Console, from the simulator's `POST /hold` |
 | `best_fixed` | jsonb | The same for the best fixed limit: the highest one that keeps the site up. `{"found": false, "reason": "..."}` when no limit of the GPUs' range does | Same |
 | `budget_from_s` | integer, s | The time of day from which the run applies a [budget from outside](console.md#an-external-cap), in seconds since midnight on the trace's clock. This and the two columns below are NULL for a run with none | Console, from the page |

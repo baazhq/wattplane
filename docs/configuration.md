@@ -117,6 +117,7 @@ outside_budget_required: false
 | `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |
 | `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
 | `simulate_power` | `false` | Simulate each GPU's draw and energy. Fake GPUs only | `-simulate-power` | no |
+| `test_report_real_power` | `false` | Test only. With `simulate_power`, the agent says its GPU power is real, so that the pages and checks for real GPUs can be reached on fake ones. Never set it on a real server | `-test-report-real-power` | no |
 | `dcgm.url` | found through Kubernetes | URL of the node's DCGM exporter metrics | `-dcgm-url` | no |
 | `dcgm.namespace` | `gpu-operator` | Namespace of the DCGM exporter pods | `-dcgm-namespace` | no |
 | `dcgm.selector` | `app=nvidia-dcgm-exporter` | Label selector of the DCGM exporter pods | `-dcgm-selector` | no |
@@ -221,9 +222,9 @@ timeout: 3s
 | `simulator_url` | `http://localhost:8020` | HTTP address of the simulator. The console asks it whether a replay is running | `-simulator-url` | no |
 | `controller_url` | `http://localhost:8080` | HTTP address of the site controller. The console asks its `/healthz` | `-controller-url` | no |
 | `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
-| `simulated_gpus` | `false` | Whether the site's GPUs are simulated ones, as on the kind cluster. The result of a replay then says "GPUs are simulated." | `-simulated-gpus` | no |
+| `source_url` | `https://github.com/baazhq/wattplane` | Where the "Source code" links on the sign-in page and at the foot of the side menu lead: the source of the console that is running. WattPlane is under AGPL-3.0, which has a program used over a network offer its source to its users, so a changed version sets this to its own source | `-source-url` | no |
 | `seed_demo_sites` | `false` | Whether the console makes the local demo's two sites, "Apartment garage" and "Rooftop", when there is no site, as on the kind cluster. | `-seed-demo-sites` | no |
-| `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry.example/wattplane/node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
+| `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry-1.docker.io/baazhq/wattplane-node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
 | `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |

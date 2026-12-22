@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package decision implements the cluster-wide per-GPU power decision math
 // for Use Case 1.1 in milliwatts (mW).
 package decision

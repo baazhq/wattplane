@@ -48,6 +48,7 @@
             </div>
             <span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; {{if eq .Verdict "good"}}background: var(--good-tint); color: var(--good){{else if eq .Verdict "bad"}}background: var(--bad-tint); color: var(--bad){{else}}background: var(--soft); color: var(--label){{end}}">{{.Headline}}</span>
           </div>
+          {{if or .RunTag .RunLine}}<p data-run-line style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{with .RunTag}}<span data-run-tag style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}<span>{{.RunLine}}</span></p>{{end}}
           {{if .Tags}}<div style="display: flex; flex-wrap: wrap; gap: 6px">{{range .Tags}}<span style="font-size: 12px; font-weight: 500; padding: 2px 8px; border-radius: 999px; background: var(--soft); color: var(--text-2)">{{.}}</span>{{end}}</div>{{end}}
           {{if .Legend}}{{template "legend" .Legend}}{{end}}
           {{range .Plots}}{{if .Title}}<h3 style="margin: 6px 0 0; font-size: 14px; line-height: 1.2; font-weight: 600">{{.Title}}</h3>

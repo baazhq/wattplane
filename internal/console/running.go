@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -153,7 +156,7 @@ func (s *Server) handleRunningLive(w http.ResponseWriter, r *http.Request, sess 
 	if err != nil {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
-	p := page{DocsURL: s.cfg.DocsURL, Shell: shell{Token: s.auth.token(sess)}, Run: s.runningView(r, lr, f, err)}
+	p := page{DocsURL: s.cfg.DocsURL, Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}, Run: s.runningView(r, lr, f, err)}
 	s.render(w, http.StatusOK, s.pages["running"], "live", p)
 }
 
@@ -268,6 +271,8 @@ func newRunningPage(lr *liveRun, f fleet, margin float64) *runningPage {
 		switch n := int(math.Ceil(left)); {
 		case n <= 1:
 			view.Left = "About 1 minute left"
+		case n >= 120:
+			view.Left = fmt.Sprintf("About %d hours left", int(math.Round(left/60)))
 		default:
 			view.Left = fmt.Sprintf("About %d minutes left", n)
 		}

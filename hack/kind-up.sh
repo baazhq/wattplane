@@ -4,10 +4,15 @@
 #   hack/kind-up.sh          create the cluster and install the site: the
 #                            fake GPU operator, NVIDIA's nvml-mock, Postgres,
 #                            the inventory manager, the mock inverter, the
-#                            site controller and the web console. No node
-#                            agents and no workloads: those are started by
-#                            hand, with the commands this prints at its end
-#                            (docs/demo.md)
+#                            site controller and the web console. Then start
+#                            the node agents and the mixed sample workloads
+#                            (hack/demo/usage.sh mixed), so that a replay
+#                            can start from the console with nothing else
+#                            to set up. It ends by printing "make console"
+#   hack/kind-up.sh bare     the cluster and the site only, with no node
+#                            agents and no workloads: those are then
+#                            started by hand, with the commands this prints
+#                            at its end (docs/demo.md)
 #   hack/kind-up.sh agents   start the node agents of
 #                            deploy/kind/wattplane.yaml, each with its mock
 #                            BMC, unless agents run already
@@ -64,13 +69,13 @@ AGENT_LABEL=wattplane.baaz.dev/component=node-agent
 
 COMMAND="${1:-up}"
 case "${COMMAND}" in
-  up | agents | check) ;;
+  up | bare | agents | check) ;;
   down)
     kind delete cluster --name "${CLUSTER}"
     exit 0
     ;;
   *)
-    echo "kind-up: unknown command \"${COMMAND}\": want nothing, agents, check or down" >&2
+    echo "kind-up: unknown command \"${COMMAND}\": want nothing, bare, agents, check or down" >&2
     exit 2
     ;;
 esac
@@ -159,7 +164,7 @@ Start the workloads, eight pods that keep the eight GPUs busy:
   ${k} apply -f deploy/kind/demo-workloads.yaml
 
 Open the console (Ctrl-C stops it):
-  hack/console.sh
+  make console
 
 docs/demo.md has the rest: stopping them again, the agents through the
 console's install command, the mixed workloads and what to look at.
@@ -168,6 +173,20 @@ EOF
 
 case "${COMMAND}" in
   up)
+    up
+    agents
+    echo "== sample workloads"
+    hack/demo/usage.sh mixed
+    cat <<EOF
+
+kind-up: OK: the cluster is up with the site, the node agents and the sample workloads.
+
+Open the console:
+  make console
+EOF
+    exit 0
+    ;;
+  bare)
     up
     next_steps
     exit 0

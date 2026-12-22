@@ -11,6 +11,11 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/ ./cmd/... \
  && CGO_ENABLED=1 go build -trimpath -o /out/ ./cmd/wattplane-node-agent
 
 FROM gcr.io/distroless/base-debian12:nonroot
+# Where this image's source is. A changed version names its own:
+# --build-arg SOURCE=...
+ARG SOURCE=https://github.com/baazhq/wattplane
+LABEL org.opencontainers.image.licenses="AGPL-3.0-only" \
+      org.opencontainers.image.source="${SOURCE}"
 COPY --from=build /out/ /usr/local/bin/
 # The scenarios the mock inverter (wattplane-sim) serves.
 COPY testdata/wattplane-sunspec-mock.yaml /etc/wattplane/sunspec-mock.yaml

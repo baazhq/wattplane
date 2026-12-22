@@ -1,0 +1,154 @@
+# WattPlane on a real cluster. docs/install.md describes every value. The
+# only values an install must set are the console's account:
+#
+#   --set console.email=you@example.com --set console.password=...
+
+# Where the image and both charts are published: the account "baazhq" on
+# Docker Hub. The image is baazhq/wattplane and the agents' chart
+# oci://registry-1.docker.io/baazhq/wattplane-node-agent. Another registry is
+# named with its host, such as registry.example/team, without "oci://": make
+# chart and make publish write REGISTRY here.
+registry: "baazhq"
+
+image:
+  # Empty: <registry>/wattplane, or "wattplane" with no registry.
+  repository: ""
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+# The names of Secrets that hold the credentials of a private repository:
+# [{name: my-registry-secret}]. Every pod pulls with them.
+imagePullSecrets: []
+
+postgres:
+  # true: the chart runs a Postgres of its own, with one volume. false: set
+  # database.url or database.existingSecret.
+  enabled: true
+  image: postgres:16
+  # Empty: the chart makes a password once and keeps it.
+  password: ""
+  persistence:
+    # false: the database is lost with its pod. For a trial only.
+    enabled: true
+    size: 10Gi
+    # Empty: the cluster's default storage class.
+    storageClass: ""
+  resources: {}
+
+# A Postgres that exists, with postgres.enabled=false.
+database:
+  # postgres://user:password@host:5432/database?sslmode=...
+  url: ""
+  # The name of a Secret in the release's namespace with that URL under the
+  # key "url", made by you. The chart then makes none.
+  existingSecret: ""
+
+inventoryManager:
+  # Every key of the inventory manager's config file but listen and
+  # database, as docs/configuration.md describes them.
+  config:
+    report_interval: 2s
+    node_stale_after: 5s
+    limits_valid_for: 15s
+  service:
+    # The agents reach the inventory manager here. ClusterIP serves agents
+    # on this cluster. For agents on another cluster pick a type that
+    # reaches them, and set console.agentInventory to the address they use.
+    type: ClusterIP
+    port: 9090
+    annotations: {}
+  resources: {}
+
+# The token a call must carry to set or read the power budget from outside
+# (docs/outside-budget.md). Never the agents' token.
+budget:
+  # Empty: the chart makes a token once and keeps it.
+  token: ""
+  # The name of a Secret with the token under the key "token", made by you.
+  existingSecret: ""
+
+# The simulator: the source of every recorded day, on real GPUs too.
+simulator:
+  # Every key of the simulator's config file but the addresses it listens
+  # on, the files of the image and replay.inventory.
+  config:
+    scenario: midday_surplus
+    replay:
+      speed: 144
+      start: "14:00"
+      # Working values, until a power engineer has reviewed the model. A
+      # replay started from the console carries the numbers of its site.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        inverter_efficiency_pct: 95
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          round_trip_efficiency_pct: 96
+  resources: {}
+
+controller:
+  inverters:
+    # host:port of each inverter or meter the controller reads. Empty: the
+    # chart's simulator.
+    addresses: []
+    unit: 1
+    timeout: 3s
+  # Every other key of the site controller's config file.
+  config:
+    site:
+      time_zone: UTC
+    poll_interval: 2s
+    supply_stale_after: 15s
+    margin_watts: 0
+    min_raise_watts: 5
+    raise_cooldown: 2s
+    reserve_margin_pct: 10
+    night_allowance_pct: 10
+  resources: {}
+
+console:
+  # The one account of the console. Required unless existingSecret is set.
+  email: ""
+  # The password, which Helm hashes: only the hash reaches the cluster. Or
+  # set passwordHash to what "wattplane-console -hash-password" prints.
+  password: ""
+  passwordHash: ""
+  # The key that signs the cookies and the key the site's token is made
+  # with. Empty: the chart makes each once and keeps it. The token key must
+  # never change: the agents' token is made with it.
+  sessionKey: ""
+  tokenKey: ""
+  # The name of a Secret with the keys "email", "password-hash",
+  # "session-key" and "token-key", made by you. The chart then makes none.
+  existingSecret: ""
+  # The install command of "Add your GPU servers". agentChart empty:
+  # the wattplane-node-agent chart beside this one, which is
+  # oci://registry-1.docker.io/baazhq/wattplane-node-agent. agentInventory empty: the inventory
+  # manager's Service, which is right for agents on this cluster.
+  agentChart: ""
+  agentInventory: ""
+  # Where the "Docs" links lead.
+  docsUrl: https://docs.wattplane.example/
+  # Where the "Source code" links lead. The licence has the console offer
+  # its source to everyone who uses it: a changed version points at its own.
+  sourceUrl: https://github.com/baazhq/wattplane
+  timeout: 3s
+  service:
+    type: ClusterIP
+    port: 8090
+    annotations: {}
+  resources: {}
+
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+
+# Names of what the chart makes. Empty: the release's name.
+fullnameOverride: ""

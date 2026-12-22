@@ -6,17 +6,37 @@ You need Docker, kind, kubectl and helm. Go is not needed: the image is built in
 
 ## 1. Bring it up
 
+There are two ways. To see a replay in the console, the first is all you need:
+
 ```sh
-make kind-up      # about 5 minutes
+make kind-up      # about 6 minutes
+make console
 ```
 
-It creates a cluster with two GPU nodes of four L40S each (the fake GPU operator and NVIDIA's nvml-mock) and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the web console. It starts no node agents and no workloads, and it checks nothing. It ends with:
+`make kind-up` creates a cluster with two GPU nodes of four L40S each (the fake GPU operator and NVIDIA's nvml-mock) and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the web console. Then it starts the node agents and the mixed sample workloads, and ends with:
+
+```
+kind-up: OK: the cluster is up with the site, the node agents and the sample workloads.
+
+Open the console:
+  make console
+```
+
+`make console` prints the console's address and the sign-in. Sign in, open one of the two sites that are there, and press "Start replay". Nothing else needs setting up. [The console](console.md) has the rest.
+
+The steps below start the agents and the workloads by hand, so they want a cluster with neither:
+
+```sh
+make kind-bare    # about 5 minutes
+```
+
+It installs the same site and stops there. It ends with:
 
 ```
 kind-up: OK: the cluster is up with the site installed. No node agents and no workloads run.
 ```
 
-and the commands below. Until the agents start, the inventory is empty: the controller reads the supply and has no GPU to decide for.
+and the commands below. Until the agents start, the inventory is empty: the controller reads the supply and has no GPU to decide for. After `make kind-up`, the same state is two commands away: stop the agents and the workloads with the "To stop" commands below.
 
 Set these first:
 
@@ -53,11 +73,11 @@ To stop the agents again:
 $KC delete -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=node-agent
 ```
 
-**Or through the console's install command**, as on a real site. Do not run both sets of agents at once. Open the console (`hack/console.sh`), choose "Add servers", and copy the command from "Add your GPU servers". Run it from the repository's root with what only kind needs added at its end:
+**Or through the console's install command**, as on a real site. Do not run both sets of agents at once. Open the console (`make console`), choose "Add servers", and copy the command from "Add your GPU servers". Run it from the repository's root with what only kind needs added at its end:
 
 ```sh
 helm install wattplane-agent \
-  ./deploy/charts/node-agent \
+  ./deploy/charts/wattplane-node-agent \
   --namespace wattplane --create-namespace \
   --set inventory.address=wattplane-inventory-manager.wattplane:9090 \
   --set site.token=<the token of your site> \

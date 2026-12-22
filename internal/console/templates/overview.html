@@ -109,6 +109,7 @@
           </table>
         </div>
       </div>
+      {{end}}{{if or .RunTag .RunLine}}<p data-run-line style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{with .RunTag}}<span data-run-tag style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}<span>{{.RunLine}}</span></p>
       {{end}}{{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted)">{{.Foot}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: var(--link); white-space: nowrap">Source <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 12px; height: 12px; margin-left: 3px; vertical-align: -1px"><path d="M14 5h5v5M19 5l-8 8M11 6H6.5A1.5 1.5 0 0 0 5 7.5v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.5V13"></path></svg></a>{{end}}</p>{{end}}
 {{end}}{{else}}{{if .Problem}}      <p role="alert" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--bad-line); background: var(--bad-tint); color: var(--bad); font-size: 14px; line-height: 1.5">{{.Problem}}</p>
 {{end}}      <div style="display: flex; flex-direction: column; gap: 8px">

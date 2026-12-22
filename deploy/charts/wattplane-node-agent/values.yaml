@@ -18,13 +18,22 @@ site:
 # name and its node name, so two clusters of one site need two names.
 cluster: default
 
+# Where the image and the charts are published: the account "baazhq" on
+# Docker Hub, so the image is baazhq/wattplane. Another registry is named
+# with its host, such as registry.example/team, without "oci://": make chart
+# and make publish write REGISTRY here.
+registry: "baazhq"
+
 image:
-  # Where the image is pulled from. Nothing is published yet: see
-  # docs/node-agent-chart.md.
-  repository: wattplane
+  # Where the image is pulled from. Empty: <registry>/wattplane, or
+  # "wattplane" with no registry.
+  repository: ""
   # Empty: the chart's appVersion.
   tag: ""
   pullPolicy: IfNotPresent
+# The names of Secrets that hold the credentials of a private repository:
+# [{name: my-registry-secret}]. The agents and the uninstall job pull with
+# them.
 imagePullSecrets: []
 
 # Every other key of the agent's config file, as docs/node-agent.md

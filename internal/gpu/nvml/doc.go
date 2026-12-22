@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package nvml reads and sets GPU power limits through NVML, the library of
 // the NVIDIA driver (libnvidia-ml.so.1). It is the node agent's write path:
 // the DCGM exporter the agent reads from cannot set anything.

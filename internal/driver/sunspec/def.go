@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package sunspec finds SunSpec models on a Modbus device and decodes their
 // points from the official SunSpec JSON model definitions.
 package sunspec

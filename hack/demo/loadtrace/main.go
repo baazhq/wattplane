@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Command loadtrace turns a public recording of a load into trace files of
 // other load, which the simulator replays on a grid connection.
 //

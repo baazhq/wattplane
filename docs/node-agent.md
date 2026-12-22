@@ -114,10 +114,12 @@ With `base_power.source: static`, the default, the base power is `static_watts` 
 
 The inventory manager answers every report with the limit the site controller wants on each GPU and how long those limits stay valid. The limit mode says what the agent does with them. It is the `agent.limit_mode` setting if one is stored, otherwise the agent's `-limit-mode` flag. When it changes, the agent registers again to tell the inventory manager. An agent started without `-nvml` has no way to set a limit and stays in `recommend` mode whatever the setting says.
 
+On real GPUs a person changes the mode from the console and needs no terminal for it: "Set limits" on the GPUs page stores `autonomous`, and "Stop setting limits" stores `recommend` ("Leave limits as they are") or `restore` ("Back to default limits"). The console starts no replay while limits are recommended only ([console.md](console.md#limits-on-real-gpus)).
+
 | Mode | What the agent does |
 |---|---|
 | `recommend` (default) | Changes nothing on the GPU. It logs each wanted limit once, with the command that applies it, and logs again when the GPU enforces it |
-| `autonomous` | Sets each wanted limit on its GPU through NVML. The next sample reads back what the GPU enforces |
+| `autonomous` | Sets each wanted limit on its GPU through NVML. The agent then samples and reports again at once, so the inventory manager sees what the GPU enforces without waiting an interval |
 | `restore` | Sets every GPU that enforces another limit to its default limit, once. After that it acts as in `recommend` mode. See [Putting limits back](#putting-limits-back) |
 
 A recommendation in the log looks like this:
@@ -212,9 +214,11 @@ Utilization still comes from the exporter. On the fake GPU operator, a pod sets 
 
 Without `-simulate-power`, an exporter that reports no power draw is an error, not a silent zero.
 
+The agent tells the inventory manager whether its power is simulated when it registers (`simulated_power`), and the console goes by that alone: with every server simulated it is in "Simulation", with every server real in "Real GPUs", and with some of each it starts no replay ([console.md](console.md#simulation-or-real-gpus)). The test-only key `test_report_real_power` makes an agent with `simulate_power` say that its power is real. It changes nothing else. `make console-modes` and `make real-check` on kind use it, and so do the screenshots of the pages for real GPUs. Never set it on a real server.
+
 ## Running it
 
-In a cluster the agent runs as a DaemonSet with a service account that may `get` nodes and `list` pods in the GPU operator's namespace. The Helm chart `deploy/charts/node-agent` makes all of it, from the console's install command ([node-agent-chart.md](node-agent-chart.md)); `deploy/kind/wattplane.yaml` has the same without Helm.
+In a cluster the agent runs as a DaemonSet with a service account that may `get` nodes and `list` pods in the GPU operator's namespace. The Helm chart `deploy/charts/wattplane-node-agent` makes all of it, from the console's install command ([node-agent-chart.md](node-agent-chart.md)); `deploy/kind/wattplane.yaml` has the same without Helm.
 
 ### The site's token
 
@@ -263,6 +267,10 @@ register_retry_max: 30s
 power_profiles: ""
 # Simulate each GPU's draw and energy. For fake GPUs only.
 simulate_power: false
+# Test only: with simulate_power, say that the GPU power is real, so that
+# what is built for real GPUs can be checked on fake ones. Never set it on
+# a real server.
+test_report_real_power: false
 
 dcgm:
   # URL of the node's exporter metrics. Empty: found through Kubernetes,
@@ -342,8 +350,9 @@ With NVML on, the enforced limit does not depend on this: the agent reads it fro
 ## On a kind cluster
 
 ```sh
-hack/kind-up.sh        # the cluster and the site; needs docker, kind, kubectl and helm
-hack/kind-up.sh agents # the node agents; or by hand, see demo.md
+hack/kind-up.sh        # the cluster, the site, the node agents and the sample workloads; needs docker, kind, kubectl and helm
+hack/kind-up.sh bare   # the cluster and the site only
+hack/kind-up.sh agents # the node agents on a bare cluster; or by hand, see demo.md
 hack/kind-up.sh check  # both, and the use case checked end to end
 hack/kind-up.sh down
 ```

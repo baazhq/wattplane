@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 // Package redfish reads a server's power from its BMC over Redfish, the
 // DMTF's HTTP API that every current BMC speaks (iDRAC, iLO, XClarity,
 // OpenBMC, Supermicro).

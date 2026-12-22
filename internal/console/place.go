@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -66,27 +69,27 @@ type place struct {
 // _places are the five places in the order the form lists them.
 var _places = []place{
 	{
-		Value: _placeRack, Name: "Data centre rack", Line: "A rack with a set amount of power.", Kind: _kindGrid,
+		Value: _placeRack, Name: "Data center rack", Line: "A set amount of power per rack.", Kind: _kindGrid,
 		LimitName: "Rack power", limit: "the rack's power", limitNoun: "rack power", source: "the rack",
 		Tag: "Stayed under the rack's power",
 	},
 	{
-		Value: _placeRoom, Name: "Room or closet", Line: "An office, a lab or a comms room on a wall circuit.", Kind: _kindGrid,
+		Value: _placeRoom, Name: "Room or closet", Line: "One wall circuit behind a breaker.", Kind: _kindGrid,
 		LimitName: "Breaker", limit: "the breaker", limitNoun: "breaker", source: "the breaker",
 		Tag: "Stayed under the breaker",
 	},
 	{
-		Value: _placeVenue, Name: "Temporary venue", Line: "A stadium, a studio or an event, on the power you are given.", Kind: _kindGrid,
+		Value: _placeVenue, Name: "Temporary venue", Line: "The power you are given.", Kind: _kindGrid,
 		LimitName: "Breaker", limit: "the breaker", limitNoun: "breaker", source: "the breaker",
 		Tag: "Stayed under the breaker",
 	},
 	{
-		Value: _placeShared, Name: "EV charging site", Line: "A grid connection shared with chargers.", Kind: _kindGrid,
+		Value: _placeShared, Name: "EV charging site", Line: "What the chargers leave unused.", Kind: _kindGrid,
 		LimitName: "Grid connection", limit: "the grid connection", limitNoun: "grid connection", source: "the grid connection",
 		Tag: "Limit held",
 	},
 	{
-		Value: _placeSolar, Name: "Solar + battery", Line: "Solar panels with a battery.", Kind: _kindSolar,
+		Value: _placeSolar, Name: "Solar + battery", Line: "What the sun and battery can give.", Kind: _kindSolar,
 	},
 }
 

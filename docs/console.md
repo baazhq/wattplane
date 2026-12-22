@@ -6,7 +6,7 @@ The console is made for two kinds of site: an **EV charging site**, where the GP
 
 ## On the kind cluster
 
-`make kind-up` starts the console with the rest of the site. Then:
+`make kind-up` starts the console with the rest of the site, the node agents and the sample workloads. Then:
 
 ```sh
 make console
@@ -30,7 +30,7 @@ That account is for the kind cluster only. On the kind cluster the console makes
 | Path | Page |
 |---|---|
 | `/sign-in` | Sign in |
-| `/sites` | Sites: one card a site, "Open" and "New site". Where sign-in and `/` lead |
+| `/sites` | Sites: one card a site, "Open" and "New site". Where sign-in and `/` lead. With no site and no GPU server it is [Get started](#get-started) |
 | `/sites/new` | New site: the site type, the name and the type's numbers |
 | `/replay` | Replay a day on the open site: the data, the chosen day, and "Start replay". While a replay runs it opens `/replay/run` |
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens Results |
@@ -39,6 +39,8 @@ That account is for the kind cluster only. On the kind cluster the console makes
 | `/results/compare` | Compare: two finished replays of the open site beside each other. "Compare" on Results opens it once the site has two |
 | `/gpus` | Every server and GPU the inventory manager lists. The numbers reload every 5 seconds |
 | `/gpus/add` | Add your GPU servers: the install command and the servers found. The table reloads every 5 seconds |
+| `/gpus/set-limits` | [Set limits](#set-limits): the page before any limit reaches a real GPU. On real GPUs only |
+| `/gpus/stop-limits` | [Stop setting limits](#stop-setting-limits), with its two choices. On real GPUs only |
 | `/site` | Site: the open site's name and numbers, its type as a tag, "Save" and "Delete site" |
 | `/site/delete` | [Delete site](#deleting-a-site): what goes and what stays, and the button that deletes it |
 | `/settings` | [Every setting](#settings), read-only, and the GPU power limits. No form |
@@ -68,6 +70,24 @@ The command line, the settings' keys, the API and the logs keep their own names.
 
 **Numbers.** A number, a space and its unit: "5 kW", "32 kWh", "155 W", "4 s"; percent has no space. kW for the site, W for one GPU, kWh for energy, one decimal at most. The site's time is written 17:40. How long WattPlane took to react is in seconds of the wall clock.
 
+## Simulation or real GPUs
+
+Simulation or real GPUs is a fact about the installation, not a choice made for each site: all sites share the same GPU servers, so the servers say which it is. Every node agent reports whether it works its GPU power out or reads it (`simulated_power`, [node-agent.md](node-agent.md)). The console has no setting for it.
+
+| The servers report | The console is in | Its tag |
+|---|---|---|
+| Simulated power, all of them, or no server yet on the kind cluster | Simulation | "Simulation", grey |
+| Real power, all of them | Real GPUs | "Real GPUs", blue |
+| Some of each | Neither | The line "Simulated and real GPU servers are connected. Remove one kind.", and no replay starts |
+
+**The tag is on every page**: under the site's name in the box at the top of the side menu, and beside the line at the foot of the Sites page: "Sites share this cluster's 8 simulated GPUs. One replay runs at a time." in Simulation, and the same with "8 GPUs" on real ones. Add your GPU servers shows it beside its heading.
+
+**The run line** says what a replay ran on, and is kept with the run, so it stays true after the servers change: the tag "Simulation" or "Real GPUs, recorded day", then the GPUs by model and how long the day took, such as "8 × L40S. One day replayed in 10 min." A replay at the speed of the clock reads "One day replayed in real time." It is on Results (`data-run-line`), on each card of Compare, in the exported report and in what `wattplane-ctl report` prints ([report.md](report.md)). A run kept before the line existed has no tag and names no models.
+
+### Get started
+
+An installation with no site and no GPU server opens on "Get started" in place of Sites. It has two cards. "Simulation" says "Simulated GPUs on a laptop. Nothing real is touched.", shows `make kind-up` and `make console` and links to the quick start. "Real GPUs" says "Your own GPU servers. Starts in Recommend only." and its button "Add your GPU servers" opens `/gpus/add`. Under them: "No GPU server is connected yet." Once a server reports or a site exists the Sites page is back. The kind cluster never shows it, because its console makes two sites.
+
 ## Sites
 
 A site is a name, a type and its numbers, with its own replays. All sites run on the same GPU servers and the same simulator, so one replay runs at a time; the Sites page says so in one line. A card has the site's name and type, three numbers, its last replay with its result as a tag, and "Open".
@@ -78,16 +98,19 @@ A site is a name, a type and its numbers, with its own replays. All sites run on
 
 ### Site types
 
-New site shows four tiles under "Site type". Two can be chosen:
+New site lists five types under "Site type", in two groups. Each can be chosen.
 
-| Type | The line under it | It asks for |
-|---|---|---|
-| Solar + battery | Solar panels with a battery. | Name, Solar (kW), Inverter (kW), Battery (kWh), Reserve (%) |
-| EV charging site | A grid connection shared with chargers. | Name, Grid connection (kW), Charger peak (kW) |
+| Group | Type | The line under it | It asks for |
+|---|---|---|---|
+| The limit is fixed | Data center rack | A set amount of power per rack. | Name, Rack power (kW) |
+| | Room or closet | One wall circuit behind a breaker. | Name, Breaker (amps), Voltage, Supply, Breaker share (%) |
+| | Temporary venue | The power you are given. | The same as a room |
+| The limit moves | EV charging site | What the chargers leave unused. | Name, Grid connection (kW), Charger peak (kW) |
+| | Solar + battery | What the sun and battery can give. | Name, Solar (kW), Inverter (kW), Battery (kWh), Reserve (%) |
 
-"Data centre rack" and "Room or venue" are shown with the tag "Coming soon" and cannot be chosen. A site of those types made earlier still opens and runs, and its Site page still has its fields ([grid-site.md](grid-site.md)).
+A room and a venue work their limit out from the breaker, and the form shows the sum as it is typed: "16 A × 230 V × 80% = 2.9 kW for your GPUs and servers", or "1.732 × 400 V × 32 A × 80% = 17.7 kW for your GPUs and servers" on three phases. [grid-site.md](grid-site.md) has what each of the three fixed types stores and the words its pages use: "Rack power", "Breaker", "Stayed under the rack's power". Nothing else draws on a rack or a breaker, so such a site replays one day with no other load, and a fixed cap works on it as on the others. `/sites/new?type=` opens the form with a type chosen: `rack`, `room`, `venue`, `shared` or `solar_battery`.
 
-A type is chosen once: the Site page shows it as a tag and does not change it. An EV charging site is stored as a site on a grid connection whose other load is chargers: `site.kind=grid` and `site.place=shared`. A solar site is `site.kind=solar_battery`. On a new solar site the four sizes open as the simulator's `GET /site` gives them.
+A type is chosen once: the Site page shows it as a tag and does not change it. An EV charging site is stored as a site on a grid connection whose other load is chargers: `site.kind=grid` and `site.place=shared`. A rack, a room and a venue are `site.kind=grid` with `site.place` `rack`, `room` or `venue`. A solar site is `site.kind=solar_battery`. On a new solar site the four sizes open as the simulator's `GET /site` gives them.
 
 The pages take kW, kWh and percent and store watts, watt-hours and percent. Each number must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line. A form with a value that is not right stores nothing and says under each such field what is wanted. "Create site" opens the new site's Replay page.
 
@@ -97,9 +120,12 @@ The pages take kW, kWh and percent and store watts, watt-hours and percent. Each
 - In amber, when that figure is below the fleet's lowest draw: "At charger peak only 0.8 kW is left. The GPUs need 1.3 kW at their lowest."
 - In amber, when it is at or above the fleet's full draw: "Your GPUs draw at most 3.3 kW, so this connection never holds them back."
 - Solar + battery: "8 GPUs and their servers draw 1.3 to 3.3 kW. A full battery runs them at full power for about 9 hours."
+- Rack, room or venue: "8 GPUs and their servers draw 1.3 to 3.3 kW. The rack gives them 3 kW." A room and a venue say "The breaker".
+- In amber, when the limit is below the fleet's lowest draw: "The rack gives only 0.8 kW. The GPUs need 1.3 kW at their lowest."
+- In amber, when it is at or above the fleet's full draw: "Your GPUs draw at most 3.3 kW, so the rack never holds them back."
 - In amber, when a kW field holds 1,000 or more: "That is 5 MW. These fields are in kW."
 
-The fleet's lowest draw is every server's base power plus every GPU's lowest limit, and its full draw the same with every GPU's highest limit. On the Site page the line shows only when it warns.
+The fleet's lowest draw is every server's base power plus every GPU's lowest limit, and its full draw the same with every GPU's highest limit. On the Site page the line shows only when it warns. On New site a solar site's fields have a line under them ("Panel output in full sun.", "The most it can deliver at once.", "Kept in the battery, never used."); the Site page leaves those out.
 
 ### The Site page
 
@@ -125,7 +151,50 @@ On the GPUs page:
 - A GPU whose driver refused the last limit the agent tried to set has the tag "Limit refused" beside its limit in "Limit now". The driver's own words are the tag's tooltip. The tag goes when a set goes through ([node-agent.md](node-agent.md#a-gpu-that-refuses-a-limit)).
 - "Lowest in the last replay" is the lowest limit the GPU enforced in the open site's last replay that ran to its end, from the GPU samples stored during it. It shows a dash until one has, and for a GPU that was not part of it.
 
-"Add servers" in the page's top bar opens `/gpus/add`. **Add your GPU servers** shows [the install command](#the-install-command) and lists the servers `ListNodes` gives: the GPUs of each by model, the range of limits per GPU, and "Reporting" or "Not reporting". With no server the table reads "Waiting for the first server". "Continue to data" opens the Replay page once one server reports. "Copy" puts the command on the clipboard, and is hidden where the browser has no clipboard. While no server reports, the Replay page has the line "No GPU server is connected yet." and the button "Add servers" in place of "Start replay".
+"Add servers" in the page's top bar opens `/gpus/add`. **Add your GPU servers** shows [the install command](#the-install-command) and lists the servers `ListNodes` gives: the GPUs of each by model, the range of limits per GPU, and "Reporting" or "Not reporting". With no server the table reads "Waiting for the first server". "Continue" opens the Replay page once one server reports; until then the page says "Continue once the first server reports." The table's "Mode" column says of each server "Recommend only", "Setting limits" or "Cannot set limits", the last for an agent that runs without NVML. On real GPUs the page says under the command "Starts in Recommend only. It reads your GPUs and sets nothing.", and it shows the command that removes the agents, with "Every GPU goes back to its default limit." "Copy" puts the command on the clipboard, and is hidden where the browser has no clipboard. While no server reports, the Replay page has the line "No GPU server is connected yet." and the button "Add servers" in place of "Start replay".
+
+### Limits on real GPUs
+
+On real GPUs nothing sets a limit until a person says so. The agent chart starts its agents in recommend mode ([node-agent-chart.md](node-agent-chart.md)), and the GPUs page has a bar above its table (`data-limits`):
+
+| The bar | It says | Its button |
+|---|---|---|
+| Recommend only | "Nothing is set on these GPUs." and what the site controller wants (`data-wants`): "WattPlane wants a lower limit on 8 GPUs.", "a higher limit", or "WattPlane wants no change." | "Set limits" |
+| Setting limits | "WattPlane sets the limit of 8 GPUs." | "Stop setting limits" |
+| Back to default limits | "Putting 3 GPUs back to their default limit.", then "Every GPU is back at its default limit." | None |
+
+While limits are recommended only the table has the column "Wants" beside "Limit now": the limit the controller decided for the GPU, in bold when it differs from the one enforced. In Simulation the page has no bar: the kind cluster's agents set limits from the start, on nvml-mock.
+
+Which bar shows follows the stored setting `agent.limit_mode` ([settings.md](settings.md)) and, while none is stored, what the servers report.
+
+#### Set limits
+
+"Set limits" opens `/gpus/set-limits`, the page before any limit reaches a real GPU. Its heading counts the GPUs on servers that can set limits: "Set limits on 8 GPUs". It says "WattPlane will change the power limit of these GPUs. It never stops or moves your work." and lists:
+
+| Row | It holds |
+|---|---|
+| Servers | The servers by name |
+| GPUs | "8 × L40S" |
+| Limit range | "100 to 350 W each". With several models, each model's own |
+| If WattPlane stops | "Every GPU falls to 162 W", the safe limit ([settings.md](settings.md)) |
+| To undo | "Stop setting limits, then Back to default limits" |
+
+Its button "Set limits" stores `agent.limit_mode=autonomous`, and the agents take it within a report or two. "Keep Recommend only" goes back and changes nothing. Opening the page changes nothing either. With no server that can set limits the page says "No server can set limits. The agents run without NVML."
+
+#### Stop setting limits
+
+"Stop setting limits" opens `/gpus/stop-limits`, with two choices:
+
+| Choice | The line under it | It stores |
+|---|---|---|
+| Leave limits as they are | "Each GPU keeps the limit it has now." | `agent.limit_mode=recommend` |
+| Back to default limits | "Each GPU returns to 350 W.", the default the driver reports. "Each GPU returns to its default limit." when the defaults differ | `agent.limit_mode=restore` |
+
+The choices are links (`?choice=leave`, `?choice=default`), so the page works without scripts, and the button "Stop setting limits" does what is picked. With "Back to default limits" picked the page warns in amber when the GPUs at their defaults can draw more than the open site gives at its tightest: "At default limits the GPUs and servers can draw 3.3 kW. The rack gives them 3 kW." It warns and does not refuse. While a replay runs the page stores nothing and says so.
+
+After "Back to default limits" the console watches the servers, and once every GPU on a server that can set limits is back at its default it stores `agent.limit_mode=recommend`. So the installation ends in "Recommend only" with every GPU at its default, and no restart of an agent will restore anything later ([node-agent.md](node-agent.md)). The console does this on real GPUs only: in Simulation it never changes the mode.
+
+**A replay sets limits.** On real GPUs the Replay page starts nothing while limits are recommended only: in place of "Start replay" it says "Limits are recommended only." with the link "Set limits" (`data-gate`), and `POST /replay/start` is refused with the same words. So no limit reaches a real GPU from the console except through "Set limits".
 
 ## Replaying a day
 
@@ -157,7 +226,7 @@ The EV chart draws the chargers, the servers and GPUs at full power on top of th
 
 **Without a charger peak** an EV charging site cannot scale a recorded day: the page says "The site has no charger peak to scale a recorded day to." and the day does not start. **Without a grid connection** stored it says "No grid connection is stored, so every GPU is held at its safe limit."; such a site can still be replayed, and the run shows every GPU at its safe limit.
 
-**The bar at the foot** has "One day replays in" with "5 min", "10 min" and "20 min" (the speeds 288, 144 and 72), "Options" and "Start replay". Options is closed when the page opens. It holds:
+**The bar at the foot** has "One day replays in" with "5 min", "10 min", "20 min" and "Real time" (the speeds 288, 144, 72 and 1), "Options" and "Start replay". At "Real time" a day takes 24 hours: it is there for real GPUs, where work has to keep up with the limits as it would on the day. The running page then says "About 21 hours left", and the comparison with a fixed cap that a solar run ends with is made at the 10-minute speed. Options is closed when the page opens. It holds:
 
 - **Reclaim power from idle GPUs.** The switch decides `controller.idle_release` for the run: on stores `on`, off stores `off`, whatever is stored. It opens as the setting is stored. The console does not choose the workloads: what runs on the GPUs is what the cluster runs. On kind, `hack/demo/usage.sh mixed` applies the mixed workloads and `hack/demo/usage.sh` changes their use through the site's day ([demo.md](demo.md#idle-gpus-give-up-their-power)).
 - **External cap**, with From, To and Watts. See [An external cap](#an-external-cap).
@@ -268,7 +337,7 @@ A run of several days says "through all three nights". When the site stayed over
 
 **One table.** EV: "Overshoots", with the site's time, the charger load before and after, the most it was over by, and how long until it was back under. Solar: "Same day, three ways", with WattPlane, "Best fixed cap, 195 W per GPU" and "Full power", each with its GPU energy and its downtime.
 
-**One line at the foot**: the source's caption, the real size ("Recorded peak 24 kW, shown at 3.5 kW."), "Fixed caps are calculated, not run." on a solar run, "GPUs are simulated." when `simulated_gpus` of the console's config file is true, as on kind, and the link "Source".
+**One line at the foot**: the source's caption, the real size ("Recorded peak 24 kW, shown at 3.5 kW."), "Fixed caps are calculated, not run." on a solar run, and the link "Source". Above it is [the run line](#simulation-or-real-gpus) (`data-run-line`), with the tag "Simulation" or "Real GPUs, recorded day".
 
 **One way of working the numbers out.** The console reads the run's rows from the inventory manager with `report.Fetch` and works every number out with `report.Summarize`, the code behind `wattplane-ctl report`. The run's window is from the time its first supply reading was read (`read_at`) to the time its last was: a reading with no site time is of the scenario the simulator served just before or after the replay and is left out, and so are the samples and decisions stored before that first time or after the last. An export of that window, which ends 1 µs after the last reading so that it holds it, gives the same numbers:
 
@@ -321,7 +390,7 @@ An option sentence names first the replay that had the option, and several follo
 
 **The cards.** One for each replay with its day, its verdict, its options and replay length, and its graph: the power on the connection for an EV charging site, the GPUs' power and the battery for a solar site. The two cards' graphs are drawn on one scale, the larger of the two, so a line that is higher in one card is higher power.
 
-**The last line** (`data-compare-foot`) is the one Results ends with, built by the same functions: the data's caption, its real size and whether the GPUs are simulated, with the link "Source" when the day has one. "Fixed caps are calculated, not run." is left out, since Compare shows no calculated cap: a solar card's "GPU power" graph has no dashed line for the best fixed cap, which Results draws. When the two replays' lines are equal the line is printed once, under both cards. When they differ each card has its own.
+**The last line** (`data-compare-foot`) is the one Results ends with, built by the same functions: the data's caption and its real size, with the link "Source" when the day has one. "Fixed caps are calculated, not run." is left out, since Compare shows no calculated cap: a solar card's "GPU power" graph has no dashed line for the best fixed cap, which Results draws. When the two replays' lines are equal the line is printed once, under both cards. When they differ each card has its own.
 
 **When something cannot be read.** If the inventory manager does not answer, the page says so and asks for a reload. If the rows of one of the two replays cannot be read, the two lists and the button stay, so another replay can be chosen, and the page names the side: "Could not load Replay B's readings. Choose another replay, or reload the page."
 
@@ -435,7 +504,7 @@ helm install wattplane-agent \
   --set site.token=<the site token>
 ```
 
-`agent_chart` and `agent_inventory` are keys of the console's config file ([configuration.md](configuration.md#console)); the chart is `deploy/charts/node-agent` ([node-agent-chart.md](node-agent-chart.md)). On kind the chart is the one in the repository, `./deploy/charts/node-agent`, so the command runs from the repository's root, with `-f deploy/kind/node-agent-values.yaml` for what only kind needs.
+`agent_chart` and `agent_inventory` are keys of the console's config file ([configuration.md](configuration.md#console)); the chart is `deploy/charts/wattplane-node-agent` ([node-agent-chart.md](node-agent-chart.md)). The `wattplane` chart sets both for its cluster ([install.md](install.md)). On kind the chart is the one in the repository, `./deploy/charts/wattplane-node-agent`, so the command runs from the repository's root, with `-f deploy/kind/node-agent-values.yaml` for what only kind needs.
 
 **The site token** ties the servers to the installation: the inventory manager refuses every `AgentService` call without it. There is one for all the console's sites, since they share the GPU servers. The console makes it when the first site is created, or on the first visit to "Add your GPU servers". It is `wp_` and 20 letters or digits, made from `$WATTPLANE_CONSOLE_TOKEN_KEY` and a random nonce with HMAC-SHA256. The inventory manager keeps the nonce and the token's SHA-256 (`SiteService.EnsureSiteToken`, table `site_tokens`), never the token. So the console can show the token again after a restart, as long as its token key stays the same; with another key the page says that the token cannot be shown, and the agents keep working with the token they have. Nothing replaces the token yet.
 
@@ -481,6 +550,8 @@ Every text colour has at least 4.5 to 1 against the surface it sits on. A test (
 
 **Sign in** is two panels: the form on white, 540 px wide, and beside it, in the menu's colours, the line "The power and efficiency layer for GPU fleets." over `static/art/signin-picture.svg`, which is drawn from the Sunny day trace. Under 1,000 px wide the panels stack, the form first; under 600 px the picture is left out.
 
+**Source code.** The sign-in page, beside "Docs", and the foot of the side menu, under "Docs", have the link "Source code". It leads to `source_url` of the console's config file ([configuration.md](configuration.md#console)). WattPlane is under AGPL-3.0, which has a program used over a network offer its source to its users, so a changed version sets `source_url` to its own source.
+
 ### Graphs
 
 Every graph of the console is drawn by one piece of code: `plot.go` works the paths out, `templates/plot.html` writes the SVG and `static/plot.js` gives the readout. Its rules:
@@ -508,12 +579,14 @@ The scripts under `hack/demo/` check the console on the kind cluster, over HTTP 
 |---|---|---|---|
 | `check-console.sh` | | Sign-in, the GPUs page with each pod and class, the Settings list with the controller's reported values, a changed class label, sign-out | 2 min |
 | `check-console-words.sh` | `console-words` | Every page with each of the two sites open, the stylesheet and the scripts: none of the old words and none of the old colours; the mark and the favicon; and it runs the two Go tests above | 2 min |
-| `check-console-sites.sh` | `console-sites` | Sites and New site, the four tiles, a site of each type, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the same day with a fixed cap of 350 W ending "Over the limit" and of 125 W ending "Limit held", Compare of each pair with the replay that followed the site getting more GPU energy than the 125 W one, no limit held after either, the sunny day ending "No downtime", and deleting a site | 40 min |
+| `check-console-sites.sh` | `console-sites` | Sites and New site, the five types, a site of each, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the same day with a fixed cap of 350 W ending "Over the limit" and of 125 W ending "Limit held", Compare of each pair with the replay that followed the site getting more GPU energy than the 125 W one, no limit held after either, the sunny day ending "No downtime", a rack, a room and a venue each replaying a day to a result with its run line, and deleting a site | 55 min |
+| `check-console-modes.sh` | `console-modes` | [Limits on real GPUs](#limits-on-real-gpus), with the agent chart in recommend mode and the test-only key `test_report_real_power`: no limit changes for 30 seconds and recommendations are stored, Replay starts nothing, "Set limits" makes every GPU enforce its wanted limit, a restarted agent leaves every limit as it was, "Back to default limits" and `helm uninstall` bring every GPU to its default. Every limit is read from the driver with `nvidia-smi` | 5 min |
 | `check-console-replay.sh` | `console-replay` | On Rooftop: stopped replays, the recorded day at each of the three speeds and the three-day run, each result against `wattplane-ctl report` and the simulator's `POST /hold` | 1 hour |
 | `check-console-upload.sh` | `console-upload` | On Rooftop: a file made from the recorded day passes, previews the built-in day's three facts, saves, and replays within 1% of the built-in day's GPU energy with no downtime; a file breaking each rule fails with that rule's line; a file over 5 MB is refused | 15 min |
 | `check-console-regions.sh` | `console-regions` | On Rooftop: the regions and their days in order, which days warn of too little sun, the week under snow, and a run of three days on each clock other than Australia's replayed to its end | 55 min |
 | `check-grid.sh` | `demo-grid` | A grid connection through the controller ([demo.md](demo.md#a-site-on-a-grid-connection)), then from the console: the Site page stores a grid connection and a charger peak, and a typical weekday with an external cap runs to "Limit held" | 15 min and `make demo` |
 | `check-agent-chart.sh` | | [The install command](#the-install-command) in place of the manifest's node agents, and once more with a token that is not the site's | 3 min |
+| `check-install.sh` | `make demo-install` | [The install for a real cluster](install.md): the `wattplane-server` chart in a namespace of its own, its Secrets, its install command run as shown, an upgrade and an uninstall | 6 min |
 
 `check-console-setup.sh` and `check-console-places.sh` went with what they checked: the steps of the first visit and the five places of "Where are your GPUs?".
 

@@ -4,7 +4,7 @@
 {{- end -}}
 
 {{- define "node-agent.selectorLabels" -}}
-app.kubernetes.io/name: {{ .Chart.Name }}
+app.kubernetes.io/name: node-agent
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
@@ -24,4 +24,13 @@ wattplane.baaz.dev/component: node-agent
 {{/* The namespace of the DCGM exporter pods. */}}
 {{- define "node-agent.dcgmNamespace" -}}
 {{- dig "dcgm" "namespace" "gpu-operator" .Values.config -}}
+{{- end -}}
+
+{{/* The image the agents run. */}}
+{{- define "node-agent.image" -}}
+{{- $repo := .Values.image.repository -}}
+{{- if not $repo -}}
+{{- $repo = ternary (printf "%s/wattplane" (trimSuffix "/" .Values.registry)) "wattplane" (ne .Values.registry "") -}}
+{{- end -}}
+{{- printf "%s:%s" $repo (.Values.image.tag | default .Chart.AppVersion) -}}
 {{- end -}}

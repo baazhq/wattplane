@@ -6,8 +6,9 @@
 # battery). It checks:
 #
 #   1  sign-in leads to the Sites page, which lists both sites
-#   2  New site shows four tiles: two can be chosen and two are tagged
-#      "Coming soon". A site of each of the two types can be created, and
+#   2  New site shows five types and each can be chosen: a data center
+#      rack, a room or closet, a temporary venue, an EV charging site and
+#      solar with a battery. A site of each of the five is created, and
 #      5000 typed as the grid connection is stored, with the Site page
 #      saying that it is 5 MW
 #   3  two sites exist at once: opening one changes Replay, Results and
@@ -29,11 +30,16 @@
 #      GPU energy. After each, no limit is held any more
 #   7  the sunny day on the solar site ends "No downtime", and the run of
 #      one site is not shown under the other
+#   7a the rack, the room and the venue each replay a day to a result,
+#      which names the place's own limit and prints the run line with the
+#      tag "Simulation". So a site of each of the five types has replayed
+#      a day to a result: the EV charging site in check 6 and the solar
+#      site in check 7
 #   8  deleting one of the sites the check made keeps the others and their
 #      runs
 #
 # Checks 6, 6a and 6b each replay a day at speed 144, ten minutes, and
-# check 7 one at speed 288, five minutes. About 40 minutes. Needs docker, kind, kubectl,
+# checks 7 and 7a four at speed 288, five minutes each. About 55 minutes. Needs docker, kind, kubectl,
 # helm, curl and awk. Brings the cluster up if it is not.
 set -euo pipefail
 
@@ -51,9 +57,14 @@ GARAGE="Apartment garage"
 GARAGE_LIMIT_KW=5
 GARAGE_PEAK_KW=3.5
 ROOFTOP="Rooftop"
-# The two sites the check makes and deletes.
+# The five sites the check makes and deletes, one of each type.
 NEW_EV="Sites check garage"
 NEW_SOLAR="Sites check roof"
+NEW_RACK="Sites check rack"
+NEW_ROOM="Sites check room"
+NEW_VENUE="Sites check venue"
+# The day a rack, a room and a venue replay: nothing else draws on them.
+PLAIN_DAY="no-other-load"
 # The garage's days, files in the simulator's image, and the solar day.
 BUSIEST="load-apartment-garage-2019-10-08-busiest-day.csv"
 WEEKDAY="load-apartment-garage-2019-06-07-typical-weekday.csv"
@@ -334,7 +345,7 @@ code=$(status POST /sign-in --data-urlencode "token=$(token)" \
   --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
 [[ "${code}" == 303 && "$(location)" == /sites ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
 # Sites a failed run of this check left behind.
-for name in "${NEW_EV}" "${NEW_SOLAR}"; do
+for name in "${NEW_EV}" "${NEW_SOLAR}" "${NEW_RACK}" "${NEW_ROOM}" "${NEW_VENUE}"; do
   if [[ -n "$(site_id "${name}")" ]]; then
     delete_site "${name}"
   fi
@@ -350,13 +361,14 @@ ok "1: the Sites page lists ${GARAGE} and ${ROOFTOP}"
 echo "== Check 2: New site"
 code=$(status GET /sites/new)
 [[ "${code}" == 200 ]] || fail "GET /sites/new: status ${code}, want 200"
-for want in "Solar + battery" "EV charging site" "Data centre rack" "Room or venue"; do
-  says "${want}" || fail "New site has no tile \"${want}\": $(text | cut -c1-400)"
+for want in "The limit is fixed" "Data center rack" "Room or closet" "Temporary venue" \
+  "The limit moves" "EV charging site" "Solar + battery"; do
+  says "${want}" || fail "New site does not say \"${want}\": $(text | cut -c1-400)"
 done
-[[ "$(grep -o 'name="place" value="[^"]*"' "${WORK}/body" | sed 's/.*value="//; s/"$//' | sort | tr '\n' ' ')" == "shared solar_battery " ]] \
-  || fail "New site lets these types be chosen: $(grep -o 'name="place" value="[^"]*"' "${WORK}/body" | tr '\n' ' '), want shared and solar_battery only"
-[[ "$(text | grep -o 'Coming soon' | wc -l)" == 2 ]] || fail "New site tags $(text | grep -o 'Coming soon' | wc -l) tiles \"Coming soon\", want 2"
-ok "2: New site shows four tiles, two to choose and two tagged \"Coming soon\""
+[[ "$(grep -o 'name="place" value="[^"]*"' "${WORK}/body" | sed 's/.*value="//; s/"$//' | sort | tr '\n' ' ')" == "rack room shared solar_battery venue " ]] \
+  || fail "New site lets these types be chosen: $(grep -o 'name="place" value="[^"]*"' "${WORK}/body" | tr '\n' ' '), want rack, room, venue, shared and solar_battery"
+says "Coming soon" && fail "New site still tags a type \"Coming soon\""
+ok "2: New site shows five types in two groups, and each can be chosen"
 before=$(sql "SELECT count(*) FROM sites")
 code=$(new_site "name=${NEW_EV}" "place=shared" "limit=5000" "peak_kw=${GARAGE_PEAK_KW}")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
@@ -372,8 +384,23 @@ code=$(new_site "name=${NEW_SOLAR}" "place=solar_battery" "pv=6" "inverter=5" "b
   || fail "Create site as Solar + battery: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
 [[ "$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)" == "${NEW_SOLAR}|solar_battery|6000|20000" ]] \
   || fail "the new solar site is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)\", want \"${NEW_SOLAR}|solar_battery|6000|20000\""
-[[ "$(sql "SELECT count(*) FROM sites")" == $((before + 2)) ]] || fail "after two new sites there are $(sql "SELECT count(*) FROM sites") sites, want $((before + 2))"
-ok "2: a site of each of the two types was created"
+code=$(new_site "name=${NEW_RACK}" "place=rack" "rack_kw=3")
+[[ "${code}" == 303 && "$(location)" == /replay ]] \
+  || fail "Create site as a data center rack: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_RACK}|rack|grid|3000" ]] \
+  || fail "the new rack is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_RACK}|rack|grid|3000\""
+code=$(new_site "name=${NEW_ROOM}" "place=room" "amps=16" "volts=230" "share=80" "supply=single_phase")
+[[ "${code}" == 303 && "$(location)" == /replay ]] \
+  || fail "Create site as a room or closet: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_ROOM}|room|grid|2944" ]] \
+  || fail "the new room is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_ROOM}|room|grid|2944\""
+code=$(new_site "name=${NEW_VENUE}" "place=venue" "amps=10" "volts=230" "share=80" "supply=single_phase")
+[[ "${code}" == 303 && "$(location)" == /replay ]] \
+  || fail "Create site as a temporary venue: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_VENUE}|venue|grid|1840" ]] \
+  || fail "the new venue is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_VENUE}|venue|grid|1840\""
+[[ "$(sql "SELECT count(*) FROM sites")" == $((before + 5)) ]] || fail "after five new sites there are $(sql "SELECT count(*) FROM sites") sites, want $((before + 5))"
+ok "2: a site of each of the five types was created"
 
 echo "== Check 3: opening a site changes Replay and Site to that site's"
 open_site "${GARAGE}"
@@ -520,20 +547,42 @@ code=$(status GET /results)
   || fail "the Results page of ${GARAGE} does not show its own run alone: $(text | cut -c1-300)"
 ok "7: each site's Results page shows its own run"
 
+echo "== Check 7a: a rack, a room and a venue each replay a day to a result"
+# fixed_site NAME LIMIT replays the day of a site whose limit is fixed and
+# reads its result. LIMIT is the limit as the result names it.
+fixed_site() {
+  local line
+  open_site "$1"
+  run_to_end "${PLAIN_DAY}" 288
+  code=$(status GET /results)
+  [[ "${code}" == 200 ]] || fail "GET /results of $1: status ${code}, want 200"
+  grep -q 'data-verdict="' "${WORK}/body" || fail "the Results page of $1 has no result: $(text | cut -c1-300)"
+  says "$2" || fail "the Results page of $1 does not say \"$2\": $(text | cut -c1-400)"
+  line=$(tr '\n' ' ' <"${WORK}/body" | grep -o '<p data-run-line[^>]*>.*' | sed 's/<\/p>.*//; s/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //; s/ $//')
+  [[ "${line}" == Simulation*"${WANT_GPUS}"* ]] \
+    || fail "the run line of $1 is \"${line}\", want the tag \"Simulation\" and the ${WANT_GPUS} GPUs"
+  ok "7a: $1 replayed a day to a result ($(grep -o 'data-verdict="[a-z]*"' "${WORK}/body" | head -1 | sed 's/.*="//; s/"$//')), which says \"$2\" and \"${line}\""
+}
+fixed_site "${NEW_RACK}" "Rack power 3 kW"
+fixed_site "${NEW_ROOM}" "Breaker 2.9 kW"
+fixed_site "${NEW_VENUE}" "Breaker 1.8 kW"
+
 echo "== Check 8: deleting a site keeps the others and their runs"
 runs=$(sql "SELECT count(*) FROM replay_runs WHERE id IN (${GARAGE_RUN}, ${ROOF_RUN})")
 delete_site "${NEW_EV}"
 [[ -z "$(site_id "${NEW_EV}")" ]] || fail "${NEW_EV} is still on the Sites page after Delete site"
-for name in "${GARAGE}" "${ROOFTOP}" "${NEW_SOLAR}"; do
+for name in "${GARAGE}" "${ROOFTOP}" "${NEW_SOLAR}" "${NEW_RACK}" "${NEW_ROOM}" "${NEW_VENUE}"; do
   [[ -n "$(site_id "${name}")" ]] || fail "${name} is gone from the Sites page after ${NEW_EV} was deleted"
 done
 [[ "$(sql "SELECT count(*) FROM replay_runs WHERE id IN (${GARAGE_RUN}, ${ROOF_RUN})")" == "${runs}" ]] \
   || fail "deleting ${NEW_EV} removed a run of another site"
-delete_site "${NEW_SOLAR}"
-[[ "$(sql "SELECT count(*) FROM sites")" == "${before}" ]] || fail "after both deletes there are $(sql "SELECT count(*) FROM sites") sites, want ${before}"
+for name in "${NEW_SOLAR}" "${NEW_RACK}" "${NEW_ROOM}" "${NEW_VENUE}"; do
+  delete_site "${name}"
+done
+[[ "$(sql "SELECT count(*) FROM sites")" == "${before}" ]] || fail "after the deletes there are $(sql "SELECT count(*) FROM sites") sites, want ${before}"
 open_site "${GARAGE}"
 code=$(status GET /results)
 [[ "${code}" == 200 ]] && says "Limit held" || fail "${GARAGE}'s result is gone after the deletes: $(text | cut -c1-300)"
-ok "8: ${NEW_EV} and ${NEW_SOLAR} were deleted, and ${GARAGE} and ${ROOFTOP} keep their runs"
+ok "8: the five sites of the check were deleted, and ${GARAGE} and ${ROOFTOP} keep their runs"
 
 echo "check-console-sites: OK"

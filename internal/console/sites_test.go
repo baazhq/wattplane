@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package console
 
 import (
@@ -40,7 +43,7 @@ func TestTheDemosTwoSites(t *testing.T) {
 		t.Fatalf("GET /sites = %d to %q", page.status, page.location)
 	}
 	says(t, page.body, "<title>WattPlane Console: Sites</title>", `href="/sites/new"`, "New site",
-		"Sites share this cluster&#39;s 4 GPUs. One replay runs at a time.")
+		"Sites share this cluster&#39;s 4 simulated GPUs. One replay runs at a time.", "data-mode", ">Simulation<")
 	saysNot(t, page.body, `href="/replay"`, `href="/results"`, `href="/gpus"`)
 	garage, rooftop := siteArticle(t, page.body, "Apartment garage"), siteArticle(t, page.body, "Rooftop")
 	for _, want := range []string{"EV charging site", "Grid connection 5 kW", "Charger peak 3.5 kW", "GPUs 4", "No replay yet"} {

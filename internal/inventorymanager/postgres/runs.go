@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
 package postgres
 
 import (
@@ -57,7 +60,7 @@ const _runColumns = `id, trace, title, speed, days, day_scale_pct, rated_ac_w, p
 	full_power, best_fixed, budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w,
 	other_load_peak_w, limit_readings, over_limit_readings, longest_over_seconds, spare_energy_wh,
 	compute_energy_wh, other_energy_wh, site_place, site_id, overshoots, longest_over_wall_seconds,
-	over_wall_seconds`
+	over_wall_seconds, gpu_mode, gpu_models`
 
 func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	var (
@@ -83,6 +86,8 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		siteID                 *int64
 		overshoots             *int64
 		longestWall, overWall  *float64
+		gpuMode                *int16
+		gpuModels              []byte
 	)
 	if err := row.Scan(&r.Id, &r.Trace, &r.Title, &r.Speed, &r.Days, &r.DayScalePct, &r.Site.RatedAcW,
 		&r.Site.PvPeakW, &r.Site.BatteryCapacityWh, &r.Site.BatteryReservePct, &startedAt, &endedAt, &first,
@@ -90,7 +95,7 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 		&lowest, &lowestAt, &budget, &over, &fleetGPUs, &baseW, &minW, &maxW, &marginPct, &fullPower,
 		&bestFixed, &budgetFrom, &budgetTo, &budgetMW, &r.Site.Kind, &connectionLimit, &r.Site.OtherLoadPeakW,
 		&limitReadings, &overLim, &longestOver, &spare, &compute, &other, &r.Site.Place, &siteID,
-		&overshoots, &longestWall, &overWall); err != nil {
+		&overshoots, &longestWall, &overWall, &gpuMode, &gpuModels); err != nil {
 		return nil, err
 	}
 	r.SiteId = deref(siteID)
@@ -122,7 +127,10 @@ func scanRun(row pgx.CollectableRow) (*inventoryv1.Run, error) {
 	if fleetGPUs != nil {
 		r.Fleet = &inventoryv1.RunFleet{
 			Gpus: *fleetGPUs, BaseW: deref(baseW), GpuMinW: deref(minW), GpuMaxW: deref(maxW),
-			ReserveMarginPct: deref(marginPct),
+			ReserveMarginPct: deref(marginPct), GpuMode: inventoryv1.RunGpuMode(deref(gpuMode)),
+		}
+		if r.Fleet.GpuModels, err = modelsOf(gpuModels); err != nil {
+			return nil, err
 		}
 	}
 	if r.FullPower, err = holdOf(fullPower); err != nil {
@@ -184,6 +192,40 @@ func stamp(t *time.Time) *timestamppb.Timestamp {
 	return timestamppb.New(*t)
 }
 
+// storedModel is a RunGpuModel as replay_runs keeps it.
+type storedModel struct {
+	Model string `json:"model"`
+	Count int32  `json:"count"`
+}
+
+// modelsOf reads the GPU models of a run, nil for none.
+func modelsOf(raw []byte) ([]*inventoryv1.RunGpuModel, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	var stored []storedModel
+	if err := json.Unmarshal(raw, &stored); err != nil {
+		return nil, fmt.Errorf("stored GPU models of a run: %w", err)
+	}
+	out := make([]*inventoryv1.RunGpuModel, 0, len(stored))
+	for _, m := range stored {
+		out = append(out, &inventoryv1.RunGpuModel{Model: m.Model, Count: m.Count})
+	}
+	return out, nil
+}
+
+// modelsJSON writes the GPU models of a run, nil for none.
+func modelsJSON(models []*inventoryv1.RunGpuModel) ([]byte, error) {
+	if len(models) == 0 {
+		return nil, nil
+	}
+	stored := make([]storedModel, 0, len(models))
+	for _, m := range models {
+		stored = append(stored, storedModel{Model: m.GetModel(), Count: m.GetCount()})
+	}
+	return json.Marshal(stored)
+}
+
 // changesOf reads settings stored as {"key": "value"}, ordered by key.
 func changesOf(raw []byte) ([]*inventoryv1.SettingChange, error) {
 	values := map[string]string{}
@@ -231,8 +273,18 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 		fleetGPUs                    *int32
 		baseW, minW, maxW, marginPct *float64
 	)
+	var (
+		gpuMode   *int16
+		gpuModels []byte
+	)
 	if f := run.GetFleet(); f != nil {
 		fleetGPUs, baseW, minW, maxW, marginPct = &f.Gpus, &f.BaseW, &f.GpuMinW, &f.GpuMaxW, &f.ReserveMarginPct
+		if m := int16(f.GetGpuMode()); m == 1 || m == 2 {
+			gpuMode = &m
+		}
+		if gpuModels, err = modelsJSON(f.GetGpuModels()); err != nil {
+			return nil, fmt.Errorf("create run: %w", err)
+		}
 	}
 	// So does a run with no budget from outside its three.
 	var (
@@ -257,14 +309,14 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
 			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
 			budget_from_s, budget_to_s, budget_mw, site_kind, connection_limit_w, other_load_peak_w, site_place,
-			site_id)
+			site_id, gpu_mode, gpu_models)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
-			$18, $19, $20, $21, $22, $23, $24, (SELECT id FROM sites WHERE open))
+			$18, $19, $20, $21, $22, $23, $24, (SELECT id FROM sites WHERE open), $25, $26)
 		RETURNING `+_runColumns,
 		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
 		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
 		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW,
-		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW(), run.GetSite().GetPlace())
+		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW(), run.GetSite().GetPlace(), gpuMode, gpuModels)
 	if err != nil {
 		return nil, fmt.Errorf("create run: %w", err)
 	}
