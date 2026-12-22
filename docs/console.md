@@ -208,7 +208,7 @@ The chart, "Power", stacks chargers and GPUs under the grid connection on an EV 
 "Events" lists the run's moments, newest first, each with the site's time and one short line:
 
 - EV: "Charger load rose to 2.5 kW", "Flexible GPUs lowered to 155 W", "Under the limit again after 4 s", "Charger load fell. GPUs back to full power".
-- Solar: "Replay started. Battery at 100%", "Sun below the GPUs' draw. On battery", "Saving for the night. Battery at 40%", "GPUs lowered to 170 W for the night", "Sun up", "Sun covers the GPUs. Back to full power", "Battery ready for the night", "Site down. Battery at its reserve", "Site back up".
+- Solar: "Replay started. Battery at 100%", "Sun below the GPUs' draw. On battery", "Saving for the night. Battery at 40%", "GPUs lowered to 170 W for the night", or "Flexible GPUs lowered to 170 W for the night" when the GPUs with firm work stayed higher, "Sun up", "Sun covers the GPUs. Back to full power", "Battery ready for the night", "Site down. Battery at its reserve", "Site back up".
 - A GPU whose power is reclaimed and one that wakes, from the controller's decisions with the reasons `idle_release` and `idle_wake`: "reserved idle. Lowered to 100 W" and "reserved working again. Back to 225 W". A GPU with no pod is named by its number and server. A GPU that was already at its lowest limit when it was released gets no line, because no decision was made for it.
 - An external cap: "External cap of 2,000 W arrived", "Cap met after 4 s", "External cap ended".
 
@@ -282,9 +282,41 @@ Each figure carries the number as `wattplane-ctl report` prints it in a `data-ex
 
 ### Comparing two replays
 
-Once the open site has two replays that ran to their end, Results has "Compare" beside "New replay". It opens `/results/compare`, with the latest replay as Run A and the one before it as Run B. Each of the two lists has the site's last 20 finished replays, each named by its day, when it was started (in the browser's own time; `static/compare.js` writes it from the UTC time the page carries) and the options it ran with: "Idle reclaimed" or "Idle kept", and "Cap" with its kilowatts for a replay under an external cap. "Compare" loads the page with the two chosen, as `?a=` and `?b=` with the replays' ids. The same replay on both sides is not compared with itself: the page says so and asks for another.
+Once the open site has two replays that ran to their end, Results has "Compare" beside "New replay". It opens `/results/compare` with two replays beside each other, Replay A and Replay B.
 
-Under the lists are the figures, Run A's value and then Run B's: GPU energy, with which replay got more and by how much; on an EV charging site the spare capacity used and the overshoots with the longest of each; on a solar site the downtime and the lowest battery charge; and the idle GPU-hours. Then a card for each replay with its day, its verdict, its options and replay length, and its graph: the power on the connection for an EV charging site, the GPUs' power and the battery for a solar site. The two cards' graphs are drawn on one scale, the larger of the two, so a line that is higher in one card is higher power.
+**The two lists.** Each has the site's last 20 finished replays. An entry is sentences: "Busiest day, 8 Oct 2019. Started 21 Dec 15:04. Idle reclaimed." It names the replay's day, when it was started (in the browser's own time; `static/compare.js` writes it from the UTC time the page carries) and the options it ran with: "Idle reclaimed" or "Idle kept", and "External cap 2 kW" for a replay under an external cap. "Compare" loads the page with the two chosen, as `?a=` and `?b=` with the replays' ids. The same replay on both sides is not compared with itself: the page says "Replay A and Replay B are the same replay. Choose another replay for one of them."
+
+**Like for like.** Two replays are like for like when three things hold, all read from what each run keeps:
+
+- the same day: the runs' `trace`, `days` and `day_scale_pct` are equal;
+- the same site: every field of the runs' `site` is equal;
+- the same GPUs: `fleet.gpus`, `fleet.gpu_min_w` and `fleet.gpu_max_w` are equal.
+
+How fast a replay was played is not part of it: each card's tags show that.
+
+The page opens with the latest finished replay as Replay A, and as Replay B the first other replay of the list that is like for like with it. With none, Replay B is the first other replay. A side named in the address keeps its replay, and the same rule fills the side that is not named.
+
+Under the two lists one line (`data-compare-differs`) says how the two stand:
+
+| The two replays | The line |
+|---|---|
+| Like for like, same options | "Same day, same site, same options." |
+| Like for like, one reclaimed idle power | "Same day, same site. Replay A reclaimed power from idle GPUs. Replay B did not." |
+| Like for like, one had an external cap | "Same day, same site. Replay A had an external cap of 2 kW. Replay B had none." |
+| Like for like, two external caps | "Same day, same site. Replay A had an external cap of 2 kW. Replay B had one of 3 kW." |
+| Different day | "Different days." |
+| Different site numbers | "Different site: grid connection 5 kW in A, 8 kW in B." |
+| Different GPUs | "Different GPUs: 8 in A, 4 in B." |
+
+An option sentence names first the replay that had the option, and several follow each other in one line: idle power, then the external cap. Two caps of one size at different hours read "Replay A had an external cap of 2 kW from 09:00 to 12:00. Replay B had one from 13:00 to 15:00." When more than one thing differs the sentences come in the order day, site, GPUs. A site number is named as its page names it: the place's limit ("rack power", "breaker", "grid connection"), "charger peak", "solar", "inverter", "battery", "reserve"; two numbers that differ are joined by "and". GPUs that differ in their range and not their number read "Different GPUs: 100 to 350 W in A, 100 to 300 W in B."
+
+**The figures**, Replay A's value and then Replay B's: GPU energy; on an EV charging site the spare capacity used and the overshoots with the longest of each; on a solar site the downtime and the lowest battery charge; and the idle GPU-hours. The note under "GPU energy" says which replay got more and by how much, such as "Replay B: 0.9 kWh more than Replay A (3%)". It is worked out from the two values the figure shows: each replay's energy is rounded to a tenth of a kilowatt-hour first, the difference and the percentage are taken from the two rounded values, and "The same in both" is said only when those are equal. When the two replays are not like for like the note does not say which got more. It reads "Not compared: different days", "Not compared: different site" or "Not compared: different GPUs", the first that applies, and the other figures still show both values.
+
+**The cards.** One for each replay with its day, its verdict, its options and replay length, and its graph: the power on the connection for an EV charging site, the GPUs' power and the battery for a solar site. The two cards' graphs are drawn on one scale, the larger of the two, so a line that is higher in one card is higher power.
+
+**The last line** (`data-compare-foot`) is the one Results ends with, built by the same functions: the data's caption, its real size and whether the GPUs are simulated, with the link "Source" when the day has one. "Fixed caps are calculated, not run." is left out, since Compare shows no calculated cap: a solar card's "GPU power" graph has no dashed line for the best fixed cap, which Results draws. When the two replays' lines are equal the line is printed once, under both cards. When they differ each card has its own.
+
+**When something cannot be read.** If the inventory manager does not answer, the page says so and asks for a reload. If the rows of one of the two replays cannot be read, the two lists and the button stay, so another replay can be chosen, and the page names the side: "Could not load Replay B's readings. Choose another replay, or reload the page."
 
 The console keeps the rows of the last 6 finished replays it has shown, on Results or here, in memory: a finished replay's rows do not change, so changing one side reads only the replay that is new, and the two of a first visit are read at the same time.
 

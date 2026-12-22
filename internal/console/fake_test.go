@@ -53,6 +53,8 @@ type fakeInventory struct {
 	// readingLists counts the ListSupplyReadings calls: one for each
 	// time a run's rows are read.
 	readingLists int
+	// noRows fails the read of the rows of a time: nil reads every one.
+	noRows func(from time.Time) error
 	// gets counts the GetTrace calls.
 	traces    []*inventoryv1.SavedTrace
 	tracesErr error
@@ -95,6 +97,11 @@ func (f *fakeInventory) ListSupplyReadings(_ context.Context, in *inventoryv1.Li
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.readingLists++
+	if f.noRows != nil {
+		if err := f.noRows(in.GetStartTime().AsTime()); err != nil {
+			return nil, err
+		}
+	}
 	resp := &inventoryv1.ListSupplyReadingsResponse{}
 	for i := len(f.readings) - 1; i >= 0; i-- {
 		if between(f.readings[i].GetReadAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {

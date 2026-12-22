@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -120,7 +121,22 @@ func TestPagesKeepToTheirWords(t *testing.T) {
 		t.Fatalf("the garage's replay ended %v", run.GetOutcome())
 	}
 	says(t, look("Results", "/results"), "Limit held", "data-overshoots")
-	look("", "/results/compare")
+	says(t, look("", "/results/compare"), "Two finished replays needed")
+	// Compare with two replays on it. It has no number of words to keep
+	// to: its two lists grow with the number of replays.
+	tc.clock.Advance(7 * time.Minute)
+	if got := b.post("/replay/start", map[string][]string{"token": {b.token(b.get("/replay"))}, "day": {_testLoadDay}, "speed": {"144"}}); got.status != 303 {
+		t.Fatalf("Start a second replay = %d: %s", got.status, got.body)
+	}
+	step(1, "00:00", 1000, 400)
+	step(1, "18:00", 3500, 200)
+	step(2, "00:00", 1000, 400)
+	if run := tc.inv.lastRun(); tc.srv.live() != nil || run.GetOutcome() != inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED {
+		t.Fatalf("the garage's second replay ended %v", run.GetOutcome())
+	}
+	compare := look("", "/results/compare")
+	says(t, compare, "Replay A vs Replay B", "data-compare-differs", "data-compare-foot")
+	saysNot(t, compare, "Run A", "Run B", "·")
 	look("Site", "/site")
 	look("", "/gpus")
 	look("", "/gpus/add")
