@@ -21,7 +21,7 @@ The development cluster has one account, in the Secret `wattplane-console` of `d
 | Email | `admin@example.com` |
 | Password | `wattplane-dev` |
 
-That account is for the kind cluster only. On the kind cluster the console makes two sites when there is none (`seed_demo_sites`, [configuration.md](configuration.md#console)): "Apartment garage", an EV charging site with a 5 kW grid connection and a 3.5 kW charger peak, and "Rooftop", solar and battery with the simulator's numbers. The garage is the one open. Deleting both brings them back.
+That account is for the kind cluster only. On the kind cluster the console makes two sites when there is none (`seed_demo_sites`, [configuration.md](configuration.md#console)): "Apartment garage", an EV charging site with a 5 kW grid connection and a 3.5 kW charger peak, and "Rooftop", solar and battery with the simulator's numbers. The garage is the one open. Deleting both brings them back. `make kind-up SEED=0` turns that off: the console then makes no site, and with the servers reporting it opens on New site.
 
 [The checks](#the-checks) sign in with that account.
 

@@ -9,6 +9,11 @@
 #                            (hack/demo/usage.sh mixed), so that a replay
 #                            can start from the console with nothing else
 #                            to set up. It ends by printing "make console"
+#                            WATTPLANE_SEED_SITES=0 (make kind-up SEED=0)
+#                            leaves out the console's two sample sites,
+#                            "Apartment garage" and "Rooftop": the console
+#                            then opens on New site. Sites that are there
+#                            already stay
 #   hack/kind-up.sh bare     the cluster and the site only, with no node
 #                            agents and no workloads: those are then
 #                            started by hand, with the commands this prints
@@ -67,6 +72,8 @@ AGENTS=wattplane-node-agent
 CHART_AGENTS=wattplane-agent
 AGENT_LABEL=wattplane.baaz.dev/component=node-agent
 
+# 0 leaves out the two sites the console makes when there is none.
+SEED_SITES="${WATTPLANE_SEED_SITES:-1}"
 COMMAND="${1:-up}"
 case "${COMMAND}" in
   up | bare | agents | check) ;;
@@ -116,6 +123,13 @@ up() {
   echo "== wattplane"
   # Everything of the manifest but the node agents.
   "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL/=/!=}"
+  if [[ "${SEED_SITES}" == 0 ]]; then
+    # The manifest has the console make two sites when there is none.
+    "${KCTL[@]}" -n wattplane get configmap wattplane-console -o yaml \
+      | sed 's/seed_demo_sites: true/seed_demo_sites: false/' \
+      | "${KCTL[@]}" apply -f - >/dev/null
+    echo "kind-up: the console makes no sample sites (WATTPLANE_SEED_SITES=0)"
+  fi
   "${KCTL[@]}" -n wattplane rollout status deployment/postgres --timeout 3m
   # Restart everything so a rerun picks up a rebuilt image.
   "${KCTL[@]}" -n wattplane rollout restart deployment/wattplane-inventory-manager
@@ -184,6 +198,10 @@ kind-up: OK: the cluster is up with the site, the node agents and the sample wor
 Open the console:
   make console
 EOF
+    if [[ "${SEED_SITES}" == 0 ]]; then
+      echo
+      echo "No sample sites were made: the console opens on New site."
+    fi
     exit 0
     ;;
   bare)

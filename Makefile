@@ -65,13 +65,17 @@ publish:
 # the node agents and the mixed sample workloads, and ends by printing
 # "make console": after the two, a replay starts from the console with
 # nothing else to set up. It checks nothing. See docs/demo.md.
+#
+# make kind-up SEED=0 leaves out the console's two sample sites, so the
+# console opens on New site. Sites that are there already stay.
+SEED ?= 1
 kind-up:
-	hack/kind-up.sh
+	WATTPLANE_SEED_SITES=$(SEED) hack/kind-up.sh
 
 # The cluster and the site only, with no node agents and no workloads: the
 # steps of docs/demo.md that start them by hand begin here.
 kind-bare:
-	hack/kind-up.sh bare
+	WATTPLANE_SEED_SITES=$(SEED) hack/kind-up.sh bare
 
 # make kind-up, the node agents, and one use case checked end to end. The
 # other targets below start the agents and workloads they need themselves.

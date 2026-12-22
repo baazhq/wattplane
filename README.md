@@ -51,7 +51,7 @@ The site controller needs an inventory manager with GPUs in it, which node agent
 make kind-up
 ```
 
-That creates the cluster, installs the site and starts the node agents and the sample workloads. `make console` then opens the [web console](docs/console.md): sign in, open a site and press "Start replay". [The demo](docs/demo.md) walks through the same by hand, from `make kind-bare`. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun.
+That creates the cluster, installs the site and starts the node agents and the sample workloads. `make console` then opens the [web console](docs/console.md): sign in, open a site and press "Start replay". `make kind-up SEED=0` starts with no site, so the first one is yours to make. [The demo](docs/demo.md) walks through the same by hand, from `make kind-bare`. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun.
 
 ## Docs
 

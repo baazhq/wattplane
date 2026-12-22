@@ -23,7 +23,7 @@ No inverter and no GPU are needed: the inverter is `wattplane-sim`, and the GPUs
 | `make inventory-manager` | Builds and starts the inventory manager. Needs `WATTPLANE_DATABASE_URL` |
 | `make sim` | Builds and starts the mock inverter |
 | `make controller` | Builds and starts the controller. Needs an inventory manager on `localhost:9090` and an inverter, such as `make sim` |
-| `make kind-up` | Creates a local kind cluster with the fake GPU operator and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the console. Then starts the node agents and the mixed sample workloads, and prints `make console`: after the two commands a replay starts from the console with nothing else to set up. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster |
+| `make kind-up` | Creates a local kind cluster with the fake GPU operator and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the console. Then starts the node agents and the mixed sample workloads, and prints `make console`: after the two commands a replay starts from the console with nothing else to set up. `make kind-up SEED=0` leaves out the console's two sample sites. Needs docker, kind, kubectl and helm. `make kind-down` deletes the cluster |
 | `make kind-bare` | The same cluster and site with no node agents and no workloads: [the demo](demo.md) starts those by hand |
 | `make kind-check` | `make kind-bare`, the node agents, and one use case checked end to end |
 
