@@ -359,7 +359,7 @@ hack/kind-up.sh down
 
 The script creates a cluster with two workers, installs the fake GPU operator with 4 GPUs per worker and NVIDIA's nvml-mock, builds and loads the wattplane image, and deploys Postgres, the inventory manager, the mock inverter, the site controller and the node agent, with a mock BMC beside each agent. Only power is simulated; no limit, heartbeat or base power is written into the database by hand. It then checks:
 
-1. All 8 GPUs are in Postgres with a fresh reading. Each node's base power is the 374 W its BMC reports, and follows when the BMC is told to report 250 W.
+1. All 8 GPUs are in Postgres with a fresh reading. Each node's base power is the 250 W its BMC reports from the start. It follows when the BMC is told to report 374 W, and again when it is set back to 250 W.
 2. Limits follow the supply. With the mock inverter at `at_reserve` every GPU goes to its lowest limit, and at `midday_surplus` to its highest. The site controller decides, and the agents, in `autonomous` mode, set the limits through NVML.
 3. A setting changed while everything runs takes effect: a margin that leaves each GPU the middle of its range. `nvidia-smi` on each node shows the same limit.
 4. Every decision is in Postgres with the supply reading that caused it.
@@ -382,16 +382,16 @@ One limit of the fake GPU operator: it derives a GPU's UUID from the node name a
 
 ### The BMC on the kind cluster
 
-A kind node is a container, with no BMC. Each agent pod has a second container running DMTF's [Redfish-Mockup-Server](https://github.com/DMTF/Redfish-Mockup-Server) with the mockup it ships, `public-rackmount1`: a one-chassis rack server whose `EnvironmentMetrics` reports 374 W. The agent reads it at `http://127.0.0.1:8000`, exactly as it reads a real BMC.
+A kind node is a container, with no BMC. Each agent pod has a second container running DMTF's [Redfish-Mockup-Server](https://github.com/DMTF/Redfish-Mockup-Server) with the mockup it ships, `public-rackmount1`: a one-chassis rack server whose `EnvironmentMetrics` reports 374 W. A hook of that container sets it to 250 W each time the container starts, so a server reports 250 W from the moment its pod is up. The agent reads it at `http://127.0.0.1:8000`, exactly as it reads a real BMC.
 
-The GPUs' power is simulated on this cluster, so nothing is taken off the reading and each node's base power is 374 W.
+The GPUs' power is simulated on this cluster, so nothing is taken off the reading and each node's base power is 250 W.
 
-The mockup server accepts a `PATCH`, which changes a reading until the pod restarts. To make one node's BMC report 250 W:
+The mockup server accepts a `PATCH`, which changes a reading until the container restarts. To make one node's BMC report 300 W:
 
 ```sh
 kubectl -n wattplane exec <agent pod> -c redfish-mock -- \
   curl -X PATCH -H 'Content-Type: application/json' \
-  -d '{"PowerWatts": {"Reading": 250}}' \
+  -d '{"PowerWatts": {"Reading": 300}}' \
   http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
 ```
 

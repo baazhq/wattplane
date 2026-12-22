@@ -52,11 +52,14 @@ FAKE_GPU_OPERATOR_VERSION="${FAKE_GPU_OPERATOR_VERSION:-0.2.1}"
 NVML_MOCK_VERSION="${NVML_MOCK_VERSION:-0.9.0}"
 # What the mock inverter can supply in every scenario but at_reserve.
 SITE_SUPPLY_W=10000
-# What each node's BMC reports when it starts: PowerWatts of chassis 1U in
-# the mockup DMTF's server ships, public-rackmount1.
-BMC_START_W=374
-# What the check then makes each BMC report, to see the base power follow.
+# What each node's BMC reports from the moment its pod starts: the hook of
+# the redfish-mock container sets it (deploy/kind/wattplane.yaml and
+# deploy/kind/node-agent-values.yaml).
 NODE_BASE_W=250
+# What the check makes each BMC report for a moment, to see the base power
+# follow: PowerWatts of chassis 1U in the mockup DMTF's server ships,
+# public-rackmount1.
+BMC_OTHER_W=374
 BMC_POWER_URL=http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
 # From deploy/kind/fake-gpu-operator-values.yaml and cluster.yaml.
 GPUS_PER_NODE=4
@@ -90,6 +93,26 @@ esac
 for tool in docker kind kubectl helm; do
   command -v "${tool}" >/dev/null || { echo "kind-up: ${tool} is not installed" >&2; exit 1; }
 done
+
+# wait_base_power waits until every row of nodes has the base power its
+# mock BMC starts with, read from the BMC, for up to three minutes.
+wait_base_power() {
+  local got=""
+  for _ in $(seq 1 90); do
+    got=$("${PSQL[@]}" -AtF' ' -c "SELECT count(*), count(*) FILTER (WHERE base_power_source = 2
+      AND base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes" 2>/dev/null || true)
+    [[ "${got}" == "${GPU_NODES} ${GPU_NODES}" ]] && break
+    sleep 2
+  done
+  "${PSQL[@]}" -c \
+    "SELECT name AS node, base_power_mw, total_power_mw, base_power_source FROM nodes ORDER BY 1"
+  if [[ "${got}" != "${GPU_NODES} ${GPU_NODES}" ]]; then
+    echo "kind-up: FAILED: want ${GPU_NODES} nodes, each with a base power of ${NODE_BASE_W} W from its BMC" >&2
+    "${KCTL[@]}" -n wattplane get pods -o wide >&2 || true
+    exit 1
+  fi
+  echo "kind-up: OK: every node reports a base power of ${NODE_BASE_W} W, read from its BMC"
+}
 
 # up creates the cluster and installs the site, with no node agents.
 up() {
@@ -189,6 +212,7 @@ case "${COMMAND}" in
   up)
     up
     agents
+    wait_base_power
     echo "== sample workloads"
     hack/demo/usage.sh mixed
     cat <<EOF
@@ -211,6 +235,7 @@ EOF
     ;;
   agents)
     agents
+    wait_base_power
     exit 0
     ;;
 esac
@@ -301,7 +326,11 @@ expect_nvidia_smi() {
   done
 }
 
-# A rerun starts from the same place as a first run.
+# A rerun starts from the same place as a first run. The checks below count
+# on every GPU getting the same limit, so the sample workloads make kind-up
+# starts, with their firm and flexible pods, are removed first.
+"${KCTL[@]}" delete --ignore-not-found --wait \
+  -f deploy/kind/demo-workloads-mixed.yaml -f deploy/kind/demo-workloads.yaml >/dev/null
 settings controller.margin= gpu.safe_limit=
 scenario midday_surplus
 # Read the BMCs every 2 seconds, not every 10, so the checks below see a
@@ -312,9 +341,13 @@ expect_gpus "${WANT_GPUS} GPUs in Postgres, each with a fresh reading" "true"
 
 # Base power comes from the BMC. Each agent reads its server's power over
 # Redfish and reports it. The GPUs' power is simulated, so the BMC's reading
-# counts none of it and is the base power as it is. Then every BMC is told to report another power, as a server's
-# draw moves with its CPUs and fans, and the inventory follows.
-expect_base_power "${BMC_START_W}"
+# counts none of it and is the base power as it is. Each BMC reports
+# NODE_BASE_W from its start. Then every BMC is told to report another
+# power, as a server's draw moves with its CPUs and fans, the inventory
+# follows, and every BMC is set back.
+expect_base_power "${NODE_BASE_W}"
+bmc_power "${BMC_OTHER_W}"
+expect_base_power "${BMC_OTHER_W}"
 bmc_power "${NODE_BASE_W}"
 expect_base_power "${NODE_BASE_W}"
 
@@ -368,3 +401,4 @@ settings controller.margin= gpu.safe_limit=
 expect_gpus "settings removed: every GPU at its highest limit" "enforced_limit_mw = max_limit_mw"
 "${KCTL[@]}" -n wattplane logs daemonset/wattplane-node-agent -c node-agent --tail 15 || true
 echo "kind-up: OK: base power comes from the BMC; limits follow the supply and the settings, and fall to the safe limit, set through NVML"
+echo "kind-up: the sample workloads were removed for the check. hack/demo/usage.sh mixed puts them back."

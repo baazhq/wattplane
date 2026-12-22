@@ -62,11 +62,10 @@ $K rollout status daemonset/wattplane-node-agent
 
 One agent on each GPU node, with a mock BMC beside it. Within a few seconds both nodes and their eight GPUs are in the inventory (`gpus`, `nodes`).
 
-Then two things the steps below count on. The agents read their BMC every 10 seconds unless told otherwise, and a fresh mock BMC reports 374 W:
+Each mock BMC reports 250 W from the moment its pod starts. The steps below count on one more thing. The agents read their BMC every 10 seconds unless told otherwise:
 
 ```sh
 $CTL set agent.base_power_poll_interval=2s
-bmc 250
 ```
 
 To stop the agents again:
@@ -141,7 +140,7 @@ nodes
 
 `base_power_mw` is what everything on a node that is not a GPU draws, in milliwatts: 250000 is 250 W. Each agent reads its server's power from the node's BMC over Redfish every 2 seconds. Here the BMC is DMTF's Redfish mockup server, one beside each agent. `base_power_source` is 2, read from a BMC, and `base_power_read_at` keeps moving.
 
-A fresh mock BMC reports 374 W. Step 1 told each to report 250 W. Tell them something else and watch the inventory follow:
+Each mock BMC reports 250 W from its start. Tell them something else and watch the inventory follow:
 
 ```sh
 bmc 300
