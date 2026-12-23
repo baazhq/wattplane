@@ -226,11 +226,37 @@ wait_base_power() {
   echo "kind-up: OK: every node reports a base power of ${NODE_BASE_W} W, read from its BMC"
 }
 
+# docker_room stops before anything is created when Docker has less memory
+# or fewer CPUs than the fleet's file says it needs. Docker Desktop reports
+# a little less memory than it is set to, about 3.86 GiB when set to 4 GB,
+# because its own VM keeps some. So a Docker that reports at least 90% of
+# the fleet's number passes, and the message names the round number. The
+# fleet's numbers were measured with its own number of servers.
+docker_room() {
+  local have_bytes have_cpus have_gb cpus other=""
+  [[ -n "${DOCKER_MEMORY_GB:-}" && -n "${DOCKER_CPUS:-}" ]] || return 0
+  read -r have_bytes have_cpus < <(docker info --format '{{.MemTotal}} {{.NCPU}}' 2>/dev/null) || return 0
+  [[ "${have_bytes}" =~ ^[0-9]+$ && "${have_cpus}" =~ ^[0-9]+$ ]] || return 0
+  [[ "${FLEET}" != l40s ]] && other=", or run make kind-up FLEET=l40s"
+  have_gb=$(awk -v b="${have_bytes}" 'BEGIN { v = sprintf("%.1f", b / 1073741824); sub(/\.0$/, "", v); print v }')
+  if ((have_bytes * 10 < DOCKER_MEMORY_GB * 1073741824 * 9)); then
+    echo "kind-up: Docker has ${have_gb} GB of memory and the ${FLEET} fleet needs ${DOCKER_MEMORY_GB} GB. Give Docker more memory${other}." >&2
+    exit 1
+  fi
+  if ((have_cpus < DOCKER_CPUS)); then
+    cpus="${have_cpus} CPUs"
+    ((have_cpus == 1)) && cpus="1 CPU"
+    echo "kind-up: Docker has ${cpus} and the ${FLEET} fleet needs ${DOCKER_CPUS}. Give Docker more CPUs${other}." >&2
+    exit 1
+  fi
+}
+
 # up creates the cluster and installs the site, with no node agents.
 up() {
   local node ds
   echo "== The ${FLEET} fleet: ${WANT_GPUS} GPUs of ${GPU_MIN_W} to ${GPU_MAX_W} W on ${SERVERS} servers of ${NODE_BASE_W} W"
   if [[ -z "${HAVE_CLUSTER}" ]]; then
+    docker_room
     kind_config | kind create cluster --name "${CLUSTER}" --config -
   fi
   record_fleet

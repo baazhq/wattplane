@@ -15,6 +15,8 @@ make kind-up      # about 6 minutes
 make console
 ```
 
+Docker needs 4 GB of memory and 2 CPUs for the default fleet, `h100`, and 3 GB and 2 CPUs for `make kind-up FLEET=l40s`. The memory is measured: the node containers of `h100` hold 2.5 GB at the most, while the cluster starts, and those of `l40s` 1.5 GB, and 1 GB is added for Docker's own programs. The 2 CPUs are chosen, since Kubernetes asks for 2 on a control plane. `make kind-up` reads what Docker has before it creates anything, and stops with less. A Docker set to exactly the number passes.
+
 `make kind-up` creates a cluster with two GPU nodes of four L40S each (the fake GPU operator and NVIDIA's nvml-mock) and installs the site on it: Postgres, the inventory manager, the mock inverter, the site controller and the web console. Then it starts the node agents and the mixed sample workloads, and ends with:
 
 ```

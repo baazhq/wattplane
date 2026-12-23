@@ -329,7 +329,7 @@ func TestAGridRunStartsWithTheGPUsUnderTheLimit(t *testing.T) {
 	if f.BaseMW+f.GPULimitMW <= 1_800_000 {
 		t.Fatalf("the test fleet is limited to %d mW, want it over the limit", f.BaseMW+f.GPULimitMW)
 	}
-	if !tc.srv.settle(ctx, st, f) {
+	if !tc.srv.settle(ctx, st, f, 0) {
 		t.Fatal("settle held nothing with the fleet over the limit")
 	}
 	if got := tc.inv.storedSettings(); !strings.Contains(got, _keyHoldLimit+"=120 ") {
@@ -349,11 +349,108 @@ func TestAGridRunStartsWithTheGPUsUnderTheLimit(t *testing.T) {
 
 	// Under the limit already, or with no limit stored, nothing is held.
 	st.ConnectionLimitW = 5000
-	if tc.srv.settle(ctx, st, f) {
+	if tc.srv.settle(ctx, st, f, 0) {
 		t.Error("settle held a limit with the fleet under the connection limit")
 	}
 	st.ConnectionLimitW = 0
-	if tc.srv.settle(ctx, st, f) {
+	if tc.srv.settle(ctx, st, f, 0) {
 		t.Error("settle held a limit with no connection limit stored")
+	}
+}
+
+// A fleet that fits under the limit alone can still open the day over it:
+// the day's first reading comes on top. A grid run counts that reading at
+// this site's size before it starts, and holds the GPUs when the two
+// together do not fit.
+func TestAGridRunCountsTheDaysFirstReadingBeforeItStarts(t *testing.T) {
+	tc, b := garage(t)
+	tc.srv.cfg.SettleFor = 20 * time.Millisecond
+	// The fleet is limited to 2 kW: 400 W of servers and four GPUs at
+	// 400 W. The day opens at a quarter of the charger peak.
+	garageOf := func(limitKW, peakKW string) {
+		t.Helper()
+		form := url.Values{"token": {b.token(b.get("/site"))}, "name": {"Apartment garage"}, "place": {_placeShared}, "limit": {limitKW}, "peak_kw": {peakKW}}
+		if got := b.post("/site", form); got.status != http.StatusSeeOther {
+			t.Fatalf("Save on the Site page = %d, want 303: %s", got.status, got.body)
+		}
+	}
+	start := func() {
+		t.Helper()
+		tc.clock.Advance(7 * time.Minute)
+		form := url.Values{"token": {b.token(b.get("/replay"))}, "day": {_testLoadDay}, "speed": {"144"}}
+		if got := b.post("/replay/start", form); got.status != http.StatusSeeOther {
+			t.Fatalf("Start replay = %d, want 303: %s", got.status, got.body)
+		}
+	}
+	// end runs the day out with the GPUs at limitW and the chargers at
+	// their first reading, and returns the run.
+	end := func(limitW int64, otherW float64) *inventoryv1.Run {
+		t.Helper()
+		ceilingW := tc.srv.live().run.GetSite().GetConnectionLimitW()
+		for _, at := range []time.Time{loadTime(1, "00:00"), loadTime(1, "12:00"), loadTime(2, "00:00")} {
+			tc.step(tick{site: at, meter: true, otherW: otherW, ceilingW: ceilingW, limitW: limitW, rule: "supply"})
+		}
+		run := tc.inv.lastRun()
+		if run.GetOutcome() != inventoryv1.RunOutcome_RUN_OUTCOME_FINISHED {
+			t.Fatalf("the replay ended %v", run.GetOutcome())
+		}
+		return run
+	}
+
+	// 2.5 kW with a 3.5 kW charger peak: 2 kW fits alone, and not with
+	// the 875 W the day opens with. The GPUs are held at their lowest.
+	garageOf("2.5", "3.5")
+	tc.inv.mu.Lock()
+	tc.inv.holds = nil
+	tc.inv.mu.Unlock()
+	start()
+	held := func() string {
+		tc.inv.mu.Lock()
+		defer tc.inv.mu.Unlock()
+		return strings.Join(tc.inv.holds, ",")
+	}
+	if got := held(); !strings.HasPrefix(got, "120") {
+		t.Fatalf("limits held at the start: %q, want the GPUs held at their lowest limit, 120 W, first", got)
+	}
+	if got := tc.inv.storedSettings(); strings.Contains(got, _keyHoldLimit) {
+		t.Errorf("stored during the run: %q, want the hold let go once the simulator serves the meter", got)
+	}
+	// Held, the GPUs enforce 120 W each: 880 W with the servers, and
+	// 1,755 W with the chargers. The run has no overshoot at its first
+	// reading.
+	run := end(120, 875)
+	if g := run.GetNumbers().GetGrid(); g.GetOvershoots() != 0 || g.GetOverLimitReadings() != 0 {
+		t.Errorf("the run started held has %d overshoots in %d readings over the limit, want none", g.GetOvershoots(), g.GetOverLimitReadings())
+	}
+
+	// A lower first reading, 400 W of a 1.6 kW peak: 2.4 kW fits, and
+	// nothing is held.
+	garageOf("2.5", "1.6")
+	tc.inv.mu.Lock()
+	tc.inv.holds = nil
+	tc.inv.mu.Unlock()
+	start()
+	if got := held(); strings.Contains(got, "120") {
+		t.Errorf("limits held at the start: %q, want no GPU held with the first reading under the limit", got)
+	}
+	end(400, 400)
+
+	// settle itself: the same fleet with each first reading.
+	ctx := context.Background()
+	settings, err := tc.srv.settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := siteOf(settings)
+	tc.nodes.set(replayNodes(400, 400), nil)
+	f, err := tc.srv.fleet(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !tc.srv.settle(ctx, st, f, 875_000) {
+		t.Error("settle held nothing with the fleet and the first reading over the limit")
+	}
+	if tc.srv.settle(ctx, st, f, 400_000) {
+		t.Error("settle held a limit with the fleet and the first reading under the limit")
 	}
 }

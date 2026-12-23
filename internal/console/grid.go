@@ -125,7 +125,13 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file s
 		Fleet:         s.runFleet(ctx, f),
 		OutsideBudget: budget,
 	}
-	held := s.settle(ctx, st, f)
+	// The load the day opens with, at this site's size: nothing for a
+	// rack, a room and a venue, which replay no day of other load.
+	var firstMW int64
+	if len(sn.fractions) > 0 {
+		firstMW = int64(math.Round(sn.fractions[0] * st.OtherLoadPeakW * 1000))
+	}
+	held := s.settle(ctx, st, f, firstMW)
 	err = s.launch(ctx, run, sn, 0, func() (simReplay, error) {
 		req := simReplay{Kind: _kindGrid, Speed: speed, Start: starts}
 		if sn.day.Load {
@@ -164,17 +170,21 @@ func (s *Server) startGrid(ctx context.Context, st siteSettings, f fleet, file s
 // replay started from there would open with readings over the limit that
 // say nothing about the day replayed. So the console holds every GPU at
 // its lowest limit (controller.hold_limit) and waits, at most
-// Config.SettleFor, until the servers and the limits the GPUs enforce are
-// together at or under the connection limit. The run lets go of the hold
-// once the simulator serves the meter. With no limit stored, or with the
-// fleet under it already, nothing is held.
-func (s *Server) settle(ctx context.Context, st siteSettings, f fleet) bool {
+// Config.SettleFor, until the servers, the limits the GPUs enforce and the
+// load the day opens with are together at or under the connection limit.
+// firstMW is that load: the day's first reading at this site's size, and
+// zero on a connection with nothing else on it. Without it a fleet that
+// fits under the limit alone would open the day over it, an overshoot the
+// day did not cause. The run lets go of the hold once the simulator
+// serves the meter. With no limit stored, or with the fleet and that load
+// under it already, nothing is held.
+func (s *Server) settle(ctx context.Context, st siteSettings, f fleet, firstMW int64) bool {
 	limitMW := int64(math.Round(st.ConnectionLimitW * 1000))
 	wait := s.cfg.SettleFor
 	if wait == 0 {
 		wait = _settleFor
 	}
-	if limitMW <= 0 || wait < 0 || f.BaseMW+f.GPULimitMW <= limitMW {
+	if limitMW <= 0 || wait < 0 || f.BaseMW+f.GPULimitMW+firstMW <= limitMW {
 		return false
 	}
 	lowest := int64(math.MaxInt64)
@@ -203,7 +213,7 @@ func (s *Server) settle(ctx context.Context, st siteSettings, f fleet) bool {
 			continue
 		}
 		// Under the limit, or as low as the GPUs go.
-		if now.BaseMW+now.GPULimitMW <= limitMW || now.GPULimitMW <= now.GPUMinMW {
+		if now.BaseMW+now.GPULimitMW+firstMW <= limitMW || now.GPULimitMW <= now.GPUMinMW {
 			break
 		}
 	}
