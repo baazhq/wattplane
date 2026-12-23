@@ -20,8 +20,8 @@
 #                            WATTPLANE_SEED_SITES=0 (make kind-up SEED=0)
 #                            leaves out the console's two sample sites,
 #                            "Apartment garage" and "Rooftop": the console
-#                            then opens on New site. Sites that are there
-#                            already stay
+#                            then opens on Sites, with no site yet. Sites
+#                            that are there already stay
 #   hack/kind-up.sh bare     the cluster and the site only, with no node
 #                            agents and no workloads: those are then
 #                            started by hand, with the commands this prints
@@ -371,7 +371,7 @@ Open the console:
 EOF
     if [[ "${SEED_SITES}" == 0 ]]; then
       echo
-      echo "No sample sites were made: the console opens on New site."
+      echo "No sample sites were made: the console opens on Sites, with no site yet."
     fi
     exit 0
     ;;

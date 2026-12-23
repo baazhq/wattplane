@@ -36,6 +36,9 @@ type fleet struct {
 	// Simulated and Real count the servers whose agent says its GPU
 	// power is simulated, and those whose agent says it is real.
 	Simulated, Real int
+	// TestSwitch counts the servers that report real GPUs by the agent's
+	// test switch: their GPUs are simulated. They are among Real.
+	TestSwitch int
 }
 
 // gpuMode is what kind of GPU servers an installation has. It is a fact
@@ -57,6 +60,9 @@ const (
 const (
 	_tagSimulation = report.TagSimulation
 	_tagReal       = "Real GPUs"
+	// _tagTestSwitch is said in place of _tagReal while a server reports
+	// real GPUs by the agent's test switch.
+	_tagTestSwitch = "Real GPUs (test switch)"
 )
 
 // _mixedServers is what the pages say while simulated and real servers
@@ -74,6 +80,16 @@ func (m gpuMode) Tag() string {
 	default:
 		return ""
 	}
+}
+
+// Tag is what the pages show for the mode of these servers: the mode's
+// own tag, and "Real GPUs (test switch)" while one of them reports real
+// GPUs by the agent's test switch.
+func (f fleet) Tag() string {
+	if f.Mode() == _modeReal && f.TestSwitch > 0 {
+		return _tagTestSwitch
+	}
+	return f.Mode().Tag()
 }
 
 // Mode is the mode of the installation these servers make.
@@ -100,7 +116,8 @@ func (f fleet) Models() []report.ModelCount {
 }
 
 // runLineOf is the line under a result that says what the run was
-// replayed on: its tag, "Simulation" or "Real GPUs, recorded day", and
+// replayed on: its tag, "Simulation", "Real GPUs, recorded day" or "Real
+// GPUs (test switch), recorded day", and
 // then its fleet and its speed, such as "8 × L40S. One day replayed in 10
 // min." Both come from what the run kept when it started, never from the
 // servers connected now.
@@ -111,6 +128,8 @@ func runLineOf(run *inventoryv1.Run) (tag, line string) {
 		tag = report.TagSimulation
 	case inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL:
 		tag = report.TagRealRun
+	case inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL_TEST_SWITCH:
+		tag = report.TagTestSwitchRun
 	}
 	var models []report.ModelCount
 	for _, m := range fl.GetGpuModels() {
@@ -292,6 +311,9 @@ func newFleet(nodes []*inventoryv1.Node) fleet {
 			f.Simulated++
 		} else {
 			f.Real++
+		}
+		if n.GetInfo().GetTestSwitch() {
+			f.TestSwitch++
 		}
 		if s.Reporting {
 			f.Reporting++

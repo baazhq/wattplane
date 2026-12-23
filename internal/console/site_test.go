@@ -49,7 +49,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 	if a := b.signIn(_testEmail, _testPassword); a.location != "/sites" {
 		t.Fatalf("sign-in leads to %q, want /sites", a.location)
 	}
-	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
+	if a := b.get("/sites"); a.status != http.StatusOK || !strings.Contains(a.body, "No site yet.") {
 		t.Fatalf("GET /sites with no site = %d to %q", a.status, a.location)
 	}
 	if a := b.get("/create-site"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
@@ -79,7 +79,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 		"4 GPUs and their servers draw 0.9 to 2 kW. A full battery runs them at full power for about 9 hours.",
 		`<a href="/sites" aria-current="page"`, `href="https://docs.example/"`)
 	// No type is held back, and the side menu holds no page of a site.
-	saysNot(t, page.body, "Coming soon", "Data centre rack", "Room or venue", `href="/replay"`, `href="/site"`, ">Cancel<",
+	saysNot(t, page.body, "Coming soon", "Data centre rack", "Room or venue", `href="/replay"`, `href="/site"`,
 		"Other load", "Where are your GPUs")
 
 	// Each number must be above zero, the reserve from 0 to 50, and the

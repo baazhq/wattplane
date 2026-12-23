@@ -65,6 +65,7 @@ One row per GPU node. A node is identified by its cluster and its name together.
 | `limit_mode` | smallint | What the agent does with limits. `0` not said, `1` recommend: it sets nothing and each wanted limit becomes a row in `recommendations`. `2` autonomous: it sets the limits itself. `3` restore: it sets each GPU to its default limit once and then acts as in recommend, recommendations included | The `agent.limit_mode` setting, or else agent config: `limit_mode` |
 | `simulated_power` | boolean | True if the agent makes up the power its GPUs draw, because they are not real GPUs. NULL in a row from before this column, until the node registers again; `ListNodes` returns it as false | Agent config: `simulate_power` |
 | `can_set_limits` | boolean | True if the agent has a way to set a limit: NVML is loaded, or the power is simulated. NULL as above | The agent |
+| `test_switch` | boolean | True if the agent runs with its test switch: its GPUs are simulated and it reports their power as real, so `simulated_power` is false. NULL as above | Agent config: `simulate_power` with `test_report_real_power` |
 | `registered_at` | timestamptz | When the agent last registered | The inventory manager's clock |
 | `last_seen_at` | timestamptz | When the agent last reported. A node whose last report is older than the `inventory.node_stale_after` setting counts as stale. Stale is worked out when the table is read; it is not stored | The inventory manager's clock, at every `ReportSamples` |
 
@@ -332,7 +333,7 @@ One row per replay started from the console. Written by `CreateRun` when the con
 | `gpu_min_w` | double precision, W | A GPU's lowest limit: the mean over the fleet | Same |
 | `gpu_max_w` | double precision, W | A GPU's highest limit: the mean over the fleet | Same |
 | `reserve_margin_pct` | double precision, points | The points of charge the controller's plan left above the reserve | Console, from the controller's `GET /status` when the run starts |
-| `gpu_mode` | smallint | What the run was replayed on: 1 simulated GPUs, 2 real GPUs. Kept with the run: its result never takes it from the servers connected later. NULL for a run stored without a fleet | Console, from what the agents registered with, when the run starts |
+| `gpu_mode` | smallint | What the run was replayed on: 1 simulated GPUs, 2 real GPUs, 3 servers that reported real GPUs by the agent's test switch. Kept with the run: its result never takes it from the servers connected later. NULL for a run stored without a fleet | Console, from what the agents registered with, when the run starts |
 | `gpu_models` | jsonb | Each GPU model of the fleet with its count, such as `[{"model": "NVIDIA L40S", "count": 8}]`. NULL for a run stored before the models were kept | Console, from `ListNodes` when the run starts |
 | `full_power` | jsonb | What every GPU held at its highest limit gives for the run's days, by the simulator's model: `{"found": true, "limit_w", "hours", "dark_seconds", "gpu_energy_wh", "lowest_charge_pct"}`. NULL until the console has asked, after the run reached its end | Console, from the simulator's `POST /hold` |
 | `best_fixed` | jsonb | The same for the best fixed limit: the highest one that keeps the site up. `{"found": false, "reason": "..."}` when no limit of the GPUs' range does | Same |
@@ -361,7 +362,7 @@ One row per day a person brought on the console's "Upload your own data" page ([
 |---|---|---|---|
 | `id` | bigint | The saved day's number. The pages and `replay_runs.trace` name it `saved:` and this number | Postgres |
 | `name` | text | The name of the file it came from, up to 120 characters | Console, from the upload |
-| `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. A day of charger load has `# use`, `# peak_w` and `# days: 1` lines and `t_seconds,load_fraction` rows, each reading divided by the day's highest. At most 3 MiB | Console, from the file's first full day |
+| `content` | text | A trace file: `# source`, `# name`, `# region: Your data`, `# kind: recorded`, `# date`, `# clock`, `# step_seconds` and `# peak_mw` lines, then `t_seconds,pv_fraction` rows, each reading divided by the site's solar peak. A day of charger load has `# use`, `# peak_w` and `# days: 1` lines and `t_seconds,load_fraction` rows, each reading divided by the site's charger peak when the file was saved (by the day's highest in a file saved before that rule). At most 3 MiB | Console, from the file's first full day |
 | `saved_at` | timestamptz | When it was saved | Inventory manager's clock |
 
 ## `outside_budgets`

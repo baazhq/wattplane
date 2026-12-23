@@ -83,6 +83,9 @@ type Config struct {
 	// SimulatedPower says that the backend makes up the power the GPUs
 	// draw, because they are not real GPUs. The agent only reports it.
 	SimulatedPower bool
+	// TestSwitch says that the GPUs are simulated and reported as real,
+	// for tests. The agent only reports it.
+	TestSwitch bool
 	// Uninstalling is asked once, when the agent has been told to stop: is
 	// the agent being uninstalled? Only on true, with no error, does the
 	// agent set every GPU to its default limit before it stops. Nil means
@@ -391,6 +394,7 @@ func (a *Agent) register(parent context.Context) error {
 			BasePowerSource: inventoryv1.BasePowerSource_BASE_POWER_SOURCE_STATIC,
 			LimitMode:       protoLimitMode(a.cfg.LimitMode),
 			SimulatedPower:  a.cfg.SimulatedPower,
+			TestSwitch:      a.cfg.TestSwitch,
 			CanSetLimits:    a.setter != nil,
 		},
 		Gpus: make([]*inventoryv1.GpuInfo, len(infos)),

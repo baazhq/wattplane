@@ -124,7 +124,7 @@ func TestReplayPageShowsTheChosenDay(t *testing.T) {
 		// The three figures and the chart of a run of several days.
 		">Solar peak<", ">8 kW<", ">Solar energy<", ">91.7 kWh<", ">Sun covers the GPUs<", ">Every day<",
 		">Day 1<", ">Day 3<", "GPUs at full power 2 kW",
-		"Recorded peak 50 MW. Shown at this site&#39;s 8 kW of solar.",
+		"The source&#39;s peak is 50 MW. This site has 8 kW of solar, so the day is shown at that size. Only the size is changed.",
 		"One day replays in", "data-options-button", "Start replay",
 	)
 	// One region: no row of regions. A file with no region or that could

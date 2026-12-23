@@ -428,6 +428,9 @@ type page struct {
 	Shell shell
 	// DocsURL is where the page's own links to the docs lead.
 	DocsURL string
+	// NumbersURL is the docs page that shows how the numbers of the
+	// sample charging site are worked out.
+	NumbersURL string
 	// Fleet is set on the GPUs page.
 	Fleet gpusView
 	// Parent, if set, is the page this one belongs under in the top bar,
@@ -525,9 +528,9 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	}
 	connected := newServersView(*f)
 	return page{
-		Page: name, Title: title, DocsURL: s.cfg.DocsURL,
+		Page: name, Title: title, DocsURL: s.cfg.DocsURL, NumbersURL: numbersURL(s.cfg.DocsURL),
 		Shell: shell{
-			Site: site, Type: kind, InSite: open != nil, Mode: f.Mode().Tag(), Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			Site: site, Type: kind, InSite: open != nil, Mode: f.Tag(), Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
 			DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
 			Others: others,
 		},
@@ -755,4 +758,16 @@ func (s *Server) render(w http.ResponseWriter, status int, t *template.Template,
 // contextWithTimeout bounds one call made for a request.
 func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), d)
+}
+
+// _numbersPage is the docs page behind "How these numbers are worked
+// out".
+const _numbersPage = "charging-site-numbers.md"
+
+// numbersURL is the address of that page under the docs.
+func numbersURL(docs string) string {
+	if docs == "" {
+		return ""
+	}
+	return strings.TrimSuffix(docs, "/") + "/" + _numbersPage
 }

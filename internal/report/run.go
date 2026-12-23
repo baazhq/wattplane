@@ -100,7 +100,9 @@ type Meta struct {
 	Sim json.RawMessage `json:"sim,omitempty"`
 	// GPUMode is what the servers were when the run was exported:
 	// GPUModeSimulation when every one reported simulated GPU power,
-	// GPUModeReal when every one reported real GPUs, and empty with no
+	// GPUModeReal when every one reported real GPUs,
+	// GPUModeRealTestSwitch when one of those did so by its test switch,
+	// and empty with no
 	// server, with some of each, and in a run exported before it was
 	// kept. GPUModels is each GPU model then, with its count.
 	GPUMode   string       `json:"gpu_mode,omitempty"`

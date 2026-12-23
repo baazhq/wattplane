@@ -212,13 +212,69 @@ func (d day) dates() string {
 	return d.Date.Format("2") + " to " + last.Format("2 Jan 2006")
 }
 
-// realSize is the line under a day's chart: the peak the source
-// recorded, and the size the site shows it at.
-func realSize(d day, shownW float64, shownAs string) string {
+// realSize is the line under a day's chart: where the day comes from,
+// how much this site resizes it, and that nothing else is changed.
+// shownW is the size the site shows the day at, its charger peak or,
+// with solar set, its solar size.
+func realSize(d day, shownW float64, solar bool) string {
 	if d.PeakW <= 0 || shownW <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("Recorded peak %s. Shown at this site's %s %s.", power(d.PeakW), power(shownW), shownAs)
+	mine := d.ownFile()
+	var first string
+	switch {
+	case mine && solar:
+		first = fmt.Sprintf("Your file was saved at %s of solar.", power(d.PeakW))
+	case mine:
+		first = fmt.Sprintf("Your file was saved at a %s charger peak.", power(d.PeakW))
+	case d.Kind == "recorded":
+		first = fmt.Sprintf("The recorded site peaks at %s.", power(d.PeakW))
+	default:
+		first = fmt.Sprintf("The source's peak is %s.", power(d.PeakW))
+	}
+	if sameSize(d.PeakW, shownW) {
+		if mine {
+			return "Your file. Shown at its real size."
+		}
+		return strings.TrimSuffix(first, ".") + ", the same as this site. Shown at its real size."
+	}
+	second := fmt.Sprintf("This site's chargers peak at %s, ", power(shownW))
+	if solar {
+		second = fmt.Sprintf("This site has %s of solar, ", power(shownW))
+	}
+	times, word := d.PeakW/shownW, "smaller"
+	if shownW > d.PeakW {
+		times, word = shownW/d.PeakW, "larger"
+	}
+	switch {
+	case times >= 99.5:
+		second += "so the day is shown at that size."
+	case times >= 9.95:
+		second += fmt.Sprintf("so the day is shown %s times %s.", trim(times, 0), word)
+	default:
+		second += fmt.Sprintf("so the day is shown %s times %s.", trim(times, 1), word)
+	}
+	return first + " " + second + " Only the size is changed."
+}
+
+// sameSize says whether a day's own peak and the size a site shows it
+// at are within 5% of each other.
+func sameSize(recordedW, shownW float64) bool {
+	return math.Max(recordedW, shownW) <= 1.05*math.Min(recordedW, shownW)
+}
+
+// shortSize is the real size in the last line of Results and of
+// Compare.
+func shortSize(d day, shownW float64) string {
+	if sameSize(d.PeakW, shownW) {
+		return fmt.Sprintf("Recorded peak %s, shown at its real size.", power(d.PeakW))
+	}
+	return fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW))
+}
+
+// ownFile says whether d was saved from the person's own file.
+func (d day) ownFile() bool {
+	return d.Use == _savedUse || d.Region == _savedRegion
 }
 
 // power writes watts as kW, or as MW from 1,000 kW.
@@ -326,7 +382,7 @@ func fillLoadShape(view *choosePage, st siteSettings, f fleet, sn sun) {
 		view.WarningTitle, view.Warning = "Nothing to scale the day to", _noPeakStored
 	}
 	view.Chart = newLoadChart(sn, peakW, limitW, fullW, st.Place.LimitName)
-	view.Note = realSize(d, peakW, "charger peak")
+	view.Note = realSize(d, peakW, false)
 }
 
 // pct writes a fraction as a whole percentage.

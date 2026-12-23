@@ -117,7 +117,7 @@ outside_budget_required: false
 | `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |
 | `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
 | `simulate_power` | `false` | Simulate each GPU's draw and energy. Fake GPUs only | `-simulate-power` | no |
-| `test_report_real_power` | `false` | Test only. With `simulate_power`, the agent says its GPU power is real, so that the pages and checks for real GPUs can be reached on fake ones. Never set it on a real server | `-test-report-real-power` | no |
+| `test_report_real_power` | `false` | Test only. With `simulate_power`, the agent says its GPU power is real, so that the pages and checks for real GPUs can be reached on fake ones. The agent reports the switch too (`test_switch`), and the console, a run's line and `make real-check` say so. Never set it on a real server | `-test-report-real-power` | no |
 | `dcgm.url` | found through Kubernetes | URL of the node's DCGM exporter metrics | `-dcgm-url` | no |
 | `dcgm.namespace` | `gpu-operator` | Namespace of the DCGM exporter pods | `-dcgm-namespace` | no |
 | `dcgm.selector` | `app=nvidia-dcgm-exporter` | Label selector of the DCGM exporter pods | `-dcgm-selector` | no |

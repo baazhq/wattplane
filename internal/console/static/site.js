@@ -52,8 +52,11 @@
       if (!(limit > 0)) return { text: "" };
       var peak = read("peak");
       var left = Math.max(limit - (peak > 0 ? peak : 0), 0);
+      if (limit < low) {
+        return { text: "The grid connection gives only " + one(limit) + " kW. The GPUs need " + one(low) + " kW at their lowest.", error: true };
+      }
       if (left < low) {
-        return { text: "At charger peak only " + one(left) + " kW is left. The GPUs need " + one(low) + " kW at their lowest.", warn: true };
+        return { text: "At charger peak only " + one(left) + " kW is left. The GPUs need " + one(low) + " kW at their lowest, so the site goes over in those hours.", warn: true };
       }
       if (left >= full) {
         return { text: "Your GPUs draw at most " + one(full) + " kW, so this connection never holds them back.", warn: true };
@@ -68,7 +71,7 @@
       if (!(given > 0)) return { text: "" };
       var Source = source.charAt(0).toUpperCase() + source.slice(1);
       if (given < low) {
-        return { text: Source + " gives only " + one(given) + " kW. The GPUs need " + one(low) + " kW at their lowest.", warn: true };
+        return { text: Source + " gives only " + one(given) + " kW. The GPUs need " + one(low) + " kW at their lowest.", error: true };
       }
       if (given >= full) {
         return { text: "Your GPUs draw at most " + one(full) + " kW, so " + source + " never holds them back.", warn: true };
@@ -76,6 +79,11 @@
       return { text: draw + " " + Source + " gives them " + one(given) + " kW." };
     }
     if (p !== "solar_battery") return { text: "" };
+    // A solar site's limit is its inverter.
+    var inv = read("inv");
+    if (inv > 0 && inv < low) {
+      return { text: "The inverter gives only " + one(inv) + " kW. The GPUs need " + one(low) + " kW at their lowest.", error: true };
+    }
     var batt = read("batt"), reserve = read("reserve");
     if (!(batt > 0) || !(reserve >= 0 && reserve < 100) || !(full > 0)) return { text: "" };
     var hours = Math.round(batt * (1 - reserve / 100) / full);
@@ -88,11 +96,19 @@
     });
     if (!line || !lineText) return;
     var c = check();
-    // The Site page shows the line only when it warns.
-    line.hidden = !c.text || (line.hasAttribute("data-warn-only") && !c.warn);
+    // The line's three looks: plain with its tick, a warning with a
+    // warning mark, an error with an error mark and a field error's
+    // colours. The Site page shows the line only when it warns or
+    // refuses.
+    var look = c.error ? "error" : c.warn ? "warn" : "plain";
+    line.hidden = !c.text || (line.hasAttribute("data-warn-only") && look === "plain");
     lineText.textContent = c.text;
-    line.style.background = c.warn ? "var(--warn-tint)" : "var(--good-tint)";
-    line.style.color = c.warn ? "var(--warn)" : "var(--text)";
+    line.setAttribute("data-look", look);
+    line.style.background = look === "error" ? "var(--bad-tint)" : look === "warn" ? "var(--warn-tint)" : "var(--good-tint)";
+    line.style.color = look === "error" ? "var(--bad)" : look === "warn" ? "var(--warn)" : "var(--text)";
+    line.querySelectorAll("[data-site-check-mark]").forEach(function (mark) {
+      mark.style.display = mark.getAttribute("data-site-check-mark") === look ? "" : "none";
+    });
   };
   if (group) group.addEventListener("change", show);
   numbers.addEventListener("input", show);

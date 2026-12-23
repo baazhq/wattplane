@@ -6,6 +6,7 @@ package console
 import (
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -59,10 +60,10 @@ func TestDeleteSiteLeadsBackToCreateYourSite(t *testing.T) {
 		t.Errorf("after the delete: %d settings stored (hold limit %q) and %d runs, want only the hold limit and no run", stored, hold, runs)
 	}
 
-	// With no site left, Sites and the pages of a site lead to New site,
+	// With no site left, Sites says so, the pages of a site lead to it,
 	// and the servers are still there.
-	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
-		t.Fatalf("GET /sites with no site = %d to %q, want 303 to /sites/new", a.status, a.location)
+	if a := b.get("/sites"); a.status != http.StatusOK || !strings.Contains(a.body, "No site yet.") {
+		t.Fatalf("GET /sites with no site = %d to %q, want the page with \"No site yet.\"", a.status, a.location)
 	}
 	for _, path := range []string{"/replay", "/results", "/gpus", "/site", "/site/delete"} {
 		if a := b.get(path); a.status != http.StatusSeeOther || a.location != "/sites" {
@@ -73,8 +74,8 @@ func TestDeleteSiteLeadsBackToCreateYourSite(t *testing.T) {
 	if created.status != http.StatusOK {
 		t.Fatalf("GET /sites/new after the delete = %d", created.status)
 	}
-	says(t, created.body, "New site")
-	saysNot(t, created.body, `value="Yard"`, ">Cancel<")
+	says(t, created.body, "New site", ">Cancel<")
+	saysNot(t, created.body, `value="Yard"`)
 	a = b.post("/sites/new", siteValues(b.token(created), "Roof", "8", "5", "20", "15"))
 	if a.status != http.StatusSeeOther || a.location != "/replay" {
 		t.Fatalf("Create site after the delete = %d to %q", a.status, a.location)

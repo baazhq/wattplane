@@ -51,6 +51,7 @@
           </div>
           {{template "sun-chart" .Chart}}
           {{if .Note}}<p data-real-size style="margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{.Note}}</p>{{end}}
+          {{if and .Numbers $.NumbersURL}}<p data-numbers style="margin: 0; font-size: 13px; line-height: 1.5"><a href="{{$.NumbersURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; color: var(--link); font-weight: 500">How these numbers are worked out<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a></p>{{end}}
         </div>
         {{end}}
       </div>

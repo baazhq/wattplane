@@ -86,7 +86,7 @@ The console calls a site on a shared grid connection an "EV charging site": New 
 
 ## Recorded days of other load
 
-A shared connection carries something else besides the GPUs. A recorded day of that other load is a second kind of trace file, which the simulator's meter plays: its header line is `t_seconds,load_fraction`, and each row is one reading of the source as a fraction of the source's peak, from 0 to 1. A grid replay multiplies it by `site.other_load_peak`, so the same day can stand for a load of any size. A solar replay refuses such a file and a grid replay refuses a solar one.
+A shared connection carries something else besides the GPUs. A recorded day of that other load is a second kind of trace file, which the simulator's meter plays: its header line is `t_seconds,load_fraction`, and each row is one reading of the source as a fraction of the source's peak, from 0 to 1. A grid replay multiplies it by `site.other_load_peak`, so the same day can stand for a load of any size. A solar replay refuses such a file and a grid replay refuses a solar one. [The sample charging site, number by number](charging-site-numbers.md) works one such day through by hand: the busiest day of the apartment garage on the default cluster's site.
 
 The rules these files are made by:
 

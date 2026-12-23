@@ -422,7 +422,7 @@ func TestFixedCapReplaysOfAnEVChargingSite(t *testing.T) {
 	tc, b := garage(t)
 	followed := tc.fixedGarageReplay(b, 0, 0)
 	res := b.get("/results")
-	says(t, res.body, "Limit held", "WattPlane brought it back within 2 s.")
+	says(t, res.body, "Limit held", "The limits let the site draw more than its 5 kW grid connection once. WattPlane lowered them within 2 s.")
 	saysNot(t, res.body, "data-run-fixed", "Fixed cap")
 
 	// Full power: 400 W on 4 GPUs with the servers is 2 kW, and 5.5 kW
@@ -454,7 +454,7 @@ func TestFixedCapReplaysOfAnEVChargingSite(t *testing.T) {
 		t.Errorf("settings after the replay = %q, want no hold", got)
 	}
 	res = b.get("/results")
-	says(t, res.body, "Over the limit", "data-run-fixed", ">Fixed cap 400 W<", "The site was over its 5 kW grid connection for 30 s in all.")
+	says(t, res.body, "Over the limit", "data-run-fixed", ">Fixed cap 400 W<", "The fixed cap let the site draw more than its 5 kW grid connection for 30 s in all.")
 	saysNot(t, mainOf(res.body), "WattPlane", "data-no-compare")
 
 	// Compare opens with it as Replay A and the replay that followed
@@ -481,7 +481,7 @@ func TestFixedCapReplaysOfAnEVChargingSite(t *testing.T) {
 	tc.step(tick{site: loadTime(1, "18:01"), meter: true, otherW: 1000, ceilingW: 5000, limitW: 380, rule: "held"})
 	tc.step(tick{site: loadTime(2, "00:00"), meter: true, otherW: 1000, ceilingW: 5000, limitW: 380, rule: "held"})
 	res = b.get("/results")
-	says(t, res.body, "Limit held", ">Fixed cap 380 W<", "The site went over its 5 kW grid connection once. It was back under within 2 s.")
+	says(t, res.body, "Limit held", ">Fixed cap 380 W<", "The fixed cap let the site draw more than its 5 kW grid connection once, for 2 s at the longest.")
 	saysNot(t, mainOf(res.body), "WattPlane")
 
 	// Two fixed caps, then one against the replay that followed.

@@ -392,8 +392,8 @@ func checkReadings(r readings, peakW float64, load bool) ([]check, *fileDay) {
 }
 
 // checkPower checks that no reading of a file is below zero or above the
-// site's solar peak. A file of charger load has no such top: its highest
-// reading is its peak.
+// site's solar peak, and a reading of charger load above its charger
+// peak.
 func checkPower(r readings, peakW float64, load bool) check {
 	highest := math.Inf(-1)
 	for i, v := range r.kw {
@@ -412,10 +412,13 @@ func checkPower(r readings, peakW float64, load bool) check {
 		return check{Text: "Every reading is zero, so the day has no charger load."}
 	case load && peakW <= 0:
 		return check{Text: "The site has no charger peak. Set it on the Site page."}
+	case load && highest*1000 > peakW+1e-6:
+		return check{Text: fmt.Sprintf("Highest reading %s, above your %s charger peak. Change Charger peak on the Site page, or check the file.",
+			kw(highest*1000), kw(peakW))}
 	case load:
-		// The file's highest reading is its peak: the day is shown at
-		// the site's charger peak, as a recorded day is.
-		return check{OK: true, Text: fmt.Sprintf("Highest reading %s, shown at your %s charger peak", kw(highest*1000), kw(peakW))}
+		// The file keeps its real size: the day is saved at the site's
+		// charger peak, as a solar file is at the solar size.
+		return check{OK: true, Text: fmt.Sprintf("Highest reading %s, within your %s charger peak", kw(highest*1000), kw(peakW))}
 	case peakW <= 0:
 		return check{Text: "The site has no solar size. Set it on the Site page."}
 	case highest*1000 > peakW+1e-6:
@@ -448,28 +451,24 @@ func traceContent(name string, fd fileDay, peakW float64, zone *time.Location, n
 }
 
 // loadTraceContent turns a day of charger readings into a trace file of
-// load: each reading divided by the day's highest, on the clock of the
-// site's time zone that day.
-func loadTraceContent(name string, fd fileDay, zone *time.Location, now time.Time) string {
+// load: each reading divided by the site's charger peak, on the clock
+// of the site's time zone that day.
+func loadTraceContent(name string, fd fileDay, peakW float64, zone *time.Location, now time.Time) string {
 	noon := time.Date(fd.Date.Year(), fd.Date.Month(), fd.Date.Day(), 12, 0, 0, 0, zone)
 	_, offset := noon.Zone()
 	sign := "+"
 	if offset < 0 {
 		sign, offset = "-", -offset
 	}
-	highest := 0.0
-	for _, v := range fd.KW {
-		highest = math.Max(highest, v)
-	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "# source: Readings uploaded from the file %s on %s\n", name, now.In(zone).Format("2 January 2006"))
 	fmt.Fprintf(&b, "# name: %s\n# use: %s\n# kind: recorded\n", name, _savedUse)
 	fmt.Fprintf(&b, "# date: %s\n# clock: %s%02d:%02d\n", fd.Date.Format("2006-01-02"), sign, offset/3600, offset%3600/60)
-	fmt.Fprintf(&b, "# step_seconds: %d\n# peak_w: %s\n# days: 1\n", fd.Step, strconv.FormatFloat(highest*1000, 'f', -1, 64))
-	fmt.Fprintf(&b, "# note: each reading is divided by the highest reading of the file\n")
+	fmt.Fprintf(&b, "# step_seconds: %d\n# peak_w: %s\n# days: 1\n", fd.Step, strconv.FormatFloat(peakW, 'f', -1, 64))
+	fmt.Fprintf(&b, "# note: each reading is divided by the site's charger peak when the file was saved\n")
 	b.WriteString("t_seconds,load_fraction\n")
 	for k, v := range fd.KW {
-		fmt.Fprintf(&b, "%d,%s\n", k*fd.Step, trim(math.Min(math.Max(v/highest, 0), 1), 6))
+		fmt.Fprintf(&b, "%d,%s\n", k*fd.Step, trim(math.Min(math.Max(v*1000/peakW, 0), 1), 6))
 	}
 	return b.String()
 }
@@ -673,7 +672,7 @@ func (s *Server) checkUpload(ctx context.Context, name string, data []byte) (upl
 	}
 	pl := planOf(sun{day: d, fractions: fractions}, f, site)
 	view.Ready = true
-	view.Tiles, view.Chart, view.Note = dayTiles(pl), newSunChart(pl), realSize(d, site.PVPeakW, "of solar")
+	view.Tiles, view.Chart, view.Note = dayTiles(pl), newSunChart(pl), realSize(d, site.PVPeakW, true)
 	// The chart of the upload page is a little lower, as the design has it.
 	view.Chart.Height = 260
 	view.Legend = []legendItem{{Name: "Solar power in your file", Colour: _colourSun}}
@@ -701,7 +700,7 @@ func (s *Server) checkLoadUpload(ctx context.Context, name string, data []byte, 
 		view.Problem = "The site controller is not answering, so the site's time zone is not known. Try again in a moment."
 		return view, http.StatusBadGateway
 	}
-	content := loadTraceContent(name, *fd, zone, s.cfg.Now())
+	content := loadTraceContent(name, *fd, st.OtherLoadPeakW, zone, s.cfg.Now())
 	d, fractions, err := traceDay(name, content)
 	if err != nil {
 		s.cfg.Logger.Printf("console: an uploaded day: %v", err)

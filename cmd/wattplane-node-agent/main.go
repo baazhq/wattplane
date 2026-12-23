@@ -153,6 +153,7 @@ func run() error {
 		LimitMode:          mode,
 		NoLimitSetter:      !cfg.NVML.Enabled && !cfg.SimulatePower,
 		SimulatedPower:     cfg.SimulatePower && !cfg.TestReportRealPower,
+		TestSwitch:         cfg.SimulatePower && cfg.TestReportRealPower,
 		RediscoverInterval: cfg.RediscoverInterval,
 		RetryInterval:      cfg.RegisterRetry,
 		RetryMax:           cfg.RegisterRetryMax,

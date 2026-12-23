@@ -32,9 +32,12 @@ type gpuRow struct {
 	Cluster, Node string
 	Reporting     bool
 	Simulated     bool
-	CanSetLimits  bool
-	Mode          inventoryv1.LimitMode
-	Driver        string
+	// TestSwitch says that the server reports real GPUs by the agent's
+	// test switch: its GPUs are simulated.
+	TestSwitch   bool
+	CanSetLimits bool
+	Mode         inventoryv1.LimitMode
+	Driver       string
 
 	Index       int32
 	UUID, Model string
@@ -156,6 +159,7 @@ func readGPUs(ctx context.Context, inv inventory, withRecs bool) ([]gpuRow, erro
 				Cluster: info.GetCluster(), Node: info.GetName(),
 				Reporting:    n.GetStatus() == inventoryv1.NodeStatus_NODE_STATUS_LIVE,
 				Simulated:    info.GetSimulatedPower(),
+				TestSwitch:   info.GetTestSwitch(),
 				CanSetLimits: info.GetCanSetLimits(),
 				Mode:         info.GetLimitMode(),
 				Driver:       info.GetDriverVersion(),
@@ -237,17 +241,17 @@ func gpus(ctx context.Context, out io.Writer, addr string, args []string) error 
 
 func printGPUs(out io.Writer, rows []gpuRow) error {
 	var b strings.Builder
-	b.WriteString("CLUSTER\tNODE\tREPORTING\tSIMULATED\tCAN_SET\tMODE\tDRIVER\tGPU\tUUID\tMODEL\tRANGE_FROM\tMIN_W\tMAX_W\tDEFAULT_W\tSAFE_W\tENFORCED_W\tWANTED_W\tDRAW_W\tRECOMMENDED_W\tPOD\tLIMIT_ERROR\n")
+	b.WriteString("CLUSTER\tNODE\tREPORTING\tSIMULATED\tCAN_SET\tMODE\tDRIVER\tGPU\tUUID\tMODEL\tRANGE_FROM\tMIN_W\tMAX_W\tDEFAULT_W\tSAFE_W\tENFORCED_W\tWANTED_W\tDRAW_W\tRECOMMENDED_W\tPOD\tLIMIT_ERROR\tTEST_SWITCH\n")
 	for _, g := range rows {
 		from := "table"
 		if g.FromDriver {
 			from = "driver"
 		}
-		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\n",
+		fmt.Fprintf(&b, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\t%s\t%s\n",
 			field(g.Cluster), field(g.Node), yesNo(g.Reporting), yesNo(g.Simulated), yesNo(g.CanSetLimits),
 			modeName(g.Mode), field(g.Driver), g.Index, field(g.UUID), field(g.Model), from,
 			wholeWatts(g.Min), wholeWatts(g.Max), wholeWatts(g.Default), wholeWatts(g.Safe), wholeWatts(g.Enforced), wholeWatts(g.Wanted),
-			wholeWatts(g.Draw), wholeWatts(g.Recommended), field(g.Pod), field(g.LimitError))
+			wholeWatts(g.Draw), wholeWatts(g.Recommended), field(g.Pod), field(g.LimitError), yesNo(g.TestSwitch))
 	}
 	_, err := io.WriteString(out, b.String())
 	return err

@@ -15,6 +15,9 @@ import (
 const (
 	GPUModeSimulation = "simulation"
 	GPUModeReal       = "real"
+	// GPUModeRealTestSwitch: the servers reported real GPUs by the
+	// agent's test switch, on simulated ones.
+	GPUModeRealTestSwitch = "real_test_switch"
 )
 
 // The tag of a run. A run on real GPUs still has its power replayed from
@@ -22,6 +25,9 @@ const (
 const (
 	TagSimulation = "Simulation"
 	TagRealRun    = "Real GPUs, recorded day"
+	// TagTestSwitchRun is the tag of a run on simulated GPUs that
+	// reported their power as real.
+	TagTestSwitchRun = "Real GPUs (test switch), recorded day"
 )
 
 // ModelCount is one GPU model of a run's fleet with its count.
@@ -38,6 +44,8 @@ func RunTag(mode string) string {
 		return TagSimulation
 	case GPUModeReal:
 		return TagRealRun
+	case GPUModeRealTestSwitch:
+		return TagTestSwitchRun
 	default:
 		return ""
 	}

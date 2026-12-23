@@ -225,7 +225,7 @@ func (s *Server) settle(ctx context.Context, st siteSettings, f fleet, firstMW i
 // site with none replays the day with nothing else on the connection.
 func fillChooseGrid(view *choosePage, st siteSettings, f fleet, speed float64, chosen sun) {
 	pl := st.Place
-	view.Heading, view.Upload = "Charger data", pl.Shared()
+	view.Heading, view.Upload, view.Numbers = "Charger data", pl.Shared(), pl.Shared()
 	if chosen.day.Load {
 		fillLoadShape(view, st, f, chosen)
 	} else {

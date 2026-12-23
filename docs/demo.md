@@ -26,7 +26,7 @@ Open the console:
   make console
 ```
 
-To start with no site, run `make kind-up SEED=0`: the console then makes neither of its two sample sites and opens on New site, where the first site is yours to make. Sites that are on the cluster already stay; delete them on their Site page.
+To start with no site, run `make kind-up SEED=0`: the console then makes neither of its two sample sites and opens on Sites, with no site yet, where the first site is yours to make. Sites that are on the cluster already stay; delete them on their Site page.
 
 `make console` prints the console's address and the sign-in. Sign in, open one of the two sites that are there, and press "Start replay". Nothing else needs setting up. [The console](console.md) has the rest.
 

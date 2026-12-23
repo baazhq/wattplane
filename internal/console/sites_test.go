@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 )
 
 // siteArticle is the card of the site named name on the Sites page, with
@@ -62,7 +64,7 @@ func TestTheDemosTwoSites(t *testing.T) {
 		t.Fatalf("GET /sites = %d to %q", page.status, page.location)
 	}
 	says(t, page.body, "<title>WattPlane Console: Sites</title>", `href="/sites/new"`, "New site",
-		"Sites share this cluster&#39;s 4 simulated GPUs. One replay runs at a time.", "data-mode", ">Simulation<")
+		"The 4 GPUs here are simulated. Nothing real is touched. Sites share them, and one replay runs at a time.", "data-strip", "data-mode", ">Simulation<", "Install on real GPUs")
 	saysNot(t, page.body, `href="/replay"`, `href="/results"`, `href="/gpus"`)
 	garage, rooftop := siteArticle(t, page.body, "Apartment garage"), siteArticle(t, page.body, "Rooftop")
 	for _, want := range []string{"EV charging site", "Grid connection 5 kW", "Charger peak 3.5 kW", "GPUs 4", "No replay yet"} {
@@ -183,4 +185,68 @@ func TestOpenASiteAndKeepEachSitesSettingsAndRuns(t *testing.T) {
 	if a := b.post("/sites/open", url.Values{"token": {token}, "site": {"x"}}); a.status != http.StatusBadRequest {
 		t.Errorf("Open a site with no number = %d, want 400", a.status)
 	}
+}
+
+func TestSitesSaysWhatTheGPUsAre(t *testing.T) {
+	const share = "Sites share these GPUs, and one replay runs at a time."
+	strip := func(body string) string {
+		t.Helper()
+		return textBetween(body, "data-strip", "\n      </div>")
+	}
+
+	// Simulation: the tag, the sentence and the link to the docs, above
+	// the cards.
+	tc, b := newReplayConsole(t)
+	page := b.get("/sites").body
+	says(t, strip(page), ">Simulation<", "The 4 GPUs here are simulated. Nothing real is touched. Sites share them, and one replay runs at a time.",
+		`target="_blank"`, "Install on real GPUs")
+	if strings.Index(page, "data-strip") > strings.Index(page, "data-site=") {
+		t.Error("the strip is under the cards")
+	}
+	saysNot(t, page, "Sites share this cluster", "data-no-site")
+
+	// Real GPUs: what the bar on the GPUs page says, and its button.
+	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
+	got := strip(b.get("/sites").body)
+	says(t, got, ">Real GPUs<", "Nothing is set on these GPUs. "+share, `<a href="/gpus/set-limits"`, ">Set limits<")
+	saysNot(t, got, "Install on real GPUs", "Simulation")
+
+	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
+	got = strip(b.get("/sites").body)
+	says(t, got, ">Real GPUs<", "WattPlane sets the limit of 4 GPUs. "+share, `<a href="/gpus/stop-limits"`, ">Stop setting limits<")
+
+	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RESTORE, 250, 250), nil)
+	got = strip(b.get("/sites").body)
+	says(t, got, ">Real GPUs<", "Putting 4 GPUs back to their default limit. "+share)
+	saysNot(t, got, "<a href=")
+	if bar := b.get("/gpus").body; !strings.Contains(bar, "Putting 4 GPUs back to their default limit.") {
+		t.Error("the GPUs page's bar does not say what the strip says")
+	}
+}
+
+func TestSitesWithAServerAndNoSite(t *testing.T) {
+	tc, _ := newReplayConsole(t)
+	tc.inv.mu.Lock()
+	tc.inv.sites = nil
+	tc.inv.mu.Unlock()
+	tc.start()
+	b := tc.browser()
+	b.signIn(_testEmail, _testPassword)
+
+	page := b.get("/sites")
+	if page.status != http.StatusOK {
+		t.Fatalf("GET /sites with no site = %d to %q, want the page", page.status, page.location)
+	}
+	says(t, page.body, "<title>WattPlane Console: Sites</title>", "data-strip", ">Simulation<", "The 4 GPUs here are simulated.",
+		"data-no-site", "No site yet.",
+		"A site is one place where your GPUs get their power: a rack, a room, a venue, a charging site or a solar site.")
+	if n := strings.Count(page.body, `href="/sites/new"`); n != 1 {
+		t.Errorf("the page has %d links to New site, want the card's one", n)
+	}
+	if strings.Index(page.body, "data-strip") > strings.Index(page.body, "data-no-site") {
+		t.Error("the strip is under the card")
+	}
+	saysNot(t, page.body, "Get started", "data-site=")
+	// New site has its way back.
+	says(t, b.get("/sites/new").body, `<a href="/sites"`, ">Cancel<")
 }

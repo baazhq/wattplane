@@ -216,11 +216,31 @@ func (f *siteForm) TypeName() string {
 }
 
 // siteCheck is the one line under the fields: what the numbers mean for
-// the GPUs. Warn is set on a line that warns; the form is never refused
-// for it.
+// the GPUs. Warn is set on a line that warns: the form is stored with
+// it. Error is set on a line the form is refused for.
 type siteCheck struct {
-	Text string
-	Warn bool
+	Text  string
+	Warn  bool
+	Error bool
+}
+
+// Look is the line's look: "plain" with its tick, "warn" with a warning
+// mark, or "error" with an error mark and the colours of a field's
+// error.
+func (c siteCheck) Look() string {
+	switch {
+	case c.Error:
+		return "error"
+	case c.Warn:
+		return "warn"
+	}
+	return "plain"
+}
+
+// tooLow is the line of a place whose limit is under what the servers and
+// GPUs draw at their lowest limits: the form is refused for it.
+func tooLow(source string, limit, low float64) siteCheck {
+	return siteCheck{Text: fmt.Sprintf("%s gives only %s kW. The GPUs need %s kW at their lowest.", upperFirst(source), trim(limit, 1), trim(low, 1)), Error: true}
 }
 
 // Check works the line under the fields out from the fleet and what the
@@ -255,11 +275,14 @@ func (f *siteForm) Check() siteCheck {
 		if !ok {
 			return siteCheck{}
 		}
+		p, _ := placeNamed(f.Place)
 		peak, _ := kw(f.Peak)
 		left := math.Max(limit-peak, 0)
 		switch {
+		case limit < low:
+			return tooLow(p.source, limit, low)
 		case left < low:
-			return siteCheck{Text: fmt.Sprintf("At charger peak only %s kW is left. The GPUs need %s kW at their lowest.", trim(left, 1), trim(low, 1)), Warn: true}
+			return siteCheck{Text: fmt.Sprintf("At charger peak only %s kW is left. The GPUs need %s kW at their lowest, so the site goes over in those hours.", trim(left, 1), trim(low, 1)), Warn: true}
 		case left >= full:
 			return siteCheck{Text: fmt.Sprintf("Your GPUs draw at most %s kW, so this connection never holds them back.", trim(full, 1)), Warn: true}
 		}
@@ -278,7 +301,7 @@ func (f *siteForm) Check() siteCheck {
 		source := upperFirst(p.source)
 		switch {
 		case limit < low:
-			return siteCheck{Text: fmt.Sprintf("%s gives only %s kW. The GPUs need %s kW at their lowest.", source, trim(limit, 1), trim(low, 1)), Warn: true}
+			return tooLow(p.source, limit, low)
 		case limit >= full:
 			return siteCheck{Text: fmt.Sprintf("Your GPUs draw at most %s kW, so %s never holds them back.", trim(full, 1), p.source), Warn: true}
 		}
@@ -286,6 +309,10 @@ func (f *siteForm) Check() siteCheck {
 	}
 	if f.Place != _placeSolar {
 		return siteCheck{}
+	}
+	// A solar site's limit is its inverter.
+	if inv, ok := kw(f.Inverter); ok && inv < low {
+		return tooLow("the inverter", inv, low)
 	}
 	batt, ok := kw(f.Battery)
 	reserve, err := strconv.ParseFloat(f.Reserve, 64)
@@ -534,7 +561,11 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 		// stored: a recorded day then has nothing to be scaled to.
 		peak := &inventoryv1.SettingChange{Key: _keySitePeak}
 		if p.Shared() && f.Peak != "" {
-			peak.Value = number(above("peak", f.Peak, "kW") * 1000)
+			peakKW := above("peak", f.Peak, "kW")
+			peak.Value = number(peakKW * 1000)
+			if limit > 0 && peakKW > limit {
+				f.Errors["peak"] = "Charger peak cannot be above the grid connection."
+			}
 		}
 		if len(f.Errors) > 0 {
 			return nil
@@ -574,6 +605,20 @@ func (s *Server) newSiteDefaults(ctx context.Context) *siteForm {
 	return form
 }
 
+// refused reports whether the line under a form's fields is an error
+// with the GPU servers known now: a limit under what they draw at their
+// lowest. The form is then drawn again and nothing is stored. With no
+// GPU server known there is nothing to compare the limit with.
+func (s *Server) refused(ctx context.Context, form *siteForm) bool {
+	f, err := s.fleet(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+		return false
+	}
+	form.Fleet = f
+	return form.Check().Error
+}
+
 func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess session) {
 	form := s.newSiteDefaults(r.Context())
 	// A link may name the type the page opens with.
@@ -587,7 +632,7 @@ func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess 
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 	form := siteFormOf(r)
 	changes := form.changes()
-	if changes == nil {
+	if changes == nil || s.refused(r.Context(), form) {
 		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
 		return
 	}
@@ -624,10 +669,7 @@ func (s *Server) renderNewSite(w http.ResponseWriter, r *http.Request, sess sess
 	p.Parent, p.ParentURL = "", ""
 	form.Fleet = f
 	p.Site = form
-	// With no site yet there is nowhere to go back to.
-	if all, _, err := s.sites(r.Context()); err == nil && len(all) > 0 {
-		p.CancelURL = "/sites"
-	}
+	p.CancelURL = "/sites"
 	s.render(w, code, s.pages["new-site"], "layout", p)
 }
 
@@ -668,7 +710,8 @@ func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess
 		// The type was chosen when the site was made: it is not the
 		// form's to change.
 		form.Place = siteOf(p.settings).Place.Value
-		if changes := form.changes(); changes != nil {
+		form.Fleet = f
+		if changes := form.changes(); changes != nil && !form.Check().Error {
 			err := s.storeSettings(r.Context(), changes)
 			if err == nil {
 				http.Redirect(w, r, "/site?saved=1", http.StatusSeeOther)
@@ -763,7 +806,7 @@ func newServersView(f fleet) serversView {
 		}
 	}
 	mode := f.Mode()
-	v.Mode, v.Real = mode.Tag(), mode == _modeReal || mode == _modeNone
+	v.Mode, v.Real = f.Tag(), mode == _modeReal || mode == _modeNone
 	if mode == _modeMixed {
 		v.Mixed = _mixedServers
 	}

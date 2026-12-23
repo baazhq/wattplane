@@ -207,6 +207,7 @@ func TestNodesKeepWhatTheirAgentsSayTheyAre(t *testing.T) {
 	for _, req := range []*inventoryv1.RegisterNodeRequest{
 		{Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-real", CanSetLimits: true}, Gpus: []*inventoryv1.GpuInfo{table, driver}},
 		{Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-sim", SimulatedPower: true}, Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-c", 0)}},
+		{Node: &inventoryv1.NodeInfo{Cluster: "c1", Name: "node-switch", CanSetLimits: true, TestSwitch: true}, Gpus: []*inventoryv1.GpuInfo{gpuInfo("GPU-d", 0)}},
 	} {
 		if _, err := h.agent.RegisterNode(ctx, req); err != nil {
 			t.Fatalf("register %s: %v", req.GetNode().GetName(), err)
@@ -214,10 +215,16 @@ func TestNodesKeepWhatTheirAgentsSayTheyAre(t *testing.T) {
 	}
 
 	nodes := h.listNodes(t, false)
-	if len(nodes) != 2 {
-		t.Fatalf("got %d nodes, want 2", len(nodes))
+	if len(nodes) != 3 {
+		t.Fatalf("got %d nodes, want 3", len(nodes))
 	}
-	realNode, sim := nodes[0], nodes[1]
+	realNode, sim, withSwitch := nodes[0], nodes[1], nodes[2]
+	if realNode.GetInfo().GetTestSwitch() || sim.GetInfo().GetTestSwitch() {
+		t.Error("a node whose agent has no test switch is listed with it")
+	}
+	if info := withSwitch.GetInfo(); info.GetSimulatedPower() || !info.GetTestSwitch() {
+		t.Errorf("the node with the test switch: simulated %v, test switch %v; want false and true", info.GetSimulatedPower(), info.GetTestSwitch())
+	}
 	if info := realNode.GetInfo(); info.GetSimulatedPower() || !info.GetCanSetLimits() {
 		t.Errorf("the real node: simulated %v, can set limits %v; want false and true", info.GetSimulatedPower(), info.GetCanSetLimits())
 	}

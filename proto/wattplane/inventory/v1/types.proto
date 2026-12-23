@@ -131,6 +131,10 @@ message NodeInfo {
   // True if the agent has a way to set a GPU's limit. False for an agent
   // started without NVML on real GPUs: it stays in recommend mode.
   bool can_set_limits = 13;
+  // True if the agent runs with its test switch: its GPUs are simulated
+  // and it reports their power as real, so simulated_power is false. What
+  // is made on such a server is not a run on real GPUs, and says so.
+  bool test_switch = 14;
 }
 
 // NodePower is one reading of a node's power from its BMC, and the base

@@ -838,12 +838,14 @@ func TestWithNoSiteEveryPageLeadsToTheSites(t *testing.T) {
 			t.Errorf("%s with no site: status %d to %q, want 303 to /sites", path, a.status, a.location)
 		}
 	}
-	// With no site at all, the sites page is the form for the first one.
-	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
-		t.Errorf("/sites with no site: status %d to %q, want 303 to /sites/new", a.status, a.location)
+	// With no site at all, the Sites page says so and offers New site,
+	// which has its way back.
+	sites := b.get("/sites")
+	if sites.status != http.StatusOK {
+		t.Errorf("/sites with no site: status %d to %q, want 200", sites.status, sites.location)
 	}
-	wantContains(t, "the first site", b.get("/sites/new").body, "Site type", "EV charging site", "Data center rack")
-	wantWithout(t, "the first site", b.get("/sites/new").body, ">Cancel<")
+	wantContains(t, "Sites with no site", sites.body, "data-no-site", "No site yet.", `href="/sites/new"`)
+	wantContains(t, "the first site", b.get("/sites/new").body, "Site type", "EV charging site", "Data center rack", `<a href="/sites"`, ">Cancel<")
 }
 
 // The console offers its own source on the sign-in page and at the foot

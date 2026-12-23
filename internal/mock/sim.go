@@ -443,8 +443,13 @@ func roundAll(values []float64, decimals int) []float64 {
 }
 
 // siteSizes is the site sizes a request can put in place of the configured
-// ones. A size left out keeps the configured one; every other number of
-// the site is always the configured one.
+// ones. A size left out keeps the configured one. Every other number of
+// the site is the configured one, but for three that follow the inverter:
+// a request that names an inverter size gets the battery's charge rate,
+// its discharge rate and the inverter's own use multiplied by that size
+// over the configured inverter size. A battery with the configured rates
+// behind an inverter ten times the size could not give what the sun
+// leaves uncovered, and the site would turn dark with a full battery.
 type siteSizes struct {
 	RatedACW *float64 `json:"rated_ac_w"`
 	PVPeakW  *float64 `json:"pv_peak_w"`
@@ -536,6 +541,14 @@ func (s *Sim) config(p playRequest) (ReplayConfig, error) {
 		if grid {
 			set(&cfg.Grid.ConnectionLimitW, sz.ConnectionLimitW)
 			set(&cfg.Grid.OtherLoadPeakW, sz.OtherLoadPeakW)
+		}
+		if sz.RatedACW != nil && cfg.Site.RatedACW > 0 {
+			// The rates and the own use follow the inverter. A request
+			// for the configured size multiplies by one.
+			times := *sz.RatedACW / cfg.Site.RatedACW
+			cfg.Site.Battery.MaxChargeW *= times
+			cfg.Site.Battery.MaxDischargeW *= times
+			cfg.Site.OwnUseW *= times
 		}
 		set(&cfg.Site.RatedACW, sz.RatedACW)
 		set(&cfg.Site.PVPeakW, sz.PVPeakW)

@@ -67,7 +67,7 @@ publish:
 # nothing else to set up. It checks nothing. See docs/demo.md.
 #
 # make kind-up SEED=0 leaves out the console's two sample sites, so the
-# console opens on New site. Sites that are there already stay.
+# console opens on Sites, with no site yet. Sites that are there already stay.
 #
 # The simulated fleet is 32 H100 on four servers. make kind-up FLEET=l40s
 # brings up the smaller one, 8 L40S on two servers, and SERVERS=n, from 1

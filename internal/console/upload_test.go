@@ -412,8 +412,7 @@ func TestBringYourOwnDataSaysWhatIsWrong(t *testing.T) {
 }
 
 // An EV charging site takes a day of charger load: hourly readings in
-// kW or W, shown at the site's charger peak, and replayed like a
-// recorded day.
+// kW or W, kept at its real size, and replayed like a recorded day.
 func TestUploadADayOfChargerLoad(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	tc.sharedSite("6000", "4000")
@@ -448,9 +447,9 @@ func TestUploadADayOfChargerLoad(t *testing.T) {
 		t.Fatalf("an upload = %d: %s", page.status, page.body)
 	}
 	says(t, page.body, "Ready to replay", "garage.csv", "24 readings, one every hour", "One full day, midnight to midnight",
-		"No gaps in the readings", "Highest reading 2 kW, shown at your 4 kW charger peak",
-		">Highest charger load<", ">4 kW<", ">Charger energy<", ">Chargers<", ">GPUs at full power<",
-		"Recorded peak 2 kW. Shown at this site&#39;s 4 kW charger peak.", "Save and use this data")
+		"No gaps in the readings", "Highest reading 2 kW, within your 4 kW charger peak",
+		">Highest charger load<", ">2 kW<", ">Charger energy<", ">Chargers<", ">GPUs at full power<",
+		"Your file. Shown at its real size.", "Save and use this data")
 
 	m := _pendingRE.FindStringSubmatch(page.body)
 	if m == nil {
@@ -461,8 +460,8 @@ func TestUploadADayOfChargerLoad(t *testing.T) {
 		t.Fatalf("Save = %d to %q, %d saved", saved.status, saved.location, len(tc.inv.traces))
 	}
 	content := tc.inv.traces[0].GetContent()
-	for _, want := range []string{"# use: your data", "# peak_w: 2000", "t_seconds,load_fraction", "\n0,0.25\n", "\n61200,1\n",
-		"# note: each reading is divided by the highest reading of the file"} {
+	for _, want := range []string{"# use: your data", "# peak_w: 4000", "t_seconds,load_fraction", "\n0,0.125\n", "\n61200,0.5\n",
+		"# note: each reading is divided by the site's charger peak when the file was saved"} {
 		if !strings.Contains(content, want) {
 			t.Errorf("the saved trace has no %q: %.400s", want, content)
 		}
@@ -473,6 +472,22 @@ func TestUploadADayOfChargerLoad(t *testing.T) {
 	// "Uploaded."
 	page = b.get(saved.location)
 	says(t, page.body, ">Your data<", ">garage.csv<", "Tue 5 Mar 2024", ">Uploaded.<", `data-day="`+file1+`" aria-current="true"`)
+
+	// The charger peak is changed after the file was saved: the day
+	// follows it as any day does, and the line says so.
+	tc.sharedSite("9000", "6000")
+	says(t, b.get(saved.location).body,
+		"Your file was saved at a 4 kW charger peak. This site&#39;s chargers peak at 6 kW, so the day is shown 1.5 times larger. Only the size is changed.",
+		">Highest charger load<", ">3 kW<")
+
+	// A file with a reading above the site's charger peak is not taken.
+	high := b.upload("high.csv", strings.ReplaceAll(file.String(), ",2000\n", ",6500\n"))
+	if high.status != http.StatusUnprocessableEntity {
+		t.Errorf("a file above the charger peak = %d, want it refused", high.status)
+	}
+	says(t, high.body, "Highest reading 6.5 kW, above your 6 kW charger peak. Change Charger peak on the Site page, or check the file.")
+	saysNot(t, high.body, "Save and use this data")
+	tc.sharedSite("6000", "4000")
 
 	// It replays from its content.
 	if got := b.post("/replay/start", url.Values{"token": {b.token(page)}, "day": {file1}, "speed": {"144"}}); got.status != http.StatusSeeOther {

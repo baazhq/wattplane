@@ -151,6 +151,9 @@ enum RunGpuMode {
   RUN_GPU_MODE_SIMULATION = 1;
   // Every server reported real GPUs.
   RUN_GPU_MODE_REAL = 2;
+  // Every server reported real GPUs, and at least one of them did so by
+  // its test switch: its GPUs are simulated.
+  RUN_GPU_MODE_REAL_TEST_SWITCH = 3;
 }
 
 // RunGpuModel is one GPU model of a run's fleet.

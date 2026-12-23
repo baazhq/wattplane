@@ -30,6 +30,11 @@
 # It writes out/real-check/report.txt: the date, the cluster, each GPU's
 # model and driver version, and the five results, on a pass and on a fail.
 #
+# With agents that run with the test-only key test_report_real_power it
+# prints this line first, and writes it as the first line of the report:
+# "TEST SWITCH: these GPUs are simulated and report their power as real.
+# This is not a run on real GPUs."
+#
 #   WATTPLANE_NAMESPACE   the namespace of the wattplane-server chart (wattplane)
 #   WATTPLANE_RELEASE     its release (wattplane)
 #   KUBE_CONTEXT          the kubectl context (the current one)
@@ -55,6 +60,7 @@ WORK=$(mktemp -d)
 STARTED=""
 SCENARIO=""
 FAILED=0
+TEST_SWITCH=""
 RESULTS=()
 
 # ctl runs wattplane-ctl beside the inventory manager, and sim beside the
@@ -70,7 +76,7 @@ sim() {
 #   1 cluster  2 node  3 reporting  4 simulated  5 can set  6 mode
 #   7 driver  8 GPU  9 UUID  10 model  11 range from  12 min W  13 max W
 #   14 default W  15 safe W  16 enforced W  17 wanted W  18 draw W
-#   19 recommended W  20 pod  21 limit error
+#   19 recommended W  20 pod  21 limit error  22 test switch
 gpus() {
   ctl gpus >"${WORK}/gpus.all" || return 1
   tail -n +2 "${WORK}/gpus.all" >"${WORK}/gpus"
@@ -131,6 +137,7 @@ controller_replicas() {
 write_report() {
   mkdir -p "${OUT}"
   {
+    if [[ -n "${TEST_SWITCH}" ]]; then echo "${TEST_SWITCH}"; fi
     echo "WattPlane first-run check on real GPUs"
     echo "Date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "Cluster: $(awk -F'\t' '!seen[$1]++ { printf "%s%s", sep, $1; sep = ", " }' "${WORK}/gpus.first")"
@@ -180,6 +187,12 @@ if (( $(count '$3 != "yes"') > 0 )); then
   exit 2
 fi
 cp "${WORK}/gpus" "${WORK}/gpus.first"
+# Agents with the test switch report simulated GPUs as real: what follows
+# is then no run on real GPUs, and says so first, here and in the report.
+if (( $(count '$22 == "yes"') > 0 )); then
+  TEST_SWITCH="TEST SWITCH: these GPUs are simulated and report their power as real. This is not a run on real GPUs."
+  echo "${TEST_SWITCH}"
+fi
 
 ctl settings >"${WORK}/settings"
 INTERVAL=$(seconds "$(setting agent.report_interval)")

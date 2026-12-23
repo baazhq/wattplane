@@ -122,13 +122,16 @@ func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	var simulated, real int
+	var simulated, real, testSwitch int
 	var models []string
 	for _, n := range nodes.GetNodes() {
 		if n.GetInfo().GetSimulatedPower() {
 			simulated++
 		} else {
 			real++
+		}
+		if n.GetInfo().GetTestSwitch() {
+			testSwitch++
 		}
 		for _, g := range n.GetGpus() {
 			info := g.GetInfo()
@@ -144,6 +147,8 @@ func Fetch(ctx context.Context, src Source, from, to time.Time) (*Run, error) {
 	switch {
 	case simulated > 0 && real == 0:
 		run.Meta.GPUMode = GPUModeSimulation
+	case real > 0 && simulated == 0 && testSwitch > 0:
+		run.Meta.GPUMode = GPUModeRealTestSwitch
 	case real > 0 && simulated == 0:
 		run.Meta.GPUMode = GPUModeReal
 	}

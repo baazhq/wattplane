@@ -548,7 +548,11 @@ type NodeInfo struct {
 	SimulatedPower bool `protobuf:"varint,12,opt,name=simulated_power,json=simulatedPower,proto3" json:"simulated_power,omitempty"`
 	// True if the agent has a way to set a GPU's limit. False for an agent
 	// started without NVML on real GPUs: it stays in recommend mode.
-	CanSetLimits  bool `protobuf:"varint,13,opt,name=can_set_limits,json=canSetLimits,proto3" json:"can_set_limits,omitempty"`
+	CanSetLimits bool `protobuf:"varint,13,opt,name=can_set_limits,json=canSetLimits,proto3" json:"can_set_limits,omitempty"`
+	// True if the agent runs with its test switch: its GPUs are simulated
+	// and it reports their power as real, so simulated_power is false. What
+	// is made on such a server is not a run on real GPUs, and says so.
+	TestSwitch    bool `protobuf:"varint,14,opt,name=test_switch,json=testSwitch,proto3" json:"test_switch,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -670,6 +674,13 @@ func (x *NodeInfo) GetSimulatedPower() bool {
 func (x *NodeInfo) GetCanSetLimits() bool {
 	if x != nil {
 		return x.CanSetLimits
+	}
+	return false
+}
+
+func (x *NodeInfo) GetTestSwitch() bool {
+	if x != nil {
+		return x.TestSwitch
 	}
 	return false
 }
@@ -2843,7 +2854,7 @@ var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
-	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa5\x05\n" +
+	"\"wattplane/inventory/v1/types.proto\x12\x16wattplane.inventory.v1\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xc6\x05\n" +
 	"\bNodeInfo\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12D\n" +
 	"\x06labels\x18\x02 \x03(\v2,.wattplane.inventory.v1.NodeInfo.LabelsEntryR\x06labels\x12%\n" +
@@ -2859,7 +2870,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	" \x01(\x03R\ftotalPowerMw\x12G\n" +
 	"\x12base_power_read_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\x0fbasePowerReadAt\x12'\n" +
 	"\x0fsimulated_power\x18\f \x01(\bR\x0esimulatedPower\x12$\n" +
-	"\x0ecan_set_limits\x18\r \x01(\bR\fcanSetLimits\x1a9\n" +
+	"\x0ecan_set_limits\x18\r \x01(\bR\fcanSetLimits\x12\x1f\n" +
+	"\vtest_switch\x18\x0e \x01(\bR\n" +
+	"testSwitch\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8a\x01\n" +

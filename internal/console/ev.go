@@ -496,16 +496,22 @@ func evVerdict(g *report.GridSummary, e evRun, pl place, days int, fixed bool) (
 	case len(g.Spells) == 0:
 		return "Limit held", fmt.Sprintf("The site stayed under its %s %s %s.", limit, pl.limitNoun, allRun(days)), true
 	case g.LongestWall() <= _heldWithin:
-		// A fixed-cap replay held its limits itself: the sentence does
-		// not credit WattPlane.
-		back := "WattPlane brought it back"
+		// An overshoot is counted on the limits the GPUs enforce, not on
+		// what the site drew, so the sentence is about the limits. A
+		// fixed-cap replay held its limits itself: its sentence does not
+		// credit WattPlane.
 		if fixed {
-			back = "It was back under"
+			return "Limit held", fmt.Sprintf("The fixed cap let the site draw more than its %s %s %s, for %s at the longest.",
+				limit, pl.limitNoun, times(len(g.Spells)), wallText(g.LongestWall())), true
 		}
-		return "Limit held", fmt.Sprintf("The site went over its %s %s %s. %s within %s.",
-			limit, pl.limitNoun, times(len(g.Spells)), back, wallText(g.LongestWall())), true
+		return "Limit held", fmt.Sprintf("The limits let the site draw more than its %s %s %s. WattPlane lowered them within %s.",
+			limit, pl.limitNoun, times(len(g.Spells)), wallText(g.LongestWall())), true
 	}
-	line = fmt.Sprintf("The site was over its %s %s for %s in all.", limit, pl.limitNoun, wallText(g.TotalWall()))
+	let := "The limits let"
+	if fixed {
+		let = "The fixed cap let"
+	}
+	line = fmt.Sprintf("%s the site draw more than its %s %s for %s in all.", let, limit, pl.limitNoun, wallText(g.TotalWall()))
 	// A site that stayed over with nothing left to lower.
 	for _, o := range g.Spells {
 		if o.Wall() <= _heldWithin {
@@ -518,6 +524,27 @@ func evVerdict(g *report.GridSummary, e evRun, pl place, days int, fixed bool) (
 		}
 	}
 	return "Over the limit", line, false
+}
+
+// loadRange writes the charger load before an overshoot and during it,
+// such as "1.6 to 2.5 kW": one value, "1.5 kW", when the two print the
+// same.
+func loadRange(beforeW, duringW float64) string {
+	before, during := trim(beforeW/1000, 1), trim(duringW/1000, 1)
+	if before == during {
+		return during + " kW"
+	}
+	return before + " to " + during + " kW"
+}
+
+// overBy writes the most a site was over its limit: in whole watts below
+// 100 W, such as "43 W", and in kW from there, such as "0.3 kW". An
+// overshoot is never written as nothing: under a watt it reads "1 W".
+func overBy(w float64) string {
+	if w < 99.5 {
+		return fmt.Sprintf("%d W", max(int(math.Round(w)), 1))
+	}
+	return kw(w)
 }
 
 // evFoot is the Results page's last line: the charger data's caption and
@@ -535,7 +562,7 @@ func evFoot(d day, shownW float64) string {
 			parts = append(parts, line+".")
 		}
 		if d.PeakW > 0 && shownW > 0 {
-			parts = append(parts, fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW)))
+			parts = append(parts, shortSize(d, shownW))
 		}
 	}
 	return strings.Join(parts, " ")
@@ -643,8 +670,8 @@ func newEVResultPage(res *result) *resultPage {
 	for _, o := range g.Spells {
 		view.Grid.Spells = append(view.Grid.Spells, overshootRow{
 			Time: res.timeText(o.Start),
-			Load: trim(float64(o.OtherBeforeMW)/1e6, 1) + " to " + kw(float64(o.OtherMW)/1000),
-			Over: kw(float64(o.PeakOverMW) / 1000), Back: wallText(o.Wall()),
+			Load: loadRange(float64(o.OtherBeforeMW)/1000, float64(o.OtherMW)/1000),
+			Over: overBy(float64(o.PeakOverMW) / 1000), Back: wallText(o.Wall()),
 		})
 	}
 

@@ -36,7 +36,8 @@ func TestRunLine(t *testing.T) {
 
 func TestRunTag(t *testing.T) {
 	for mode, want := range map[string]string{
-		GPUModeSimulation: "Simulation", GPUModeReal: "Real GPUs, recorded day", "": "", "other": "",
+		GPUModeSimulation: "Simulation", GPUModeReal: "Real GPUs, recorded day",
+		GPUModeRealTestSwitch: "Real GPUs (test switch), recorded day", "": "", "other": "",
 	} {
 		if got := RunTag(mode); got != want {
 			t.Errorf("RunTag(%q): got %q, want %q", mode, got, want)
@@ -62,5 +63,15 @@ func TestMetaRunLine(t *testing.T) {
 	// A run exported before any of it was kept says nothing.
 	if got := (Meta{}).RunLine(); got != "" {
 		t.Errorf("an old export: got %q, want nothing", got)
+	}
+}
+
+func TestMetaRunLineWithTheTestSwitch(t *testing.T) {
+	m := Meta{
+		Sim: json.RawMessage(`{"speed": 144}`), GPUMode: GPUModeRealTestSwitch,
+		GPUModels: []ModelCount{{Model: "NVIDIA L40S", Count: 8}},
+	}
+	if got, want := m.RunLine(), "Real GPUs (test switch), recorded day. 8 × L40S. One day replayed in 10 min."; got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -20,7 +20,7 @@ import (
 var _oldWords = []string{
 	"other load", "left for compute", "at that moment", "readings over", "spell", "budget from outside", "spare power",
 	"without power", "dark for", "where are your gpus", "shared connection", "connection limit",
-	"gpus are simulated", "coming soon", "data centre rack", "room or venue",
+	"gpus are simulated", "coming soon", "data centre rack", "room or venue", "went over its", "was over its",
 }
 
 var _anyTagRE = regexp.MustCompile(`<(/?)([a-zA-Z0-9]+)([^>]*)>`)
@@ -78,7 +78,7 @@ func TestPagesKeepToTheirWords(t *testing.T) {
 	b := tc.browser()
 	b.signIn(_testEmail, _testPassword)
 
-	limits := map[string]int{"Sites": 80, "New site": 110, "Replay": 160, "Running": 190, "Results": 130, "Site": 70}
+	limits := map[string]int{"Sites": 80, "New site": 110, "Replay": 181, "Running": 190, "Results": 136, "Site": 70}
 	look := func(kind, path string) string {
 		t.Helper()
 		page := b.get(path)

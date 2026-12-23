@@ -124,7 +124,7 @@ These routes are served in both modes, beside the scenario routes. Answers are J
 | `trace_name` | With `trace_content`: the name `GET /state` gives it. Left out, the name is empty |
 | `speed`, `start` | Left out, the `speed` and `start` of the config file's `replay:` block |
 | `day_scale_pct` | The [day scales](#several-days). Left out, every day is as recorded |
-| `site` | The four sizes to use in place of the configured ones: `rated_ac_w`, `pv_peak_w`, `battery.capacity_wh` and `battery.reserve_pct`. One left out keeps the configured size. Every other number of the site, the losses among them, is always the configured one |
+| `site` | The four sizes to use in place of the configured ones: `rated_ac_w`, `pv_peak_w`, `battery.capacity_wh` and `battery.reserve_pct`. One left out keeps the configured size. A request that names `rated_ac_w` gets the battery's `max_charge_w` and `max_discharge_w` and the inverter's `own_use_w` multiplied by that size over the configured `rated_ac_w`: a battery with the configured rates behind an inverter ten times the size could not give what the sun leaves uncovered, and the site would be dark with a full battery. A request for the configured size changes nothing. Every other number of the site, the losses in percent among them, is always the configured one |
 
 A replay started this way always starts its trace again at midnight. It needs a `replay:` block in the config file, for the site: without one the answer is 409. The simulator is not restarted, so the site controller keeps its connection: its next reading is of the replayed site.
 
@@ -225,6 +225,14 @@ go run ./hack/demo/loadtrace list    -source charging-station -file Measurement_
 go run ./hack/demo/loadtrace convert -source charging-station -file Measurement_data.xlsx   # writes the three trace files
 go run ./hack/demo/loadtrace list    -source office -file electricity.csv
 go run ./hack/demo/loadtrace convert -source office -file electricity.csv
+```
+
+A third command, `room`, reads every reading of a source, with no day left out, and prints what the load leaves for a fleet on a limit: the hours read, the hours above the limit with the fleet at full power and at its lowest, the energy the GPUs can take as a share of full power, and the fixed cap that fits at the source's recorded peak. [charging-site-numbers.md](charging-site-numbers.md) takes its numbers of the whole recording from it:
+
+```sh
+go run ./hack/demo/loadtrace room -source apartment-garage \
+  -file "Dataset 5_AMS data from garage Bl2.csv" \
+  -limit-w 40000 -base-w 8000 -gpus 32 -min-w 200 -max-w 700
 ```
 
 `Measurement_data.xlsx` is from <https://github.com/DESL-EPFL/Level-3-EV-charging-dataset>; the tool reads the workbook's two sheets itself and adds the two plugs minute by minute. `electricity.csv` is `data/meters/raw/electricity.csv` of the zip of <https://doi.org/10.5281/zenodo.3887306> (595 MB); the tool reads one building's column. `list` says for every day whether it is fit and why not. [grid-site.md](grid-site.md#recorded-days-of-other-load) has the rules, the three runs and what was found in each source.

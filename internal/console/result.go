@@ -820,7 +820,7 @@ func solarFoot(d day, hasSun bool, shownW float64, compared bool) string {
 			parts = append(parts, "Solar data: "+strings.Join(bits, ", ")+".")
 		}
 		if d.PeakW > 0 && shownW > 0 && !d.saved() {
-			parts = append(parts, fmt.Sprintf("Recorded peak %s, shown at %s.", power(d.PeakW), power(shownW)))
+			parts = append(parts, shortSize(d, shownW))
 		}
 	}
 	if compared {

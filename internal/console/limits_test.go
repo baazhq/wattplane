@@ -237,7 +237,7 @@ func TestSimulatedAndRealServersTogetherAreRefused(t *testing.T) {
 	tc.nodes.set(nodes, nil)
 	sites := b.get("/sites").body
 	says(t, sites, "data-mixed", "Simulated and real GPU servers are connected. Remove one kind.")
-	saysNot(t, sites, "Sites share this cluster", "data-mode")
+	saysNot(t, sites, "Sites share", "data-mode", "data-strip")
 	says(t, b.get("/replay").body, "data-gate", _mixedServers)
 	if got := b.startReplay(_testDay, "144"); got.status == http.StatusSeeOther || tc.srv.live() != nil {
 		t.Errorf("Start replay with servers of both kinds = %d, want it refused", got.status)
@@ -272,8 +272,8 @@ func TestGetStarted(t *testing.T) {
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	says(t, b.get("/gpus/add").body, `href="/sites/new"`, ">Continue<", ">Real GPUs<", "Starts in Recommend only.", ">Recommend only<",
 		"helm uninstall", "Every GPU goes back to its default limit.")
-	if a := b.get("/sites"); a.status != http.StatusSeeOther || a.location != "/sites/new" {
-		t.Errorf("/sites with a server and no site = %d to %q, want 303 to /sites/new", a.status, a.location)
+	if a := b.get("/sites"); a.status != http.StatusOK || !strings.Contains(a.body, "No site yet.") || strings.Contains(a.body, "Get started") {
+		t.Errorf("/sites with a server and no site = %d to %q, want the Sites page with \"No site yet.\"", a.status, a.location)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestTheCheckLineOfAFixedLimit(t *testing.T) {
 		warn bool
 	}{
 		{"a rack between", siteForm{Place: _placeRack, Rack: "1.5"}, "4 GPUs and their servers draw 0.9 to 2 kW. The rack gives them 1.5 kW.", false},
-		{"a rack below the lowest", siteForm{Place: _placeRack, Rack: "0.5"}, "The rack gives only 0.5 kW. The GPUs need 0.9 kW at their lowest.", true},
+		{"a rack below the lowest", siteForm{Place: _placeRack, Rack: "0.5"}, "The rack gives only 0.5 kW. The GPUs need 0.9 kW at their lowest.", false},
 		{"a rack that never holds", siteForm{Place: _placeRack, Rack: "3"}, "Your GPUs draw at most 2 kW, so the rack never holds them back.", true},
 		{"a room", siteForm{Place: _placeRoom, Amps: "8", Volts: "230", Share: "80", Supply: _supplySingle}, "4 GPUs and their servers draw 0.9 to 2 kW. The breaker gives them 1.5 kW.", false},
 		{"a venue that never holds", siteForm{Place: _placeVenue, Amps: "32", Volts: "400", Share: "80", Supply: _supplyThree}, "Your GPUs draw at most 2 kW, so the breaker never holds them back.", true},
@@ -295,7 +295,8 @@ func TestTheCheckLineOfAFixedLimit(t *testing.T) {
 	} {
 		form := tcase.form
 		form.Fleet = f
-		if got := form.Check(); got.Text != tcase.want || got.Warn != tcase.warn {
+		// A limit below the lowest is an error, not a warning.
+		if got := form.Check(); got.Text != tcase.want || got.Warn != tcase.warn || got.Error != strings.Contains(tcase.name, "below the lowest") {
 			t.Errorf("%s: %q (warn %v), want %q (warn %v)", tcase.name, got.Text, got.Warn, tcase.want, tcase.warn)
 		}
 	}
@@ -325,4 +326,46 @@ func TestEachCompareCardHasItsRunLine(t *testing.T) {
 		t.Errorf("%d cards have a tag, want 2 that say Simulation", n)
 	}
 	says(t, b.get("/results").body, "data-run-line", ">Simulation<", "4 × Test GPU. One day replayed in 10 min.")
+}
+
+// Agents with the test switch report simulated GPUs as real. The pages
+// then say so wherever they say "Real GPUs", and a run made then keeps
+// it in its line.
+func TestTheTestSwitchShows(t *testing.T) {
+	tc, b := garage(t)
+	nodes := realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400)
+	for _, n := range nodes {
+		n.Info.TestSwitch = true
+	}
+	tc.nodes.set(nodes, nil)
+
+	for _, path := range []string{"/gpus", "/sites", "/replay", "/gpus/add"} {
+		page := b.get(path).body
+		says(t, page, ">Real GPUs (test switch)<")
+		saysNot(t, page, ">Real GPUs<", ">Simulation<")
+	}
+
+	run := tc.garageReplay(b, _testLoadDay, 1, nil)
+	if got := run.GetFleet().GetGpuMode(); got != inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL_TEST_SWITCH {
+		t.Fatalf("the run kept %v, want real GPUs by the test switch", got)
+	}
+	// The replay's steps put the fake's servers back: set them again.
+	tc.nodes.set(nodes, nil)
+	tc.garageReplay(b, _testLoadDay, 1, nil)
+	// The servers are simulated ones by now: the run lines still say
+	// what each run was made on.
+	tc.nodes.set(replayNodes(400, 400), nil)
+	results := b.get("/results").body
+	says(t, results, "data-run-line", ">Real GPUs (test switch), recorded day<", "4 × Test GPU.")
+	saysNot(t, results, ">Real GPUs, recorded day<")
+	compare := b.get("/results/compare").body
+	if n := strings.Count(compare, ">Real GPUs (test switch), recorded day</span>"); n != 2 {
+		t.Errorf("%d Compare cards say the test switch, want 2", n)
+	}
+
+	// Without the switch the same servers are plain real GPUs.
+	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
+	page := b.get("/gpus").body
+	says(t, page, ">Real GPUs<")
+	saysNot(t, page, "test switch")
 }

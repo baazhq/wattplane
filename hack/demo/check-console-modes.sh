@@ -15,9 +15,9 @@
 # server.
 #
 #   1  with the chart installed in recommend mode and the site wanting
-#      every GPU at its lowest limit, the console says "Real GPUs", no
-#      limit changes for 30 seconds, a recommendation is stored for every
-#      GPU, and Replay starts nothing
+#      every GPU at its lowest limit, the console says "Real GPUs (test
+#      switch)", no limit changes for 30 seconds, a recommendation is
+#      stored for every GPU, and Replay starts nothing
 #   2  "Set limits" makes every GPU enforce its wanted limit
 #   3  a restarted agent pod, and a rollout of the agents, leave every
 #      limit as it was
@@ -265,11 +265,11 @@ pending=$(sql "SELECT count(DISTINCT gpu_uuid) FROM recommendations WHERE status
 [[ "${pending}" == "${WANT_GPUS}" ]] || fail "a recommendation of ${MIN_W} W is stored for ${pending} GPUs, want ${WANT_GPUS}"
 ok "1: a recommendation of ${MIN_W} W is stored for each of the ${WANT_GPUS} GPUs"
 expect_bar recommend
-grep -q 'data-mode' "${WORK}/body" && says "Real GPUs" || fail "the GPUs page does not carry the tag \"Real GPUs\": $(text | cut -c1-300)"
+grep -q 'data-mode' "${WORK}/body" && says "Real GPUs (test switch)" || fail "the GPUs page does not carry the tag \"Real GPUs (test switch)\": $(text | cut -c1-300)"
 says "Recommend only" && says "Nothing is set on these GPUs." && grep -q 'href="/gpus/set-limits"' "${WORK}/body" \
   || fail "the GPUs page does not say \"Recommend only\" and \"Nothing is set on these GPUs.\" with the link to Set limits: $(text | cut -c1-400)"
 grep -q 'data-wants' "${WORK}/body" || fail "the GPUs page does not say what WattPlane wants: $(text | cut -c1-400)"
-ok "1: the GPUs page carries \"Real GPUs\", says \"Recommend only\" and \"Nothing is set on these GPUs.\", and offers \"Set limits\""
+ok "1: the GPUs page carries \"Real GPUs (test switch)\", says \"Recommend only\" and \"Nothing is set on these GPUs.\", and offers \"Set limits\""
 # Replay sets limits, so it starts nothing until they are set.
 status POST /sites/open --data-urlencode "token=$(status GET /sites >/dev/null; token)" \
   --data-urlencode "site=$(grep -o 'data-site="[0-9]*"' "${WORK}/body" | head -1 | tr -dc 0-9)" >/dev/null

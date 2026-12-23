@@ -13,6 +13,7 @@
 #   2  New site shows five types and each can be chosen: a data center
 #      rack, a room or closet, a temporary venue, an EV charging site and
 #      solar with a battery. A site of each of the five is created, and
+#      a charger peak above its grid connection is refused, and one with
 #      5000 typed as the grid connection is stored, with the Site page
 #      saying that it is 5 MW
 #   3  two sites exist at once: opening one changes Replay, Results and
@@ -308,7 +309,7 @@ refused_while_running() {
   code=$(status POST /sites/open --data-urlencode "token=$(token)" --data-urlencode "site=${id}")
   [[ "${code}" == 409 ]] && says "A replay is running. Stop it first." \
     || fail "Open ${ROOFTOP} while a replay runs: status ${code}, want 409 with its line: $(text | cut -c1-300)"
-  code=$(new_site "name=Not while it runs" "place=shared" "limit=4" "peak_kw=2")
+  code=$(new_site "name=Not while it runs" "place=shared" "limit=${GARAGE_LIMIT_KW}" "peak_kw=${GARAGE_PEAK_KW}")
   [[ "${code}" == 409 ]] && says "A replay is running. Stop it first." \
     || fail "Create site while a replay runs: status ${code}, want 409 with its line: $(text | cut -c1-300)"
   status GET /site/delete >/dev/null
@@ -377,7 +378,8 @@ done
 code=$(status GET /sites)
 [[ "${code}" == 200 ]] || fail "GET /sites: status ${code}, want 200"
 for want in "${GARAGE}" "EV charging site" "Grid connection ${GARAGE_LIMIT_KW} kW" "Charger peak ${GARAGE_PEAK_KW} kW" \
-  "${ROOFTOP}" "Solar + battery" "Sites share this cluster's ${WANT_GPUS} simulated GPUs. One replay runs at a time."; do
+  "${ROOFTOP}" "Solar + battery" "The ${WANT_GPUS} GPUs here are simulated. Nothing real is touched. Sites share them, and one replay runs at a time." \
+  "Install on real GPUs"; do
   says "${want}" || fail "the Sites page does not say \"${want}\": $(text | cut -c1-600)"
 done
 ok "1: the Sites page lists ${GARAGE} and ${ROOFTOP}"
@@ -394,6 +396,12 @@ done
 says "Coming soon" && fail "New site still tags a type \"Coming soon\""
 ok "2: New site shows five types in two groups, and each can be chosen"
 before=$(sql "SELECT count(*) FROM sites")
+# A charger peak above its grid connection is refused, and no site is made.
+code=$(new_site "name=${NEW_EV}" "place=shared" "limit=${GARAGE_PEAK_KW}" "peak_kw=${GARAGE_LIMIT_KW}")
+[[ "${code}" == 400 ]] && says "Charger peak cannot be above the grid connection." \
+  || fail "Create site with a charger peak of ${GARAGE_LIMIT_KW} kW on a grid connection of ${GARAGE_PEAK_KW} kW: status ${code}, want 400 and \"Charger peak cannot be above the grid connection.\": $(text | cut -c1-300)"
+[[ "$(sql "SELECT count(*) FROM sites")" == "${before}" ]] || fail "the refused form made a site"
+ok "2: a charger peak of ${GARAGE_LIMIT_KW} kW on a grid connection of ${GARAGE_PEAK_KW} kW is refused: \"Charger peak cannot be above the grid connection.\""
 code=$(new_site "name=${NEW_EV}" "place=shared" "limit=5000" "peak_kw=${GARAGE_PEAK_KW}")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
   || fail "Create site as an EV charging site with 5000 kW: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
@@ -474,6 +482,15 @@ grep -qi 'data-day="load-office\|>Office' "${WORK}/body" && fail "the Replay pag
 for file in "${BUSIEST}" "${WEEKDAY}" "${WEEK}"; do
   grep -qF "data-day=\"${file}\"" "${WORK}/body" || fail "the Replay page of ${GARAGE} does not list ${file}"
 done
+# The line under a day's chart: the garage's days are recorded at 24 kW,
+# and the fleet's charger peak is that or smaller.
+SIZE_LINE=$(awk -v peak="${GARAGE_PEAK_KW}" 'BEGIN {
+  times = 24 / peak
+  if (times <= 1.05) { print "The recorded site peaks at 24 kW, the same as this site. Shown at its real size."; exit }
+  shown = times >= 9.95 ? sprintf("%.0f", times) : sprintf("%.1f", times)
+  sub(/\.0$/, "", shown)
+  printf "The recorded site peaks at 24 kW. This site'"'"'s chargers peak at %s kW, so the day is shown %s times smaller. Only the size is changed.", peak, shown
+}')
 for file in "${BUSIEST}" "${WEEKDAY}" "${WEEK}"; do
   code=$(status GET "/replay?day=${file}")
   [[ "${code}" == 200 ]] || fail "GET /replay of ${file}: status ${code}, want 200"
@@ -481,8 +498,8 @@ for file in "${BUSIEST}" "${WEEKDAY}" "${WEEK}"; do
     || fail "${file} does not show its source's caption and licence: $(text | cut -c1-400)"
   grep -q '<a href="https://[^"]*" target="_blank" rel="noopener noreferrer"[^>]*>Source' "${WORK}/body" \
     || fail "${file} has no https link to its source"
-  says "Recorded peak 24 kW. Shown at this site's ${GARAGE_PEAK_KW} kW charger peak." \
-    || fail "${file} does not show its recorded peak: $(text | sed -n 's/.*\(Recorded peak.\{0,80\}\).*/\1/p')"
+  says "${SIZE_LINE}" \
+    || fail "${file} does not say \"${SIZE_LINE}\": $(text | sed -n 's/.*\(The recorded site.\{0,160\}\).*/\1/p')"
 done
 ok "5: ${GARAGE} lists its three days and no office day, each with its source's caption, licence, link and recorded peak"
 

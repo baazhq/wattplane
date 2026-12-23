@@ -257,6 +257,9 @@ func TestAgentSaysWhatItIsWhenItRegisters(t *testing.T) {
 	if node := reg.GetNode(); !node.GetSimulatedPower() || !node.GetCanSetLimits() {
 		t.Errorf("registered simulated power %v, can set limits %v; want both true", node.GetSimulatedPower(), node.GetCanSetLimits())
 	}
+	if reg.GetNode().GetTestSwitch() {
+		t.Error("an agent without the test switch registered with it")
+	}
 	var got []inventoryv1.LimitRangeSource
 	for _, g := range reg.GetGpus() {
 		got = append(got, g.GetLimitRangeSource())
@@ -305,4 +308,20 @@ func TestSharedGPUIsFirmIfAnyOfItsPodsIs(t *testing.T) {
 		s.labels["a/train"] = map[string]string{nodeagent.ClassLabel: "firm"}
 	})
 	eventually(t, "the changed classes arrive", want("flexible a/notebook", "firm a/train"))
+}
+
+func TestAgentSaysItsTestSwitchWhenItRegisters(t *testing.T) {
+	rec, conn := limitsServer(t, 15*time.Second)
+	cfg := config(t)
+	// The switch: simulated GPUs, reported as real.
+	cfg.SimulatedPower, cfg.TestSwitch = false, true
+	start(t, conn, nodeA(), settable(), cfg)
+
+	afterReports(t, rec, 1)
+	rec.mu.Lock()
+	reg := rec.registers[0]
+	rec.mu.Unlock()
+	if node := reg.GetNode(); node.GetSimulatedPower() || !node.GetTestSwitch() {
+		t.Errorf("registered simulated power %v, test switch %v; want false and true", node.GetSimulatedPower(), node.GetTestSwitch())
+	}
 }

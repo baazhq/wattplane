@@ -50,7 +50,7 @@ limit changes              128
 readings over budget       0  of 235 with a budget
 ```
 
-With a line `replayed on` under the run's name when the export knows it: what the run ran on and how fast, such as "Simulation. 8 × L40S. One day replayed in 10 min." or "Real GPUs, recorded day. 8 × L40S. One day replayed in real time." `wattplane-ctl export` writes it into `run.json` from what the servers report and the simulator's speed at the time of the export (`gpu_mode`, `gpu_models`), so export a run while its servers are connected. The HTML report prints the same line under each run. It is the run line of the console's Results page ([console.md](console.md#simulation-or-real-gpus)).
+With a line `replayed on` under the run's name when the export knows it: what the run ran on and how fast, such as "Simulation. 8 × L40S. One day replayed in 10 min." or "Real GPUs, recorded day. 8 × L40S. One day replayed in real time." A run on servers that reported real GPUs by the agent's test switch starts "Real GPUs (test switch), recorded day." `wattplane-ctl export` writes it into `run.json` from what the servers report and the simulator's speed at the time of the export (`gpu_mode`, `gpu_models`), so export a run while its servers are connected. The HTML report prints the same line under each run. It is the run line of the console's Results page ([console.md](console.md#simulation-or-real-gpus)).
 
 A run replayed faster than real time has two clocks. Everything is counted on the site's: the `site_time` of the supply readings. A reading stands until the next one. A reading with no `site_time`, from an inverter with no clock, counts on real time. Failed reads are left out.
 

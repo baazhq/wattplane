@@ -21,7 +21,7 @@ The development cluster has one account, in the Secret `wattplane-console` of `d
 | Email | `admin@example.com` |
 | Password | `wattplane-dev` |
 
-That account is for the kind cluster only. On the kind cluster the console makes two sites when there is none (`seed_demo_sites`, [configuration.md](configuration.md#console)): "Apartment garage", an EV charging site with a 5 kW grid connection and a 3.5 kW charger peak, and "Rooftop", solar and battery with the simulator's numbers. The garage is the one open. Deleting both brings them back. `make kind-up SEED=0` turns that off: the console then makes no site, and with the servers reporting it opens on New site.
+That account is for the kind cluster only. On the kind cluster the console makes two sites when there is none (`seed_demo_sites`, [configuration.md](configuration.md#console)): "Apartment garage", an EV charging site with a 5 kW grid connection and a 3.5 kW charger peak, and "Rooftop", solar and battery with the simulator's numbers. The garage is the one open. Deleting both brings them back. `make kind-up SEED=0` turns that off: the console then makes no site, and with the servers reporting it opens on Sites, with no site yet.
 
 [The checks](#the-checks) sign in with that account.
 
@@ -55,7 +55,7 @@ That account is for the kind cluster only. On the kind cluster the console makes
 |---|---|
 | Grid connection | The most the site may draw from the grid: `site.connection_limit` |
 | Chargers, Charger load | What the meter reads beside the servers: the other load on the connection |
-| Charger peak | The most all chargers draw together: `site.other_load_peak`. A recorded day is scaled to it |
+| Charger peak | The most all chargers draw together: `site.other_load_peak`. A recorded day is resized to it |
 | Available to GPUs | The grid connection less the charger load |
 | Spare capacity used | Of the energy the connection had left after the chargers, the share the servers and GPUs used |
 | Overshoot | A stretch in which chargers, servers and the limits the GPUs enforce were together above the grid connection |
@@ -72,7 +72,7 @@ The command line, the settings' keys, the API and the logs keep their own names.
 
 ## Simulation or real GPUs
 
-Simulation or real GPUs is a fact about the installation, not a choice made for each site: all sites share the same GPU servers, so the servers say which it is. Every node agent reports whether it works its GPU power out or reads it (`simulated_power`, [node-agent.md](node-agent.md)). The console has no setting for it.
+Simulation or real GPUs is a fact about the installation, not a choice made for each site: all sites share the same GPU servers, so the servers say which it is. Every node agent reports whether it works its GPU power out or reads it (`simulated_power`, [node-agent.md](node-agent.md)). The console has no setting for it. While a server reports real GPUs by the agent's test-only switch (`test_switch`), the console says "Real GPUs (test switch)" wherever it says "Real GPUs" for the servers, and a run made then keeps "Real GPUs (test switch), recorded day" as its tag.
 
 | The servers report | The console is in | Its tag |
 |---|---|---|
@@ -80,9 +80,9 @@ Simulation or real GPUs is a fact about the installation, not a choice made for 
 | Real power, all of them | Real GPUs | "Real GPUs", blue |
 | Some of each | Neither | The line "Simulated and real GPU servers are connected. Remove one kind.", and no replay starts |
 
-**The tag is on every page**: under the site's name in the box at the top of the side menu, and beside the line at the foot of the Sites page: "Sites share this cluster's 8 simulated GPUs. One replay runs at a time." in Simulation, and the same with "8 GPUs" on real ones. Add your GPU servers shows it beside its heading.
+**The tag is on every page**: under the site's name in the box at the top of the side menu, and in the strip under the title of the Sites page ([Sites](#sites)). Add your GPU servers shows it beside its heading.
 
-**The run line** says what a replay ran on, and is kept with the run, so it stays true after the servers change: the tag "Simulation" or "Real GPUs, recorded day", then the GPUs by model and how long the day took, such as "8 × L40S. One day replayed in 10 min." A replay at the speed of the clock reads "One day replayed in real time." It is on Results (`data-run-line`), on each card of Compare, in the exported report and in what `wattplane-ctl report` prints ([report.md](report.md)). A run kept before the line existed has no tag and names no models.
+**The run line** says what a replay ran on, and is kept with the run, so it stays true after the servers change: the tag "Simulation", "Real GPUs, recorded day" or "Real GPUs (test switch), recorded day", then the GPUs by model and how long the day took, such as "8 × L40S. One day replayed in 10 min." A replay at the speed of the clock reads "One day replayed in real time." It is on Results (`data-run-line`), on each card of Compare, in the exported report and in what `wattplane-ctl report` prints ([report.md](report.md)). A run kept before the line existed has no tag and names no models.
 
 ### Get started
 
@@ -90,7 +90,17 @@ An installation with no site and no GPU server opens on "Get started" in place o
 
 ## Sites
 
-A site is a name, a type and its numbers, with its own replays. All sites run on the same GPU servers and the same simulator, so one replay runs at a time; the Sites page says so in one line. A card has the site's name and type, three numbers, its last replay with its result as a tag, and "Open".
+A site is a name, a type and its numbers, with its own replays. All sites run on the same GPU servers and the same simulator, so one replay runs at a time. A card has the site's name and type, three numbers, its last replay with its result as a tag, and "Open".
+
+**One strip** under the title says what the GPUs are. It has a tag, a sentence and one action:
+
+| Installation | Tag | Sentence | Action |
+|---|---|---|---|
+| Simulation | "Simulation" | "The 32 GPUs here are simulated. Nothing real is touched. Sites share them, and one replay runs at a time." | The link "Install on real GPUs", to the docs |
+| Real GPUs | "Real GPUs" | What the bar on the GPUs page says, such as "Nothing is set on these GPUs.", then "Sites share these GPUs, and one replay runs at a time." | The bar's own button, "Set limits" or "Stop setting limits", when it has one |
+| Simulated and real servers at once | None | "Simulated and real GPU servers are connected. Remove one kind." | None |
+
+**With a GPU server known and no site** the page has the strip and one card: "No site yet.", "A site is one place where your GPUs get their power: a rack, a room, a venue, a charging site or a solar site." and the button "New site". New site always has its "Cancel" link back to Sites.
 
 **One site is open.** Replay, Results and the Site page are the open site's, and a replay is kept against the site it ran on. The site controller and the simulator read one set of site settings, the `site.` keys of the settings store ([settings.md](settings.md#the-site)): they are the open site's. The numbers of every other site are kept with it in the table `sites` ([database.md](database.md#sites)) and come back into the settings when it is opened, so a number changed on one site never changes another. A site made before there were several is the first in the list, with its runs.
 
@@ -114,26 +124,28 @@ A type is chosen once: the Site page shows it as a tag and does not change it. A
 
 The pages take kW, kWh and percent and store watts, watt-hours and percent. Each number must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters on one line. A form with a value that is not right stores nothing and says under each such field what is wanted. "Create site" opens the new site's Replay page.
 
-**One check line** under the fields is worked out from the fleet as the fields change. It warns and never refuses:
+**One check line** under the fields is worked out from the fleet as the fields change. It has three looks: plain with a tick, a warning in amber with a warning mark, and an error in a field error's colours with an error mark. A form is stored with a warning and refused for an error. The numbers below are the default fleet's, 32 GPUs that draw 14.4 to 30.4 kW with their servers.
 
-- EV charging site: "8 GPUs and their servers draw 1.3 to 3.3 kW. At charger peak, 1.5 kW is left for them." The last figure is the grid connection less the charger peak.
-- In amber, when that figure is below the fleet's lowest draw: "At charger peak only 0.8 kW is left. The GPUs need 1.3 kW at their lowest."
-- In amber, when it is at or above the fleet's full draw: "Your GPUs draw at most 3.3 kW, so this connection never holds them back."
-- Solar + battery: "8 GPUs and their servers draw 1.3 to 3.3 kW. A full battery runs them at full power for about 9 hours."
-- Rack, room or venue: "8 GPUs and their servers draw 1.3 to 3.3 kW. The rack gives them 3 kW." A room and a venue say "The breaker".
-- In amber, when the limit is below the fleet's lowest draw: "The rack gives only 0.8 kW. The GPUs need 1.3 kW at their lowest."
-- In amber, when it is at or above the fleet's full draw: "Your GPUs draw at most 3.3 kW, so the rack never holds them back."
-- In amber, when a kW field holds 1,000 or more: "That is 5 MW. These fields are in kW."
+- EV charging site: "32 GPUs and their servers draw 14.4 to 30.4 kW. At charger peak, 16 kW is left for them." The last figure is the grid connection less the charger peak.
+- A warning, when that figure is below the fleet's lowest draw: "At charger peak only 10 kW is left. The GPUs need 14.4 kW at their lowest, so the site goes over in those hours."
+- A warning, when it is at or above the fleet's full draw: "Your GPUs draw at most 30.4 kW, so this connection never holds them back."
+- Solar + battery: "32 GPUs and their servers draw 14.4 to 30.4 kW. A full battery runs them at full power for about 9 hours."
+- Rack, room or venue: "32 GPUs and their servers draw 14.4 to 30.4 kW. The rack gives them 28 kW." A room and a venue say "The breaker".
+- A warning, when the limit is at or above the fleet's full draw: "Your GPUs draw at most 30.4 kW, so the rack never holds them back."
+- A warning, when a kW field holds 1,000 or more: "That is 5 MW. These fields are in kW."
+- An error, when the place's limit is below the fleet's lowest draw: "The grid connection gives only 12 kW. The GPUs need 14.4 kW at their lowest." The limit is the grid connection, the rack's power, what the breaker gives, or the inverter: "The rack", "The breaker" and "The inverter" say so.
 
-The fleet's lowest draw is every server's base power plus every GPU's lowest limit, and its full draw the same with every GPU's highest limit. On the Site page the line shows only when it warns. On New site a solar site's fields have a line under them ("Panel output in full sun.", "The most it can deliver at once.", "Kept in the battery, never used."); the Site page leaves those out.
+One more rule compares two fields: a charger peak above its grid connection is refused with "Charger peak cannot be above the grid connection." under "Charger peak". The console decides. A refused form is drawn again with its fields as they were sent and status 400, with or without the script, which only shows the same line sooner. With no GPU server known only the charger peak's rule can be checked. The Site page follows the same rules when its numbers are saved, and a site stored before them is left alone until someone saves it.
+
+The fleet's lowest draw is every server's base power plus every GPU's lowest limit, and its full draw the same with every GPU's highest limit. On the Site page the line shows only when it warns or refuses. On New site a solar site's fields have a line under them ("Panel output in full sun.", "The most it can deliver at once.", "Kept in the battery, never used."); the Site page leaves those out.
 
 ### The Site page
 
-The Site page has the form New site has, with the open site's values, "Save" and beside it "Used from the next replay." A change takes effect at the next replay: from then on the console sends the stored numbers with every `POST /replay` and `POST /hold`, in place of the simulator's own. The other values of the simulator's `replay.site`, such as the battery's charge and discharge power and the losses, stay as configured, and so do the controller's reserve margin and night allowance.
+The Site page has the form New site has, with the open site's values, "Save" and beside it "Used from the next replay." A change takes effect at the next replay: from then on the console sends the stored numbers with every `POST /replay` and `POST /hold`, in place of the simulator's own. The battery's charge and discharge power and the inverter's own use follow the inverter: the simulator multiplies the three by the site's inverter size over its own configured one ([mock-and-query.md](mock-and-query.md)), so a site ten times the size has ten times the rates, and a site with the simulator's inverter size has the simulator's. The other values of the simulator's `replay.site`, such as the losses, stay as configured, and so do the controller's reserve margin and night allowance.
 
 ### Deleting a site
 
-"Delete site" on the Site page opens `/site/delete`. That page says what is deleted and what is kept, and its own "Delete site" button does it; "Cancel" goes back. Nothing is removed before that second button. The console then opens Sites, or New site when that was the last site.
+"Delete site" on the Site page opens `/site/delete`. That page says what is deleted and what is kept, and its own "Delete site" button does it; "Cancel" goes back. Nothing is removed before that second button. The console then opens Sites, which says "No site yet." when that was the last site.
 
 The console calls `SiteService.DeleteSite` with the site's id, which in one transaction removes the site, its numbers and every replay kept against it with its result. It keeps the other sites and their runs, the GPU servers and what they reported, the site token (so the servers keep reporting with the install command they have), the data a person uploaded, and every setting outside `site.`. While a replay is running the inventory manager refuses the call (`FAILED_PRECONDITION`) and the page says "A replay is running. Stop it, then delete the site." It cannot be undone: the page says so.
 
@@ -209,7 +221,9 @@ A file without a `# region` or `# use` line, such as `sample-day.csv`, is a test
 
 **The caption** is made from the chosen source's first file: its `# caption` line (what was measured and where), how often from its `# step_seconds` ("Every 4 s", "Every minute", "Hourly"), its `# licence`, and "Source", a link to its `# source_url` that opens in a new tab. Only a plain `https` address is linked. A source worked out from weather records says so first: "Worked out from weather records, not recorded." An uploaded day is captioned "Uploaded." A test fails when a listed trace file has no `# source_url`, no `# caption`, no `# licence`, or a link that is not https. [third-party.md](third-party.md#data) lists every trace file with its source and licence.
 
-**The chosen day**, on the right: its name and date, three figures, one chart, and one line with the real size, such as "Recorded peak 24 kW. Shown at this site's 3.5 kW charger peak." or "Recorded peak 116.2 MW. Shown at this site's 10 kW of solar." Choosing a day shows it. A trace's `# note` line, such as "Snow on the modules on every day." for Helsinki's week of 6 March 2018, is shown above the figures. The figures come from the simulator's `GET /traces`, `GET /traces/{name}/series` and `GET /site` with the site's numbers in place of its own, and the fleet from `ListNodes`:
+An EV charging site's Replay page, and Results of a run on a grid connection, have the link "How these numbers are worked out": it opens [charging-site-numbers.md](charging-site-numbers.md) under `docs_url`.
+
+**The chosen day**, on the right: its name and date, three figures, one chart, and one line that says where the day comes from, how much it is resized, and that nothing else about it is changed. On the default cluster the garage's busiest day reads "The recorded site peaks at 24 kW, the same as this site. Shown at its real size." With a 3.5 kW charger peak it reads "The recorded site peaks at 24 kW. This site's chargers peak at 3.5 kW, so the day is shown 6.9 times smaller. Only the size is changed." A solar site's second sentence starts "This site has 120 kW of solar". A day whose `# kind:` is not `recorded` starts "The source's peak is 0.9 kW.", and a day saved from your own file "Your file was saved at a 24 kW charger peak." or "Your file. Shown at its real size." The figure is the larger size over the smaller, with one decimal below 10 and whole from 10. From 100 times the sentence ends "so the day is shown at that size." Sizes within 5% of each other are the same size. Choosing a day shows it. A trace's `# note` line, such as "Snow on the modules on every day." for Helsinki's week of 6 March 2018, is shown above the figures. The figures come from the simulator's `GET /traces`, `GET /traces/{name}/series` and `GET /site` with the site's numbers in place of its own, and the fleet from `ListNodes`:
 
 | Site | Figure | What it is |
 |---|---|---|
@@ -300,9 +314,9 @@ The console checks the file and shows each check passed or failed on its own lin
 1. **Evenly spaced**: the readings are in time order, and every gap is a multiple of the gap they have most often, which divides a day evenly and is from 4 seconds to 5 minutes for solar output, or to 1 hour for charger load. A larger gap is a missing reading, which check 3 counts.
 2. **A full day**: the readings fall on midnight and cover at least one day from midnight to midnight. The first full day is used.
 3. **No gap**: that day has every reading.
-4. **Within the site**: no reading in the file is below zero. A solar reading above the site's solar size fails, and the line says to change Solar on the Site page or to check the file. A day of charger load is scaled like a recorded one: its highest reading is shown at the site's charger peak, and the line says so ("Highest reading 2 kW, shown at your 4 kW charger peak"). It needs a charger peak.
+4. **Within the site**: no reading in the file is below zero. A solar reading above the site's solar size fails, and the line says to change Solar on the Site page or to check the file. A day of charger load is held to the same rule: a reading above the site's charger peak fails ("Highest reading 26 kW, above your 24 kW charger peak. Change Charger peak on the Site page, or check the file."), and a file within it passes ("Highest reading 12 kW, within your 24 kW charger peak"). It needs a charger peak.
 
-When all four pass the page previews the day the way the Replay page shows one. "Save and use this data" turns the day into a trace file. For a solar day: each reading divided by the solar size; `# source:` naming the file; `# name:` the file's name; `# region: Your data`; `# kind: recorded`; `# clock:` the offset at noon that day of the site controller's `site.time_zone`, from its `GET /status`, so that the times the run stores are on the controller's clock. For a day of charger load: the header `t_seconds,load_fraction`, each reading divided by the file's highest reading, with a `# note` that says so; `# use: your data`; `# peak_w:` that highest reading; `# days: 1`. The inventory manager keeps it (`SaveTrace`, table [`saved_traces`](database.md#saved_traces)) and the Replay page opens with it chosen under "Your data". A file that passed waits to be saved in the console's memory for an hour; a console that restarted in between asks for it again.
+When all four pass the page previews the day the way the Replay page shows one. "Save and use this data" turns the day into a trace file. For a solar day: each reading divided by the solar size; `# source:` naming the file; `# name:` the file's name; `# region: Your data`; `# kind: recorded`; `# clock:` the offset at noon that day of the site controller's `site.time_zone`, from its `GET /status`, so that the times the run stores are on the controller's clock. For a day of charger load: the header `t_seconds,load_fraction`, each reading divided by the site's charger peak, with the `# note` "each reading is divided by the site's charger peak when the file was saved"; `# use: your data`; `# peak_w:` that charger peak; `# days: 1`. So the preview and the Replay page show the file's own numbers, and the line under the chart is "Your file. Shown at its real size." When the charger peak is changed later the day follows it as any day does, and the line says so. A file saved before this rule keeps what it has: its `# peak_w:` is its highest reading. The inventory manager keeps it (`SaveTrace`, table [`saved_traces`](database.md#saved_traces)) and the Replay page opens with it chosen under "Your data". A file that passed waits to be saved in the console's memory for an hour; a console that restarted in between asks for it again.
 
 A run of a saved day is kept with the trace `saved:` and its id, and the console sends the day's content in `POST /replay` and `POST /hold` as `trace_content`, with `trace_name` set to that name so that the simulator's `GET /state` names it. A day on a clock that changes for daylight saving keeps the offset of its noon all day. Saved days are not kept by site: every site of the type they fit lists them.
 
@@ -314,13 +328,13 @@ Results shows the last run of the open site that reached its end. A stopped or f
 
 | Site | When | Headline | Sentence |
 |---|---|---|---|
-| EV | Never over | Limit held | The site stayed under its 5 kW grid connection all day. |
-| EV | Over, and back under within 10 s every time | Limit held | The site went over its 5 kW grid connection twice. WattPlane brought it back within 4 s. |
-| EV | Otherwise | Over the limit | The site was over its 5 kW grid connection for 40 s in all. |
+| EV | Never over | Limit held | The site stayed under its 40 kW grid connection all day. |
+| EV | Over, and back under within 10 s every time | Limit held | The limits let the site draw more than its 40 kW grid connection twice. WattPlane lowered them within 2 s. |
+| EV | Otherwise | Over the limit | The limits let the site draw more than its 40 kW grid connection for 3 min in all. |
 | Solar | Never down | No downtime | The site ran through the night on its battery. Lowest charge 11% at 07:10. |
 | Solar | Down | Down for 2 h | The battery reached its reserve at 03:40. |
 
-A run of several days says "through all three nights". When the site stayed over the limit with every GPU at its lowest, the sentence adds "The GPUs were already at their lowest." A replay that held a fixed cap has the tag "Fixed cap 200 W" beside its day, and its EV sentence reads "It was back under within 4 s.", since WattPlane changed no limit ([A fixed cap](#a-fixed-cap)).
+A run of several days says "through all three nights". When the site stayed over the limit with every GPU at its lowest, the sentence adds "The GPUs were already at their lowest." A replay that held a fixed cap has the tag "Fixed cap 200 W" beside its day, and its EV sentences open "The fixed cap let the site draw more than its 40 kW grid connection": "twice, for 4 s at the longest." when the limit held and "for 3 min in all." when it did not, since WattPlane changed no limit ([A fixed cap](#a-fixed-cap)).
 
 | EV charging site | Solar + battery |
 |---|---|
@@ -335,9 +349,9 @@ A run of several days says "through all three nights". When the site stayed over
 
 **One chart.** EV: "Power through the day", chargers and GPUs stacked under the grid connection, with a red dot on the limit where each overshoot began. Solar: "Through the day", with GPU power, Battery and Solar as three tabs; the hours on battery are a band behind the plot, the best fixed cap is a dashed line on GPU power, and the reserve one on Battery. Moving the pointer over a chart, or the arrow keys once it has the focus, shows the readout of the nearest reading.
 
-**One table.** EV: "Overshoots", with the site's time, the charger load before and after, the most it was over by, and how long until it was back under. Solar: "Same day, three ways", with WattPlane, "Best fixed cap, 195 W per GPU" and "Full power", each with its GPU energy and its downtime.
+**One table.** EV: "Overshoots", with the site's time, the charger load before and after, the most it was over by, and how long until it was back under. "Charger load" is one value, "1.5 kW", when the two print the same. "Over the limit by" is in whole watts below 100 W, "43 W", and in kW from there. Under the table: "Counted on the limits the GPUs enforce, not on what they drew. The chart shows what they drew." Solar: "Same day, three ways", with WattPlane, "Best fixed cap, 195 W per GPU" and "Full power", each with its GPU energy and its downtime.
 
-**One line at the foot**: the source's caption, the real size ("Recorded peak 24 kW, shown at 3.5 kW."), "Fixed caps are calculated, not run." on a solar run, and the link "Source". Above it is [the run line](#simulation-or-real-gpus) (`data-run-line`), with the tag "Simulation" or "Real GPUs, recorded day".
+**One line at the foot**: the source's caption, the real size ("Recorded peak 24 kW, shown at 3.5 kW.", or "Recorded peak 24 kW, shown at its real size." when the two are within 5% of each other), "Fixed caps are calculated, not run." on a solar run, and the link "Source". Above it is [the run line](#simulation-or-real-gpus) (`data-run-line`), with the tag "Simulation" or "Real GPUs, recorded day".
 
 **One way of working the numbers out.** The console reads the run's rows from the inventory manager with `report.Fetch` and works every number out with `report.Summarize`, the code behind `wattplane-ctl report`. The run's window is from the time its first supply reading was read (`read_at`) to the time its last was: a reading with no site time is of the scenario the simulator served just before or after the replay and is left out, and so are the samples and decisions stored before that first time or after the last. An export of that window, which ends 1 µs after the last reading so that it holds it, gives the same numbers:
 
@@ -581,7 +595,7 @@ Each script names at its top the fleet it was written for. `check-console.sh`, `
 |---|---|---|---|
 | `check-console.sh` | | Sign-in, the GPUs page with each pod and class, the Settings list with the controller's reported values, a changed class label, sign-out | 2 min |
 | `check-console-words.sh` | `console-words` | Every page with each of the two sites open, the stylesheet and the scripts: none of the old words and none of the old colours; the mark and the favicon; and it runs the two Go tests above | 2 min |
-| `check-console-sites.sh` | `console-sites` | Sites and New site, the five types, a site of each, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the same day with a fixed cap of 700 W ending "Over the limit" and of 250 W ending "Limit held", Compare of each pair with the replay that followed the site getting more GPU energy than the 250 W one, no limit held after either, the sunny day ending "No downtime", a rack, a room and a venue each replaying a day to a result with its run line, and deleting a site | 55 min |
+| `check-console-sites.sh` | `console-sites` | Sites and New site, the five types, a site of each, a charger peak above its grid connection refused, 5000 kW with its warning, two sites at once and their numbers apart, the Site page, Settings with no form, the days of the EV charging site and their source lines, the garage's busiest day ending "Limit held" with every overshoot under 10 seconds, the refusals while it runs, the same day with a fixed cap of 700 W ending "Over the limit" and of 250 W ending "Limit held", Compare of each pair with the replay that followed the site getting more GPU energy than the 250 W one, no limit held after either, the sunny day ending "No downtime", a rack, a room and a venue each replaying a day to a result with its run line, and deleting a site | 55 min |
 | `check-console-modes.sh` | `console-modes` | [Limits on real GPUs](#limits-on-real-gpus), with the agent chart in recommend mode and the test-only key `test_report_real_power`: no limit changes for 30 seconds and recommendations are stored, Replay starts nothing, "Set limits" makes every GPU enforce its wanted limit, a restarted agent leaves every limit as it was, "Back to default limits" and `helm uninstall` bring every GPU to its default. Every limit is read from the driver with `nvidia-smi` | 5 min |
 | `check-console-replay.sh` | `console-replay` | On Rooftop: stopped replays, the recorded day at each of the three speeds and the three-day run, each result against `wattplane-ctl report` and the simulator's `POST /hold` | 1 hour |
 | `check-console-upload.sh` | `console-upload` | On Rooftop: a file made from the recorded day passes, previews the built-in day's three facts, saves, and replays within 1% of the built-in day's GPU energy with no downtime; a file breaking each rule fails with that rule's line; a file over 5 MB is refused | 15 min |

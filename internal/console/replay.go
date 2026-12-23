@@ -42,6 +42,9 @@ type choosePage struct {
 	Days      []dayChoice
 	// Upload offers "Upload your own data".
 	Upload bool
+	// Numbers offers "How these numbers are worked out": on an EV
+	// charging site.
+	Numbers bool
 	// Empty is the line in place of the list on a site with no days to
 	// choose from, and GridWarning says that the site has no connection
 	// limit. Both empty on most sites.
@@ -380,7 +383,7 @@ func fillChoose(view *choosePage, days []day, pl plan, speed float64) {
 	view.Legend = []legendItem{{Name: "Solar power", Colour: _colourSun}}
 	view.Tiles = dayTiles(pl)
 	view.Chart = newSunChart(pl)
-	view.Note = realSize(d, site.PVPeakW, "of solar")
+	view.Note = realSize(d, site.PVPeakW, true)
 }
 
 // dayTiles is the three figures above the chart of a solar day, or of a

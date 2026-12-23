@@ -279,7 +279,7 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 	)
 	if f := run.GetFleet(); f != nil {
 		fleetGPUs, baseW, minW, maxW, marginPct = &f.Gpus, &f.BaseW, &f.GpuMinW, &f.GpuMaxW, &f.ReserveMarginPct
-		if m := int16(f.GetGpuMode()); m == 1 || m == 2 {
+		if m := int16(f.GetGpuMode()); m >= 1 && m <= 3 {
 			gpuMode = &m
 		}
 		if gpuModels, err = modelsJSON(f.GetGpuModels()); err != nil {

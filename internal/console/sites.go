@@ -164,16 +164,57 @@ type siteTile struct {
 // sitesPage is what the Sites page shows.
 type sitesPage struct {
 	Cards []siteTile
-	// Shared is the line under the cards, and Mode the installation's
-	// tag before it. Mixed is said in their place while simulated and
-	// real servers are connected at once.
-	Shared, Mode, Mixed string
+	// Strip is the line under the title that says what the GPUs are.
+	// Nil when the sites cannot be listed and on "Get started".
+	Strip *sitesStrip
+	// Empty shows the "No site yet." card: a GPU server is known and
+	// there is no site.
+	Empty bool
 	// Problem is why a site was not opened, or why the sites cannot be
 	// listed. Empty with none.
 	Problem string
 	// Start shows "Get started" in place of the sites: there is no site
 	// and no GPU server is known.
 	Start bool
+}
+
+// sitesStrip is the strip under the title of Sites: the installation's
+// tag, what its GPUs are, and one action.
+type sitesStrip struct {
+	// Tag is "Simulation" or "Real GPUs". Empty while simulated and real
+	// servers are connected at once: Mixed is then all the strip says.
+	Tag, Text, Mixed string
+	// Docs is the link "Install on real GPUs", in Simulation.
+	Docs bool
+	// Button and URL are the button of the GPUs page's bar, on real
+	// GPUs. Empty when the bar has none. Primary is the filled button.
+	Button, URL string
+	Primary     bool
+}
+
+// newSitesStrip is the strip for f. The settings are read on real GPUs
+// only, where the strip says what the bar on the GPUs page says.
+func (s *Server) newSitesStrip(ctx context.Context, f fleet) *sitesStrip {
+	switch f.Mode() {
+	case _modeMixed:
+		return &sitesStrip{Mixed: _mixedServers}
+	case _modeSimulation:
+		return &sitesStrip{
+			Tag:  f.Tag(),
+			Text: fmt.Sprintf("The %s here are simulated. Nothing real is touched. Sites share them, and one replay runs at a time.", plural(f.GPUs, "GPU", "GPUs")),
+			Docs: true,
+		}
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list settings: %v", err)
+	}
+	strip := &sitesStrip{Tag: f.Tag(), Text: "Sites share these GPUs, and one replay runs at a time."}
+	if bar := newLimitsBar(f, limitStateOf(f, settings)); bar != nil {
+		strip.Text = bar.Text + " " + strip.Text
+		strip.Button, strip.URL, strip.Primary = bar.Button, bar.URL, bar.Primary
+	}
+	return strip
 }
 
 // newSiteCard builds the card of a site on a cluster of gpus GPUs.
@@ -293,22 +334,15 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 		s.render(w, code, s.pages["sites"], "layout", p)
 		return
 	case len(all) == 0:
-		http.Redirect(w, r, "/sites/new", http.StatusSeeOther)
-		return
+		// A server and no site: the page says so and offers New site.
+		view.Empty = true
 	}
-	clocks := s.clocks(r.Context())
-	for _, st := range all {
-		view.Cards = append(view.Cards, newSiteCard(st, f.GPUs, clocks))
-	}
-	view.Mode = f.Mode().Tag()
-	switch f.Mode() {
-	case _modeMixed:
-		// Said in place of the line about shared GPUs: nothing replays.
-		view.Mixed = _mixedServers
-	case _modeSimulation:
-		view.Shared = fmt.Sprintf("Sites share this cluster's %s. One replay runs at a time.", plural(f.GPUs, "simulated GPU", "simulated GPUs"))
-	default:
-		view.Shared = fmt.Sprintf("Sites share this cluster's %s. One replay runs at a time.", plural(f.GPUs, "GPU", "GPUs"))
+	if err == nil {
+		clocks := s.clocks(r.Context())
+		for _, st := range all {
+			view.Cards = append(view.Cards, newSiteCard(st, f.GPUs, clocks))
+		}
+		view.Strip = s.newSitesStrip(r.Context(), f)
 	}
 	p.Sites = view
 	s.render(w, code, s.pages["sites"], "layout", p)

@@ -115,8 +115,8 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 			INSERT INTO nodes (cluster, name, labels, kernel_version, driver_version, agent_version,
 				base_power_mw, registered_at, last_seen_at, limit_mode,
 				base_power_source, total_power_mw, base_power_read_at,
-				simulated_power, can_set_limits)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14)
+				simulated_power, can_set_limits, test_switch)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15)
 			ON CONFLICT (cluster, name) DO UPDATE SET
 				labels         = EXCLUDED.labels,
 				kernel_version = EXCLUDED.kernel_version,
@@ -130,12 +130,13 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 				total_power_mw     = EXCLUDED.total_power_mw,
 				base_power_read_at = EXCLUDED.base_power_read_at,
 				simulated_power    = EXCLUDED.simulated_power,
-				can_set_limits     = EXCLUDED.can_set_limits
+				can_set_limits     = EXCLUDED.can_set_limits,
+				test_switch        = EXCLUDED.test_switch
 			RETURNING id`,
 			node.GetCluster(), node.GetName(), labels, node.GetKernelVersion(), node.GetDriverVersion(),
 			node.GetAgentVersion(), node.GetBasePowerMw(), now, int16(node.GetLimitMode()),
 			int16(node.GetBasePowerSource()), totalPower, readAt,
-			node.GetSimulatedPower(), node.GetCanSetLimits(),
+			node.GetSimulatedPower(), node.GetCanSetLimits(), node.GetTestSwitch(),
 		).Scan(&nodeID)
 		if err != nil {
 			return fmt.Errorf("upsert node %s: %w", node.GetName(), err)
@@ -512,7 +513,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 		SELECT n.id, n.cluster, n.name, n.labels, n.kernel_version, n.driver_version, n.agent_version,
 			n.base_power_mw, n.registered_at, n.last_seen_at, n.limit_mode,
 			n.base_power_source, n.total_power_mw, n.base_power_read_at,
-			coalesce(n.simulated_power, false), coalesce(n.can_set_limits, false),
+			coalesce(n.simulated_power, false), coalesce(n.can_set_limits, false), coalesce(n.test_switch, false),
 			g.uuid, g.gpu_index, g.model, g.pci_bus_id, g.memory_bytes, g.min_limit_mw,
 			g.max_limit_mw, g.default_limit_mw, g.safe_limit_mw, g.slowdown_temp_c, g.removed_at,
 			g.sampled_at, g.power_draw_mw, g.enforced_limit_mw, g.gpu_temp_c, g.mem_temp_c,
@@ -544,7 +545,7 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 		err := rows.Scan(&nodeID, &info.Cluster, &info.Name, &info.Labels, &info.KernelVersion, &info.DriverVersion,
 			&info.AgentVersion, &info.BasePowerMw, &registeredAt, &lastSeenAt, &limitMode,
 			&powerSource, &totalPower, &powerReadAt,
-			&info.SimulatedPower, &info.CanSetLimits,
+			&info.SimulatedPower, &info.CanSetLimits, &info.TestSwitch,
 			&g.uuid, &g.index, &g.model, &g.pciBusID, &g.memoryBytes, &g.minLimit,
 			&g.maxLimit, &g.defaultLimit, &g.safeLimit, &g.slowdownTemp, &g.removedAt,
 			&g.sampledAt, &g.powerDraw, &g.enforcedLimit, &g.gpuTemp, &g.memTemp,

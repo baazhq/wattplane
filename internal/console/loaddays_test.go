@@ -43,7 +43,7 @@ func TestAnEVChargingSiteListsDaysOfChargerLoad(t *testing.T) {
 		"data-day-shown", ">Highest charger load<", ">4 kW<", ">Charger energy<", ">40.0 kWh<",
 		">Over the limit at full power<", ">0 h<",
 		">Chargers<", ">GPUs at full power<", "Grid connection 6 kW",
-		"Recorded peak 21 kW. Shown at this site&#39;s 4 kW charger peak.",
+		"The recorded site peaks at 21 kW. This site&#39;s chargers peak at 4 kW, so the day is shown 5.2 times smaller. Only the size is changed.",
 		"Charger load, and the servers and GPUs at full power on top of it, over the day, as recorded",
 		// The bar at the foot.
 		"One day replays in", ">5 min<", ">10 min<", ">20 min<", "data-options-button", ">Options<", "Start replay",
@@ -110,7 +110,7 @@ func TestTheSitePageAsksAnEVChargingSiteForItsChargerPeak(t *testing.T) {
 	tc, b := newReplayConsole(t)
 	tc.sharedSite("6000", "")
 	page := b.get("/site")
-	says(t, page.body, ">Charger peak<", "The most all chargers draw together.", `name="peak_kw"`)
+	says(t, page.body, ">Charger peak<", "The most all chargers draw together. A recorded day is resized to it.", `name="peak_kw"`)
 	form := func(peak string) url.Values {
 		return url.Values{"token": {b.token(b.get("/site"))}, "name": {"North yard"}, "place": {_placeShared}, "limit": {"6"}, "peak_kw": {peak}}
 	}
@@ -194,7 +194,7 @@ func TestARunOfARecordedDayOfOtherLoad(t *testing.T) {
 	}
 	page := b.get("/results").body
 	says(t, page, `data-verdict="good"`, ">Limit held<",
-		"The site went over its 2.1 kW grid connection once. WattPlane brought it back within 2 s.",
+		"The limits let the site draw more than its 2.1 kW grid connection once. WattPlane lowered them within 2 s.",
 		">Typical weekday, 5 Mar 2019<", ">New replay<",
 		">Overshoots<", ">1<", "Longest 2 s", "data-overshoots",
 		">Time<", ">Charger load<", ">Over the limit by<", ">Back under in<",

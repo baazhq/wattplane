@@ -75,7 +75,7 @@ func TestPrintGPUs(t *testing.T) {
 			t.Errorf("line %d has %d columns, want %d: %q", i, got, columns, line)
 		}
 	}
-	want := "c1\tserver-1\tyes\tno\tyes\trecommend\t550.54.15\t2\tGPU-1\tNVIDIA L40S\tdriver\t100\t350\t350\t162\t350\t155\t91\t155\tdemo/llm-server-1\tnot supported here"
+	want := "c1\tserver-1\tyes\tno\tyes\trecommend\t550.54.15\t2\tGPU-1\tNVIDIA L40S\tdriver\t100\t350\t350\t162\t350\t155\t91\t155\tdemo/llm-server-1\tnot supported here\tno"
 	if lines[1] != want {
 		t.Errorf("got  %q\nwant %q", lines[1], want)
 	}

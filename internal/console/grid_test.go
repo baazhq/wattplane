@@ -58,7 +58,7 @@ func TestCreateAnEVChargingSite(t *testing.T) {
 	page := b.get("/sites/new?type=shared")
 	says(t, page.body, "Site type", `name="place" value="shared" checked`, `name="place" value="solar_battery"`,
 		"EV charging site", "Solar &#43; battery",
-		">Grid connection<", "The most the site may draw from the grid.", ">Charger peak<", "The most all chargers draw together.",
+		">Grid connection<", "The most the site may draw from the grid.", ">Charger peak<", "The most all chargers draw together. A recorded day is resized to it.",
 		`data-place-fields="solar_battery" hidden`, `src="/static/site.js"`, `href="/sites"`, ">Cancel<")
 	token := b.token(page)
 
@@ -77,7 +77,7 @@ func TestCreateAnEVChargingSite(t *testing.T) {
 	// servers draw 0.5 to 1.6 kW.
 	for _, c := range []struct{ limit, peak, want string }{
 		{"3", "2", "4 GPUs and their servers draw 0.5 to 1.6 kW. At charger peak, 1 kW is left for them."},
-		{"3", "2.8", "At charger peak only 0.2 kW is left. The GPUs need 0.5 kW at their lowest."},
+		{"3", "2.8", "At charger peak only 0.2 kW is left. The GPUs need 0.5 kW at their lowest, so the site goes over in those hours."},
 		{"5", "1", "Your GPUs draw at most 1.6 kW, so this connection never holds them back."},
 		{"5000", "1", "That is 5 MW. These fields are in kW."},
 	} {
@@ -245,7 +245,8 @@ func TestAGridRunOverItsLimit(t *testing.T) {
 	}
 	// Back under within ten seconds: the limit held.
 	page := b.get("/results").body
-	says(t, page, `data-verdict="good"`, "Limit held", "The site went over its 1.8 kW grid connection once. WattPlane brought it back within 2 s.",
+	says(t, page, `data-verdict="good"`, "Limit held", "The limits let the site draw more than its 1.8 kW grid connection once. WattPlane lowered them within 2 s.",
+		"data-overshoots-note", "Counted on the limits the GPUs enforce, not on what they drew. The chart shows what they drew.",
 		"Longest 2 s", "data-overshoots", "data-overshoot", ">18:00<", "0 to 0.3 kW", ">0.3 kW<", ">2 s<")
 	saysNot(t, page, "Over the limit<", "4 h")
 	g := tc.inv.lastRun().GetNumbers().GetGrid()
@@ -273,7 +274,7 @@ func TestAGridRunOverItsLimitForLong(t *testing.T) {
 		t.Fatal("the run goes on after its 24 hours")
 	}
 	page := b.get("/results").body
-	says(t, page, `data-verdict="bad"`, "Over the limit", "The site was over its 1.8 kW grid connection for 12 s in all.", "Longest 12 s", ">12 s<")
+	says(t, page, `data-verdict="bad"`, "Over the limit", "The limits let the site draw more than its 1.8 kW grid connection for 12 s in all.", "Longest 12 s", ">12 s<")
 	saysNot(t, page, "Limit held")
 	if g := tc.inv.lastRun().GetNumbers().GetGrid(); g.GetOvershoots() != 1 || g.GetLongestOverWallSeconds() != 12 {
 		t.Errorf("grid numbers = %v, want one overshoot of twelve seconds", g)
@@ -397,9 +398,9 @@ func TestAGridRunCountsTheDaysFirstReadingBeforeItStarts(t *testing.T) {
 		return run
 	}
 
-	// 2.5 kW with a 3.5 kW charger peak: 2 kW fits alone, and not with
-	// the 875 W the day opens with. The GPUs are held at their lowest.
-	garageOf("2.5", "3.5")
+	// 2.5 kW with a 2.4 kW charger peak: 2 kW fits alone, and not with
+	// the 600 W the day opens with. The GPUs are held at their lowest.
+	garageOf("2.5", "2.4")
 	tc.inv.mu.Lock()
 	tc.inv.holds = nil
 	tc.inv.mu.Unlock()
@@ -416,9 +417,9 @@ func TestAGridRunCountsTheDaysFirstReadingBeforeItStarts(t *testing.T) {
 		t.Errorf("stored during the run: %q, want the hold let go once the simulator serves the meter", got)
 	}
 	// Held, the GPUs enforce 120 W each: 880 W with the servers, and
-	// 1,755 W with the chargers. The run has no overshoot at its first
+	// 1,480 W with the chargers. The run has no overshoot at its first
 	// reading.
-	run := end(120, 875)
+	run := end(120, 600)
 	if g := run.GetNumbers().GetGrid(); g.GetOvershoots() != 0 || g.GetOverLimitReadings() != 0 {
 		t.Errorf("the run started held has %d overshoots in %d readings over the limit, want none", g.GetOvershoots(), g.GetOverLimitReadings())
 	}
@@ -447,10 +448,55 @@ func TestAGridRunCountsTheDaysFirstReadingBeforeItStarts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !tc.srv.settle(ctx, st, f, 875_000) {
+	if !tc.srv.settle(ctx, st, f, 600_000) {
 		t.Error("settle held nothing with the fleet and the first reading over the limit")
 	}
 	if tc.srv.settle(ctx, st, f, 400_000) {
 		t.Error("settle held a limit with the fleet and the first reading under the limit")
+	}
+}
+
+// "Over the limit by" is in whole watts below 100 W and never reads as
+// nothing, and "Charger load" is one value when its two ends print the
+// same.
+func TestAnOvershootRowsNumbers(t *testing.T) {
+	for w, want := range map[float64]string{0.2: "1 W", 1: "1 W", 43.4: "43 W", 99.4: "99 W", 99.6: "0.1 kW", 100: "0.1 kW", 312: "0.3 kW", 2500: "2.5 kW"} {
+		if got := overBy(w); got != want {
+			t.Errorf("overBy(%v) = %q, want %q", w, got, want)
+		}
+	}
+	for _, c := range []struct {
+		before, during float64
+		want           string
+	}{
+		{1600, 2500, "1.6 to 2.5 kW"},
+		{1500, 1500, "1.5 kW"},
+		{1460, 1540, "1.5 kW"},
+		{0, 300, "0 to 0.3 kW"},
+	} {
+		if got := loadRange(c.before, c.during); got != c.want {
+			t.Errorf("loadRange(%v, %v) = %q, want %q", c.before, c.during, got, c.want)
+		}
+	}
+}
+
+// Replay of an EV charging site and Results of a run on a grid
+// connection link to the docs page that shows the sums.
+func TestTheLinkToHowTheNumbersAreWorkedOut(t *testing.T) {
+	const link = `<a href="https://docs.example/charging-site-numbers.md" target="_blank" rel="noopener"`
+	tc, b := garage(t)
+	replay := b.get("/replay").body
+	says(t, replay, "data-numbers", link, "How these numbers are worked out")
+	tc.garageReplay(b, _testLoadDay, 1, nil)
+	says(t, b.get("/results").body, "data-numbers", link, "How these numbers are worked out")
+
+	// A solar site has neither.
+	_, sb := newReplayConsole(t)
+	saysNot(t, sb.get("/replay").body, "data-numbers", "How these numbers are worked out")
+	if got, want := numbersURL("https://docs.example/console"), "https://docs.example/console/charging-site-numbers.md"; got != want {
+		t.Errorf("numbersURL = %q, want %q", got, want)
+	}
+	if got := numbersURL(""); got != "" {
+		t.Errorf("numbersURL with no docs = %q, want none", got)
 	}
 }

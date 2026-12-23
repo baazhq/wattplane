@@ -91,6 +91,9 @@ const (
 	RunGpuMode_RUN_GPU_MODE_SIMULATION RunGpuMode = 1
 	// Every server reported real GPUs.
 	RunGpuMode_RUN_GPU_MODE_REAL RunGpuMode = 2
+	// Every server reported real GPUs, and at least one of them did so by
+	// its test switch: its GPUs are simulated.
+	RunGpuMode_RUN_GPU_MODE_REAL_TEST_SWITCH RunGpuMode = 3
 )
 
 // Enum value maps for RunGpuMode.
@@ -99,11 +102,13 @@ var (
 		0: "RUN_GPU_MODE_UNSPECIFIED",
 		1: "RUN_GPU_MODE_SIMULATION",
 		2: "RUN_GPU_MODE_REAL",
+		3: "RUN_GPU_MODE_REAL_TEST_SWITCH",
 	}
 	RunGpuMode_value = map[string]int32{
-		"RUN_GPU_MODE_UNSPECIFIED": 0,
-		"RUN_GPU_MODE_SIMULATION":  1,
-		"RUN_GPU_MODE_REAL":        2,
+		"RUN_GPU_MODE_UNSPECIFIED":      0,
+		"RUN_GPU_MODE_SIMULATION":       1,
+		"RUN_GPU_MODE_REAL":             2,
+		"RUN_GPU_MODE_REAL_TEST_SWITCH": 3,
 	}
 )
 
@@ -1881,12 +1886,13 @@ const file_wattplane_inventory_v1_run_service_proto_rawDesc = "" +
 	"\x13RUN_OUTCOME_RUNNING\x10\x01\x12\x18\n" +
 	"\x14RUN_OUTCOME_FINISHED\x10\x02\x12\x17\n" +
 	"\x13RUN_OUTCOME_STOPPED\x10\x03\x12\x16\n" +
-	"\x12RUN_OUTCOME_FAILED\x10\x04*^\n" +
+	"\x12RUN_OUTCOME_FAILED\x10\x04*\x81\x01\n" +
 	"\n" +
 	"RunGpuMode\x12\x1c\n" +
 	"\x18RUN_GPU_MODE_UNSPECIFIED\x10\x00\x12\x1b\n" +
 	"\x17RUN_GPU_MODE_SIMULATION\x10\x01\x12\x15\n" +
-	"\x11RUN_GPU_MODE_REAL\x10\x022\xd5\x04\n" +
+	"\x11RUN_GPU_MODE_REAL\x10\x02\x12!\n" +
+	"\x1dRUN_GPU_MODE_REAL_TEST_SWITCH\x10\x032\xd5\x04\n" +
 	"\n" +
 	"RunService\x12`\n" +
 	"\tCreateRun\x12(.wattplane.inventory.v1.CreateRunRequest\x1a).wattplane.inventory.v1.CreateRunResponse\x12`\n" +

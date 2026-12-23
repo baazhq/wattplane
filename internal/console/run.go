@@ -459,6 +459,9 @@ func (s *Server) runFleet(ctx context.Context, f fleet) *inventoryv1.RunFleet {
 		out.GpuMode = inventoryv1.RunGpuMode_RUN_GPU_MODE_SIMULATION
 	case _modeReal:
 		out.GpuMode = inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL
+		if f.TestSwitch > 0 {
+			out.GpuMode = inventoryv1.RunGpuMode_RUN_GPU_MODE_REAL_TEST_SWITCH
+		}
 	}
 	for _, m := range f.Models() {
 		out.GpuModels = append(out.GpuModels, &inventoryv1.RunGpuModel{Model: m.Model, Count: int32(m.Count)})

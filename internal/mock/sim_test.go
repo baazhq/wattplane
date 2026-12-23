@@ -661,3 +661,75 @@ func TestSimListsEachDayOfARecordingOfSeveralDays(t *testing.T) {
 		t.Errorf("series: %d, %+v, want six parts of twelve hours with day 3's morning at 0.03", code, series)
 	}
 }
+
+// A request that names an inverter size gets the battery's two rates and
+// the inverter's own use in step with it: a site ten times the size with
+// the configured rates turns dark while its battery is full.
+func TestARequestsInverterSizeCarriesTheRatesAndOwnUse(t *testing.T) {
+	site := kindSite()
+	ts := newTestSim(t, &site, _traceDir)
+	played := func(sizes string) mock.Site {
+		t.Helper()
+		cfg, err := ts.sim.PlayedConfig(`{"trace": "` + _recordedDay + `"` + sizes + `}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.Site
+	}
+	for _, tt := range []struct {
+		name, sizes                  string
+		chargeW, dischargeW, ownUseW float64
+	}{
+		{"no site in the request", ``, 6000, 5000, 60},
+		{"sizes that name no inverter", `, "site": {"pv_peak_w": 100000, "battery": {"capacity_wh": 320000}}`, 6000, 5000, 60},
+		{"the configured inverter size", `, "site": {"rated_ac_w": 5000}`, 6000, 5000, 60},
+		{"an inverter ten times the size", `, "site": {"rated_ac_w": 50000}`, 60000, 50000, 600},
+		{"an inverter half the size", `, "site": {"rated_ac_w": 2500}`, 3000, 2500, 30},
+	} {
+		got := played(tt.sizes)
+		if math.Abs(got.Battery.MaxChargeW-tt.chargeW) > 1e-6 || math.Abs(got.Battery.MaxDischargeW-tt.dischargeW) > 1e-6 || math.Abs(got.OwnUseW-tt.ownUseW) > 1e-6 {
+			t.Errorf("%s: charge %v W, discharge %v W, own use %v W; want %v, %v and %v",
+				tt.name, got.Battery.MaxChargeW, got.Battery.MaxDischargeW, got.OwnUseW, tt.chargeW, tt.dischargeW, tt.ownUseW)
+		}
+	}
+
+	// The recorded sunny day on a site ten times the size, with 32 GPUs
+	// held at 200 W on servers that draw 8,000 W. With the configured
+	// rates the battery cannot give what the sun leaves uncovered: the
+	// site is dark for hours and the battery stays full.
+	const tenTimes = `, "site": {"rated_ac_w": 50000, "pv_peak_w": 100000, "battery": {"capacity_wh": 320000}}`
+	cfg, err := ts.sim.PlayedConfig(`{"trace": "` + _recordedDay + `"` + tenTimes + `}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := cfg
+	old.Site.Battery.MaxChargeW, old.Site.Battery.MaxDischargeW, old.Site.OwnUseW = 6000, 5000, 60
+	before, err := mock.Hold(old, 32, 8000, 200, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.DarkSeconds < 10*3600 || before.LowestChargePct < 99 {
+		t.Errorf("with the configured rates: dark %v h, lowest charge %v%%; want dark for over 10 h with a battery that stays above 99%%",
+			before.DarkSeconds/3600, before.LowestChargePct)
+	}
+	// With the rates the request now gets it is never dark.
+	after, err := mock.Hold(cfg, 32, 8000, 200, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.DarkSeconds != 0 {
+		t.Errorf("with rates that follow the inverter: dark %v h, want none", after.DarkSeconds/3600)
+	}
+	t.Logf("configured rates: dark %.1f h, lowest charge %.1f%%. Rates that follow the inverter: dark %.1f h, lowest charge %.1f%%",
+		before.DarkSeconds/3600, before.LowestChargePct, after.DarkSeconds/3600, after.LowestChargePct)
+
+	// The same over HTTP.
+	var held holdAnswer
+	code := ts.call(http.MethodPost, "/hold", map[string]any{
+		"trace": _recordedDay, "gpus": 32, "base_w": 8000, "limit_w": 200,
+		"site": map[string]any{"rated_ac_w": 50000, "pv_peak_w": 100000, "battery": map[string]any{"capacity_wh": 320000}},
+	}, &held)
+	if code != http.StatusOK || !held.Found || held.DarkHours == nil || *held.DarkHours != 0 {
+		t.Errorf("POST /hold for the site ten times the size: %d %+v, want no dark time", code, held)
+	}
+}
