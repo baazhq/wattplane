@@ -239,7 +239,13 @@ check() {
 case "${1:-run}" in
   mixed) mixed ;;
   busy) busy ;;
-  check) check ;;
+  check)
+    # Written for the l40s fleet: it looks for that fleet's seven pods.
+    # shellcheck source=hack/fleet.sh
+    source hack/fleet.sh
+    check_fleet usage l40s
+    check
+    ;;
   once)
     now=$(site_hhmm)
     [[ -n "${now}" ]] || fail "no replay runs: the simulator's /state has no site_time"

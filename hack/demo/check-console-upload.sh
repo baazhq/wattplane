@@ -18,6 +18,9 @@
 # finished run of it is kept. Needs docker, kind, kubectl, helm, curl and
 # awk. Brings the cluster up if it is not (hack/kind-up.sh check), and wants the
 # simulator on its scenarios, as make kind-check leaves it.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -49,6 +52,9 @@ NODE_BASE_W=250
 BMC_POWER_URL="http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics"
 KEYS="'controller.hold_limit', 'controller.battery_until', 'controller.ready_by'"
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console-upload l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 

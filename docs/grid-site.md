@@ -1,5 +1,7 @@
 # A site on a grid connection
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 WattPlane's first site has solar panels and a battery behind an inverter. This page is about the second kind of site: one whose power comes through a grid connection with a limit, shared with whatever else is on that connection. The site has a meter in place of an inverter, and one number in place of the sun and the battery: the most the GPUs, the servers and everything else on the connection may draw together.
 
 A solar site behaves exactly as before. With no `site.kind` stored a site is a solar and battery site, and nothing on this page applies to it.

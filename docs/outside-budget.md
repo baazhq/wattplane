@@ -1,5 +1,7 @@
 # A power budget from outside
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 WattPlane works its budget out from the site's own supply: the sun, the battery and the inverter's rating. A system outside WattPlane can hand it one more number: "compute may use 2,000 W until 14:30". WattPlane then plans with the lower of the two, and reports back what it did.
 
 The other system can be anything that knows a limit WattPlane cannot see: a site energy manager, a building's load controller, a person at a terminal. WattPlane does not ask why.

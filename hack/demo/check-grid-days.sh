@@ -31,6 +31,9 @@
 #
 # Then it puts the settings back as they were. Brings the cluster up if it
 # is not. About 15 minutes. Needs docker, kind, kubectl and helm.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -60,6 +63,9 @@ WANT_GPUS=8
 EXPORTS=/tmp/wattplane-demo-grid-days
 BMC_POWER_URL=http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-grid-days l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
 SIM=/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy

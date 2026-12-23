@@ -94,57 +94,9 @@ done
 
 # The fleet the check was written for.
 CHECK_FLEET=l40s
-# The scenarios the simulator serves with no replay running: the file of a
-# 10 kW inverter, and the same inverter 6.3 times the size for a fleet that
-# draws more. Both are in the image, with what they supply at rest.
-SMALL_DATA=/etc/wattplane/sunspec-mock.yaml
-SMALL_SUPPLY_W=10000
-LARGE_DATA=/etc/wattplane/sunspec-mock-large.yaml
-LARGE_SUPPLY_W=63000
-
-# load_fleet NAME [SERVERS] reads the fleet's file and sizes the sample
-# sites for that number of servers: the fleet's own when none is given.
-load_fleet() {
-  local file="deploy/kind/fleets/$1.env" servers="${2:-}" name
-  if [[ ! -f "${file}" ]]; then
-    echo "kind-up: there is no fleet \"$1\". The fleets are: $(cd deploy/kind/fleets && ls ./*.env | sed 's|^\./||; s|\.env$||' | tr '\n' ' ')" >&2
-    exit 2
-  fi
-  # shellcheck source=/dev/null
-  source "${file}"
-  FLEET_SERVERS="${SERVERS}"
-  SERVERS="${servers:-${FLEET_SERVERS}}"
-  if ! [[ "${SERVERS}" =~ ^[1-8]$ ]]; then
-    echo "kind-up: SERVERS is \"${SERVERS}\": want a number from 1 to 8" >&2
-    exit 2
-  fi
-  if ((SERVERS % SERVERS_STEP != 0)); then
-    echo "kind-up: the ${FLEET} fleet takes its servers in steps of ${SERVERS_STEP}, so that the GPUs come in eights. SERVERS is ${SERVERS}." >&2
-    exit 2
-  fi
-  GPU_NODES="${SERVERS}"
-  WANT_GPUS=$((GPUS_PER_SERVER * SERVERS))
-  # Each size of the sample sites, times the servers over the fleet's own.
-  for name in GARAGE_LIMIT_W GARAGE_PEAK_W SOLAR_PV_W SOLAR_INVERTER_W SOLAR_BATTERY_WH \
-    SOLAR_CHARGE_W SOLAR_DISCHARGE_W SOLAR_OWN_USE_W; do
-    printf -v "${name}" '%d' $((${!name} * SERVERS / FLEET_SERVERS))
-  done
-  # What the servers and GPUs draw at full power.
-  FULL_W=$((SERVERS * NODE_BASE_W + WANT_GPUS * GPU_MAX_W))
-  # At rest the simulator supplies more than the fleet can use.
-  if ((FULL_W < SMALL_SUPPLY_W)); then
-    SIM_DATA="${SMALL_DATA}" SITE_SUPPLY_W="${SMALL_SUPPLY_W}"
-  else
-    SIM_DATA="${LARGE_DATA}" SITE_SUPPLY_W="${LARGE_SUPPLY_W}"
-  fi
-}
-
-# cluster_fleet prints the fleet and the number of servers the cluster was
-# made with, as "FLEET SERVERS", or nothing when it keeps no record.
-cluster_fleet() {
-  "${KCTL[@]}" -n wattplane get configmap wattplane-fleet \
-    -o jsonpath='{.data.FLEET} {.data.SERVERS}' 2>/dev/null | grep -E '^[a-z0-9]+ [0-9]+$' || true
-}
+# load_fleet, cluster_fleet and the simulator's two scenario files.
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
 
 HAVE_CLUSTER=""
 kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" && HAVE_CLUSTER=1
@@ -163,22 +115,23 @@ elif [[ "${COMMAND}" == agents && -z "${WANT_FLEET}" && -n "${HAVE_FLEET}" ]]; t
   # The agents of the cluster that is up, whatever its fleet.
   WANT_FLEET="${HAVE_FLEET% *}" WANT_SERVERS="${HAVE_FLEET#* }"
 fi
+if ! FLEET_ERROR=$( (load_fleet "${WANT_FLEET:-h100}" "${WANT_SERVERS}") 2>&1); then
+  echo "kind-up: ${FLEET_ERROR}" >&2
+  exit 2
+fi
 load_fleet "${WANT_FLEET:-h100}" "${WANT_SERVERS}"
 
 # A cluster keeps the fleet it was made with: on another one nothing is
 # changed.
 if [[ -n "${HAVE_CLUSTER}" ]]; then
   if [[ -z "${HAVE_FLEET}" ]]; then
+    # A cluster with no fleet yet, made by hand.
     WORKERS=$("${KCTL[@]}" get nodes -l '!node-role.kubernetes.io/control-plane' --no-headers 2>/dev/null | wc -l | tr -d ' ')
-    if "${KCTL[@]}" get namespace gpu-operator >/dev/null 2>&1; then
-      # A cluster from before there were fleets: it has what l40s is now.
-      HAVE_FLEET="l40s ${WORKERS}"
-    elif [[ "${WORKERS}" != "${SERVERS}" ]]; then
+    if [[ "${WORKERS}" != "${SERVERS}" ]]; then
       echo "kind-up: this cluster has ${WORKERS} workers and the ${FLEET} fleet needs ${SERVERS}. Run make kind-down first." >&2
       exit 1
     fi
-  fi
-  if [[ -n "${HAVE_FLEET}" && "${HAVE_FLEET}" != "${FLEET} ${SERVERS}" ]]; then
+  elif [[ "${HAVE_FLEET}" != "${FLEET} ${SERVERS}" ]]; then
     if [[ "${COMMAND}" == check ]]; then
       echo "kind-up: the check is written for the ${CHECK_FLEET} fleet. This cluster has the ${HAVE_FLEET% *} fleet with ${HAVE_FLEET#* } servers. Run make kind-down first." >&2
     else

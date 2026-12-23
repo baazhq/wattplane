@@ -13,6 +13,12 @@
 # in place of the manifest's node agents, and once more with a wrong token.
 # A job of its own runs replays from the console's Replay page.
 #
+# Each check is written for one simulated fleet (deploy/kind/fleets) and
+# says so at its top. The jobs "console" and "console-replay" run on the
+# default fleet, h100: their three checks take every number from the
+# fleet's file. Every other job runs on l40s, the fleet its checks were
+# written for.
+#
 # Turned off: GitHub no longer starts this on pull requests or on pushes to
 # main, because the jobs are too heavy to run every time. It runs only when
 # someone starts it by hand (Actions > kind > Run workflow). The same checks
@@ -35,13 +41,25 @@ jobs:
       - run: hack/kind-up.sh check
       - run: hack/demo/check-workloads.sh
       - run: hack/demo/usage.sh check
-      - run: hack/demo/check-console.sh
       - run: hack/demo/check-console-words.sh
       - run: hack/demo/check-replay-api.sh
       - run: hack/demo/check-replay.sh
       - run: hack/demo/check-pacing.sh
       - run: hack/demo/check-hold.sh
       - run: hack/demo/check-agent-chart.sh
+
+  # On the default fleet, h100: make kind-up, then the console's sign-in and
+  # GPUs page, and make console-sites: the Sites page, New site, the
+  # garage's busiest day three ways and the sunny day on the solar site.
+  # About an hour after the cluster is up.
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+      - run: make kind-up
+      - run: hack/demo/check-console.sh
+      - run: make console-sites
 
   # make demo on a fresh cluster: the recorded day replayed three times, the
   # three reports checked against each other, and the HTML report kept with
@@ -91,17 +109,25 @@ jobs:
           path: out/demo-usage/
           if-no-files-found: ignore
 
-  # make console-replay on a fresh cluster: replays started and stopped
-  # from the console's Replay page, the recorded day at each of the page's
-  # three speeds, and the three-day run. A little over an hour after the
-  # cluster is up. Then make console-upload: the recorded day brought as a
-  # file of readings, about 15 minutes more.
+  # make console-replay on a fresh cluster of the default fleet, h100:
+  # replays started and stopped from the console's Replay page, the
+  # recorded day at each of the page's three speeds, and the three-day run.
+  # A little over an hour after the cluster is up.
   console-replay:
     runs-on: ubuntu-latest
     timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
       - run: make console-replay
+
+  # make console-upload on a fresh cluster of the l40s fleet: the recorded
+  # day brought as a file of readings. About 15 minutes after the cluster
+  # is up.
+  console-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
       - run: make console-upload
 
   # make console-regions on a fresh cluster: the Replay page's regions in

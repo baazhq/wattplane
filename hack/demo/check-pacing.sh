@@ -39,6 +39,9 @@
 # 7 minutes at speed 144. Then it removes the setting and puts the scenarios
 # back. Needs kubectl, the cluster up with its node agents (make kind-check) and the demo
 # pods (hack/demo/check-workloads.sh), so that the GPUs draw their limits.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -61,6 +64,9 @@ ZONE="Australia/Brisbane"
 FLOOR_W=100
 FULL_W=350
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-pacing l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
 settings() {

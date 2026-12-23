@@ -13,6 +13,9 @@
 # the scenarios back. Needs kubectl, the cluster up with its node agents (make kind-check) and the
 # demo pods (hack/demo/check-workloads.sh), so that the GPUs draw their
 # limits.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -23,6 +26,9 @@ HOLD_W=350
 RATED_AC_W=5000
 ZONE="Australia/Brisbane"
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-hold l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
 

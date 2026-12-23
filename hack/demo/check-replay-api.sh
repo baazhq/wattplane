@@ -15,6 +15,9 @@
 #
 # Needs kubectl, and the cluster up with its node agents (make kind-check) with the simulator on
 # its scenarios, as make kind-check leaves it.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -30,6 +33,9 @@ MIN_W=100
 FULL_W=350
 MARGIN_PCT=10
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-replay-api l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
 

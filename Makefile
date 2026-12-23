@@ -108,6 +108,13 @@ real-check:
 console:
 	hack/console.sh
 
+# Each check below is written for one simulated fleet and says so at its
+# top. Three run on the fleet that is up, the default with none, and take
+# every number from the fleet's file: console-replay, console-sites and
+# hack/demo/check-console.sh. Every other one is written for the l40s
+# fleet (make kind-up FLEET=l40s), brings that fleet up when no cluster is
+# up, and with another fleet up changes nothing and says so.
+
 # Runs replays from the web console's Replay page on the kind cluster and
 # checks each: stopped ones, the recorded day at the three speeds, and the
 # three-day run. A little over an hour. Brings the cluster up if it is
@@ -132,19 +139,21 @@ console-regions:
 
 # The sites of the console on the kind cluster: the Sites page, New site,
 # two sites at once, the Site page, the days of the EV charging site, the
-# apartment garage's busiest day on its 5 kW grid connection ("Limit
+# apartment garage's busiest day on its 40 kW grid connection ("Limit
 # held", every overshoot under 10 seconds), the same day twice more with
-# a fixed cap (350 W "Over the limit", 125 W "Limit held") and Compare,
+# a fixed cap (700 W "Over the limit", 250 W "Limit held") and Compare,
 # the sunny day on the solar site ("No downtime"), and deleting a site.
-# About 40 minutes. Brings the
-# cluster up if it is not. See docs/console.md.
+# The numbers are the default fleet's and come from the fleet's file.
+# About 55 minutes. Brings the cluster up if it is not. See
+# docs/console.md.
 console-sites:
 	hack/demo/check-console-sites.sh
 
 # Reads every page the console of the kind cluster serves, with each of
 # its two sites open, for the words it no longer says and the colours of
 # the old look, and runs the test that counts each page's words. A minute
-# or two. Needs the cluster up (make kind-up). See docs/console.md.
+# or two. Needs the cluster up (make kind-up FLEET=l40s). See
+# docs/console.md.
 console-words:
 	hack/demo/check-console-words.sh
 
@@ -166,7 +175,7 @@ demo-days:
 # in recommend mode and changes no limit; agent.limit_mode=restore,
 # "wattplane-node-agent -restore-limits" and "helm uninstall" each put
 # every GPU back to its default limit, and a restart of the agents does
-# not. About 6 minutes. Needs the cluster up (make kind-up). See
+# not. About 6 minutes. Needs the cluster up (make kind-up FLEET=l40s). See
 # docs/node-agent-chart.md.
 demo-restore:
 	hack/demo/check-restore.sh
@@ -177,7 +186,7 @@ demo-restore:
 # every GPU to its default, and a restarted agent leaves every limit as
 # it was. The agents run with the test-only key test_report_real_power,
 # which makes them say their GPU power is real. About 5 minutes. Needs the
-# cluster up (make kind-up). See docs/console.md.
+# cluster up (make kind-up FLEET=l40s). See docs/console.md.
 console-modes:
 	hack/demo/check-console-modes.sh
 

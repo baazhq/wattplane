@@ -18,6 +18,9 @@
 #
 # Needs kubectl, and the cluster up
 # (make kind-check).
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -27,6 +30,9 @@ CLUSTER="${WATTPLANE_KIND_CLUSTER:-wattplane}"
 SPEED=144
 RATED_AC_W=5000
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-replay l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
 # sim_config FILE restarts the mock inverter on FILE of its ConfigMap.

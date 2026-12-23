@@ -1,5 +1,7 @@
 # Settings
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 Every setting of a site is stored in Postgres, in the `settings` table, behind the inventory manager's `SettingsService`. A console can list them, with their descriptions, ranges and defaults, and change them. Until the console exists, `wattplane-ctl` does the same from a terminal.
 
 A change needs no restart. The inventory manager applies its own settings at once. It sends the node agents their settings with every answer to a report, and the site controller its settings with every cluster snapshot, so both follow within one of their intervals, about 2 seconds.

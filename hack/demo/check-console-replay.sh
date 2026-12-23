@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs replays from the web console on the cluster made by hack/kind-up.sh,
-# over HTTP the way a browser would, and checks:
+# over HTTP the way a browser would. Written for any fleet: every number
+# is from the fleet's file in deploy/kind/fleets. It checks:
 #
 #   1. the Replay page of the solar site "Rooftop" lists the recorded day
 #      and the three-day run;
@@ -23,8 +24,9 @@
 #      every GPU's lowest limit of the run.
 #
 # A little over an hour. Needs docker, kind, kubectl, helm and curl. Brings
-# the cluster up if it is not (hack/kind-up.sh check), and wants the simulator on
-# its scenarios, as make kind-check leaves it.
+# the cluster up if it is not (hack/kind-up.sh bare, the default fleet or
+# WATTPLANE_FLEET), and wants the simulator on its scenarios, as kind-up
+# leaves it.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -42,20 +44,10 @@ DAYS="aemo-solar-2019-09-07-three-days.csv"
 DAYS_NAME="Sunny day, then two weaker days"
 # The solar site the console makes on the kind cluster (seed_demo_sites).
 SITE_NAME="Rooftop"
-# What "Start replay" stores for the recorded day with the fleet of
-# deploy/kind: the times hack/demo/solartrace prints and demo.sh uses.
-BATTERY_UNTIL="07:30"
-READY_BY="14:30"
-# From deploy/kind: the fleet, and what every server draws without its
-# GPUs.
-WANT_GPUS=8
-NODE_BASE_W=250
 BMC_POWER_URL="http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics"
 KEYS="'controller.hold_limit', 'controller.battery_until', 'controller.ready_by'"
-# A GPU's range of limits, and the controller's reserve margin
-# (reserve_margin_pct of deploy/kind/wattplane.yaml).
-MIN_W=100
-FULL_W=350
+# The controller's reserve margin (reserve_margin_pct of
+# deploy/kind/wattplane.yaml).
 MARGIN_PCT=10
 # The day scales of the three-day run, as its file has them.
 DAYS_SCALES="100, 54, 45, 100"
@@ -65,6 +57,33 @@ KCTL=(kubectl --context "kind-${CLUSTER}")
 CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
+
+# The fleet: the cluster's own, or the one kind-up is about to make. Its
+# file gives the servers, the GPUs, a GPU's range of limits, what every
+# server draws without its GPUs and the solar site's peak.
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console-replay any
+NODES="${SERVERS}"
+MIN_W="${GPU_MIN_W}"
+FULL_W="${GPU_MAX_W}"
+HALF_GPUS=$((WANT_GPUS / 2))
+
+# What "Start replay" stores for the recorded day: the quarter hour after
+# the sun first gives the fleet's full draw, and two hours before it last
+# does, on a quarter hour. Worked out here from the day's file the way
+# hack/demo/solartrace prints them.
+day_times() {
+  awk -F, -v share="$(awk -v f="${FLEET_FULL_W}" -v p="${SOLAR_PV_W}" 'BEGIN { printf "%.6f", f / p }')" '
+    $1 ~ /^[0-9]+$/ && $2 + 0 >= share { if (first == "") first = $1; last = $1 }
+    END {
+      q = 900; u = int((first + q - 1) / q) * q; r = int((last - 7200) / q) * q
+      printf "%02d:%02d %02d:%02d\n", u / 3600, u % 3600 / 60, r / 3600, r % 3600 / 60
+    }' "testdata/traces/${DAY}"
+}
+TIMES=$(day_times)
+BATTERY_UNTIL="${TIMES% *}"
+READY_BY="${TIMES#* }"
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -282,7 +301,7 @@ check_result() {
     || fail "the Results page does not say \"${headline}\" in its good colour: $(text | cut -c1-400)"
   [[ "$(exact dark)" == "0.00" ]] || fail "the Results page shows $(exact dark) hours of downtime, want 0.00"
   grep -q 'data-run-tag[^>]*>Simulation<' "${WORK}/body" || fail "the Results page's run line has no \"Simulation\" tag"
-  text | grep -qE "[0-9]+ × [A-Za-z0-9 ]+\. One day replayed in " \
+  text | grep -qE "${WANT_GPUS} × [A-Za-z0-9 -]+\. One day replayed in " \
     || fail "the Results page's run line does not name the GPUs and the speed: $(text | grep -o 'Simulation.\{0,80\}' | head -1)"
   cp "${WORK}/body" "${WORK}/overview"
 
@@ -310,7 +329,7 @@ check_result() {
 
   # The two calculated rows: what POST /hold answers for the same days,
   # site, fleet and margin.
-  body="\"trace\": \"${file}\", \"speed\": ${speed}, \"start\": \"14:00\", \"days\": ${days}, \"gpus\": ${WANT_GPUS}, \"base_w\": $((2 * NODE_BASE_W)), \"min_w\": ${MIN_W}, \"max_w\": ${FULL_W}, \"margin_pct\": ${MARGIN_PCT}"
+  body="\"trace\": \"${file}\", \"speed\": ${speed}, \"start\": \"14:00\", \"days\": ${days}, \"gpus\": ${WANT_GPUS}, \"base_w\": $((NODES * NODE_BASE_W)), \"min_w\": ${MIN_W}, \"max_w\": ${FULL_W}, \"margin_pct\": ${MARGIN_PCT}"
   [[ -n "${scales}" ]] && body="${body}, \"day_scale_pct\": [${scales}]"
   best=$(hold "{${body}}") || fail "POST /hold for the best fixed limit failed"
   full=$(hold "{${body}, \"limit_w\": ${FULL_W}}") || fail "POST /hold at ${FULL_W} W failed"
@@ -345,7 +364,7 @@ wait_for() {
 echo "== The cluster"
 if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
   || ! "${KCTL[@]}" -n wattplane get deployment wattplane-console >/dev/null 2>&1; then
-  hack/kind-up.sh check
+  hack/kind-up.sh bare
 fi
 # The site may be up with no node agents: make kind-up starts none.
 hack/kind-up.sh agents >/dev/null
@@ -353,12 +372,10 @@ hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null
 
-echo "== The workloads: four firm pods and four flexible ones, one GPU each"
+echo "== The workloads: ${HALF_GPUS} firm pods and ${HALF_GPUS} flexible ones, one GPU each"
 # The mixed sample pods of make kind-up hold the GPUs: the all-busy set
 # takes their place.
-"${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
-  -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
-"${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
+hack/demo/usage.sh busy >/dev/null
 "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
   || fail "the demo pods are not all running"
 
@@ -370,10 +387,10 @@ for pod in $("${KCTL[@]}" -n wattplane get pods -l app=wattplane-node-agent -o n
     || fail "could not set the mock BMC of ${pod}"
 done
 wait_for "the nodes' base power is not ${NODE_BASE_W} W" \
-  "SELECT count(*) = 2 AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
-wait_for "the GPUs are not all busy, four firm and four flexible" \
-  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = 4
-     AND count(*) FILTER (WHERE workload_class = 2) = 4 AND bool_and(utilization_pct = 100)
+  "SELECT count(*) = ${NODES} AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
+wait_for "the GPUs are not all busy, ${HALF_GPUS} firm and ${HALF_GPUS} flexible" \
+  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = ${HALF_GPUS}
+     AND count(*) FILTER (WHERE workload_class = 2) = ${HALF_GPUS} AND bool_and(utilization_pct = 100)
    FROM gpus WHERE removed_at IS NULL AND sampled_at > now() - interval '10 seconds'"
 
 forward

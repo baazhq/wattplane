@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # Checks the sites of the web console on the cluster made by
 # hack/kind-up.sh, over HTTP the way a browser would. The cluster's console
-# makes two sites, "Apartment garage" (an EV charging site on a 5 kW grid
-# connection with a 3.5 kW charger peak) and "Rooftop" (solar and a
-# battery). It checks:
+# makes two sites, "Apartment garage" (an EV charging site) and "Rooftop"
+# (solar and a battery).
+#
+# Written for any fleet: every number comes from the fleet's file,
+# deploy/kind/fleets. It runs on the fleet of the cluster that is up, and
+# brings up the default, h100, when none is. The numbers in the list below
+# are the h100 fleet's, with the l40s ones in brackets. It checks:
 #
 #   1  sign-in leads to the Sites page, which lists both sites
 #   2  New site shows five types and each can be chosen: a data center
@@ -18,14 +22,17 @@
 #   5  the EV charging site lists "Apartment garage" with the busiest day,
 #      a typical weekday and a typical week, and no office day. Each day
 #      has its source's caption, licence and link, and its recorded peak
-#   6  the apartment garage's busiest day on the 5 kW grid connection with
-#      the 3.5 kW charger peak runs to its end and ends "Limit held", with
+#   6  the apartment garage's busiest day on the 40 kW (5 kW) grid
+#      connection with the 24 kW (3.5 kW) charger peak runs to its end and
+#      ends "Limit held", with
 #      every overshoot's length in seconds and under 10. While it runs,
 #      opening another site, adding one and deleting one are refused
-#   6a the same day again with a fixed cap of 350 W, full power: it ends
+#   6a the same day again with a fixed cap of 700 W (350 W), full power:
+#      it ends
 #      "Over the limit", and Compare sets it beside the replay of check 6
-#   6b the same day again with a fixed cap of 125 W, what fits under the
-#      grid connection at charger peak: it ends "Limit held", and Compare
+#   6b the same day again with a fixed cap of 250 W (125 W), what fits
+#      under the grid connection at charger peak: it ends "Limit held", and
+#      Compare
 #      says that the replay of check 6, which followed the site, got more
 #      GPU energy. After each, no limit is held any more
 #   7  the sunny day on the solar site ends "No downtime", and the run of
@@ -51,11 +58,8 @@ BASE="http://127.0.0.1:${PORT}"
 # From deploy/kind/wattplane.yaml: the sign-in of the development cluster.
 EMAIL="admin@example.com"
 PASSWORD="wattplane-dev"
-# The two sites the console makes on the kind cluster (seed_demo_sites),
-# and the garage's numbers.
+# The two sites the console makes on the kind cluster (seed_demo_sites).
 GARAGE="Apartment garage"
-GARAGE_LIMIT_KW=5
-GARAGE_PEAK_KW=3.5
 ROOFTOP="Rooftop"
 # The five sites the check makes and deletes, one of each type.
 NEW_EV="Sites check garage"
@@ -73,20 +77,40 @@ SUNNY="aemo-solar-2019-09-07.csv"
 # How long, in seconds of the wall clock, the site may stay over its grid
 # connection each time.
 WITHIN_S=10
-# The two fixed caps of checks 6a and 6b: full power, and what fits under
-# the grid connection at charger peak, (5,000 - 3,500 - 500) / 8.
-FIXED_FULL_W=350
-FIXED_SAFE_W=125
 # The words Compare no longer says.
 COMPARE_OLD_WORDS='Run A|Run B|·|other load|left for compute|at that moment|readings over|spell|budget from outside|spare power|without power|dark for|where are your gpus|shared connection|connection limit'
-# From deploy/kind: the fleet, and what every server draws without its
-# GPUs.
-WANT_GPUS=8
-NODE_BASE_W=250
 BMC_POWER_URL="http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics"
 KCTL=(kubectl --context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 SIM="/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy"
+
+# The fleet: WANT_GPUS, SERVERS, NODE_BASE_W, the GPUs' range, the sample
+# sites' sizes and the sizes of the sites this check types.
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console-sites any
+# kw WATTS prints watts as the pages print kW: 3500 is 3.5, 40000 is 40.
+kw() {
+  awk -v w="$1" 'BEGIN { v = sprintf("%.1f", w / 1000); sub(/\.0$/, "", v); print v }'
+}
+GARAGE_LIMIT_KW=$(kw "${GARAGE_LIMIT_W}")
+GARAGE_PEAK_KW=$(kw "${GARAGE_PEAK_W}")
+# The two fixed caps of checks 6a and 6b: full power, and what fits under
+# the grid connection at charger peak. On h100 (40,000 - 24,000 - 8,000) /
+# 32 = 250, and on l40s (5,000 - 3,500 - 500) / 8 = 125.
+FIXED_FULL_W="${GPU_MAX_W}"
+FIXED_SAFE_W=$(((GARAGE_LIMIT_W - GARAGE_PEAK_W - SERVERS * NODE_BASE_W) / WANT_GPUS))
+# The solar site the check types: the fleet's inverter, six tenths of its
+# solar, and 20 of every 32 kWh of its battery, then 25 when it is edited.
+NEW_PV_KW=$(kw $((SOLAR_PV_W * 6 / 10)))
+NEW_INVERTER_KW=$(kw "${SOLAR_INVERTER_W}")
+NEW_BATTERY_KWH=$(kw $((SOLAR_BATTERY_WH * 20 / 32)))
+EDITED_BATTERY_KWH=$(kw $((SOLAR_BATTERY_WH * 25 / 32)))
+# The rack, the room and the venue: each gives more than the fleet draws
+# at its lowest. The breakers are single phase at 230 V with a share of
+# 80%.
+ROOM_W=$((CHECK_ROOM_AMPS * 230 * 80 / 100))
+VENUE_W=$((CHECK_VENUE_AMPS * 230 * 80 / 100))
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -308,21 +332,17 @@ wait_for() {
 echo "== The cluster"
 if ! kind get clusters 2>/dev/null | grep -qx "${CLUSTER}" \
   || ! "${KCTL[@]}" -n wattplane get deployment wattplane-console >/dev/null 2>&1; then
-  hack/kind-up.sh check
+  hack/kind-up.sh bare
 fi
 hack/kind-up.sh agents >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-inventory-manager --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-controller --timeout 3m >/dev/null
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m >/dev/null
 
-echo "== The workloads: four firm pods and four flexible ones, one GPU each"
+echo "== The workloads: one pod on each of the ${WANT_GPUS} GPUs, half of them firm and half flexible"
 # The mixed sample pods of make kind-up hold the GPUs: the all-busy set
 # takes their place.
-"${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
-  -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
-"${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
-"${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m >/dev/null \
-  || fail "the demo pods are not all running"
+hack/demo/usage.sh busy >/dev/null || fail "the demo pods are not all running"
 
 echo "== Every server's BMC reports ${NODE_BASE_W} W"
 for pod in $("${KCTL[@]}" -n wattplane get pods -l app=wattplane-node-agent -o name); do
@@ -332,10 +352,10 @@ for pod in $("${KCTL[@]}" -n wattplane get pods -l app=wattplane-node-agent -o n
     || fail "could not set the mock BMC of ${pod}"
 done
 wait_for "the nodes' base power is not ${NODE_BASE_W} W" \
-  "SELECT count(*) = 2 AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
-wait_for "the GPUs are not all busy, four firm and four flexible" \
-  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = 4
-     AND count(*) FILTER (WHERE workload_class = 2) = 4 AND bool_and(utilization_pct = 100)
+  "SELECT count(*) = ${SERVERS} AND bool_and(base_power_mw = ${NODE_BASE_W} * 1000) FROM nodes"
+wait_for "the GPUs are not all busy, half of them firm and half flexible" \
+  "SELECT count(*) = ${WANT_GPUS} AND count(*) FILTER (WHERE workload_class = 1) = ${WANT_GPUS} / 2
+     AND count(*) FILTER (WHERE workload_class = 2) = ${WANT_GPUS} / 2 AND bool_and(utilization_pct = 100)
    FROM gpus WHERE removed_at IS NULL AND sampled_at > now() - interval '10 seconds'"
 
 forward
@@ -383,26 +403,26 @@ code=$(status GET /site)
 [[ "${code}" == 200 ]] && says "That is 5 MW. These fields are in kW." \
   || fail "the Site page of a site with 5000 kW does not say that it is 5 MW: $(text | cut -c1-400)"
 ok "2: an EV charging site with 5000 typed as its grid connection is created, and its Site page says \"That is 5 MW. These fields are in kW.\""
-code=$(new_site "name=${NEW_SOLAR}" "place=solar_battery" "pv=6" "inverter=5" "battery=20" "reserve=15")
+code=$(new_site "name=${NEW_SOLAR}" "place=solar_battery" "pv=${NEW_PV_KW}" "inverter=${NEW_INVERTER_KW}" "battery=${NEW_BATTERY_KWH}" "reserve=15")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
   || fail "Create site as Solar + battery: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
-[[ "$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)" == "${NEW_SOLAR}|solar_battery|6000|20000" ]] \
-  || fail "the new solar site is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)\", want \"${NEW_SOLAR}|solar_battery|6000|20000\""
-code=$(new_site "name=${NEW_RACK}" "place=rack" "rack_kw=3")
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)" == "${NEW_SOLAR}|solar_battery|$((SOLAR_PV_W * 6 / 10))|$((SOLAR_BATTERY_WH * 20 / 32))" ]] \
+  || fail "the new solar site is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.pv_peak)|$(stored site.battery_capacity)\", want \"${NEW_SOLAR}|solar_battery|$((SOLAR_PV_W * 6 / 10))|$((SOLAR_BATTERY_WH * 20 / 32))\""
+code=$(new_site "name=${NEW_RACK}" "place=rack" "rack_kw=${CHECK_RACK_KW}")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
   || fail "Create site as a data center rack: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
-[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_RACK}|rack|grid|3000" ]] \
-  || fail "the new rack is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_RACK}|rack|grid|3000\""
-code=$(new_site "name=${NEW_ROOM}" "place=room" "amps=16" "volts=230" "share=80" "supply=single_phase")
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_RACK}|rack|grid|$((CHECK_RACK_KW * 1000))" ]] \
+  || fail "the new rack is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_RACK}|rack|grid|$((CHECK_RACK_KW * 1000))\""
+code=$(new_site "name=${NEW_ROOM}" "place=room" "amps=${CHECK_ROOM_AMPS}" "volts=230" "share=80" "supply=single_phase")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
   || fail "Create site as a room or closet: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
-[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_ROOM}|room|grid|2944" ]] \
-  || fail "the new room is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_ROOM}|room|grid|2944\""
-code=$(new_site "name=${NEW_VENUE}" "place=venue" "amps=10" "volts=230" "share=80" "supply=single_phase")
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_ROOM}|room|grid|${ROOM_W}" ]] \
+  || fail "the new room is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_ROOM}|room|grid|${ROOM_W}\""
+code=$(new_site "name=${NEW_VENUE}" "place=venue" "amps=${CHECK_VENUE_AMPS}" "volts=230" "share=80" "supply=single_phase")
 [[ "${code}" == 303 && "$(location)" == /replay ]] \
   || fail "Create site as a temporary venue: status ${code} to \"$(location)\", want 303 to /replay: $(text | cut -c1-300)"
-[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_VENUE}|venue|grid|1840" ]] \
-  || fail "the new venue is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_VENUE}|venue|grid|1840\""
+[[ "$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)" == "${NEW_VENUE}|venue|grid|${VENUE_W}" ]] \
+  || fail "the new venue is stored as \"$(stored site.name)|$(stored site.place)|$(stored site.kind)|$(stored site.connection_limit)\", want \"${NEW_VENUE}|venue|grid|${VENUE_W}\""
 [[ "$(sql "SELECT count(*) FROM sites")" == $((before + 5)) ]] || fail "after five new sites there are $(sql "SELECT count(*) FROM sites") sites, want $((before + 5))"
 ok "2: a site of each of the five types was created"
 
@@ -425,16 +445,18 @@ echo "== Check 4: the Site page edits the site, and Settings has no form"
 open_site "${NEW_SOLAR}"
 status GET /site >/dev/null
 code=$(status POST /site --data-urlencode "token=$(token)" --data-urlencode "name=${NEW_SOLAR}" \
-  --data-urlencode "pv=6" --data-urlencode "inverter=5" --data-urlencode "battery=25" --data-urlencode "reserve=15")
+  --data-urlencode "pv=${NEW_PV_KW}" --data-urlencode "inverter=${NEW_INVERTER_KW}" --data-urlencode "battery=${EDITED_BATTERY_KWH}" --data-urlencode "reserve=15")
 [[ "${code}" == 303 && "$(location)" == "/site?saved=1" ]] \
   || fail "Save on the Site page: status ${code} to \"$(location)\", want 303 to /site?saved=1: $(text | cut -c1-300)"
-[[ "$(stored site.battery_capacity)" == 25000 ]] || fail "Save stored the battery as \"$(stored site.battery_capacity)\" Wh, want 25000"
+[[ "$(stored site.battery_capacity)" == $((SOLAR_BATTERY_WH * 25 / 32)) ]] || fail "Save stored the battery as \"$(stored site.battery_capacity)\" Wh, want $((SOLAR_BATTERY_WH * 25 / 32))"
 code=$(status GET /settings)
 [[ "${code}" == 200 ]] || fail "GET /settings: status ${code}, want 200"
 grep -q 'action="/settings"' "${WORK}/body" && fail "the Settings page has a form that posts to /settings"
-[[ "$(grep -o '<form [^>]*action="[^"]*"' "${WORK}/body" | sed 's/.*action="//; s/"$//' | sort -u | tr '\n' ' ')" == "/sign-out " ]] \
-  || fail "the Settings page has these forms: $(grep -o '<form [^>]*action="[^"]*"' "${WORK}/body" | tr '\n' ' '), want Sign out only"
-ok "4: the Site page stored a battery of 25 kWh, and the Settings page has no form"
+# The side menu has two kinds of form on every page: the sites of its site
+# list, and Sign out.
+[[ "$(grep -o '<form [^>]*action="[^"]*"' "${WORK}/body" | sed 's/.*action="//; s/"$//' | sort -u | tr '\n' ' ')" == "/sign-out /sites/open " ]] \
+  || fail "the Settings page has these forms: $(grep -o '<form [^>]*action="[^"]*"' "${WORK}/body" | tr '\n' ' '), want the side menu's site list and Sign out only"
+ok "4: the Site page stored a battery of ${EDITED_BATTERY_KWH} kWh, and the Settings page has no form"
 open_site "${ROOFTOP}"
 status GET /site >/dev/null
 [[ "$(value batt)" == "${ROOF_BATTERY}" ]] \
@@ -494,7 +516,7 @@ ok "6: the busiest day ended \"Limit held\": ${shoots} overshoots, each in secon
 
 echo "== Check 6a: the same day with a fixed cap of ${FIXED_FULL_W} W, full power"
 status GET "/replay?day=${BUSIEST}" >/dev/null
-says "These GPUs accept 100 to 350 W. ${FIXED_SAFE_W} W fits under the grid connection at charger peak." \
+says "These GPUs accept ${GPU_MIN_W} to ${GPU_MAX_W} W. ${FIXED_SAFE_W} W fits under the grid connection at charger peak." \
   || fail "the Replay page does not say that ${FIXED_SAFE_W} W fits: $(text | sed -n 's/.*\(These GPUs accept.\{0,120\}\).*/\1/p')"
 run_to_end "${BUSIEST}" 144 "" "${FIXED_FULL_W}"
 FULL_RUN=$(last_run id)
@@ -567,9 +589,9 @@ fixed_site() {
     || fail "the run line of $1 is \"${line}\", want the tag \"Simulation\" and the ${WANT_GPUS} GPUs"
   ok "7a: $1 replayed a day to a result ($(grep -o 'data-verdict="[a-z]*"' "${WORK}/body" | head -1 | sed 's/.*="//; s/"$//')), which says \"$2\" and \"${line}\""
 }
-fixed_site "${NEW_RACK}" "Rack power 3 kW"
-fixed_site "${NEW_ROOM}" "Breaker 2.9 kW"
-fixed_site "${NEW_VENUE}" "Breaker 1.8 kW"
+fixed_site "${NEW_RACK}" "Rack power ${CHECK_RACK_KW} kW"
+fixed_site "${NEW_ROOM}" "Breaker $(kw "${ROOM_W}") kW"
+fixed_site "${NEW_VENUE}" "Breaker $(kw "${VENUE_W}") kW"
 
 echo "== Check 8: deleting a site keeps the others and their runs"
 runs=$(sql "SELECT count(*) FROM replay_runs WHERE id IN (${GARAGE_RUN}, ${ROOF_RUN})")

@@ -1,5 +1,7 @@
 # Node agent
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 `wattplane-node-agent` runs on every GPU node. It does four things:
 
 1. **Discover.** It reads its node from Kubernetes and its GPUs from the DCGM exporter on the node.

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # Checks the web console on the cluster made by hack/kind-up.sh, over HTTP
-# the way a browser would:
+# the way a browser would. Written for any fleet: the numbers below are
+# the h100 fleet's, and the check takes its own from the fleet's file in
+# deploy/kind/fleets. It checks:
 #
 #   1. a page opened without a session lands on sign-in;
 #   2. a wrong password does not sign in, the right one does, and leads to
 #      the Sites page;
-#   3. the GPUs page lists 8 GPUs on 2 servers, each with the pod and the
-#      class of deploy/kind/demo-workloads.yaml;
+#   3. the GPUs page lists 32 GPUs on 4 servers, each with the pod and the
+#      class of the all-busy set (hack/demo/usage.sh busy);
 #   4. a changed class label on one pod shows on the page within a minute;
 #   5. "Sign out" ends the session.
 #
-# Needs kubectl and curl, and the cluster up with its node agents (make kind-check).
+# Needs kubectl and curl, and the cluster up with its node agents (make
+# kind-up).
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -21,14 +24,17 @@ BASE="http://127.0.0.1:${PORT}"
 # From deploy/kind/wattplane.yaml: the sign-in of the development cluster.
 EMAIL="admin@example.com"
 PASSWORD="wattplane-dev"
-# From deploy/kind/fleets/l40s.env.
-WANT_GPUS=8
-WANT_SERVERS=2
-# The pod whose label the check changes, and its class in
-# demo-workloads.yaml.
-POD="work-8"
 LABEL="wattplane.baaz.dev/class"
 KCTL=(kubectl --context "kind-${CLUSTER}")
+
+# The fleet of the cluster: its file gives the servers and the GPUs.
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console any
+WANT_SERVERS="${SERVERS}"
+# The pod whose label the check changes: the last of the all-busy set, a
+# flexible one.
+POD="work-${WANT_GPUS}"
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"
@@ -76,7 +82,7 @@ sign_in() {
     --data-urlencode "email=${EMAIL}" --data-urlencode "password=$1"
 }
 # rows prints the rows of the GPUs table, one per line, without their
-# markup: "GPU 3 demo/work-8 Flexible 350 W –".
+# markup: "GPU 3 demo/work-32 Flexible 700 W –".
 rows() {
   curl -sS -b "${JAR}" "${BASE}/gpus/live" | tr '\n' ' ' | sed 's/<\/tr>/\n/g' \
     | sed 's/<[^>]*>/ /g' | tr -s ' ' | sed 's/^ //; s/ $//' | grep -E '^GPU [0-9]+ ' || true
@@ -99,9 +105,7 @@ expect_class() {
 "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-console --timeout 3m
 # The mixed sample pods of make kind-up hold the GPUs: the all-busy set
 # takes their place.
-"${KCTL[@]}" -n demo delete pod --ignore-not-found --wait=true \
-  -l wattplane.baaz.dev/demo-set=mixed >/dev/null 2>&1 || true
-"${KCTL[@]}" apply -f deploy/kind/demo-workloads.yaml >/dev/null
+hack/demo/usage.sh busy >/dev/null
 "${KCTL[@]}" -n demo wait --for=condition=Ready pod --all --timeout 3m \
   || fail "the demo pods are not all running"
 
@@ -134,9 +138,9 @@ code=$(status GET /gpus)
 SIGN_OUT_TOKEN=$(token)
 echo "check-console: OK: sign-in"
 
-echo "== Check: the GPUs page lists ${WANT_GPUS} GPUs on ${WANT_SERVERS} servers with the pods and classes of demo-workloads.yaml"
+echo "== Check: the GPUs page lists ${WANT_GPUS} GPUs on ${WANT_SERVERS} servers with the pods and classes of the all-busy set"
 # tiles prints the words of the page in ${WORK}/body up to its table: the
-# tiles "Servers 2 Both reporting GPUs 8 ...".
+# tiles "Servers 4 All reporting GPUs 32 ...".
 tiles() {
   tr '\n' ' ' <"${WORK}/body" | sed 's/<table.*//; s/<[^>]*>/ /g' | tr -s ' '
 }

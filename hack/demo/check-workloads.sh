@@ -6,6 +6,9 @@
 # carries its pod and the class on the pod's label: four firm, four flexible.
 #
 # Needs kubectl, and the cluster up with its node agents (make kind-check).
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -17,6 +20,9 @@ WANT_GPUS=8
 LOW_W=100
 HIGH_W=350
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-workloads l40s
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
 scenario() {

@@ -15,6 +15,9 @@
 #
 # About 3 minutes. Needs kubectl, curl, helm and sha256sum, and the cluster
 # up (make kind-check).
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -33,6 +36,9 @@ VALUES="deploy/kind/node-agent-values.yaml"
 # The release of the console's install command.
 RELEASE="wattplane-agent"
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-agent-chart l40s
 HELM=(helm --kube-context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 

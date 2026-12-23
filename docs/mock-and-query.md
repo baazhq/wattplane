@@ -1,5 +1,7 @@
 # Mock inverter and query client
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 ## wattplane-sim
 
 Serves one scenario of `testdata/wattplane-sunspec-mock.yaml` over Modbus TCP. `testdata/wattplane-sunspec-mock-large.yaml` holds the same scenarios for an inverter 6.3 times the size, 63 kW: the kind cluster serves it when its simulated fleet draws 10 kW or more at full power, so that every GPU rests at its highest limit. With a `replay:` block in its config file it replays a day in place of the scenarios: see [Replaying a day](#replaying-a-day).

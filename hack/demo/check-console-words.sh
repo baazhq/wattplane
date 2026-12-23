@@ -19,6 +19,9 @@
 # A minute or two. Needs kubectl and curl, and the cluster up (make
 # kind-up). It starts no replay: run it after make console-sites to have
 # the Results pages of finished replays read too.
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -41,6 +44,9 @@ OLD_COLOURS='#0A0E15|#0B1019|#0E131C|#1D2532|#1B2230|#151C29|#E9EDF3|#A3ACB9|#86
 # The path of the mark, as the pages draw it.
 MARK='d="M3 8L8 24L13 12L18 24L21.5 14H29"'
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console-words l40s
 
 WORK=$(mktemp -d)
 JAR="${WORK}/cookies"

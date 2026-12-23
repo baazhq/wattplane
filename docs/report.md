@@ -1,5 +1,7 @@
 # Exporting a run and reporting on it
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 A run is what the inventory manager stored between two moments of real time: the supply readings, the decisions, the history of GPU samples and node power, and the settings. `wattplane-ctl` writes a run to files, and works out its numbers and charts from the files alone.
 
 ## Export

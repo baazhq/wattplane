@@ -30,6 +30,9 @@
 #
 # About 5 minutes. Needs kubectl, helm and curl, and the cluster up (make
 # kind-up).
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -56,6 +59,9 @@ AGENT_PODS="app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/name=node-ag
 TOKEN="kind-only-agent-token"
 INVENTORY="wattplane-inventory-manager.wattplane:9090"
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-console-modes l40s
 HELM=(helm --kube-context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d wattplane)
 
@@ -203,7 +209,7 @@ for tool in kubectl helm curl; do
   command -v "${tool}" >/dev/null || { echo "check-console-modes: ${tool} is not installed" >&2; exit 1; }
 done
 "${KCTL[@]}" -n wattplane get deployment/wattplane-console >/dev/null 2>&1 \
-  || { echo "check-console-modes: the cluster is not up: run make kind-up first" >&2; exit 1; }
+  || { echo "check-console-modes: the cluster is not up: run make kind-up FLEET=l40s first" >&2; exit 1; }
 [[ "$(sql "SELECT count(*) FROM replay_runs WHERE outcome = 'running'")" == 0 ]] \
   || { echo "check-console-modes: a replay is running: stop it first" >&2; exit 1; }
 

@@ -1,5 +1,7 @@
 # Node agent Helm chart
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 `deploy/charts/wattplane-node-agent` puts the node agent on every GPU server of a Kubernetes cluster: a DaemonSet, its service account, what it may read, its config file and the site's token.
 
 **It starts in recommend mode.** Installed with nothing but the address and the token, the agents read your GPUs and set no limit on any of them. They set limits only once the site's `agent.limit_mode` setting says `autonomous` ([settings.md](settings.md)), which is what "Set limits" on the console's GPUs page stores ([console.md](console.md#limits-on-real-gpus)). **Uninstalling it puts every GPU back to its default limit** ([below](#uninstalling)). The console's install command installs it ([console.md](console.md#the-install-command)):

@@ -23,6 +23,9 @@
 # At the end the namespace is removed and the manifest's agents are put
 # back. About 6 minutes. Needs kubectl, curl and helm, and the cluster up
 # with its agents (make kind-check, or hack/kind-up.sh agents).
+#
+# Written for the l40s fleet, make kind-up FLEET=l40s: every number here is
+# that fleet's. With another fleet up it changes nothing and says so.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -41,6 +44,9 @@ PASSWORD="check-install-password"
 WANT_GPUS=8
 WANT_SERVERS=2
 KCTL=(kubectl --context "kind-${CLUSTER}")
+# shellcheck source=hack/fleet.sh
+source hack/fleet.sh
+check_fleet check-install l40s
 HELM=(helm --kube-context "kind-${CLUSTER}")
 PSQL=("${KCTL[@]}" -n "${NS}" exec "${RELEASE}-postgres-0" -- psql -U wattplane -d wattplane)
 # What only kind needs: the image hack/kind-up.sh built and loaded, and

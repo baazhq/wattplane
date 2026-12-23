@@ -1,5 +1,7 @@
 # One use case, end to end, on a laptop
 
+The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+
 This runs "GPU power follows the supply" and "safe floor when readings stop" on a local Kubernetes cluster. Only power is simulated: the supply, by a mock inverter, and each server's own draw, by a mock BMC. The GPUs, their labels and their metrics come from the fake GPU operator, and limits are set through NVML (NVIDIA's nvml-mock), as on a real site.
 
 You need Docker, kind, kubectl and helm. Go is not needed: the image is built inside Docker.
