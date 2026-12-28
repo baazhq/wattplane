@@ -32,6 +32,10 @@ const (
 // a replay runs.
 const _runGoing = "A replay is running. Stop it first."
 
+// _closedByReplay stands in place of "Open" on the card of every site but
+// the one a replay is running on.
+const _closedByReplay = "Closed while a replay runs"
+
 // sites returns every site, oldest first, and the open one, nil with
 // none.
 func (s *Server) sites(ctx context.Context) (all []*inventoryv1.Site, open *inventoryv1.Site, err error) {
@@ -188,6 +192,10 @@ type sitesPage struct {
 	// Real is true while a real site exists: the page has no "New site"
 	// button.
 	Real bool
+	// Replaying is the name of the site a replay is running on. The page
+	// then says why the other sites stay closed, and they have no "Open".
+	// Empty with no replay.
+	Replaying string
 }
 
 // sitesStrip is the strip under the title of Sites: the installation's
@@ -351,7 +359,13 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 	p := s.newPage(r, sess, "sites", "Sites", &f)
 	p.Shell.InSite = false
 	view := &sitesPage{Problem: problem}
-	all, _, err := s.sites(r.Context())
+	all, open, err := s.sites(r.Context())
+	// A replay keeps the other sites closed: the page says why in place
+	// of the one line a refused "Open" has elsewhere.
+	replaying := open != nil && (problem == _runGoing || s.live() != nil)
+	if problem == _runGoing {
+		view.Problem = ""
+	}
 	switch {
 	case err != nil:
 		s.cfg.Logger.Printf("console: %v", err)
@@ -373,6 +387,9 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 		for _, st := range all {
 			card := newSiteCard(st, f.GPUs, clocks)
 			switch {
+			case replaying && !st.GetOpen():
+				card.Closed = _closedByReplay
+				view.Cards = append(view.Cards, card)
 			case live == nil:
 				view.Cards = append(view.Cards, card)
 			case st.GetId() == live.GetId():
@@ -382,6 +399,9 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 				card.Closed = "Closed while " + newSiteCard(live, 0, nil).Name + " is live"
 				view.Cards = append(view.Cards, card)
 			}
+		}
+		if replaying {
+			view.Replaying = newSiteCard(open, 0, nil).Name
 		}
 		view.Strip = s.newSitesStrip(r.Context(), f)
 		if live != nil {

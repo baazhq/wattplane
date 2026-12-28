@@ -162,11 +162,26 @@ func TestOpenASiteAndKeepEachSitesSettingsAndRuns(t *testing.T) {
 	if a.status != http.StatusConflict {
 		t.Fatalf("Open another site during a replay = %d, want 409", a.status)
 	}
-	says(t, a.body, "A replay is running. Stop it first.")
+	// The page says why, and where the replay is.
+	says(t, a.body, "data-replay-closes", "A replay is running on Yard. Every site shares the same GPUs",
+		"so the other sites stay closed until it ends.", `href="/replay/run"`)
+	if strings.Contains(a.body, "A replay is running. Stop it first.") {
+		t.Error("the refused Open still has the short line")
+	}
 	if got := tc.inv.stored[_keySiteName]; got != "Yard" {
 		t.Errorf("the open site is %q during the replay, want Yard", got)
 	}
-	says(t, siteArticle(t, b.get("/sites").body, "Yard"), "Replaying")
+	// Sites says so before anyone presses "Open": the other site's card
+	// has no button, and the replaying site's still has.
+	sites := b.get("/sites").body
+	says(t, sites, "data-replay-closes", "A replay is running on Yard.")
+	says(t, siteArticle(t, sites, "Yard"), "Replaying", "Open")
+	if n := strings.Count(sites, `aria-label="Open `); n != 1 {
+		t.Errorf("%d Open buttons on Sites during a replay, want the replaying site's only", n)
+	}
+	if other := siteArticle(t, sites, "Garage"); !strings.Contains(other, "Closed while a replay runs") {
+		t.Errorf("the other site's card during a replay: %s", other)
+	}
 	// The open one opens again: that changes nothing.
 	if a := b.post("/sites/open", url.Values{"token": {token}, "site": {yardID}}); a.status != http.StatusSeeOther {
 		t.Errorf("Open the open site during a replay = %d, want 303", a.status)

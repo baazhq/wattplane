@@ -116,7 +116,7 @@ A site is a name, a type and its numbers, with its own replays. All sites run on
 
 **One site is open.** Replay, Results and the Site page are the open site's, and a replay is kept against the site it ran on. The site controller and the simulator read one set of site settings, the `site.` keys of the settings store ([settings.md](settings.md#the-site)): they are the open site's. The numbers of every other site are kept with it in the table `sites` ([database.md](database.md#sites)) and come back into the settings when it is opened, so a number changed on one site never changes another. A site made before there were several is the first in the list, with its runs.
 
-**While a replay runs** another site is not opened, none is added and none is deleted. The page says "A replay is running. Stop it first."
+**While a replay runs** another site is not opened, none is added and none is deleted. The reason is the paragraph above: the replay sets the limits of the shared GPUs from the open site's numbers, so opening another site would change those numbers under it. Sites says so in a box above the cards: "A replay is running on Rooftop. Every site shares the same GPUs, and the replay sets their limits from Rooftop's numbers, so the other sites stay closed until it ends. See the replay to watch it or stop it.", where "See the replay" leads to the running replay. Every other site's card has "Closed while a replay runs" in place of "Open". Choosing another site in the list at the top left leads to this page with the same box. New site says "A replay is running. Stop it first."
 
 ### Site types
 

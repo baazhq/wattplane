@@ -307,7 +307,7 @@ refused_while_running() {
   sites=$(sql "SELECT count(*) FROM sites")
   id=$(site_id "${ROOFTOP}")
   code=$(status POST /sites/open --data-urlencode "token=$(token)" --data-urlencode "site=${id}")
-  [[ "${code}" == 409 ]] && says "A replay is running. Stop it first." \
+  [[ "${code}" == 409 ]] && says "so the other sites stay closed until it ends." && says "Closed while a replay runs" \
     || fail "Open ${ROOFTOP} while a replay runs: status ${code}, want 409 with its line: $(text | cut -c1-300)"
   code=$(new_site "name=Not while it runs" "place=shared" "limit=${GARAGE_LIMIT_KW}" "peak_kw=${GARAGE_PEAK_KW}")
   [[ "${code}" == 409 ]] && says "A replay is running. Stop it first." \
