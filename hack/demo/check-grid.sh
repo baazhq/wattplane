@@ -178,7 +178,7 @@ site_seconds() {
 # limits the GPUs enforce, in watts.
 LIMITED_SQL="(SELECT coalesce(sum(base_power_mw), 0) FROM nodes) + (SELECT coalesce(sum(enforced_limit_mw), 0) FROM gpus WHERE removed_at IS NULL)"
 limited_w() {
-  sql "SELECT (${LIMITED_SQL}) / 1000"
+  sql "SELECT ((${LIMITED_SQL}) / 1000)::bigint"
 }
 # The newest good reading, when it is a meter's.
 LAST_METER="FROM supply_readings WHERE error IS NULL ORDER BY id DESC LIMIT 1"
@@ -314,9 +314,9 @@ wait_for 120 "the GPUs do not report the all-busy pods: ${WANT_GPUS} GPUs, firm 
 # every firm GPU at its highest limit and every flexible one at its lowest,
 # and how many GPUs are flexible: from the fleet.
 read -r FULL_W LOWEST_W FIRM_FULL_W FLEXIBLE LOW_GPU_W < <(sql "SELECT
-  ((SELECT sum(base_power_mw) FROM nodes) + sum(max_limit_mw)) / 1000,
-  ((SELECT sum(base_power_mw) FROM nodes) + sum(min_limit_mw)) / 1000,
-  ((SELECT sum(base_power_mw) FROM nodes) + sum(CASE WHEN workload_class = 1 THEN max_limit_mw ELSE min_limit_mw END)) / 1000,
+  (((SELECT sum(base_power_mw) FROM nodes) + sum(max_limit_mw)) / 1000)::bigint,
+  (((SELECT sum(base_power_mw) FROM nodes) + sum(min_limit_mw)) / 1000)::bigint,
+  (((SELECT sum(base_power_mw) FROM nodes) + sum(CASE WHEN workload_class = 1 THEN max_limit_mw ELSE min_limit_mw END)) / 1000)::bigint,
   count(*) FILTER (WHERE workload_class IS DISTINCT FROM 1),
   min(min_limit_mw) / 1000
   FROM gpus WHERE removed_at IS NULL")
@@ -441,8 +441,8 @@ read -r firm_lowered flexible_at_edge highest_total < <(sql "
     WHERE b.id = ${BUDGET_ID} AND s.recorded_at >= '${settled}' AND s.recorded_at < b.received_at)
   SELECT count(*) FILTER (WHERE firm AND enforced_limit_mw < max_limit_mw),
          count(*) FILTER (WHERE NOT firm AND (enforced_limit_mw <= min_limit_mw OR enforced_limit_mw >= max_limit_mw)),
-         ((SELECT sum(base_power_mw) FROM nodes)
-           + (SELECT coalesce(sum(m), 0) FROM (SELECT max(enforced_limit_mw) AS m FROM w GROUP BY gpu_uuid) x)) / 1000
+         (((SELECT sum(base_power_mw) FROM nodes)
+           + (SELECT coalesce(sum(m), 0) FROM (SELECT max(enforced_limit_mw) AS m FROM w GROUP BY gpu_uuid) x)) / 1000)::bigint
   FROM w")
 read -r meter_readings wrong_readings < <(sql "SELECT count(*),
     count(*) FILTER (WHERE other_load_mw IS NULL OR connection_limit_mw IS DISTINCT FROM ${LIMIT_W} * 1000

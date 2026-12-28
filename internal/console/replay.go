@@ -620,6 +620,11 @@ func (s *Server) lastRun(r *http.Request) (*inventoryv1.Run, error) {
 }
 
 func (s *Server) handleReplayStart(w http.ResponseWriter, r *http.Request, sess session) {
+	// A real site has no replays: the inventory manager starts none.
+	if settings, err := s.settings(r.Context()); err == nil && isLive(settings) {
+		http.Redirect(w, r, "/live", http.StatusSeeOther)
+		return
+	}
 	file, speed := r.PostFormValue("day"), r.PostFormValue("speed")
 	var shown *startError
 	budgetFields, fixed := readBudgetForm(r.PostForm), readFixedForm(r.PostForm)

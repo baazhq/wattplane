@@ -1,7 +1,9 @@
 // New site and the Site page: shows the fields of the site type that is
-// chosen, and works out the line under them as the fields change. A room
-// or a venue has its limit worked out of the breaker's numbers as they
-// are typed.
+// chosen, switches off the type a real site cannot be of, and works out
+// the line under them as the fields change. A room or a venue has its
+// limit worked out of the breaker's numbers as they are typed. A real
+// solar site has the box "Inverter and battery", which reloads every 5
+// seconds.
 (function () {
   "use strict";
   var numbers = document.querySelector("[data-site-numbers]");
@@ -22,6 +24,26 @@
     return chosen ? chosen.value : "";
   };
 
+  // "simulation" or "live": what is chosen on New site, and on the Site
+  // page what the site is.
+  var sources = document.querySelector("[data-site-source]");
+  var sourceOf = function () {
+    if (!sources) return numbers.getAttribute("data-source") || "simulation";
+    var chosen = sources.querySelector("input[name=source]:checked");
+    return chosen && chosen.value === "live" ? "live" : "simulation";
+  };
+  // The box "Inverter and battery": whether evcc answers with solar and a
+  // battery, and the battery's size in kWh, 0 when evcc gives none.
+  var box = document.querySelector("[data-evcc-box]");
+  var boxState = function () {
+    var inner = box ? box.querySelector("[data-evcc-state]") : null;
+    return {
+      numbers: !!inner && inner.getAttribute("data-evcc-state") === "connected",
+      size: inner ? parseFloat(inner.getAttribute("data-size-kwh")) || 0 : 0
+    };
+  };
+  var fixed = !sources;
+
   // What a breaker gives in kW, to one decimal as the sum line shows it.
   // NaN while one of its numbers is not in its range.
   var breakerKW = function () {
@@ -40,7 +62,8 @@
   // The same line the console writes when it draws the page.
   var check = function () {
     var p = place();
-    var ids = p === "shared" ? ["limit", "peak"] : p === "rack" ? ["rack"] : p === "solar_battery" ? ["pv", "inv"] : [];
+    var live = sourceOf() === "live";
+    var ids = p === "shared" ? ["limit", "peak"] : p === "rack" ? ["rack"] : p === "solar_battery" ? (live ? ["live-inv", "bp"] : ["pv", "inv"]) : [];
     for (var i = 0; i < ids.length; i++) {
       var v = read(ids[i]);
       if (v >= 1000) return { text: "That is " + one(v / 1000) + " MW. These fields are in kW.", warn: true };
@@ -79,6 +102,32 @@
       return { text: draw + " " + Source + " gives them " + one(given) + " kW." };
     }
     if (p !== "solar_battery") return { text: "" };
+    if (live) {
+      // A real solar site: the inverter and the battery must each give
+      // what the GPUs need at their lowest.
+      var liveInv = read("live-inv");
+      if (liveInv > 0 && liveInv < low) {
+        return { text: "The inverter gives only " + one(liveInv) + " kW. The GPUs need " + one(low) + " kW at their lowest.", error: true };
+      }
+      var power = read("bp");
+      if (power > 0 && power < low) {
+        return { text: "The battery gives only " + one(power) + " kW. The GPUs need " + one(low) + " kW at their lowest.", error: true };
+      }
+      var st = boxState();
+      if (!fixed && !st.numbers) return { text: "" };
+      var text = function (id) {
+        var el = document.getElementById(id);
+        return el ? el.value.trim() : "";
+      };
+      if (!text("until") && !text("ready")) {
+        return { text: "No night times. The GPUs use the battery freely until its reserve.", warn: true };
+      }
+      var size = st.numbers && st.size > 0 ? st.size : read("live-batt");
+      var liveReserve = read("live-reserve");
+      if (!(size > 0) || !(liveReserve >= 0 && liveReserve < 100) || !(full > 0)) return { text: "" };
+      var liveHours = Math.round(size * (1 - liveReserve / 100) / full);
+      return { text: draw + " A full battery runs them at full power for about " + liveHours + (liveHours === 1 ? " hour." : " hours.") };
+    }
     // A solar site's limit is its inverter.
     var inv = read("inv");
     if (inv > 0 && inv < low) {
@@ -91,9 +140,19 @@
   };
   var show = function () {
     var p = place();
+    var src = sourceOf();
+    var st = boxState();
     document.querySelectorAll("[data-place-fields]").forEach(function (el) {
-      el.hidden = el.getAttribute("data-place-fields").split(" ").indexOf(p) < 0;
+      var of = el.getAttribute("data-source-fields");
+      var off = el.getAttribute("data-place-fields").split(" ").indexOf(p) < 0 || (!!of && of !== src);
+      // The battery's size is asked for only when evcc gives none. On the
+      // Site page the console decides: a stored size stays shown.
+      if (!off && !fixed && el.hasAttribute("data-need-size")) off = !(st.numbers && st.size <= 0);
+      el.hidden = off;
     });
+    // A real solar site is made only once evcc has solar and a battery.
+    var create = document.querySelector("[data-create]");
+    if (create) create.disabled = src === "live" && p === "solar_battery" && !st.numbers;
     if (!line || !lineText) return;
     var c = check();
     // The line's three looks: plain with its tick, a warning with a
@@ -114,6 +173,55 @@
   numbers.addEventListener("input", show);
   numbers.addEventListener("change", show);
   show();
+
+  // The box reloads every 5 seconds, as the servers of "Add your GPU
+  // servers" do.
+  if (box) {
+    setInterval(function () {
+      if (box.hidden) return;
+      fetch(box.getAttribute("data-src"), { credentials: "same-origin", redirect: "manual" })
+        .then(function (res) {
+          if (!res.ok) { window.location.reload(); return null; }
+          return res.text();
+        })
+        .then(function (html) {
+          if (html === null) return;
+          box.innerHTML = html;
+          show();
+        })
+        .catch(function () { /* The next try is 5 seconds away. */ });
+    }, 5000);
+  }
+
+  // "Simulated or real" on New site: an EV charging site is never a real
+  // site, so with "Real site" chosen that type cannot be chosen and its
+  // tile says "Simulated sites only". If
+  // it was chosen it gives way to the rack.
+  var source = function () {
+    if (!sources || !group) return;
+    var chosen = sources.querySelector("input[name=source]:checked");
+    var real = !!chosen && chosen.value === "live";
+    group.querySelectorAll("input[name=place]").forEach(function (el) {
+      var off = real && ["rack", "room", "venue", "solar_battery"].indexOf(el.value) < 0;
+      var tile = el.closest("label");
+      if (off && el.checked) {
+        var rack = group.querySelector("input[name=place][value=rack]");
+        if (rack) rack.checked = true;
+      }
+      el.disabled = off;
+      if (tile) {
+        if (off) tile.setAttribute("data-off", "");
+        else tile.removeAttribute("data-off");
+        var only = tile.querySelector("[data-simulated-only]");
+        if (only) only.hidden = !off;
+      }
+    });
+    show();
+  };
+  if (sources) {
+    sources.addEventListener("change", source);
+    source();
+  }
 
   var sum = document.querySelector("[data-breaker-sum]");
   var amps = document.getElementById("amps");

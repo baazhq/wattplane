@@ -254,7 +254,8 @@ func changesJSON(changes []*inventoryv1.SettingChange) ([]byte, error) {
 }
 
 // CreateRun stores run as going since now and returns it as stored. It
-// returns ErrRunGoing while another run is going.
+// returns ErrRunGoing while another run is going, and ErrLiveSite while
+// the open site is a real one: a real site has no replays.
 func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.Run) (*inventoryv1.Run, error) {
 	before, err := changesJSON(run.GetSettingsBefore())
 	if err != nil {
@@ -304,7 +305,22 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 	if w := run.GetSite().GetConnectionLimitW(); w > 0 {
 		connectionLimit = &w
 	}
-	rows, err := s.pool.Query(ctx, `
+	var stored *inventoryv1.Run
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		// The lock keeps a real site from being made between the look and
+		// the run: making a site waits for it, and then finds the run.
+		if _, err := tx.Exec(ctx, `LOCK TABLE settings IN SHARE MODE`); err != nil {
+			return fmt.Errorf("lock the settings: %w", err)
+		}
+		var live bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM settings WHERE key = $1 AND value = $2)`,
+			_keySiteSource, SourceLive).Scan(&live); err != nil {
+			return fmt.Errorf("look for a real site: %w", err)
+		}
+		if live {
+			return ErrLiveSite
+		}
+		rows, err := tx.Query(ctx, `
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,
 			fleet_gpus, fleet_base_w, gpu_min_w, gpu_max_w, reserve_margin_pct,
@@ -313,20 +329,25 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'running', $11, $12, $13, $14, $15, $16, $17,
 			$18, $19, $20, $21, $22, $23, $24, (SELECT id FROM sites WHERE open), $25, $26)
 		RETURNING `+_runColumns,
-		run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
-		run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
-		now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW,
-		kind, connectionLimit, run.GetSite().GetOtherLoadPeakW(), run.GetSite().GetPlace(), gpuMode, gpuModels)
+			run.GetTrace(), run.GetTitle(), run.GetSpeed(), run.GetDays(), scales, run.GetSite().GetRatedAcW(),
+			run.GetSite().GetPvPeakW(), run.GetSite().GetBatteryCapacityWh(), run.GetSite().GetBatteryReservePct(),
+			now, before, during, fleetGPUs, baseW, minW, maxW, marginPct, budgetFrom, budgetTo, budgetMW,
+			kind, connectionLimit, run.GetSite().GetOtherLoadPeakW(), run.GetSite().GetPlace(), gpuMode, gpuModels)
+		if err != nil {
+			return fmt.Errorf("create run: %w", err)
+		}
+		stored, err = pgx.CollectExactlyOneRow(rows, scanRun)
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == _oneRunningIndex {
+			return ErrRunGoing
+		}
+		if err != nil {
+			return fmt.Errorf("create run: %w", err)
+		}
+		return nil
+	})
 	if err != nil {
-		return nil, fmt.Errorf("create run: %w", err)
-	}
-	stored, err := pgx.CollectExactlyOneRow(rows, scanRun)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == _oneRunningIndex {
-		return nil, ErrRunGoing
-	}
-	if err != nil {
-		return nil, fmt.Errorf("create run: %w", err)
+		return nil, err
 	}
 	return stored, nil
 }

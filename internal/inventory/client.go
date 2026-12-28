@@ -82,7 +82,7 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 				continue
 			}
 			inv := &inventoryv1.InverterReading{
-				Inverter:       c.inverterName(i),
+				Inverter:       c.inverterName(i, r.Name),
 				BatteryState:   inventoryv1.BatteryState(r.BatteryState),
 				PvMw:           wattsToMW(r.PVW),
 				BatteryMw:      wattsToMW(r.BatteryW),
@@ -111,7 +111,11 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 	return resp.GetSupplyReadingId(), nil
 }
 
-func (c *Client) inverterName(i int) string {
+func (c *Client) inverterName(i int, own string) string {
+	if own != "" {
+		// The reading names itself: it is of no device of the config file.
+		return own
+	}
 	if i < len(c.inverters) && c.inverters[i] != "" {
 		return c.inverters[i]
 	}
@@ -233,6 +237,12 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.IdleBelowPct = s.IdleBelowPct
 		out.OutsideBudgetRequired = s.OutsideBudgetRequired
 		out.ConnectionLimitMW = s.ConnectionLimitMw
+		out.SiteSource = s.GetSiteSource()
+		out.SitePlace = s.GetSitePlace()
+		out.SiteRatedACMW = s.SiteRatedAcMw
+		out.SiteBatteryReservePct = s.SiteBatteryReservePct
+		out.SiteBatteryCapacityWh = s.SiteBatteryCapacityWh
+		out.SiteBatteryMaxDischargeMW = s.SiteBatteryMaxDischargeMw
 	}
 	if d := s.GetIdleAfter(); d != nil {
 		v := d.AsDuration()

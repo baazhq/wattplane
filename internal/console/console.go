@@ -61,6 +61,9 @@ type Config struct {
 	ControllerURL string
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string
+	// EvccLink is the address a person's browser opens for evcc's own
+	// pages: where "Open evcc" leads. Empty for none.
+	EvccLink string
 	// SourceURL is where the "Source code" links lead: the source of the
 	// program that is running, which its licence has it offer to everyone
 	// who uses it over a network.
@@ -144,8 +147,13 @@ type Server struct {
 	keptMu  sync.Mutex
 	kept    map[int64]*result
 	keptIDs []int64
-	auth    *auth
-	pages   map[string]*template.Template
+	// dayMu guards day, what the Live page keeps of the real site's day
+	// so far, and zone, the clock the site controller last named for it.
+	dayMu sync.Mutex
+	day   *realDay
+	zone  *time.Location
+	auth  *auth
+	pages map[string]*template.Template
 	// signIn is the page without the shell.
 	signIn *template.Template
 	static http.Handler
@@ -197,7 +205,7 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
-	for _, page := range []string{"overview", "compare", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site", "set-limits", "stop-limits"} {
+	for _, page := range []string{"overview", "compare", "gpus", "replay", "running", "add-servers", "settings", "upload", "delete-site", "sites", "new-site", "site", "set-limits", "stop-limits", "live"} {
 		t, err := template.ParseFS(_templateFiles, "templates/layout.html", "templates/logo.html", "templates/fields.html", "templates/install.html", "templates/sunchart.html", "templates/plot.html", "templates/"+page+".html")
 		if err != nil {
 			return nil, fmt.Errorf("console: %w", err)
@@ -231,6 +239,9 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 //	POST /sites/open opens a site
 //	GET  /sites/new  New site
 //	POST /sites/new  stores a new site and opens it
+//	GET  /sites/new/evcc  the box "Inverter and battery" alone, which reloads
+//	GET  /live       Live: the real site's power as it is now
+//	GET  /live/live  the part of it that reloads
 //	GET  /results    Results: the open site's last replay
 //	GET  /site       Site: the open site's name and numbers
 //	POST /site       stores them
@@ -250,6 +261,9 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 //	GET  /gpus/add/live     the part of it that reloads
 //	GET  /settings          Settings: every setting, read-only
 //
+// A real site has no replays: on one, Replay, Results and the pages under
+// them lead to Live, and on a simulated site Live leads to Replay.
+//
 // Anything else from a browser without a session goes to sign-in.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -266,20 +280,23 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /sites/open", s.signedIn(s.handleSiteOpen))
 	mux.Handle("GET /sites/new", s.signedIn(s.handleNewSite))
 	mux.Handle("POST /sites/new", s.signedIn(s.handleNewSitePost))
-	mux.Handle("GET /results", s.inSite(s.handleOverview))
-	mux.Handle("GET /results/compare", s.inSite(s.handleCompare))
+	mux.Handle("GET /sites/new/evcc", s.signedIn(s.handleEvccBox))
+	mux.Handle("GET /results", s.onSimulated(s.handleOverview))
+	mux.Handle("GET /results/compare", s.onSimulated(s.handleCompare))
+	mux.Handle("GET /live", s.inSite(s.handleLive))
+	mux.Handle("GET /live/live", s.signedIn(s.handleLiveLive))
 	mux.Handle("GET /site", s.inSite(s.handleSitePage))
 	mux.Handle("POST /site", s.inSite(s.handleSitePagePost))
 	mux.Handle("GET /site/delete", s.inSite(s.handleDeleteSite))
 	mux.Handle("POST /site/delete", s.inSite(s.handleDeleteSitePost))
 	mux.Handle("GET /gpus", s.inSite(s.handleGPUs))
 	mux.Handle("GET /gpus/live", s.signedIn(s.handleGPUsLive))
-	mux.Handle("GET /replay", s.inSite(s.handleReplay))
+	mux.Handle("GET /replay", s.onSimulated(s.handleReplay))
 	mux.Handle("POST /replay/start", s.signedIn(s.handleReplayStart))
-	mux.Handle("GET /replay/run", s.inSite(s.handleRunning))
+	mux.Handle("GET /replay/run", s.onSimulated(s.handleRunning))
 	mux.Handle("GET /replay/run/live", s.signedIn(s.handleRunningLive))
 	mux.Handle("POST /replay/stop", s.signedIn(s.handleReplayStop))
-	mux.Handle("GET /replay/upload", s.inSite(s.handleUpload))
+	mux.Handle("GET /replay/upload", s.onSimulated(s.handleUpload))
 	mux.HandleFunc("POST /replay/upload", s.handleUploadPost)
 	mux.Handle("POST /replay/upload/save", s.signedIn(s.handleUploadSave))
 	// Add your GPU servers opens with no site too: a new installation
@@ -386,6 +403,11 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.start(w, r)
+	// With a real site the console opens on its Live page.
+	if s.liveSite(r.Context()) != nil {
+		http.Redirect(w, r, "/live", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/sites", http.StatusSeeOther)
 }
 
@@ -404,9 +426,15 @@ type shell struct {
 	InSite     bool
 	// SourceURL is where "Source code" at the foot of the side menu leads.
 	SourceURL string
-	// Mode is the installation's tag, "Simulation" or "Real GPUs", under
-	// the site type. Empty with no server, and with servers of both kinds.
-	Mode string
+	// Mode is the tag under the site type, which follows the open site:
+	// "Simulation", "Simulated site, real GPUs", "Live" or "Live site,
+	// simulated GPUs". Empty with no server, and with servers of both
+	// kinds. ModeLive draws it in the good colours with a dot: "Live".
+	Mode     string
+	ModeLive bool
+	// Live is true while the open site is a real site: the side menu
+	// then holds Live, GPUs and Site, and the box lists no other site.
+	Live bool
 	// Fleet is the line under the site's name, such as "8 GPUs on 2
 	// servers".
 	Fleet        string
@@ -440,6 +468,8 @@ type page struct {
 	// replay.
 	Choose *choosePage
 	Run    *runningPage
+	// Live is set on the Live page of a real site.
+	Live *livePage
 	// Result is set on the Overview once a replay has finished, and
 	// Problem when the result could not be read. CanCompare is true when
 	// the open site has at least two finished replays. Compare is set on
@@ -520,9 +550,12 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	if err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
 	}
+	live := settings != nil && isLive(settings)
+	tag, tagLive := siteTag(*f, live)
 	var others []siteTile
 	for _, st := range all {
-		if open != nil && st.GetId() != open.GetId() {
+		// A real site stays open: its box lists no other site.
+		if open != nil && st.GetId() != open.GetId() && !live {
 			others = append(others, newSiteCard(st, 0, nil))
 		}
 	}
@@ -530,7 +563,7 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	return page{
 		Page: name, Title: title, DocsURL: s.cfg.DocsURL, NumbersURL: numbersURL(s.cfg.DocsURL),
 		Shell: shell{
-			Site: site, Type: kind, InSite: open != nil, Mode: f.Tag(), Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			Site: site, Type: kind, InSite: open != nil, Mode: tag, ModeLive: tagLive, Live: live, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
 			DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
 			Others: others,
 		},

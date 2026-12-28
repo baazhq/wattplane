@@ -75,6 +75,8 @@ type testSite struct {
 	// budgets sets the budget from outside. The test's server checks no
 	// token.
 	budgets inventoryv1.BudgetServiceClient
+	// sites makes a site, which is how a site gets its site.source.
+	sites inventoryv1.SiteServiceClient
 	// firm is the GPUs whose agent reports firm work, by UUID. The others
 	// are reported with no class.
 	firm map[string]bool
@@ -114,6 +116,7 @@ func newTestSite(t *testing.T) *testSite {
 		query:    inventoryv1.NewQueryServiceClient(conn),
 		settings: inventoryv1.NewSettingsServiceClient(conn),
 		budgets:  inventoryv1.NewBudgetServiceClient(conn),
+		sites:    inventoryv1.NewSiteServiceClient(conn),
 	}
 	s.registerNode(t, "node-a", "GPU-A", 4, 150_000)
 	s.registerNode(t, "node-b", "GPU-B", 2, 300_000)
@@ -227,10 +230,25 @@ func (s *testSite) set(t *testing.T, pairs ...string) {
 	}
 }
 
+// controller is a controller that has its first stored settings, as
+// after its first tick: the tests' first step is a tick that reads.
 func (s *testSite) controller(sup SupplyReader, cfg Config) *Server {
+	return settled(s.unsettled(sup, cfg))
+}
+
+// unsettled is a controller as it starts: its first tick only fetches
+// the stored settings.
+func (s *testSite) unsettled(sup SupplyReader, cfg Config) *Server {
 	cfg.Logger = log.New(io.Discard, "", 0)
 	cfg.Now = s.clock.Now
 	return New(sup, s.store, cfg)
+}
+
+// settled gives a controller the settings of an inventory that stores
+// none, in place of its first tick.
+func settled(srv *Server) *Server {
+	srv.applySettings(inventory.Settings{})
+	return srv
 }
 
 func step(t *testing.T, srv *Server) {

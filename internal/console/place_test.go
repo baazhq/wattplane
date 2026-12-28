@@ -59,7 +59,7 @@ func TestPlaceOfASiteWithNoneStored(t *testing.T) {
 	tc.inv.mu.Unlock()
 	says(t, b.get("/site").body, `data-place="solar_battery"`, ">Solar &#43; battery</span>", `data-place-fields="shared" hidden`)
 	tc.gridSite("1800")
-	says(t, b.get("/site").body, `data-place="shared"`, ">EV charging site</span>", `data-place-fields="solar_battery" hidden`)
+	says(t, b.get("/site").body, `data-place="shared"`, ">EV charging site</span>", `data-place-fields="solar_battery" data-source-fields="simulation" hidden`)
 }
 
 // setPlace stores a place as the open site's, as a site made with it
@@ -76,14 +76,14 @@ func TestFiveTypesAreOfferedAndSaved(t *testing.T) {
 		fields url.Values
 		want   string
 	}{
-		_placeRack: {url.Values{"rack_kw": {"3"}}, "site.connection_limit=3000 site.kind=grid site.name=North yard site.place=rack"},
+		_placeRack: {url.Values{"rack_kw": {"3"}}, "site.connection_limit=3000 site.kind=grid site.name=North yard site.place=rack site.source=simulation"},
 		_placeRoom: {url.Values{"amps": {"16"}, "volts": {"230"}, "supply": {"single_phase"}, "share": {"80"}},
-			"site.breaker_amps=16 site.breaker_share=80 site.connection_limit=2944 site.kind=grid site.name=North yard site.place=room site.supply=single_phase site.voltage=230"},
+			"site.breaker_amps=16 site.breaker_share=80 site.connection_limit=2944 site.kind=grid site.name=North yard site.place=room site.source=simulation site.supply=single_phase site.voltage=230"},
 		_placeVenue: {url.Values{"amps": {"32"}, "volts": {"400"}, "supply": {"three_phase"}, "share": {"80"}},
-			"site.breaker_amps=32 site.breaker_share=80 site.connection_limit=17736 site.kind=grid site.name=North yard site.place=venue site.supply=three_phase site.voltage=400"},
-		_placeShared: {url.Values{"limit": {"4.5"}}, "site.connection_limit=4500 site.kind=grid site.name=North yard site.place=shared"},
+			"site.breaker_amps=32 site.breaker_share=80 site.connection_limit=17736 site.kind=grid site.name=North yard site.place=venue site.source=simulation site.supply=three_phase site.voltage=400"},
+		_placeShared: {url.Values{"limit": {"4.5"}}, "site.connection_limit=4500 site.kind=grid site.name=North yard site.place=shared site.source=simulation"},
 		_placeSolar: {url.Values{"pv": {"8"}, "inverter": {"5"}, "battery": {"20"}, "reserve": {"15"}},
-			"site.battery_capacity=20000 site.battery_reserve=15 site.kind=solar_battery site.name=North yard site.place=solar_battery site.pv_peak=8000 site.rated_ac=5000"},
+			"site.battery_capacity=20000 site.battery_reserve=15 site.kind=solar_battery site.name=North yard site.place=solar_battery site.pv_peak=8000 site.rated_ac=5000 site.source=simulation"},
 	} {
 		t.Run(place, func(t *testing.T) {
 			tc := newTestConsole(t)

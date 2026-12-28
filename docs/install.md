@@ -38,6 +38,8 @@ kubectl -n wattplane port-forward service/wattplane-console 8090:8090
 
 and sign in at `http://localhost:8090`. The installation starts with no site and no GPU server.
 
+A site can replay recorded days, or follow the place's power as it is now: [live.md](live.md) has the steps of a real site, and [evcc.md](evcc.md) connects the inverter and the battery of a real Solar + battery site.
+
 ## 2. Add your GPU servers
 
 Make a site in the console, then open "Add servers". The page shows a command with the site's token:
@@ -89,6 +91,7 @@ Every object is named after the release, `wattplane` in the command above.
 | `Deployment`, `Service`, `ConfigMap` `<release>-sim` | The simulator: the power supply of every replay of a recorded day, on real GPUs too |
 | `Deployment`, `Service`, `ConfigMap` `<release>-controller` | The site controller. It reads the simulator unless `controller.inverters.addresses` says otherwise |
 | `Deployment`, `Service`, `ConfigMap` `<release>-console` | The web console |
+| `Deployment`, `Service`, `ConfigMap`, `PersistentVolumeClaim` `<release>-evcc` | evcc, a separate program, from its own published image. Only with `evcc.enabled=true` ([evcc.md](evcc.md)) |
 | `Secret` `<release>-database` | The database's password and URL |
 | `Secret` `<release>-console` | The account's email and password hash, the session key and the token key |
 | `Secret` `<release>-budget-token` | The token of a power budget from outside |
@@ -123,7 +126,11 @@ The console's config file has `seed_demo_sites: false`, and `agent_chart` and `a
 | `simulator.config` | the scenario `midday_surplus`, a replay at 144 times | Keys of the simulator's config file |
 | `controller.inverters.addresses` | the chart's simulator | `host:port` of each inverter or meter the site controller reads |
 | `controller.inverters.unit`, `.timeout` | 1, 3 s | |
-| `controller.config` | the site's clock `UTC`, a tick every 2 s | Every other key of the site controller's config file |
+| `controller.config` | the site's clock `UTC`, a tick every 2 s | Every other key of the site controller's config file. `evcc.timeout` is set here, as `controller.config.evcc.timeout`: how long one read of evcc may take, `3s` |
+| `evcc.url` | none | Where an evcc that already runs answers, such as `http://192.168.1.20:7070`, for [a real Solar + battery site](evcc.md). It becomes the site controller's `evcc.url` |
+| `evcc.enabled` | `false` | `true`: the chart runs evcc itself, from the image `evcc/evcc:0.321.1`, with a volume claim of 1 GiB for `/root/.evcc` and a Service on port 7070. The site controller then reads that Service. Together with `evcc.url` it fails the install |
+| `evcc.link` | none | The address a person's browser opens for evcc's own pages. It becomes the console's `evcc_link`, and the button "Open evcc" |
+| `evcc.interval` | `10s` | Used only with `evcc.enabled`: the chart gives evcc an `evcc.yaml` whose top-level `interval:` is this, and nothing else |
 | `registry` | `baazhq` | Where the image and the charts are: an account on Docker Hub, or a registry with its host and a path, such as `registry.example/team`. `make chart` and `make publish` write `REGISTRY` into the packaged charts |
 | `image.repository`, `image.tag`, `image.pullPolicy` | `baazhq/wattplane`, the chart's `appVersion`, `IfNotPresent` | The one image every program runs |
 | `imagePullSecrets` | none | Names of Secrets with the credentials of a private repository, as `[{name: ...}]`. Every pod pulls with them |

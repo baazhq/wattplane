@@ -75,6 +75,9 @@ idle_release: false
 idle_below_pct: 5
 idle_after: 5m
 outside_budget_required: false
+evcc:
+  url: ""
+  timeout: 3s
 ```
 
 | Key | Default | What it does | Flag | Also a setting |
@@ -96,6 +99,8 @@ outside_budget_required: false
 | `idle_below_pct` | `5` | A GPU whose use is below this, in percent from 0 to 100, is idle | `-idle-below-pct` | `controller.idle_below` |
 | `idle_after` | `5m` | How long a GPU must stay idle before it gives up its power | `-idle-after` | `controller.idle_after` |
 | `outside_budget_required` | `false` | `true`: with no [budget from outside](outside-budget.md#a-budget-that-is-required) in force, every GPU goes to its safe limit until one arrives | `-outside-budget-required` | `controller.outside_budget_required` (`on` or `off`) |
+| `evcc.url` | none | Address of evcc, such as `http://evcc.energy:7070`, for [a real solar site](settings.md#a-real-solar-site). The controller asks its `GET /api/state`. With none a real solar site has no reading. The chart sets it from its `evcc` block: `evcc.url`, or its own evcc's Service with `evcc.enabled` ([install.md](install.md#values), [evcc.md](evcc.md)) | `-evcc-url` | no |
+| `evcc.timeout` | `3s` | How long to wait for evcc's answer | `-evcc-timeout` | no |
 
 ## Node agent
 
@@ -229,6 +234,7 @@ timeout: 3s
 | `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry-1.docker.io/baazhq/wattplane-node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
+| `evcc_link` | none | Where "Open evcc" leads on New site and on Live: evcc's own pages, as a browser reaches them. With none the button is left out. The chart's `evcc.link` | `-evcc-link` | no |
 | `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
 | `sign_in.password_hash` | `$WATTPLANE_CONSOLE_PASSWORD_HASH` | The bcrypt hash of the account's password, as `wattplane-console -hash-password` prints it. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
 

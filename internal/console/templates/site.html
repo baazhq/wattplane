@@ -3,13 +3,17 @@
         <input type="hidden" name="token" value="{{$.Shell.Token}}">
         <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Details</h2>
-          {{with .TypeName}}<span style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--accent-tint); color: var(--link); font-size: 12px; font-weight: 600">{{.}}</span>{{end}}
+          <span style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">{{if .Real}}<span data-real-site style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--good-tint); color: var(--good); font-size: 12px; font-weight: 600">Real site</span>{{end}}{{with .TypeName}}<span style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--accent-tint); color: var(--link); font-size: 12px; font-weight: 600">{{.}}</span>{{end}}</span>
         </div>
         {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
         {{end}}{{if .Place}}{{template "site-numbers" .}}
-        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 18px; border-top: 1px solid var(--line)">
+        {{if .Real}}<label style="display: flex; align-items: flex-start; gap: 10px; min-height: 36px; padding-top: 16px; border-top: 1px solid var(--line); cursor: pointer">
+          <input type="checkbox" role="switch" name="idle_release" value="on"{{if .IdleRelease}} checked{{end}} aria-describedby="idle-release-note" style="margin: 2px 0 0; width: 18px; height: 18px; accent-color: var(--accent); flex: none">
+          <span style="display: flex; flex-direction: column; gap: 3px"><span style="font-size: 14px; font-weight: 500">Reclaim power from idle GPUs</span><span id="idle-release-note" style="font-size: 12.5px; line-height: 1.5; color: var(--muted)">Idle GPUs give their power to working ones.</span></span>
+        </label>
+        {{end}}        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 18px; border-top: 1px solid var(--line)">
           <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Save</button>
-          <span role="status" style="font-size: 13px; color: var(--text-2)">{{if .Saved}}Saved. {{end}}Used from the next replay.</span>
+          <span role="status" style="font-size: 13px; color: var(--text-2)">{{if .Saved}}Saved. {{end}}{{if .Real}}Used from the next reading.{{else}}Used from the next replay.{{end}}</span>
         </div>
         {{end}}
       </form>

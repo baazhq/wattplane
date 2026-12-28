@@ -108,6 +108,9 @@ type testConsole struct {
 	limitMissing bool
 	// idle is the idle_gpus the controller's /status gives.
 	idle []map[string]any
+	// status is more of what the controller's /status gives, by key:
+	// "evcc", "source", "stale", "last_read_error" and "last_read_at".
+	status map[string]any
 	// budgets is the budget service the consoles are started with, and
 	// noBudgetToken starts the next one without it.
 	budgets       *fakeBudgets
@@ -181,6 +184,15 @@ func newTestConsole(t *testing.T) *testConsole {
 		}
 		if tc.limitMissing {
 			out["connection_limit_missing"] = true
+		}
+		for key, value := range tc.status {
+			if more, ok := value.(map[string]any); ok && key == "settings" {
+				for k, v := range more {
+					settings[k] = v
+				}
+				continue
+			}
+			out[key] = value
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	})

@@ -34,14 +34,17 @@ service SiteService {
   // CreateSite adds a site with no settings and opens it: the settings of
   // the site that was open are kept aside. The caller then stores the new
   // site's settings with SettingsService. It fails with
-  // FAILED_PRECONDITION while a replay run is going.
+  // FAILED_PRECONDITION while a replay run is going, while a real site
+  // exists (one whose site.source is "live"), and for a real site while
+  // limits are being set on real GPUs: agent.limit_mode is stored as
+  // "autonomous" and a server reports real power.
   rpc CreateSite(CreateSiteRequest) returns (CreateSiteResponse);
 
   // OpenSite makes a site the open one: the settings of the site that was
   // open are kept aside, and this site's become the stored settings.
   // Opening the open site changes nothing. It fails with NOT_FOUND for a
   // site that does not exist and with FAILED_PRECONDITION while a replay
-  // run is going.
+  // run is going, and for another site while a real site exists.
   rpc OpenSite(OpenSiteRequest) returns (OpenSiteResponse);
 
   // DeleteSite removes a site: its settings and every replay run of it
@@ -49,7 +52,8 @@ service SiteService {
   // deleted no site is open. The GPU servers and what they reported, the
   // site's token, the saved days of data, the other settings and the
   // other sites are kept. It fails with FAILED_PRECONDITION while a replay
-  // run is going.
+  // run is going, and for a real site while limits are being set on real
+  // GPUs.
   rpc DeleteSite(DeleteSiteRequest) returns (DeleteSiteResponse);
 }
 
@@ -73,7 +77,12 @@ message ListSitesResponse {
   repeated Site sites = 1;
 }
 
-message CreateSiteRequest {}
+message CreateSiteRequest {
+  // What the new site follows (site.source): "simulation", a recorded day,
+  // or "live", the site's power as it is now. Empty is "simulation". It is
+  // stored with the site and never changes.
+  string source = 1;
+}
 
 message CreateSiteResponse {
   Site site = 1;

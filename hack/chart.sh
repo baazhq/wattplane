@@ -46,6 +46,16 @@ helm lint deploy/charts/wattplane-server \
 helm lint deploy/charts/wattplane-server \
   --set console.email=lint@example.com --set console.passwordHash=lint \
   --set postgres.enabled=false --set database.url=postgres://lint@db.example/lint
+# With the chart's own evcc, and refused with an evcc of both kinds.
+helm lint deploy/charts/wattplane-server \
+  --set console.email=lint@example.com --set console.password=lint \
+  --set evcc.enabled=true --set evcc.link=http://evcc.example:7070
+if helm template lint deploy/charts/wattplane-server \
+  --set console.email=lint@example.com --set console.password=lint \
+  --set evcc.enabled=true --set evcc.url=http://evcc.example:7070 >/dev/null 2>&1; then
+  echo "chart: evcc.url together with evcc.enabled renders, want it refused" >&2
+  exit 1
+fi
 helm lint deploy/charts/wattplane-node-agent \
   --set inventory.address=inventory.example:9090 --set site.token=wp_lint
 

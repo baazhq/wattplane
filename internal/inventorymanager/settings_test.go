@@ -76,6 +76,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"inventory.limits_valid_for":         "15s",
 		"inventory.node_stale_after":         "5s",
 		"site.battery_capacity":              "",
+		"site.battery_max_discharge":         "",
 		"site.battery_reserve":               "",
 		"site.breaker_amps":                  "",
 		"site.breaker_share":                 "80",
@@ -86,6 +87,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"site.place":                         "",
 		"site.pv_peak":                       "",
 		"site.rated_ac":                      "",
+		"site.source":                        "",
 		"site.supply":                        "",
 		"site.voltage":                       "",
 	}

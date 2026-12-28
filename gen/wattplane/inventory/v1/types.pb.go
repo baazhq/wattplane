@@ -2697,8 +2697,29 @@ type ControllerSettings struct {
 	// Unset means none is stored. The controller uses it on a meter's
 	// reading only.
 	ConnectionLimitMw *int64 `protobuf:"varint,17,opt,name=connection_limit_mw,json=connectionLimitMw,proto3,oneof" json:"connection_limit_mw,omitempty"`
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// What the open site follows (site.source): "simulation" or "live".
+	// Empty means none is stored, which is a simulation.
+	SiteSource string `protobuf:"bytes,18,opt,name=site_source,json=siteSource,proto3" json:"site_source,omitempty"`
+	// The kind of place of a live site (site.place). Empty on a simulation
+	// and when none is stored.
+	SitePlace string `protobuf:"bytes,19,opt,name=site_place,json=sitePlace,proto3" json:"site_place,omitempty"`
+	// What a person typed about a live site, sent on a live site alone. The
+	// site controller lays them over what evcc gives. Each is unset when
+	// none is stored.
+	//
+	// The inverter's rating in milliwatts (site.rated_ac).
+	SiteRatedAcMw *int64 `protobuf:"varint,20,opt,name=site_rated_ac_mw,json=siteRatedAcMw,proto3,oneof" json:"site_rated_ac_mw,omitempty"`
+	// The share of the battery the inverter never uses, in percent
+	// (site.battery_reserve).
+	SiteBatteryReservePct *float64 `protobuf:"fixed64,21,opt,name=site_battery_reserve_pct,json=siteBatteryReservePct,proto3,oneof" json:"site_battery_reserve_pct,omitempty"`
+	// The battery's size in watt-hours (site.battery_capacity). Used only
+	// when evcc gives no size.
+	SiteBatteryCapacityWh *float64 `protobuf:"fixed64,22,opt,name=site_battery_capacity_wh,json=siteBatteryCapacityWh,proto3,oneof" json:"site_battery_capacity_wh,omitempty"`
+	// The most the battery can give at once, in milliwatts
+	// (site.battery_max_discharge).
+	SiteBatteryMaxDischargeMw *int64 `protobuf:"varint,23,opt,name=site_battery_max_discharge_mw,json=siteBatteryMaxDischargeMw,proto3,oneof" json:"site_battery_max_discharge_mw,omitempty"`
+	unknownFields             protoimpl.UnknownFields
+	sizeCache                 protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2846,6 +2867,48 @@ func (x *ControllerSettings) GetOutsideBudgetRequired() bool {
 func (x *ControllerSettings) GetConnectionLimitMw() int64 {
 	if x != nil && x.ConnectionLimitMw != nil {
 		return *x.ConnectionLimitMw
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetSiteSource() string {
+	if x != nil {
+		return x.SiteSource
+	}
+	return ""
+}
+
+func (x *ControllerSettings) GetSitePlace() string {
+	if x != nil {
+		return x.SitePlace
+	}
+	return ""
+}
+
+func (x *ControllerSettings) GetSiteRatedAcMw() int64 {
+	if x != nil && x.SiteRatedAcMw != nil {
+		return *x.SiteRatedAcMw
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetSiteBatteryReservePct() float64 {
+	if x != nil && x.SiteBatteryReservePct != nil {
+		return *x.SiteBatteryReservePct
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetSiteBatteryCapacityWh() float64 {
+	if x != nil && x.SiteBatteryCapacityWh != nil {
+		return *x.SiteBatteryCapacityWh
+	}
+	return 0
+}
+
+func (x *ControllerSettings) GetSiteBatteryMaxDischargeMw() int64 {
+	if x != nil && x.SiteBatteryMaxDischargeMw != nil {
+		return *x.SiteBatteryMaxDischargeMw
 	}
 	return 0
 }
@@ -3091,7 +3154,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\x9a\b\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xbc\v\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -3112,7 +3175,16 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"idle_after\x18\x0f \x01(\v2\x19.google.protobuf.DurationR\tidleAfter\x12;\n" +
 	"\x17outside_budget_required\x18\x10 \x01(\bH\aR\x15outsideBudgetRequired\x88\x01\x01\x123\n" +
-	"\x13connection_limit_mw\x18\x11 \x01(\x03H\bR\x11connectionLimitMw\x88\x01\x01B\f\n" +
+	"\x13connection_limit_mw\x18\x11 \x01(\x03H\bR\x11connectionLimitMw\x88\x01\x01\x12\x1f\n" +
+	"\vsite_source\x18\x12 \x01(\tR\n" +
+	"siteSource\x12\x1d\n" +
+	"\n" +
+	"site_place\x18\x13 \x01(\tR\tsitePlace\x12,\n" +
+	"\x10site_rated_ac_mw\x18\x14 \x01(\x03H\tR\rsiteRatedAcMw\x88\x01\x01\x12<\n" +
+	"\x18site_battery_reserve_pct\x18\x15 \x01(\x01H\n" +
+	"R\x15siteBatteryReservePct\x88\x01\x01\x12<\n" +
+	"\x18site_battery_capacity_wh\x18\x16 \x01(\x01H\vR\x15siteBatteryCapacityWh\x88\x01\x01\x12E\n" +
+	"\x1dsite_battery_max_discharge_mw\x18\x17 \x01(\x03H\fR\x19siteBatteryMaxDischargeMw\x88\x01\x01B\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +
@@ -3122,7 +3194,11 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\r_idle_releaseB\x11\n" +
 	"\x0f_idle_below_pctB\x1a\n" +
 	"\x18_outside_budget_requiredB\x16\n" +
-	"\x14_connection_limit_mw*V\n" +
+	"\x14_connection_limit_mwB\x13\n" +
+	"\x11_site_rated_ac_mwB\x1b\n" +
+	"\x19_site_battery_reserve_pctB\x1b\n" +
+	"\x19_site_battery_capacity_whB \n" +
+	"\x1e_site_battery_max_discharge_mw*V\n" +
 	"\n" +
 	"NodeStatus\x12\x1b\n" +
 	"\x17NODE_STATUS_UNSPECIFIED\x10\x00\x12\x14\n" +

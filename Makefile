@@ -2,7 +2,7 @@
 # writes into the packaged charts: the account baazhq on Docker Hub.
 REGISTRY ?= baazhq
 
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -197,6 +197,15 @@ console-modes:
 # (make kind-check). See docs/install.md.
 demo-install:
 	hack/demo/check-install.sh
+
+# A real site, checked on kind: the wattplane-server chart in a namespace of
+# its own, agents that report real power by the test-only key
+# test_report_real_power, a rack made as a real site, its Live page, the
+# calls a real site refuses, "Set limits" and "Stop setting limits". About
+# 3 minutes. Needs the cluster up with its agents (make kind-check). See
+# docs/console.md.
+demo-live:
+	hack/demo/check-live.sh
 
 # Idle GPUs give up their power: the mixed workloads through three recorded
 # days, with controller.idle_release off and then on, and a report that

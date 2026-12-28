@@ -55,20 +55,24 @@ type SiteServiceClient interface {
 	// CreateSite adds a site with no settings and opens it: the settings of
 	// the site that was open are kept aside. The caller then stores the new
 	// site's settings with SettingsService. It fails with
-	// FAILED_PRECONDITION while a replay run is going.
+	// FAILED_PRECONDITION while a replay run is going, while a real site
+	// exists (one whose site.source is "live"), and for a real site while
+	// limits are being set on real GPUs: agent.limit_mode is stored as
+	// "autonomous" and a server reports real power.
 	CreateSite(ctx context.Context, in *CreateSiteRequest, opts ...grpc.CallOption) (*CreateSiteResponse, error)
 	// OpenSite makes a site the open one: the settings of the site that was
 	// open are kept aside, and this site's become the stored settings.
 	// Opening the open site changes nothing. It fails with NOT_FOUND for a
 	// site that does not exist and with FAILED_PRECONDITION while a replay
-	// run is going.
+	// run is going, and for another site while a real site exists.
 	OpenSite(ctx context.Context, in *OpenSiteRequest, opts ...grpc.CallOption) (*OpenSiteResponse, error)
 	// DeleteSite removes a site: its settings and every replay run of it
 	// with its result. Both are removed, or neither. After the open site is
 	// deleted no site is open. The GPU servers and what they reported, the
 	// site's token, the saved days of data, the other settings and the
 	// other sites are kept. It fails with FAILED_PRECONDITION while a replay
-	// run is going.
+	// run is going, and for a real site while limits are being set on real
+	// GPUs.
 	DeleteSite(ctx context.Context, in *DeleteSiteRequest, opts ...grpc.CallOption) (*DeleteSiteResponse, error)
 }
 
@@ -159,20 +163,24 @@ type SiteServiceServer interface {
 	// CreateSite adds a site with no settings and opens it: the settings of
 	// the site that was open are kept aside. The caller then stores the new
 	// site's settings with SettingsService. It fails with
-	// FAILED_PRECONDITION while a replay run is going.
+	// FAILED_PRECONDITION while a replay run is going, while a real site
+	// exists (one whose site.source is "live"), and for a real site while
+	// limits are being set on real GPUs: agent.limit_mode is stored as
+	// "autonomous" and a server reports real power.
 	CreateSite(context.Context, *CreateSiteRequest) (*CreateSiteResponse, error)
 	// OpenSite makes a site the open one: the settings of the site that was
 	// open are kept aside, and this site's become the stored settings.
 	// Opening the open site changes nothing. It fails with NOT_FOUND for a
 	// site that does not exist and with FAILED_PRECONDITION while a replay
-	// run is going.
+	// run is going, and for another site while a real site exists.
 	OpenSite(context.Context, *OpenSiteRequest) (*OpenSiteResponse, error)
 	// DeleteSite removes a site: its settings and every replay run of it
 	// with its result. Both are removed, or neither. After the open site is
 	// deleted no site is open. The GPU servers and what they reported, the
 	// site's token, the saved days of data, the other settings and the
 	// other sites are kept. It fails with FAILED_PRECONDITION while a replay
-	// run is going.
+	// run is going, and for a real site while limits are being set on real
+	// GPUs.
 	DeleteSite(context.Context, *DeleteSiteRequest) (*DeleteSiteResponse, error)
 	mustEmbedUnimplementedSiteServiceServer()
 }

@@ -38,7 +38,8 @@ load_fleet() {
   WANT_GPUS=$((GPUS_PER_SERVER * SERVERS))
   # Each size of the sample sites, times the servers over the fleet's own.
   for name in GARAGE_LIMIT_W GARAGE_PEAK_W SOLAR_PV_W SOLAR_INVERTER_W SOLAR_BATTERY_WH \
-    SOLAR_CHARGE_W SOLAR_DISCHARGE_W SOLAR_OWN_USE_W CHECK_RACK_KW CHECK_ROOM_AMPS CHECK_VENUE_AMPS; do
+    SOLAR_CHARGE_W SOLAR_DISCHARGE_W SOLAR_OWN_USE_W CHECK_RACK_KW CHECK_ROOM_AMPS CHECK_VENUE_AMPS \
+    CHECK_LIVE_RACK_KW; do
     printf -v "${name}" '%d' $((${!name} * SERVERS / FLEET_SERVERS))
   done
   # What the servers and GPUs draw at their lowest and at full power.

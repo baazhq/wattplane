@@ -10,7 +10,7 @@
                 {{end}}{{end}}{{range .YLabels}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid var(--line-soft)"></div>
                 {{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
                   {{range .Series}}{{if .Area}}<path data-area d="{{.Area}}" fill="{{.Colour}}" fill-opacity="0.12"></path>
-                  {{end}}{{end}}{{if .Over}}<path data-over d="{{.Over}}" fill="#D13F37" fill-opacity="0.8"></path>
+                  {{end}}{{end}}{{if .Over}}<path data-over d="{{.Over}}" fill="#D13F37" fill-opacity="{{if .OverSoft}}0.14{{else}}0.8{{end}}"></path>
                   {{end}}{{range .Series}}{{if .Dotted}}<path data-later d="{{.Line}}" fill="none" stroke="{{.Colour}}" stroke-width="1.5" stroke-dasharray="2 5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
                   {{else if .Line}}<path d="{{.Line}}" fill="none" stroke="{{.Colour}}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
                   {{end}}{{end}}{{range .Limits}}<line data-limit x1="0" y1="{{.Y}}" x2="1000" y2="{{.Y}}" stroke="#475467" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"></line>

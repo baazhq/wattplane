@@ -32,6 +32,7 @@ That account is for the kind cluster only. On the kind cluster the console makes
 | `/sign-in` | Sign in |
 | `/sites` | Sites: one card a site, "Open" and "New site". Where sign-in and `/` lead. With no site and no GPU server it is [Get started](#get-started) |
 | `/sites/new` | New site: the site type, the name and the type's numbers |
+| `/live` | Live: the open site when it is [a real site](#a-real-site). Its numbers reload every 2 seconds |
 | `/replay` | Replay a day on the open site: the data, the chosen day, and "Start replay". While a replay runs it opens `/replay/run` |
 | `/replay/run` | The replay that is running. Its numbers reload every 2 seconds. When the run reaches its end the page opens Results |
 | `/replay/upload` | Upload your own data: a file of readings, what the console found in it, and "Save and use this data" |
@@ -79,6 +80,17 @@ Simulation or real GPUs is a fact about the installation, not a choice made for 
 | Simulated power, all of them, or no server yet on the kind cluster | Simulation | "Simulation", grey |
 | Real power, all of them | Real GPUs | "Real GPUs", blue |
 | Some of each | Neither | The line "Simulated and real GPU servers are connected. Remove one kind.", and no replay starts |
+
+**The tag in the side menu's box** also says what the open site is ([A real site](#a-real-site)). The strip on Sites and the heading of Add your GPU servers keep the words of the table above.
+
+| The open site | The servers report | The tag in the box |
+|---|---|---|
+| Simulated | Simulated power | "Simulation", grey |
+| Simulated | Real power | "Simulated site, real GPUs", blue |
+| Real | Real power | "Live", green with a dot |
+| Real | Simulated power | "Live site, simulated GPUs", grey |
+
+With the agent's test-only switch on, the two tags of real power end " (test switch)".
 
 **The tag is on every page**: under the site's name in the box at the top of the side menu, and in the strip under the title of the Sites page ([Sites](#sites)). Add your GPU servers shows it beside its heading.
 
@@ -138,6 +150,74 @@ The pages take kW, kWh and percent and store watts, watt-hours and percent. Each
 One more rule compares two fields: a charger peak above its grid connection is refused with "Charger peak cannot be above the grid connection." under "Charger peak". The console decides. A refused form is drawn again with its fields as they were sent and status 400, with or without the script, which only shows the same line sooner. With no GPU server known only the charger peak's rule can be checked. The Site page follows the same rules when its numbers are saved, and a site stored before them is left alone until someone saves it.
 
 The fleet's lowest draw is every server's base power plus every GPU's lowest limit, and its full draw the same with every GPU's highest limit. On the Site page the line shows only when it warns or refuses. On New site a solar site's fields have a line under them ("Panel output in full sun.", "The most it can deliver at once.", "Kept in the battery, never used."); the Site page leaves those out.
+
+### A real site
+
+New site asks first "Simulated or real". "Simulated site" ("Replays a recorded day. Nothing real is read.") is chosen at the start. "Real site" ("Follows the site's power as it is now.") stores `site.source` as `live` ([settings.md](settings.md#the-site)). A real site is a data center rack, a room or closet, or a temporary venue, whose limit is fixed, or [Solar + battery](#a-real-solar-site), which is read through evcc. An EV charging site is a simulated site only: with "Real site" chosen its tile cannot be chosen and carries the tag "Simulated sites only" ([live.md](live.md#the-site-types) says why). [live.md](live.md) has the steps of a real site from the install on. While limits are being set on real GPUs the choice "Real site" is switched off and says "Stop setting limits first."
+
+**An install has one real site, and it stays the open one.** While a real site exists no other site is opened, none is made and no replay starts. The inventory manager keeps these rules itself (`FAILED_PRECONDITION`), so they hold for every caller.
+
+| Page | With a real site |
+|---|---|
+| `/` and sign-in | Lead to `/live` |
+| `/live` | Live: the bar of the GPUs page in Recommend only; the source ("Fixed limit"); three figures, the limit, "GPU power" and "Overshoots" today, or in Recommend only "WattPlane wants"; the chart "Power today" from the site's midnight; up to eight GPUs with their limits; and the day's newest ten events. It reloads every 2 seconds. On a simulated site it leads to `/replay` |
+| `/replay`, `/replay/run`, `/replay/upload`, `/results`, `/results/compare` | Lead to `/live`. The side menu has "Live" in their place |
+| `/sites` | The real site's card first, with the tag "Live". Every other card is grey and says "Closed while NAME is live" in place of "Open". There is no "New site" |
+| `/sites/new` | Leads to `/sites` |
+| `/site` | The tag "Real site", the switch "Reclaim power from idle GPUs" (`controller.idle_release`), and "Used from the next reading." beside "Save" |
+| `/site/delete` | While limits are being set on real GPUs: "Stop setting limits, then delete the site.", and no button |
+
+A try to open or make another site answers "NAME is a real site and runs these GPUs. The other sites stay closed until it is deleted." When the site controller does not answer, Live says "The site controller is not responding.", and with limits set "Every GPU is at its safe limit." as well.
+
+An overshoot on Live is counted the way a replay counts one: the servers' base power and the limits the GPUs enforce are together above the limit. In Recommend only nothing is set, so the count is not shown; the chart fills what was drawn above the limit in red.
+
+A [power budget from outside](outside-budget.md) that lowers the limit has its lines in Events on Live, in the running page's words: "External cap of 1,200 W arrived" at the first reading whose limit it decides, and "External cap ended" at the first reading without it. A budget above what the site allows lowers nothing and has no line.
+
+### A real solar site
+
+A real site of the type Solar + battery follows the inverter and the battery that [evcc](https://evcc.io) reads ([evcc.md](evcc.md) connects one). WattPlane only asks evcc's `GET /api/state`, through the site controller ([settings.md](settings.md#a-real-solar-site)); nothing of evcc is part of WattPlane.
+
+New site has these fields for it, and the Site page the same:
+
+| Field | Stores | |
+|---|---|---|
+| "Inverter", in kW | `site.rated_ac` | Refused below what the GPUs draw at their lowest |
+| "Battery power", in kW | `site.battery_max_discharge` | The most the battery gives at one time. Refused below what the GPUs draw at their lowest: "The battery gives only 0.5 kW. The GPUs need 0.9 kW at their lowest." |
+| "Reserve", in percent | `site.battery_reserve` | Opens empty and is typed: empty is refused. evcc's own `minSoc` is not read |
+| "Battery must last until" | `controller.battery_until` | A time such as 07:30. May be left empty |
+| "Battery ready by" | `controller.ready_by` | At least an hour after the first. May be left empty. With both empty the page warns that the battery is not saved for the night |
+| "Battery", in kWh | `site.battery_capacity` | Shown only when evcc gives no size for the battery. evcc's size wins when it gives one |
+
+Beside them the box "Inverter and battery" says what the site controller last read of evcc, from the console's `GET /sites/new/evcc`, every 5 seconds:
+
+| The box | When | It says |
+|---|---|---|
+| "Connected" | evcc answers with solar and a battery | "Solar now", "Battery" in percent, and "Battery size" when evcc gives one |
+| "Not found yet" | evcc answers with no solar or no battery | "Add your inverter and battery in evcc. WattPlane reads them from there.", or with one of the two there "Add your battery in evcc. WattPlane reads it from there." and the same of the solar |
+| "Not working" | evcc could not start a device | "evcc could not start a device. Open evcc to see which." |
+| "Not answering" | evcc does not answer, or the site controller does not | "evcc is not answering.", or "The site controller is not responding." |
+| "Not connected" | The controller has no `evcc.url` | "evcc is not connected to this install.", and the link "Connect evcc" to the docs |
+
+"Create site" is switched off until the box says "Connected", and the console refuses the form itself (409) while it does not. "Open evcc" in the box and on Live leads to the console's `evcc_link` ([configuration.md](configuration.md#console)), the chart's `evcc.link`, and is left out with none. "Connect evcc" leads to `evcc.md` under the console's `docs_url`.
+
+**Live of a solar site.** At the right of the title "Updated 2 s ago" with a green dot: the age of the controller's last good read. Four figures: "Solar" with "Peak today 84 kW at 11:55"; "Battery" with where the charge is going over the last 30 minutes, in the running page's words; "GPU power"; and "Lowest battery" with "Today, at 07:32". A real site has no "Downtime". The chart "Power today" draws the solar power and the GPUs' power, shades each stretch of 30 minutes or more without sun, named "Night" from an hour, and has the dashed line "GPUs at full power". Events gain "Sun up", "Sun covers the GPUs. Back to full power", "No reading. Every GPU to its safe limit" and "Readings are back".
+
+Events also have the night's two lines, by [the running page](#the-running-page)'s own conditions. "Saving for the night. Battery at 64%" stands at the first reading of the day whose rule is `night_saving` while the sun gives more than the GPUs draw at their lowest: the battery does not hold the night's energy that "Battery ready by" asks for, so the plan leaves the sun to it, and the GPUs can sit at their lowest limit in full sun ([settings.md](settings.md#ready-for-the-night)). "Battery ready for the night" stands at the first reading after it without that rule.
+
+Once the controller's reading is too old (`stale` in its `/status`), a red bar stands above the title, the dot is red with "No reading", "Solar" and "Battery" are grey with "Last reading 11:41" under them, "GPU power" says "Safe limit, 200 W per GPU", and the chart keeps drawing what the GPUs draw. The bar goes by the word the failed read begins with:
+
+| The read's word | The bar says |
+|---|---|
+| `evcc_unreachable` | "No reading from evcc for 20 s." The time counts up |
+| `evcc_not_set` | "evcc is not connected." |
+| `evcc_stale` | "evcc has no reading from the inverter." |
+| `evcc_device_failed` | "evcc could not start a device." |
+| `evcc_interval` | "evcc refreshes every 30 s. WattPlane needs 15 s or less." With the two numbers in force |
+| `evcc_no_solar`, `evcc_no_battery` | "evcc reports no solar." or "evcc reports no battery." |
+| `number_missing` | "Battery power is not set." With the field's name, and the button "Open Site" in place of "Open evcc" |
+| Any other | "No reading." |
+
+Each is followed by "Every GPU is at its safe limit." where limits are set: in Recommend only nothing is set, and the bar does not say so.
 
 ### The Site page
 
@@ -585,7 +665,7 @@ Every graph of the console is drawn by one piece of code: `plot.go` works the pa
 
 ## The checks
 
-Go tests in `internal/console` cover the pages with a console built on stand-ins for the inventory manager, the simulator and the controller; `go test ./internal/console` runs them in seconds. Among them: `TestPagesKeepToTheirWords` (none of the words the console no longer says is on any page, and each page keeps to its number of words outside the side menu, the charts and the tables: Sites 80, New site 110, Replay 160, Running 190, Results 130, Site 70) and `TestNoColourOfTheOldLookIsLeft`. `TestGarageBusiestDayIsBackUnderItsLimitWithinTenSeconds` in `internal/controller` plays the apartment garage's busiest day through the site controller on a 5 kW grid connection with a 3.5 kW charger peak, with the kind cluster's fleet and clocks, and fails if a stretch over the limit lasts more than 10 seconds.
+Go tests in `internal/console` cover the pages with a console built on stand-ins for the inventory manager, the simulator and the controller; `go test ./internal/console` runs them in seconds. Among them: `TestPagesKeepToTheirWords` (none of the words the console no longer says is on any page, and each page keeps to its number of words outside the side menu, the charts and the tables: Sites 80, New site 132, Replay 181, Running 190, Results 136, Site 70) and `TestNoColourOfTheOldLookIsLeft`. `TestGarageBusiestDayIsBackUnderItsLimitWithinTenSeconds` in `internal/controller` plays the apartment garage's busiest day through the site controller on a 5 kW grid connection with a 3.5 kW charger peak, with the kind cluster's fleet and clocks, and fails if a stretch over the limit lasts more than 10 seconds.
 
 The scripts under `hack/demo/` check the console on the kind cluster, over HTTP the way a browser would. They need the cluster; the `kind` workflow, which runs only when started by hand, has the first two.
 
@@ -603,6 +683,7 @@ Each script names at its top the fleet it was written for. `check-console.sh`, `
 | `check-grid.sh` | `demo-grid` | A grid connection through the controller ([demo.md](demo.md#a-site-on-a-grid-connection)), then from the console: the Site page stores a grid connection and a charger peak, and a typical weekday with an external cap runs to "Limit held" | 15 min and `make demo` |
 | `check-agent-chart.sh` | | [The install command](#the-install-command) in place of the manifest's node agents, and once more with a token that is not the site's | 3 min |
 | `check-install.sh` | `make demo-install` | [The install for a real cluster](install.md): the `wattplane-server` chart in a namespace of its own, its Secrets, its install command run as shown, an upgrade and an uninstall | 6 min |
+| `check-live.sh` | `make demo-live` | [A real site](#a-real-site), with the `wattplane-server` chart in a namespace of its own, on either fleet with the rack's power from the fleet's file (`CHECK_LIVE_RACK_KW`), and agents on the test-only key `test_report_real_power`: a simulated site opens on Replay; a rack made as a real site opens on Live with "Fixed limit"; the controller's `/status` has the source `fixed` and the rack's power; another site is not opened or made and no replay starts, in the console and in the inventory manager; "Set limits" gives every GPU the plan's limit and holds the site against deleting; after "Stop setting limits" the site is deleted and the first one opens again. Then [a real solar site](#a-real-solar-site) on an evcc that the check starts from `EVCC_IMAGE` (`evcc/evcc:0.321.1`) on evcc's demo devices: the chart gets its address as `evcc.url` and a link as `evcc.link`, New site's box says "Connected" and "Open evcc" leads to the link, the site's `/status` has the source `evcc` and evcc's numbers, and Live shows them. The site's clock is put in the hour from 13:00, so that "Battery ready by" 16:00 is under three hours away with the battery short of the night's energy: the newest reading's rule is `night_saving`, the check prints the reading, and Events says "Saving for the night. Battery at 64%". Last the stopped inverter, with evcc reading the chart's simulator through its SunSpec hybrid inverter entry: "Battery is not set." until the Site page stores a size; the simulator is stopped, Live says "evcc has no reading from the inverter." within `supply_stale_after` plus 30 s, and every GPU goes to its safe limit; the check prints how long it took, and how long evcc went on with its last numbers; the simulator is started, and Events has "Readings are back" | 8 min |
 
 `check-console-setup.sh` and `check-console-places.sh` went with what they checked: the steps of the first visit and the five places of "Where are your GPUs?".
 

@@ -145,7 +145,7 @@ func newIdleSite(t *testing.T, poolW int64, cfg Config) *idleSite {
 		// of this test does.
 		cfg.DecisionOptions = decision.Options{MinRaiseMW: 5_000}
 	}
-	s.srv = New(&fakeSupply{sup: site.Supply{AvailableNowMW: poolW * 1000}}, s.store, cfg)
+	s.srv = settled(New(&fakeSupply{sup: site.Supply{AvailableNowMW: poolW * 1000}}, s.store, cfg))
 	return s
 }
 

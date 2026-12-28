@@ -225,6 +225,9 @@ func (f *fakeInventory) storedSettings() string {
 func (f *fakeInventory) CreateRun(_ context.Context, in *inventoryv1.CreateRunRequest, _ ...grpc.CallOption) (*inventoryv1.CreateRunResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.stored[_keySiteSource] == _sourceLive {
+		return nil, status.Error(codes.FailedPrecondition, "the open site is a real site")
+	}
 	if f.runsErr != nil {
 		return nil, f.runsErr
 	}
@@ -432,7 +435,33 @@ func (f *fakeInventory) ListSites(context.Context, *inventoryv1.ListSitesRequest
 	return resp, nil
 }
 
-func (f *fakeInventory) CreateSite(context.Context, *inventoryv1.CreateSiteRequest, ...grpc.CallOption) (*inventoryv1.CreateSiteResponse, error) {
+// liveLocked returns the real site, nil with none: the inventory
+// manager's rules for one are kept here too.
+func (f *fakeInventory) liveLocked() *inventoryv1.Site {
+	for _, st := range f.sites {
+		if f.siteLocked(st).GetSettings()[_keySiteSource] == _sourceLive {
+			return st
+		}
+	}
+	return nil
+}
+
+// limitsSetLocked reports whether limits are being set on real GPUs.
+func (f *fakeInventory) limitsSetLocked() bool {
+	if f.stored[_keyLimitMode] != _limitAutonomous {
+		return false
+	}
+	f.fakeNodes.mu.Lock()
+	defer f.fakeNodes.mu.Unlock()
+	for _, n := range f.nodes {
+		if !n.GetInfo().GetSimulatedPower() {
+			return true
+		}
+	}
+	return false
+}
+
+func (f *fakeInventory) CreateSite(_ context.Context, in *inventoryv1.CreateSiteRequest, _ ...grpc.CallOption) (*inventoryv1.CreateSiteResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	switch {
@@ -440,10 +469,17 @@ func (f *fakeInventory) CreateSite(context.Context, *inventoryv1.CreateSiteReque
 		return nil, f.sitesErr
 	case f.goingLocked():
 		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+	case f.liveLocked() != nil:
+		return nil, status.Error(codes.FailedPrecondition, "a real site exists")
+	case in.GetSource() == _sourceLive && f.limitsSetLocked():
+		return nil, status.Error(codes.FailedPrecondition, "limits are being set on real GPUs")
 	}
 	f.parkLocked()
 	st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
 	f.sites = append(f.sites, st)
+	if in.GetSource() != "" {
+		f.stored[_keySiteSource] = in.GetSource()
+	}
 	return &inventoryv1.CreateSiteResponse{Site: f.siteLocked(st)}, nil
 }
 
@@ -455,6 +491,9 @@ func (f *fakeInventory) OpenSite(_ context.Context, in *inventoryv1.OpenSiteRequ
 		return nil, f.sitesErr
 	case f.goingLocked():
 		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
+	}
+	if live := f.liveLocked(); live != nil && live.GetId() != in.GetSiteId() {
+		return nil, status.Error(codes.FailedPrecondition, "a real site exists")
 	}
 	f.openLocked()
 	for _, st := range f.sites {
@@ -487,6 +526,9 @@ func (f *fakeInventory) DeleteSite(_ context.Context, in *inventoryv1.DeleteSite
 	for i, st := range f.sites {
 		if st.GetId() != in.GetSiteId() && (in.GetSiteId() != 0 || st != open) {
 			continue
+		}
+		if f.siteLocked(st).GetSettings()[_keySiteSource] == _sourceLive && f.limitsSetLocked() {
+			return nil, status.Error(codes.FailedPrecondition, "limits are being set on real GPUs")
 		}
 		if st.GetOpen() {
 			for key := range f.siteStoredLocked() {
@@ -540,6 +582,12 @@ type tick struct {
 	// a site with none stored.
 	meter            bool
 	otherW, ceilingW float64
+	// outsideID and outsideW are the budget from outside in force: zero
+	// for none.
+	outsideID int64
+	outsideW  float64
+	// err is why the read failed: the reading then has no numbers.
+	err string
 }
 
 // record stores a tick: a supply reading, and a sample of every GPU that
@@ -558,8 +606,15 @@ func (f *fakeInventory) record(tk tick) {
 		PvMw: int64(tk.pvW * 1000), LoadMw: int64(tk.loadW * 1000), MinSocPct: tk.chargePct, BudgetRule: tk.rule,
 		Inverters: []*inventoryv1.InverterReading{{Inverter: "inv-1", BatteryState: state}},
 	}
+	if tk.err != "" {
+		r.Error, r.PvMw, r.LoadMw, r.MinSocPct, r.Inverters = tk.err, 0, 0, 0, nil
+	}
 	if tk.nightNeed > 0 {
 		r.NightNeedWh = &tk.nightNeed
+	}
+	if tk.outsideID != 0 {
+		mw := int64(tk.outsideW * 1000)
+		r.OutsideBudgetId, r.OutsideBudgetMw = &tk.outsideID, &mw
 	}
 	if tk.meter {
 		// A meter has no inverters, and its site no charge.

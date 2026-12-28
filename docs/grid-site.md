@@ -78,6 +78,8 @@ The HTML report has the same numbers under "The connection", and its chart shows
 
 ## In the console
 
+An EV charging site is a simulated site only. On a real site ([live.md](live.md)) the site controller goes by `site.place`, not by what a device says it is: a rack, a room and a venue have a fixed limit and nothing is read, and a real site of the place `shared` fails its read with `site_type_unknown` ([settings.md](settings.md#a-real-site)).
+
 The console calls a site on a shared grid connection an "EV charging site": New site asks for its name, "Grid connection (kW)" and "Charger peak (kW)", and stores `site.kind=grid`, `site.place=shared`, `site.connection_limit` and `site.other_load_peak` ([console.md](console.md#site-types)). Its Replay page lists the recorded days of the apartment garage and the charging station, each with its caption, its licence and a link to its source; the office building's days are not listed there. Its Results page counts overshoots, the stretches of readings over the limit, in seconds on the wall clock, and says "Limit held" when each was back under within 10 seconds ([console.md](console.md#results)). New site offers a rack, a room and a venue too. Nothing else draws on them, so such a site replays one day with no other load, under the rack's power or the breaker.
 
 ## On the simulator

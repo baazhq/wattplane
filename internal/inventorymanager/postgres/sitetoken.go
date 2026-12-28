@@ -54,8 +54,9 @@ const _siteSettings = `site.%`
 // all, it is the stored settings whose key starts with "site." and the
 // runs that belong to no site. It returns how many settings and runs it
 // removed and the stored settings after it. It returns ErrNoSite for a
-// site that does not exist, and ErrRunGoing, removing nothing, while a
-// run is going.
+// site that does not exist and, removing nothing, ErrRunGoing while a
+// run is going and ErrLimitsSet for a real site while limits are being
+// set on real GPUs.
 func (s *Store) DeleteSite(ctx context.Context, now time.Time, id int64) (settings, runs int64, after map[string]StoredSetting, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockSites(ctx, tx); err != nil {
@@ -81,6 +82,15 @@ func (s *Store) DeleteSite(ctx context.Context, now time.Time, id int64) (settin
 			// No site is open: nothing of a site is stored.
 			after, err = readSettings(ctx, tx)
 			return err
+		}
+		if target.GetSettings()[_keySiteSource] == SourceLive {
+			set, err := limitsSet(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if set {
+				return ErrLimitsSet
+			}
 		}
 		settings = int64(len(target.Settings))
 		if target.Open {

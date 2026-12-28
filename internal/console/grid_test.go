@@ -59,7 +59,7 @@ func TestCreateAnEVChargingSite(t *testing.T) {
 	says(t, page.body, "Site type", `name="place" value="shared" checked`, `name="place" value="solar_battery"`,
 		"EV charging site", "Solar &#43; battery",
 		">Grid connection<", "The most the site may draw from the grid.", ">Charger peak<", "The most all chargers draw together. A recorded day is resized to it.",
-		`data-place-fields="solar_battery" hidden`, `src="/static/site.js"`, `href="/sites"`, ">Cancel<")
+		`data-place-fields="solar_battery" data-source-fields="simulation" hidden`, `src="/static/site.js"`, `href="/sites"`, ">Cancel<")
 	token := b.token(page)
 
 	// An EV charging site needs its grid connection, and none of the
@@ -68,7 +68,7 @@ func TestCreateAnEVChargingSite(t *testing.T) {
 	if bad.status != http.StatusBadRequest {
 		t.Fatalf("Create site with a limit of 0 = %d, want 400", bad.status)
 	}
-	says(t, bad.body, "Enter a number of kW above 0.", `name="place" value="shared" checked`, `data-place-fields="solar_battery" hidden`)
+	says(t, bad.body, "Enter a number of kW above 0.", `name="place" value="shared" checked`, `data-place-fields="solar_battery" data-source-fields="simulation" hidden`)
 	if got := tc.inv.storedSettings(); got != "" {
 		t.Errorf("a refused form stored %q", got)
 	}
@@ -91,7 +91,7 @@ func TestCreateAnEVChargingSite(t *testing.T) {
 	if a.status != http.StatusSeeOther || a.location != "/replay" {
 		t.Fatalf("Create site = %d to %q, want 303 to /replay", a.status, a.location)
 	}
-	if got, want := tc.inv.storedSettings(), "site.connection_limit=1800 site.kind=grid site.name=North yard site.other_load_peak=1200 site.place=shared"; got != want {
+	if got, want := tc.inv.storedSettings(), "site.connection_limit=1800 site.kind=grid site.name=North yard site.other_load_peak=1200 site.place=shared site.source=simulation"; got != want {
 		t.Errorf("stored %q, want %q", got, want)
 	}
 

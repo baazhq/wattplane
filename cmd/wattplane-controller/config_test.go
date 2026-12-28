@@ -30,6 +30,9 @@ inverters:
   timeout: 4s
 site:
   time_zone: Australia/Brisbane
+evcc:
+  url: http://192.168.1.20:7070
+  timeout: 5s
 poll_interval: 1s
 supply_stale_after: 20s
 margin_watts: 250.5
@@ -58,6 +61,7 @@ func TestEveryInputComesFromTheFile(t *testing.T) {
 		Inventory:         "inventory.wattplane:9090",
 		Listen:            ":8181",
 		Inverters:         inverterConfig{Addresses: []string{"10.0.0.9:502", "10.0.0.10:502"}, Unit: 3, Timeout: 4 * time.Second},
+		Evcc:              evccConfig{URL: "http://192.168.1.20:7070", Timeout: 5 * time.Second},
 		PollInterval:      time.Second,
 		SupplyStaleAfter:  20 * time.Second,
 		MarginWatts:       250.5,
@@ -176,6 +180,33 @@ func TestBadConfigIsTurnedDown(t *testing.T) {
 		_, err := loadConfig([]string{"-config", writeFile(t, tt.file)})
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%s: got %v, want an error that says %q", name, err, tt.want)
+		}
+	}
+}
+
+func TestEvccKeys(t *testing.T) {
+	// With none in the file no evcc is set, and one read may take 3 s.
+	cfg, err := loadConfig(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Evcc.URL != "" || cfg.Evcc.Timeout != 3*time.Second {
+		t.Errorf("default evcc = %+v, want no url and 3s", cfg.Evcc)
+	}
+	cfg, err = loadConfig([]string{"-evcc-url", " http://evcc:7070 ", "-evcc-timeout", "1s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Evcc.URL != "http://evcc:7070" || cfg.Evcc.Timeout != time.Second {
+		t.Errorf("evcc from flags = %+v", cfg.Evcc)
+	}
+	for _, args := range [][]string{
+		{"-evcc-url", "evcc:7070"},
+		{"-evcc-url", "ftp://evcc"},
+		{"-evcc-timeout", "0s"},
+	} {
+		if _, err := loadConfig(args); err == nil {
+			t.Errorf("%v: no error", args)
 		}
 	}
 }

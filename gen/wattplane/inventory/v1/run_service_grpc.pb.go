@@ -36,7 +36,9 @@ const (
 // ends; the inventory manager only stores them.
 type RunServiceClient interface {
 	// CreateRun stores a new run, which is going from then on. It fails with
-	// FAILED_PRECONDITION while another run is going.
+	// FAILED_PRECONDITION while another run is going, and while the open
+	// site is a real site (its site.source is "live"): a real site has no
+	// replays.
 	CreateRun(ctx context.Context, in *CreateRunRequest, opts ...grpc.CallOption) (*CreateRunResponse, error)
 	// UpdateRun stores what has become known of a run: its site times, how
 	// it ended, its numbers and the fixed limits it is compared with. A run
@@ -132,7 +134,9 @@ func (c *runServiceClient) GetTrace(ctx context.Context, in *GetTraceRequest, op
 // ends; the inventory manager only stores them.
 type RunServiceServer interface {
 	// CreateRun stores a new run, which is going from then on. It fails with
-	// FAILED_PRECONDITION while another run is going.
+	// FAILED_PRECONDITION while another run is going, and while the open
+	// site is a real site (its site.source is "live"): a real site has no
+	// replays.
 	CreateRun(context.Context, *CreateRunRequest) (*CreateRunResponse, error)
 	// UpdateRun stores what has become known of a run: its site times, how
 	// it ended, its numbers and the fixed limits it is compared with. A run

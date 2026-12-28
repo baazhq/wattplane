@@ -447,6 +447,9 @@ func toStatus(ctx context.Context, err error) error {
 	if errors.Is(err, postgres.ErrRunGoing) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
+	if errors.Is(err, postgres.ErrLiveSite) {
+		return status.Error(codes.FailedPrecondition, "the open site is a real site: a real site has no replays")
+	}
 	// A call the client gave up on fails in the store with a context
 	// error; report it as that, not as a fault of the inventory manager.
 	if ctxErr := ctx.Err(); ctxErr != nil {

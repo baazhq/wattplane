@@ -95,6 +95,10 @@ Every module of `go.mod`, with the licence read from the module's own licence fi
 | [Distroless](https://github.com/GoogleContainerTools/distroless) `base-debian12`, the image WattPlane's is built on | every WattPlane image | Apache-2.0 for the image's build; the Debian packages inside it (glibc, libssl, CA certificates, time zone data) keep their own, listed under `/usr/share/doc` in the image |
 | [PostgreSQL](https://www.postgresql.org) 16, the image `postgres:16` | pulled by the `wattplane-server` chart unless `postgres.enabled` is `false`. Not part of WattPlane's image | PostgreSQL License |
 
+## Programs WattPlane talks to
+
+[evcc](https://evcc.io) is a separate program, and is not linked: WattPlane holds none of its code, builds none of it into its image, and only reads its `GET /api/state` over HTTP ([evcc.md](evcc.md)). The chart can run it from evcc's own published image, `evcc/evcc`, unchanged. evcc is under the MIT licence, but for its sponsor-only device integrations, which need a token from evcc. That is between the site and evcc.
+
 ## Used on the development cluster only
 
 Not part of any wattplane binary or image. `deploy/kind/wattplane.yaml` and `deploy/kind/node-agent-values.yaml` pull its published image to stand in for a server's BMC.

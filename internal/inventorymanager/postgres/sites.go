@@ -20,6 +20,46 @@ import (
 // ErrNoSite is returned for a site that does not exist.
 var ErrNoSite = errors.New("no such site")
 
+// ErrLiveSite says a change was refused because of a real site: one whose
+// site.source is "live". While it exists no other site is made or opened
+// and no replay starts.
+var ErrLiveSite = errors.New("a real site exists")
+
+// ErrLimitsSet says a real site was not made or deleted because limits
+// are being set on real GPUs.
+var ErrLimitsSet = errors.New("limits are being set on real GPUs")
+
+// The setting that says what a site follows, and its two values. A site
+// with none stored is a simulation.
+const (
+	_keySiteSource   = "site.source"
+	SourceSimulation = "simulation"
+	SourceLive       = "live"
+)
+
+// liveSite returns the real site among sites. Nil when there is none.
+func liveSite(sites []*inventoryv1.Site) *inventoryv1.Site {
+	for _, s := range sites {
+		if s.GetSettings()[_keySiteSource] == SourceLive {
+			return s
+		}
+	}
+	return nil
+}
+
+// limitsSet reports whether limits are being set on real GPUs: the stored
+// agent.limit_mode is "autonomous" and a server reports real power.
+func limitsSet(ctx context.Context, q pgx.Tx) (bool, error) {
+	var set bool
+	err := q.QueryRow(ctx, `
+		SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'agent.limit_mode' AND value = 'autonomous')
+			AND EXISTS (SELECT 1 FROM nodes WHERE NOT coalesce(simulated_power, false))`).Scan(&set)
+	if err != nil {
+		return false, fmt.Errorf("look for limits being set: %w", err)
+	}
+	return set, nil
+}
+
 // _sitePrefix starts the key of every setting of a site.
 const _sitePrefix = "site."
 
@@ -172,16 +212,35 @@ func site(sites []*inventoryv1.Site, id int64) *inventoryv1.Site {
 	return nil
 }
 
-// CreateSite adds a site with no settings, at now, and opens it. It
-// returns the site and the stored settings after it. While a run is going
-// it changes nothing and returns ErrRunGoing.
-func (s *Store) CreateSite(ctx context.Context, now time.Time) (created *inventoryv1.Site, after map[string]StoredSetting, err error) {
+// CreateSite adds a site, at now, and opens it. Its one setting is
+// site.source when source is SourceSimulation or SourceLive; with an
+// empty source it has none. It returns the site and the stored settings
+// after it. It changes nothing and returns ErrRunGoing while a run is
+// going, ErrLiveSite while a real site exists, and ErrLimitsSet for a
+// real site while limits are being set on real GPUs.
+func (s *Store) CreateSite(ctx context.Context, now time.Time, source string) (created *inventoryv1.Site, after map[string]StoredSetting, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockSites(ctx, tx); err != nil {
 			return err
 		}
 		if err := adoptSite(ctx, tx, now); err != nil {
 			return err
+		}
+		sites, err := readSites(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if liveSite(sites) != nil {
+			return ErrLiveSite
+		}
+		if source == SourceLive {
+			set, err := limitsSet(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if set {
+				return ErrLimitsSet
+			}
 		}
 		if err := park(ctx, tx); err != nil {
 			return err
@@ -190,8 +249,12 @@ func (s *Store) CreateSite(ctx context.Context, now time.Time) (created *invento
 		if err := tx.QueryRow(ctx, `INSERT INTO sites (open, created_at) VALUES (true, $1) RETURNING id`, now).Scan(&id); err != nil {
 			return fmt.Errorf("add the site: %w", err)
 		}
-		sites, err := readSites(ctx, tx)
-		if err != nil {
+		if source != "" {
+			if _, err := tx.Exec(ctx, `INSERT INTO settings (key, value, updated_at) VALUES ($1, $2, $3)`, _keySiteSource, source, now); err != nil {
+				return fmt.Errorf("store the site's source: %w", err)
+			}
+		}
+		if sites, err = readSites(ctx, tx); err != nil {
 			return err
 		}
 		created = site(sites, id)
@@ -203,7 +266,9 @@ func (s *Store) CreateSite(ctx context.Context, now time.Time) (created *invento
 
 // OpenSite makes the site the open one, at now. It returns the site and
 // the stored settings after it. It returns ErrNoSite for a site that does
-// not exist, and ErrRunGoing, changing nothing, while a run is going.
+// not exist and, changing nothing, ErrRunGoing while a run is going and
+// ErrLiveSite for another site than the real one while a real site
+// exists.
 func (s *Store) OpenSite(ctx context.Context, now time.Time, id int64) (opened *inventoryv1.Site, after map[string]StoredSetting, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockSites(ctx, tx); err != nil {
@@ -219,6 +284,9 @@ func (s *Store) OpenSite(ctx context.Context, now time.Time, id int64) (opened *
 		target := site(sites, id)
 		if target == nil {
 			return ErrNoSite
+		}
+		if live := liveSite(sites); live != nil && live.Id != target.Id {
+			return ErrLiveSite
 		}
 		if !target.Open {
 			if err := park(ctx, tx); err != nil {

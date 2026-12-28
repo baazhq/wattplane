@@ -314,8 +314,13 @@ func (p Point) GPUPowerMW() int64 {
 
 // Timeline returns the run's good readings in the order they were stored,
 // each with the GPUs' samples at it, ordered by GPU.
-func Timeline(run *Run) []Point {
-	tl := newTimeline(run)
+func Timeline(run *Run) []Point { return pointsOf(run, newTimeline(run)) }
+
+// EveryRead is Timeline with the reads that failed among the good ones:
+// a reading with an Error has no numbers, and the GPUs' samples at it.
+func EveryRead(run *Run) []Point { return pointsOf(run, timelineOf(run, true)) }
+
+func pointsOf(run *Run, tl timeline) []Point {
 	byGPU := samplesByGPU(run)
 	gpus := make([]string, 0, len(byGPU))
 	for gpu := range byGPU {

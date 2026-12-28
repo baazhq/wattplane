@@ -54,5 +54,10 @@ button.tab[aria-pressed="true"],a.tab[aria-current="true"]{background:var(--rais
 /* A chosen site type or day: the accent as its line, the accent tint as
    its fill. */
 label.choice:has(input:checked){border-color:var(--accent)!important;background:var(--accent-tint)}
+/* A site type a real site cannot be of yet: it is there, and cannot be
+   chosen. */
+label.choice[data-off]{opacity:0.5;cursor:not-allowed!important}
+/* "Create site" while it cannot be pressed. */
+button.create:disabled{background:var(--soft)!important;color:var(--muted)!important;cursor:not-allowed!important}
 /* Side-by-side compare cards fit side by side in the content column without scrolling. */
 [data-compare-run] [data-chart]>div{min-width:420px!important}

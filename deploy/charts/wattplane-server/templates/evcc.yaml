@@ -1,0 +1,99 @@
+{{- if .Values.evcc.enabled }}
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "evcc" -}}
+{{- $config := dict "interval" .Values.evcc.interval -}}
+# evcc, a separate program under its own licence, run from its own image
+# as it is published. A real "Solar + battery" site is read through it: the
+# site controller reads its GET /api/state and writes nothing to it. The
+# inverter and the battery are added by a person in evcc's own pages, and
+# kept in its database on the volume. The file below holds the interval
+# and nothing else.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-evcc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+data:
+  evcc.yaml: |
+    {{- toYaml $config | nindent 4 }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $full }}-evcc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-evcc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  # One volume, one evcc: the old pod goes before the new one starts.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson $config | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: evcc
+          image: {{ include "wattplane.evccImage" . | quote }}
+          imagePullPolicy: IfNotPresent
+          command: [evcc, -c, /etc/evcc/evcc.yaml]
+          ports:
+            - {name: http, containerPort: 7070}
+          readinessProbe:
+            httpGet:
+              path: /api/state
+              port: http
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/evcc
+              readOnly: true
+            - name: data
+              mountPath: /root/.evcc
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-evcc
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ $full }}-evcc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-evcc
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: http, port: 7070, targetPort: http}
+{{- end }}

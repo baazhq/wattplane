@@ -38,10 +38,12 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `site.rated_ac` | none | The inverter's rating, in watts, above 0: the most power the site can deliver at one time |
 | `site.battery_capacity` | none | What the battery holds when full, in watt-hours, above 0 |
 | `site.battery_reserve` | none | The share of the battery kept back and never used, in percent from 0 to 50 |
+| `site.battery_max_discharge` | none | The most power the battery gives at one time, in watts, above 0. Read on [a real solar site](#a-real-solar-site) only: a simulated site's battery says its own |
 | `site.kind` | none, which reads as `solar_battery` | The site's power source: `solar_battery`, solar panels and a battery behind an inverter, or `grid`, [a grid connection](grid-site.md) with a limit that compute shares with another load. The console goes by it. The site controller does not read it: it goes by the device it reads, an inverter or a meter |
 | `site.connection_limit` | none | The limit of a grid connection, in watts, above 0: the most the GPUs, the servers and everything else on the connection may draw together. On a meter's reading the controller hands out this less what the meter measures. With none stored and a meter read, every GPU goes to its safe limit. See [A grid connection](#a-grid-connection) |
 | `site.other_load_peak` | 0 | The most the other load on a grid connection draws, in watts, 0 or more. A replay scales [a recorded day of other load](grid-site.md#recorded-days-of-other-load) to it. 0 means nothing else is on the connection. The console stores it from "Charger peak (kW)" of an EV charging site |
-| `site.place` | none | Where the GPUs are: `rack`, `room`, `venue`, `shared` or `solar_battery`. The console's EV charging site is `shared`. Only the console reads it. See [The place](#the-place) |
+| `site.place` | none | Where the GPUs are: `rack`, `room`, `venue`, `shared` or `solar_battery`. The console's EV charging site is `shared`. The console reads it, and on a real site the site controller does too. See [The place](#the-place) |
+| `site.source` | none, which reads as `simulation` | Whether the site is simulated or real: `simulation` or `live`. New site stores it with the site, and nothing changes it afterwards: `UpdateSettings` refuses the key. See [A real site](#a-real-site) |
 | `site.breaker_amps` | none | For a room or a venue: the breaker's rating in amps, above 0 |
 | `site.voltage` | none | For a room or a venue: the supply's voltage in volts, above 0. Between phases for a three-phase supply |
 | `site.supply` | none | For a room or a venue: `single_phase` or `three_phase` |
@@ -194,6 +196,63 @@ A site whose power comes through a grid connection has a meter in place of an in
 While the controller reads a meter and no `site.connection_limit` is stored, every GPU goes to its safe limit: the reading's rule and the decisions' reason are `connection_limit_missing`. The controller logs it once.
 
 The controller is sent the connection limit whenever one is stored and uses it only on a meter's reading. `site.kind` tells the console which figures to ask for and which replay to start; a solar site with a connection limit stored behaves as one with none.
+
+## A real site
+
+A site with `site.source` `live` is a real site ([console.md](console.md#a-real-site)): the site controller follows the site's power as it is now, in place of the simulator. A site with none stored, or `simulation`, is a simulated site, as every site was before the setting existed.
+
+An install has one real site, and the inventory manager keeps it the open one:
+
+| Call | While a real site exists |
+|---|---|
+| `SiteService.CreateSite` | Refused |
+| `SiteService.OpenSite` of another site | Refused |
+| `RunService.CreateRun` | Refused: a real site has no replays |
+| `SiteService.CreateSite` with the source `live`, and `SiteService.DeleteSite` of the real site | Refused while limits are being set on real GPUs: `agent.limit_mode` is stored as `autonomous` and a server reports real power |
+
+Each refusal is `FAILED_PRECONDITION`.
+
+On a real site the controller goes by `site.place`, which is sent to it only then. A change of the source takes effect one tick later, as every stored setting does. The tick that learns of it has already read the old source: it stores no reading and plans nothing, and the last good reading of the old source is dropped, so the site is stale until its own source gives a reading. A real site so never goes on with a reading of the simulator, and a simulated one never with a real site's.
+
+A controller that has just started knows none of this yet, so its first tick only asks the inventory manager for the stored settings: it reads no supply, stores no reading and plans nothing, and `source` in `GET /status` is `none`. The first reading is taken one tick later, from the source the stored settings name. So a real site never follows the simulator, not for one tick after a restart, and a simulated site starts one tick later than the controller does. While the inventory manager does not answer, the controller stays in that state and tries again on each tick.
+
+| `site.place` | What the controller reads | `source` in `GET /status` |
+|---|---|---|
+| `rack`, `room`, `venue` | Nothing: the limit is fixed. Every reading is one of a meter with no other load, so the GPUs get `site.connection_limit` | `fixed` |
+| `solar_battery` | evcc's `GET /api/state`. See [A real solar site](#a-real-solar-site) | `evcc` |
+| `shared` | Nothing: an EV charging site is a simulated site only ([live.md](live.md#the-site-types)). The read fails with `site_type_unknown`, with or without `evcc.url`, and every GPU goes to its safe limit. The console never stores such a site | `none` |
+| Anything else | The read fails with `site_type_unknown` | `none` |
+
+On a simulated site `source` is `simulator`.
+
+### A real solar site
+
+On a real site of the place `solar_battery` the controller reads the inverter and the battery through [evcc](https://evcc.io) ([evcc.md](evcc.md)): one `GET <evcc.url>/api/state` a tick ([configuration.md](configuration.md#site-controller)). It reads nothing else of evcc and sets nothing there. The checks run against evcc 0.321.1.
+
+| From evcc's state | The reading's |
+|---|---|
+| `pvPower`, in watts | Solar power |
+| `battery.power`, in watts, above 0 when the battery gives power | Battery power |
+| `battery.soc`, in percent | Charge |
+| `battery.devices[].capacity`, in kWh, added up | The battery's size, when every battery has one. `battery.capacity` is never read: with a battery of no size it counts the batteries |
+| `interval`, in seconds | How often evcc refreshes |
+
+The load is the solar power plus the battery power, and never below 0. evcc's `homePower` and `minSoc` are not read. The rest a person types, on New site or the Site page: `site.rated_ac`, `site.battery_max_discharge`, `site.battery_reserve`, and `site.battery_capacity` when evcc gives no size. A size from evcc wins over a stored one.
+
+A read fails, and `last_read_error` in `GET /status` begins, with one of these words. After `controller.supply_stale_after` without a good reading every GPU goes to its safe limit.
+
+| Word | When |
+|---|---|
+| `evcc_not_set` | The controller has no `evcc.url` |
+| `evcc_unreachable` | evcc does not answer in `evcc.timeout`, answers with something other than its state, or its state has no `interval`, no battery power or no charge |
+| `evcc_device_failed` | evcc's state has a `fatal` list: it could not start a device |
+| `evcc_no_solar` | The state has no `pvPower` |
+| `evcc_no_battery` | The state's `battery` is null |
+| `evcc_interval` | evcc refreshes less often than `controller.supply_stale_after`: every reading would be too old |
+| `evcc_stale` | Solar power is 0 or below and battery power is 0 or below. A site with no grid that is running has one of them above 0, and an inverter that stopped answering evcc reads like this: evcc keeps answering, with both at 0 |
+| `number_missing` | A number a person types is not stored. The word is followed by the setting's key, such as `number_missing: site.battery_max_discharge` |
+
+`GET /status` has `last_read_at`, when the last good reading was taken, and `evcc`: `url_set`, `ok`, `read_at`, `word`, `error`, and what evcc last said, `interval_seconds`, `device_failed`, `has_solar`, `has_battery`, `pv_w`, `battery_w`, `soc_pct` and `capacity_wh`. The controller asks evcc on every tick with an `evcc.url`, whatever the open site is, so that the console's New site can show what a real solar site would read.
 
 ## The place
 

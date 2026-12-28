@@ -91,3 +91,28 @@ Secret on the cluster already holds, else new random characters. Takes
 {{- randAlphaNum (int .length) -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+The evcc the chart runs: the pinned release of the image evcc/evcc.
+WattPlane builds and pushes no evcc image. The release is raised only
+after make demo-live passes on the new one, its stopped-inverter step
+included: the rule for evcc_stale rests on how this release behaves.
+*/}}
+{{- define "wattplane.evccImage" -}}
+evcc/evcc:0.321.1
+{{- end -}}
+
+{{/*
+Where the site controller reads evcc: the chart's own evcc with
+evcc.enabled, else evcc.url, else nothing. Both together fail the install.
+*/}}
+{{- define "wattplane.evccURL" -}}
+{{- if and .Values.evcc.enabled .Values.evcc.url -}}
+{{- fail "evcc.url and evcc.enabled are both set: set evcc.url for an evcc that already runs, or evcc.enabled for one the chart runs, never both" -}}
+{{- end -}}
+{{- if .Values.evcc.enabled -}}
+{{- printf "http://%s-evcc.%s:7070" (include "wattplane.fullname" .) .Release.Namespace -}}
+{{- else -}}
+{{- .Values.evcc.url -}}
+{{- end -}}
+{{- end -}}

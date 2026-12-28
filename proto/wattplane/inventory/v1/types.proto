@@ -596,4 +596,25 @@ message ControllerSettings {
   // Unset means none is stored. The controller uses it on a meter's
   // reading only.
   optional int64 connection_limit_mw = 17;
+  // What the open site follows (site.source): "simulation" or "live".
+  // Empty means none is stored, which is a simulation.
+  string site_source = 18;
+  // The kind of place of a live site (site.place). Empty on a simulation
+  // and when none is stored.
+  string site_place = 19;
+  // What a person typed about a live site, sent on a live site alone. The
+  // site controller lays them over what evcc gives. Each is unset when
+  // none is stored.
+  //
+  // The inverter's rating in milliwatts (site.rated_ac).
+  optional int64 site_rated_ac_mw = 20;
+  // The share of the battery the inverter never uses, in percent
+  // (site.battery_reserve).
+  optional double site_battery_reserve_pct = 21;
+  // The battery's size in watt-hours (site.battery_capacity). Used only
+  // when evcc gives no size.
+  optional double site_battery_capacity_wh = 22;
+  // The most the battery can give at once, in milliwatts
+  // (site.battery_max_discharge).
+  optional int64 site_battery_max_discharge_mw = 23;
 }

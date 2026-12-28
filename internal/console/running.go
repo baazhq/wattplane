@@ -20,6 +20,9 @@ const (
 	// _ruleNightSaving is the budget rule of a reading whose plan held
 	// the GPUs back to fill the batteries for the night.
 	_ruleNightSaving = "night_saving"
+	// _ruleOutside is the budget rule of a reading whose limit a budget
+	// from outside lowered.
+	_ruleOutside = "outside"
 	// _fullPct is the charge from which the pages call a battery full.
 	_fullPct = 99.0
 	// _trendWindow is the site time the battery's trend is taken over.
@@ -349,7 +352,11 @@ func batteryTrend(points []report.Point) string {
 	if hours <= 0 {
 		return ""
 	}
-	rate := (last.Reading.MinSoCPct - from.Reading.MinSoCPct) / hours
+	return trendOf((last.Reading.MinSoCPct - from.Reading.MinSoCPct) / hours)
+}
+
+// trendOf names a rate of the charge, in percent an hour.
+func trendOf(rate float64) string {
 	switch n := int(math.Round(math.Abs(rate))); {
 	case n == 0:
 		return "Holding steady"

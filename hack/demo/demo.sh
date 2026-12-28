@@ -121,13 +121,15 @@ run() {
   # day: one taken after the restart, in the first hour from 14:00, where
   # the site's clock went back. The simulator of the run before keeps
   # answering until the new one is ready, and its clock is a day or more on,
-  # so a reading of it is never taken for the start.
+  # so a reading of it is never taken for the start. After a simulator
+  # that replayed nothing the reading before has no site time: make
+  # demo-grid comes here from a day of charger load of an earlier date.
   since=""
   for _ in $(seq 1 60); do
     since=$("${PSQL[@]}" -Atc "SELECT recorded_at FROM (
         SELECT id, recorded_at, site_time, lag(site_time) OVER (ORDER BY id) AS before
-        FROM supply_readings WHERE error IS NULL AND site_time IS NOT NULL) r
-      WHERE recorded_at > '${restarted}'
+        FROM supply_readings WHERE error IS NULL) r
+      WHERE recorded_at > '${restarted}' AND site_time IS NOT NULL
         AND (site_time AT TIME ZONE '${ZONE}')::time BETWEEN '14:00' AND '15:00'
         AND (before IS NULL OR site_time < before)
       ORDER BY id LIMIT 1")

@@ -32,6 +32,7 @@ import (
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/controller"
 	"github.com/baazhq/wattplane/internal/decision"
+	"github.com/baazhq/wattplane/internal/driver/evcc"
 	"github.com/baazhq/wattplane/internal/driver/sunspec"
 	"github.com/baazhq/wattplane/internal/inventory"
 	"github.com/baazhq/wattplane/internal/site"
@@ -103,6 +104,7 @@ func run() (err error) {
 		IdleAfter:         cfg.IdleAfter,
 
 		OutsideBudgetRequired: cfg.OutsideBudgetRequired,
+		Evcc:                  &evcc.Client{URL: cfg.Evcc.URL, Timeout: cfg.Evcc.Timeout},
 		InverterTimeout:       cfg.Inverters.Timeout,
 		OnInverterTimeout: func(stored time.Duration) {
 			if stored <= 0 {

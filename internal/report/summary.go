@@ -224,11 +224,15 @@ type point struct {
 // reading stored nearest to them, on recorded_at, the clock they share.
 type timeline []point
 
-func newTimeline(run *Run) timeline {
+func newTimeline(run *Run) timeline { return timelineOf(run, false) }
+
+// timelineOf is the run's readings in the order they were stored: the
+// good ones, and with failed those of a read that failed too.
+func timelineOf(run *Run, failed bool) timeline {
 	tl := make(timeline, 0, len(run.Readings))
 	for i := range run.Readings {
 		r := &run.Readings[i]
-		if r.Error != "" {
+		if r.Error != "" && !failed {
 			continue
 		}
 		site := r.SiteTime

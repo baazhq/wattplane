@@ -56,6 +56,10 @@ type Reader interface {
 // on a grid connection. BatteryW is positive when discharging and negative
 // when charging.
 type Reading struct {
+	// Name is what the reading is of, where the reader knows a name that
+	// is not a device's address: "evcc" for a site read through evcc.
+	// Empty for a device that is named by its address.
+	Name string `json:"name,omitempty"`
 	// Time is when the reading was taken. Zero if the reader did not stamp it.
 	Time time.Time `json:"time"`
 	// SiteTime is the time on the inverter's own clock when the reading

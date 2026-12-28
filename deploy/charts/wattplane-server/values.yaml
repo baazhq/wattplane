@@ -146,6 +146,25 @@ console:
     annotations: {}
   resources: {}
 
+# evcc, the separate program a real "Solar + battery" site is read
+# through (docs/evcc.md). WattPlane only reads it. Set url for an evcc
+# that already runs, or enabled for one the chart runs: never both.
+evcc:
+  # Where an evcc that already runs answers, such as
+  # http://192.168.1.20:7070. It becomes the site controller's evcc.url.
+  url: ""
+  # true: the chart runs evcc, release 0.321.1 of the image evcc/evcc,
+  # with a volume claim for /root/.evcc and a Service on port 7070. The
+  # site controller then reads that Service.
+  enabled: false
+  # The address a person's browser opens for evcc's own pages. It becomes
+  # the console's evcc_link, and the button "Open evcc".
+  link: ""
+  # Used only with enabled: how often evcc reads its devices. The chart
+  # gives evcc a file with this interval and nothing else. evcc logs a
+  # warning below 30s.
+  interval: 10s
+
 podAnnotations: {}
 nodeSelector: {}
 tolerations: []

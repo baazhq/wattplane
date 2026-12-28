@@ -95,6 +95,19 @@ type Settings struct {
 	// most compute and the other load may draw together. Nil means none is
 	// stored. It is used on a meter's reading only.
 	ConnectionLimitMW *int64
+	// SiteSource is what the open site follows: "simulation", "live", or
+	// empty when none is stored, which is a simulation. SitePlace is a
+	// live site's kind of place, empty when none is stored.
+	SiteSource string
+	SitePlace  string
+	// What a person typed about a live site, laid over what evcc gives:
+	// the inverter's rating, the battery's reserve, its size, used only
+	// when evcc gives none, and the most it can give at once. Each is nil
+	// when none is stored, and on a simulated site.
+	SiteRatedACMW             *int64
+	SiteBatteryReservePct     *float64
+	SiteBatteryCapacityWh     *float64
+	SiteBatteryMaxDischargeMW *int64
 }
 
 // Budget is what the controller worked out it can hand out on one tick

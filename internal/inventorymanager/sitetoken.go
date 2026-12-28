@@ -50,13 +50,19 @@ func (s *Server) ListSites(ctx context.Context, _ *inventoryv1.ListSitesRequest)
 }
 
 // CreateSite implements SiteService.
-func (s *Server) CreateSite(ctx context.Context, _ *inventoryv1.CreateSiteRequest) (*inventoryv1.CreateSiteResponse, error) {
+func (s *Server) CreateSite(ctx context.Context, req *inventoryv1.CreateSiteRequest) (*inventoryv1.CreateSiteResponse, error) {
+	source := req.GetSource()
+	switch source {
+	case "", postgres.SourceSimulation, postgres.SourceLive:
+	default:
+		return nil, invalid("source: %q is neither %q nor %q", source, postgres.SourceSimulation, postgres.SourceLive)
+	}
 	// The lock is held across the write so that no call caches the old
 	// settings after the open site changes.
 	s.cache.mu.Lock()
 	defer s.cache.mu.Unlock()
 
-	site, stored, err := s.store.CreateSite(ctx, s.cfg.Now())
+	site, stored, err := s.store.CreateSite(ctx, s.cfg.Now(), source)
 	if err != nil {
 		return nil, siteStatus(ctx, err, "a site is added")
 	}
@@ -98,6 +104,10 @@ func siteStatus(ctx context.Context, err error, before string) error {
 	switch {
 	case errors.Is(err, postgres.ErrRunGoing):
 		return status.Errorf(codes.FailedPrecondition, "a replay run is going: stop it before %s", before)
+	case errors.Is(err, postgres.ErrLiveSite):
+		return status.Errorf(codes.FailedPrecondition, "a real site exists: delete it before %s", before)
+	case errors.Is(err, postgres.ErrLimitsSet):
+		return status.Errorf(codes.FailedPrecondition, "limits are being set on real GPUs: stop setting limits before %s", before)
 	case errors.Is(err, postgres.ErrNoSite):
 		return status.Error(codes.NotFound, "no such site")
 	}

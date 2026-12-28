@@ -38,8 +38,11 @@ type plot struct {
 	Bands []plotBand
 	// Series are the lines, drawn in this order.
 	Series []plotSeries
-	// Over is the area of power above a limit, filled red.
-	Over string
+	// Over is the area of power above a limit, filled red. OverSoft
+	// fills it lightly, under the line: power that is over the limit for
+	// as long as nothing is set.
+	Over     string
+	OverSoft bool
 	// Limits are the dashed lines, and Caps the dotted pieces of line at
 	// what an external cap left for the GPUs.
 	Limits []plotLimit

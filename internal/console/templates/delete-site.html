@@ -19,7 +19,11 @@
             <li>The settings that are not the site's own, such as the controller's timings</li>
           </ul>
         </div>
-        {{if .Running}}<div data-delete-running role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5">A replay is running. <a href="/replay/run" style="color: inherit; font-weight: 600">Stop it</a> before you delete the site.</div>
+        {{if .LimitsSet}}<div data-delete-limits role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5"><a href="/gpus/stop-limits" style="color: inherit; font-weight: 600">Stop setting limits</a>, then delete the site.</div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
+          <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 38px; font-size: 14px">Back to Site</a>
+        </div>
+        {{else if .Running}}<div data-delete-running role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5">A replay is running. <a href="/replay/run" style="color: inherit; font-weight: 600">Stop it</a> before you delete the site.</div>
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 18px; border-top: 1px solid var(--line)">
           <a href="/site" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-weight: 500; min-height: 38px; font-size: 14px">Back to Site</a>
         </div>

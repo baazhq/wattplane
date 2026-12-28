@@ -185,7 +185,11 @@ func (x *ListSitesResponse) GetSites() []*Site {
 }
 
 type CreateSiteRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// What the new site follows (site.source): "simulation", a recorded day,
+	// or "live", the site's power as it is now. Empty is "simulation". It is
+	// stored with the site and never changes.
+	Source        string `protobuf:"bytes,1,opt,name=source,proto3" json:"source,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -218,6 +222,13 @@ func (x *CreateSiteRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use CreateSiteRequest.ProtoReflect.Descriptor instead.
 func (*CreateSiteRequest) Descriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *CreateSiteRequest) GetSource() string {
+	if x != nil {
+		return x.Source
+	}
+	return ""
 }
 
 type CreateSiteResponse struct {
@@ -641,8 +652,9 @@ const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x12\n" +
 	"\x10ListSitesRequest\"G\n" +
 	"\x11ListSitesResponse\x122\n" +
-	"\x05sites\x18\x01 \x03(\v2\x1c.wattplane.inventory.v1.SiteR\x05sites\"\x13\n" +
-	"\x11CreateSiteRequest\"F\n" +
+	"\x05sites\x18\x01 \x03(\v2\x1c.wattplane.inventory.v1.SiteR\x05sites\"+\n" +
+	"\x11CreateSiteRequest\x12\x16\n" +
+	"\x06source\x18\x01 \x01(\tR\x06source\"F\n" +
 	"\x12CreateSiteResponse\x120\n" +
 	"\x04site\x18\x01 \x01(\v2\x1c.wattplane.inventory.v1.SiteR\x04site\"*\n" +
 	"\x0fOpenSiteRequest\x12\x17\n" +

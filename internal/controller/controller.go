@@ -12,10 +12,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/baazhq/wattplane/internal/decision"
+	"github.com/baazhq/wattplane/internal/driver/evcc"
 	"github.com/baazhq/wattplane/internal/inventory"
 	"github.com/baazhq/wattplane/internal/site"
 )
@@ -67,8 +69,13 @@ type Config struct {
 	// controller.outside_budget_required setting. A budget in force caps
 	// what the plan hands out either way.
 	OutsideBudgetRequired bool
-	Logger                *log.Logger
-	Now                   func() time.Time
+	// Evcc is the evcc a real solar site is read through: the evcc.url
+	// and evcc.timeout of the config file. Nil, or one with no URL, means
+	// none is set. With one set the controller asks it on every tick,
+	// whatever the open site is, and keeps the last answer for /status.
+	Evcc   *evcc.Client
+	Logger *log.Logger
+	Now    func() time.Time
 
 	// batteryUntil is the controller.battery_until setting, nil when none
 	// is stored. It has no start-up value.
@@ -79,6 +86,21 @@ type Config struct {
 	// holdLimitMW is the controller.hold_limit setting, nil when none is
 	// stored. It has no start-up value.
 	holdLimitMW *int64
+	// siteSource and sitePlace are the stored site.source and, on a live
+	// site, site.place. Empty when none is stored. They have no start-up
+	// value: before the first settings arrive the site is a simulation.
+	siteSource, sitePlace string
+	// What a person typed about a real site, laid over what evcc gives:
+	// site.rated_ac, site.battery_reserve, site.battery_capacity and
+	// site.battery_max_discharge. Nil when none is stored.
+	siteRatedACMW      *int64
+	siteReservePct     *float64
+	siteCapacityWh     *float64
+	siteMaxDischargeMW *int64
+	// settled is set once the first stored settings have arrived. Until
+	// then the controller does not know whether the open site is a real
+	// one, so it reads no supply.
+	settled bool
 }
 
 func (c *Config) withDefaults() Config {
@@ -136,6 +158,13 @@ type Server struct {
 	lastSupply  site.Supply
 	lastReadAt  time.Time
 	lastReadErr error
+	// evccAsked is true once evcc has been asked. evccState is its last
+	// answer, evccErr why that answer is no reading, nil when it is one,
+	// and evccAt when it was asked.
+	evccAsked bool
+	evccState evcc.State
+	evccErr   error
+	evccAt    time.Time
 	// lastBudget is the budget worked out from lastSupply, nil when the
 	// battery is not paced.
 	lastBudget *inventory.Budget
@@ -240,11 +269,36 @@ func (s *Server) applySettings(set inventory.Settings) {
 	}
 
 	cfg.holdLimitMW = set.HoldLimitMW
+	cfg.siteSource, cfg.sitePlace = set.SiteSource, set.SitePlace
+	cfg.siteRatedACMW, cfg.siteReservePct = set.SiteRatedACMW, set.SiteBatteryReservePct
+	cfg.siteCapacityWh, cfg.siteMaxDischargeMW = set.SiteBatteryCapacityWh, set.SiteBatteryMaxDischargeMW
+	cfg.settled = true
 
 	s.mu.Lock()
 	old := s.cfg
 	s.cfg = cfg
+	changed := old.source() != cfg.source() || (cfg.siteSource == SourceLive && old.sitePlace != cfg.sitePlace)
+	if changed {
+		// The last good reading is of another source: a real site does
+		// not go on with the simulator's, nor a simulated one with a real
+		// site's. Until the new source gives one, there is none.
+		s.hasSupply, s.lastSupply, s.lastReadAt, s.lastReadErr = false, site.Supply{}, time.Time{}, nil
+		s.lastBudget, s.lastHeldMW = nil, nil
+	}
 	s.mu.Unlock()
+
+	if changed {
+		switch cfg.source() {
+		case SourceFixed:
+			cfg.Logger.Printf("settings: the site is a real site with a fixed limit (%s): nothing is read, the limit is the stored site.connection_limit", cfg.sitePlace)
+		case SourceEvcc:
+			cfg.Logger.Printf("settings: the site is a real site read through evcc (%s)", cfg.sitePlace)
+		case SourceNone:
+			cfg.Logger.Printf("settings: the site is a real site of no known type (site.place %q): nothing can be read", cfg.sitePlace)
+		default:
+			cfg.Logger.Printf("settings: the site is a simulation: the simulator is read")
+		}
+	}
 
 	switch {
 	case cfg.holdLimitMW != nil && (old.holdLimitMW == nil || *old.holdLimitMW != *cfg.holdLimitMW):
@@ -295,6 +349,162 @@ func (s *Server) applySettings(set inventory.Settings) {
 	}
 }
 
+// What GET /status names as the source of the supply.
+const (
+	// SourceSimulator: the SunSpec devices of the config file, which on a
+	// simulation are the simulator's.
+	SourceSimulator = "simulator"
+	// SourceFixed: a real site with a fixed limit. Nothing is read.
+	SourceFixed = "fixed"
+	// SourceEvcc: a real site whose power is read through evcc.
+	SourceEvcc = "evcc"
+	// SourceNone: a real site of no known type. Nothing can be read.
+	SourceNone = "none"
+)
+
+// SourceLive is the site.source of a real site.
+const SourceLive = "live"
+
+// The words a failed read of a real site starts with, before a colon.
+const (
+	// ErrWordEvccNotSet: the site is read through evcc and none is set.
+	ErrWordEvccNotSet = evcc.WordNotSet
+	// ErrWordNumberMissing: neither evcc nor a setting gives a number
+	// the reading needs. The error names the setting.
+	ErrWordNumberMissing = "number_missing"
+	// ErrWordSiteTypeUnknown: the site's site.place is none the
+	// controller knows.
+	ErrWordSiteTypeUnknown = "site_type_unknown"
+)
+
+// The site.place values of a real site.
+const (
+	_placeRack         = "rack"
+	_placeRoom         = "room"
+	_placeVenue        = "venue"
+	_placeSolarBattery = "solar_battery"
+)
+
+// source is what the supply is read from under c.
+// sourceChanges reports whether the stored settings name another source
+// than the one the controller reads now.
+func (c Config) sourceChanges(set inventory.Settings) bool {
+	next := c
+	next.siteSource, next.sitePlace = set.SiteSource, set.SitePlace
+	return c.source() != next.source() || (next.siteSource == SourceLive && c.sitePlace != next.sitePlace)
+}
+
+func (c Config) source() string {
+	if !c.settled {
+		// Not known yet: nothing is read.
+		return SourceNone
+	}
+	if c.siteSource != SourceLive {
+		return SourceSimulator
+	}
+	switch c.sitePlace {
+	case _placeRack, _placeRoom, _placeVenue:
+		return SourceFixed
+	case _placeSolarBattery:
+		return SourceEvcc
+	}
+	// An EV charging site is not a real site: evcc cannot say when a
+	// charger stops answering.
+	return SourceNone
+}
+
+// readSupply is one tick's reading. A simulation reads the devices of
+// the config file. A real site reads none of them. A rack, a room and a
+// venue have a fixed limit, so nothing is read and the reading is a
+// meter's with no other load, whose ceiling is the stored connection
+// limit. A solar and battery site is read through evcc: the tick's answer
+// with the stored settings laid over it. The other real sites fail. A
+// failed read's error starts with one stable word and a colon.
+func (s *Server) readSupply(ctx context.Context, cfg Config) (site.Supply, error) {
+	switch cfg.source() {
+	case SourceFixed:
+		return site.Supply{Meter: true}, nil
+	case SourceEvcc:
+		return s.readEvcc(cfg)
+	case SourceNone:
+		return site.Supply{}, fmt.Errorf("%s: a real site with site.place %q: no site type that can be a real site", ErrWordSiteTypeUnknown, cfg.sitePlace)
+	}
+	return s.supply.ReadAll(ctx)
+}
+
+// evccSet says whether an evcc is set under c.
+func (c Config) evccSet() bool {
+	return c.Evcc != nil && strings.TrimSpace(c.Evcc.URL) != ""
+}
+
+// askEvcc asks evcc for its state, once a tick, and keeps the answer.
+// With none set it does nothing.
+func (s *Server) askEvcc(ctx context.Context, cfg Config) {
+	if !cfg.evccSet() {
+		return
+	}
+	state, err := cfg.Evcc.Read(ctx)
+	if err == nil {
+		// Stamped by the controller's clock, as every reading is.
+		state.At = cfg.Now()
+		err = state.Check(cfg.StaleAfter)
+	}
+	s.mu.Lock()
+	changed := !s.evccAsked || evcc.WordOf(err) != evcc.WordOf(s.evccErr)
+	s.evccAsked, s.evccState, s.evccErr, s.evccAt = true, state, err, cfg.Now()
+	s.mu.Unlock()
+	// Said when it changes, not on every tick: on a site that is not read
+	// through evcc a failing evcc changes nothing.
+	if changed && ctx.Err() == nil {
+		if err != nil {
+			cfg.Logger.Printf("evcc: %v", err)
+		} else {
+			cfg.Logger.Printf("evcc: answers, with solar and a battery, every %s", state.Interval)
+		}
+	}
+}
+
+// readEvcc is the reading of a real site that is read through evcc: what
+// the tick's answer gave, with the numbers a person typed laid over it.
+// For the battery's size evcc's number is used when evcc gives one, and
+// the setting only when it gives none.
+func (s *Server) readEvcc(cfg Config) (site.Supply, error) {
+	if !cfg.evccSet() {
+		return site.Supply{}, fmt.Errorf("%s: a real site with site.place %q is read through evcc, and no evcc.url is set", ErrWordEvccNotSet, cfg.sitePlace)
+	}
+	if cfg.sitePlace != _placeSolarBattery {
+		// An EV charging site is not read yet.
+		return site.Supply{}, fmt.Errorf("%s: a real site with site.place %q is not read yet", ErrWordSiteTypeUnknown, cfg.sitePlace)
+	}
+	s.mu.RLock()
+	state, err := s.evccState, s.evccErr
+	s.mu.RUnlock()
+	if err != nil {
+		return site.Supply{}, err
+	}
+	r := state.Reading()
+	missing := func(key string) (site.Supply, error) {
+		return site.Supply{}, fmt.Errorf("%s: %s", ErrWordNumberMissing, key)
+	}
+	switch {
+	case cfg.siteRatedACMW == nil || *cfg.siteRatedACMW <= 0:
+		return missing("site.rated_ac")
+	case cfg.siteMaxDischargeMW == nil || *cfg.siteMaxDischargeMW <= 0:
+		return missing("site.battery_max_discharge")
+	case cfg.siteReservePct == nil:
+		return missing("site.battery_reserve")
+	case r.CapacityWh <= 0 && (cfg.siteCapacityWh == nil || *cfg.siteCapacityWh <= 0):
+		return missing("site.battery_capacity")
+	}
+	r.RatedACW = float64(*cfg.siteRatedACMW) / 1000
+	r.MaxDischargeW = float64(*cfg.siteMaxDischargeMW) / 1000
+	r.ReservePct = *cfg.siteReservePct
+	if r.CapacityWh <= 0 {
+		r.CapacityWh = *cfg.siteCapacityWh
+	}
+	return site.AggregateReadings([]site.Reading{r})
+}
+
 // Step runs one control tick: read the supply, read the cluster from the
 // inventory, record the supply in it, plan, and record the per-GPU
 // decisions. Recording the supply is also the controller's heartbeat: it
@@ -305,7 +515,26 @@ func (s *Server) Step(ctx context.Context) error {
 	cfg := s.config()
 	now := cfg.Now()
 
-	sup, readErr := s.supply.ReadAll(ctx)
+	// evcc is asked on every tick, also before a real site exists: New
+	// site shows what it has.
+	s.askEvcc(ctx, cfg)
+
+	if !cfg.settled {
+		// The first stored settings have not arrived: the open site may
+		// be a real one, which never follows the simulator. So this tick
+		// reads no supply, stores no reading and plans nothing. It only
+		// fetches the settings.
+		callCtx, cancel := context.WithTimeout(ctx, max(2*cfg.PollInterval, _minCallTimeout))
+		defer cancel()
+		cluster, err := s.inv.Snapshot(callCtx)
+		if err != nil {
+			return fmt.Errorf("read the stored settings before the first reading: %w", err)
+		}
+		s.applySettings(cluster.Settings)
+		return nil
+	}
+
+	sup, readErr := s.readSupply(ctx, cfg)
 
 	// The budget of a good reading is stored with it, so it is worked out
 	// before the settings are read again: a change of battery_until takes
@@ -350,6 +579,14 @@ func (s *Server) Step(ctx context.Context) error {
 	// inventory manager received it. The settings that come with the
 	// snapshot are still applied after the reading is stored.
 	cluster, snapErr := s.inv.Snapshot(callCtx)
+	if snapErr == nil && cfg.sourceChanges(cluster.Settings) {
+		// The open site is another one than this tick read for: a real
+		// site in place of a simulated one, or the other way round. What
+		// was read is not the site's, so it is not stored and nothing is
+		// planned from it. The next tick reads the site's own source.
+		s.applySettings(cluster.Settings)
+		return nil
+	}
 
 	s.mu.Lock()
 	if snapErr == nil {
@@ -415,7 +652,11 @@ func (s *Server) Step(ctx context.Context) error {
 	}
 
 	if readErr != nil && ctx.Err() == nil {
-		cfg.Logger.Printf("inverter read failed (stale=%v): %v", staleSupply, readErr)
+		what := "inverter"
+		if cfg.siteSource == SourceLive {
+			what = "supply"
+		}
+		cfg.Logger.Printf("%s read failed (stale=%v): %v", what, staleSupply, readErr)
 	}
 
 	// What the reading says of the budget. Highest first: a meter with no
@@ -745,6 +986,7 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	idleGPUs, wakingGPUs := s.idleGPUs, s.wakingGPUs
 	outside, outsideMissing := s.lastOutside, s.outsideMissing
 	limitMissing := s.limitMissing
+	evccAsked, evccState, evccErr, evccAt := s.evccAsked, s.evccState, s.evccErr, s.evccAt
 	s.mu.RUnlock()
 
 	w.Header().Set("Content-Type", "application/json")
@@ -775,6 +1017,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		settings["hold_limit_mw"] = *cfg.holdLimitMW
 	}
 	out := map[string]any{
+		// What the supply is read from: the simulator, a fixed limit that
+		// needs no reading, evcc, or nothing.
+		"source":           cfg.source(),
 		"has_supply":       hasSupply,
 		"stale":            stale,
 		"last_read_error":  lastErr,
@@ -789,6 +1034,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		"idle_gpus":   idleGPUs,
 		"waking_gpus": wakingGPUs,
 	}
+	// When the last good reading was taken.
+	if hasSupply {
+		out["last_read_at"] = lastReadAt.UTC().Format(time.RFC3339Nano)
+	}
+	out["evcc"] = evccStatus(cfg.evccSet(), evccAsked, evccState, evccErr, evccAt)
 	// Only while the battery is paced: the budget worked out from the
 	// supply above. It is the site's own: a budget from outside is a cap
 	// on top of it.
@@ -808,4 +1058,42 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 		out["connection_limit_missing"] = true
 	}
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// evccStatus is the "evcc" of GET /status: whether evcc.url is set,
+// whether the last read worked and its word if not, when it was taken,
+// evcc's interval, and the numbers evcc gave. The load is not among them:
+// it is worked out.
+func evccStatus(set, asked bool, state evcc.State, err error, at time.Time) map[string]any {
+	out := map[string]any{"url_set": set}
+	if !set || !asked {
+		return out
+	}
+	out["ok"] = err == nil
+	out["read_at"] = at.UTC().Format(time.RFC3339Nano)
+	if err != nil {
+		out["word"] = evcc.WordOf(err)
+		out["error"] = err.Error()
+	}
+	if state.Interval > 0 {
+		out["interval_seconds"] = state.Interval.Seconds()
+	}
+	// Whether evcc has each, where it answered at all.
+	if state.Interval > 0 || state.DeviceFailed {
+		out["device_failed"] = state.DeviceFailed
+		out["has_solar"] = state.HasSolar
+		out["has_battery"] = state.HasBattery
+	}
+	if state.HasSolar {
+		out["pv_w"] = state.PVW
+	}
+	if state.HasBattery {
+		out["battery_w"] = state.BatteryW
+		out["soc_pct"] = state.SoCPct
+		// Only when evcc gives a size for every battery.
+		if state.CapacityWh > 0 {
+			out["capacity_wh"] = state.CapacityWh
+		}
+	}
+	return out
 }

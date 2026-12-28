@@ -51,11 +51,12 @@ const (
 	KeyControllerOutsideNeeded = "controller.outside_budget_required"
 	// The site: its name and the sizes of its power source. The console
 	// reads them, and sends the sizes to the simulator with every replay.
-	KeySiteName            = "site.name"
-	KeySitePVPeak          = "site.pv_peak"
-	KeySiteRatedAC         = "site.rated_ac"
-	KeySiteBatteryCapacity = "site.battery_capacity"
-	KeySiteBatteryReserve  = "site.battery_reserve"
+	KeySiteName                = "site.name"
+	KeySitePVPeak              = "site.pv_peak"
+	KeySiteRatedAC             = "site.rated_ac"
+	KeySiteBatteryCapacity     = "site.battery_capacity"
+	KeySiteBatteryReserve      = "site.battery_reserve"
+	KeySiteBatteryMaxDischarge = "site.battery_max_discharge"
 	// The kind of the site's power source, and the sizes of a site on a
 	// grid connection. The site controller reads the connection limit.
 	KeySiteKind            = "site.kind"
@@ -68,6 +69,9 @@ const (
 	KeySiteVoltage      = "site.voltage"
 	KeySiteSupply       = "site.supply"
 	KeySiteBreakerShare = "site.breaker_share"
+	// What the site follows: a recorded day or its power as it is now.
+	// Stored when the site is made, by SiteService.CreateSite alone.
+	KeySiteSource = "site.source"
 )
 
 // The words of the site.kind setting.
@@ -282,6 +286,11 @@ func siteDefs() []settingDef {
 			desc: "The share of the battery kept back and never used, in percent.",
 		},
 		{
+			key: KeySiteBatteryMaxDischarge, kind: watts, min: "0", above: true,
+			desc: "The most the battery can give at one time, in watts. A real solar + battery site needs it: the site controller reads the battery through evcc, which does not know it. " +
+				"With none stored on such a site every GPU goes to its safe limit. A simulated site does not use it: the simulator's inverter reports its own.",
+		},
+		{
 			key: KeySiteKind, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
 			choices: []string{SiteKindGrid, SiteKindSolarBattery},
 			desc: "The site's power source: \"" + SiteKindSolarBattery + "\" is solar panels and a battery behind an inverter, \"" + SiteKindGrid +
@@ -302,7 +311,15 @@ func siteDefs() []settingDef {
 			choices: []string{SitePlaceRack, SitePlaceRoom, SitePlaceShared, SitePlaceSolarBattery, SitePlaceVenue},
 			desc: "Where the GPUs are: a data center rack, a room or closet, a temporary venue, a grid connection shared with chargers, or a site with solar panels and a battery. " +
 				"The console asks for what a person at such a place knows and words its pages for it. With none stored a solar site is shown as solar + battery and a grid site as an EV charging site. " +
-				"Nothing else reads it: the site controller goes by the device it reads and by site.connection_limit.",
+				"On a simulated site nothing else reads it: the site controller goes by the device it reads and by site.connection_limit. " +
+				"On a real site the site controller goes by it: a rack, a room and a venue have a fixed limit, which is site.connection_limit.",
+		},
+		{
+			key: KeySiteSource, kind: inventoryv1.SettingKind_SETTING_KIND_CHOICE,
+			choices: []string{postgres.SourceLive, postgres.SourceSimulation},
+			desc: "What the site follows: \"" + postgres.SourceSimulation + "\" replays a recorded day and reads nothing real, \"" + postgres.SourceLive +
+				"\" follows the site's power as it is now. With none stored the site is a simulation. " +
+				"It is stored when the site is made and cannot be changed. While a real site exists it stays open, no other site is made or opened and no replay starts.",
 		},
 		{
 			key: KeySiteBreakerAmps, kind: inventoryv1.SettingKind_SETTING_KIND_NUMBER, min: "0", above: true,
@@ -651,6 +668,29 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 		e.controller.OutsideBudgetRequired = &on
 	}
 	e.controller.ConnectionLimitMw = ownWatts(KeySiteConnectionLimit)
+	// The place is the controller's on a real site alone: on a simulated
+	// one it goes by the device it reads.
+	if v, isStored := value(KeySiteSource); isStored {
+		e.controller.SiteSource = v
+		if place, hasPlace := value(KeySitePlace); hasPlace && v == postgres.SourceLive {
+			e.controller.SitePlace = place
+		}
+		if v == postgres.SourceLive {
+			// What a person typed about the real site: laid over what
+			// evcc gives.
+			e.controller.SiteRatedAcMw = ownWatts(KeySiteRatedAC)
+			e.controller.SiteBatteryMaxDischargeMw = ownWatts(KeySiteBatteryMaxDischarge)
+			if pct, has := value(KeySiteBatteryReserve); has {
+				p := mustPercent(pct)
+				e.controller.SiteBatteryReservePct = &p
+			}
+			if wh, has := value(KeySiteBatteryCapacity); has {
+				if f, err := strconv.ParseFloat(wh, 64); err == nil {
+					e.controller.SiteBatteryCapacityWh = &f
+				}
+			}
+		}
+	}
 	readyBy, hasReadyBy := value(KeyControllerReadyBy)
 	if hasReadyBy {
 		e.controller.ReadyBy = readyBy
@@ -810,6 +850,9 @@ func (s *Server) UpdateSettings(ctx context.Context, req *inventoryv1.UpdateSett
 		i := slices.IndexFunc(s.defs, func(d settingDef) bool { return d.key == key })
 		if i < 0 {
 			return nil, invalid("setting %q: no such setting", key)
+		}
+		if key == KeySiteSource {
+			return nil, invalid("setting %s: it is set when the site is made and cannot be changed", key)
 		}
 		if c.GetValue() == "" {
 			remove = append(remove, key)

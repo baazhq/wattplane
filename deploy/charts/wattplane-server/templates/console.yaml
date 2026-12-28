@@ -29,6 +29,10 @@ data:
     agent_chart: {{ $agentChart | quote }}
     agent_inventory: {{ .Values.console.agentInventory | default (include "wattplane.inventory" .) | quote }}
     timeout: {{ .Values.console.timeout }}
+    {{- with .Values.evcc.link }}
+    # Where "Open evcc" leads.
+    evcc_link: {{ . | quote }}
+    {{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -47,8 +51,14 @@ spec:
       labels:
         {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
       annotations:
-        # A changed config file, account or key restarts it.
-        checksum/config: {{ toJson (list .Values.console .Values.registry .Values.budget) | sha256sum }}
+        # A changed config file, account or key restarts it. evcc's link
+        # is counted only when set, so that an install without one keeps
+        # its pod.
+        {{- $sum := list .Values.console .Values.registry .Values.budget }}
+        {{- with .Values.evcc.link }}
+        {{- $sum = append $sum . }}
+        {{- end }}
+        checksum/config: {{ toJson $sum | sha256sum }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

@@ -112,7 +112,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 	if a.status != http.StatusSeeOther || a.location != "/replay" {
 		t.Fatalf("Create site = %d to %q, want 303 to /replay", a.status, a.location)
 	}
-	want := "site.battery_capacity=40250 site.battery_reserve=0 site.kind=solar_battery site.name=North yard site.place=solar_battery site.pv_peak=12500 site.rated_ac=6000"
+	want := "site.battery_capacity=40250 site.battery_reserve=0 site.kind=solar_battery site.name=North yard site.place=solar_battery site.pv_peak=12500 site.rated_ac=6000 site.source=simulation"
 	if got := tc.inv.storedSettings(); got != want {
 		t.Errorf("stored %q, want %q", got, want)
 	}

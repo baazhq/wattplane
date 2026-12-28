@@ -86,8 +86,6 @@ Project rules on top of the guide:
 - **Generated code is committed.** `gen/` is written by `make proto`. Never edit it by hand.
 - **Small commits,** one logical change each.
 
-## Adding an inverter layout
+## Real inverters
 
-Inverter families lay out SunSpec differently. The mapping from SunSpec points to a site reading is a table, `sunspec.Layout`, in `internal/driver/sunspec/site_driver.go`. To support another family, add a function that returns a new `Layout` and pass it to `NewSiteReaderWithLayout`. No decoding code changes.
-
-A device that doesn't speak SunSpec gets its own package under `internal/driver/` that implements `site.Reader`.
+Real inverters connect through evcc, a separate program that WattPlane only reads ([evcc.md](evcc.md)). The SunSpec reader of `internal/driver/sunspec` reads the simulator.

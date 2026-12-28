@@ -46,7 +46,7 @@ func TestRealGPUsStartInRecommendOnly(t *testing.T) {
 
 	// Every page carries the tag, and the GPUs page the bar.
 	gpus := b.get("/gpus").body
-	says(t, gpus, "data-mode", ">Real GPUs<", `data-limits="recommend"`, ">Recommend only<", "Nothing is set on these GPUs.",
+	says(t, gpus, "data-mode", ">Simulated site, real GPUs<", `data-limits="recommend"`, ">Recommend only<", "Nothing is set on these GPUs.",
 		`<a href="/gpus/set-limits"`, ">Set limits<",
 		">Wants<", "WattPlane wants a lower limit on 2 GPUs.", `<strong data-wants-differs style="font-weight: 600">250 W</strong>`,
 		`<span style="color: var(--muted)">400 W</span>`)
@@ -339,7 +339,15 @@ func TestTheTestSwitchShows(t *testing.T) {
 	}
 	tc.nodes.set(nodes, nil)
 
-	for _, path := range []string{"/gpus", "/sites", "/replay", "/gpus/add"} {
+	// The tag of the side menu's box follows the open site, a simulated
+	// one. The strip on Sites and the tag on Add your GPU servers say
+	// what the GPUs are.
+	for _, path := range []string{"/gpus", "/replay"} {
+		page := b.get(path).body
+		says(t, page, ">Simulated site, real GPUs (test switch)<")
+		saysNot(t, page, ">Real GPUs<", ">Simulated site, real GPUs<", ">Simulation<")
+	}
+	for _, path := range []string{"/sites", "/gpus/add"} {
 		page := b.get(path).body
 		says(t, page, ">Real GPUs (test switch)<")
 		saysNot(t, page, ">Real GPUs<", ">Simulation<")
@@ -366,6 +374,6 @@ func TestTheTestSwitchShows(t *testing.T) {
 	// Without the switch the same servers are plain real GPUs.
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
 	page := b.get("/gpus").body
-	says(t, page, ">Real GPUs<")
+	says(t, page, ">Simulated site, real GPUs<")
 	saysNot(t, page, "test switch")
 }

@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -30,6 +31,8 @@ const (
 	_keySiteRatedAC = "site.rated_ac"
 	_keySiteBattery = "site.battery_capacity"
 	_keySiteReserve = "site.battery_reserve"
+	// The most the battery of a real solar site gives at once, in watts.
+	_keySiteMaxDischarge = "site.battery_max_discharge"
 	// What powers the site, and for a site on a grid connection the most
 	// the connection may carry, in watts.
 	_keySiteKind  = "site.kind"
@@ -177,11 +180,85 @@ type siteForm struct {
 	// Fleet is the GPUs and their servers, which the line under the
 	// fields is worked out from.
 	Fleet fleet
+	// Source is the answer to "Simulated or real" on New site:
+	// _sourceSimulation or _sourceLive. Real is set on the Site page of
+	// a real site.
+	Source string
+	Real   bool
+	// LimitsSet says that limits are being set on real GPUs: "Real
+	// site" then cannot be chosen.
+	LimitsSet bool
+	// IdleRelease is how the switch "Reclaim power from idle GPUs"
+	// stands on the Site page of a real site.
+	IdleRelease bool
+	// What a real solar site is asked for, which evcc cannot know: the
+	// inverter and the most the battery gives at once in kW, the reserve
+	// in percent, and the two night times as "HH:MM", which may be empty.
+	// LiveBattery is the battery's size in kWh, asked for only when evcc
+	// gives none. They are fields of their own: on a real site nothing
+	// opens with a simulator's number.
+	LiveInverter, BatteryPower, LiveReserve string
+	Until, ReadyBy, LiveBattery             string
+	// Box is the box "Inverter and battery" of a real solar site: what
+	// evcc has. Nil on a page that does not show it.
+	Box *evccBox
 }
+
+// LiveSolar reports whether the form is of a real solar site.
+func (f *siteForm) LiveSolar() bool { return f.Live() && f.Place == _placeSolar }
+
+// NeedSize reports whether the form asks for the battery's size: evcc
+// answers and gives none, or on the Site page one is stored.
+func (f *siteForm) NeedSize() bool {
+	return f.Box.NeedSize() || (f.Fixed && f.LiveBattery != "" && !(f.Box.Numbers() && f.Box.SizeKWh > 0))
+}
+
+// CannotCreate reports whether "Create site" cannot be pressed: a real
+// solar site while the box has no numbers.
+func (f *siteForm) CannotCreate() bool { return f.LiveSolar() && !f.Fixed && !f.Box.Numbers() }
+
+// _noNightTimes is the line of a real solar site with neither night time
+// typed.
+const _noNightTimes = "No night times. The GPUs use the battery freely until its reserve."
+
+// _stopLimitsFirst is the line under "Real site" while limits are being
+// set on real GPUs.
+const _stopLimitsFirst = "Stop setting limits first."
+
+// siteSource is one tile of "Simulated or real" on New site.
+type siteSource struct {
+	Value, Name, Line string
+	Chosen, Disabled  bool
+}
+
+// Sources are the two tiles of "Simulated or real".
+func (f *siteForm) Sources() []siteSource {
+	live := siteSource{Value: _sourceLive, Name: "Real site", Line: "Follows the site's power as it is now.", Chosen: f.Live()}
+	if f.LimitsSet {
+		live.Line, live.Disabled, live.Chosen = _stopLimitsFirst, true, false
+	}
+	return []siteSource{
+		{Value: _sourceSimulation, Name: "Simulated site", Line: "Replays a recorded day. Nothing real is read.", Chosen: !live.Chosen},
+		live,
+	}
+}
+
+// Live reports whether the form is of a real site.
+func (f *siteForm) Live() bool { return f.Source == _sourceLive || f.Real }
+
+// liveType reports whether a real site can be of the type a place is: a
+// rack, a room or a venue, whose limit is fixed, and a solar and battery
+// site, which is read through evcc.
+func liveType(p place) bool { return p.Value == _placeRack || p.Breaker() || p.Value == _placeSolar }
 
 // siteType is one tile of "Site type" on New site: a place.
 type siteType struct {
 	Value, Name, Line string
+	// Disabled is set on a type a real site cannot be of.
+	Disabled bool
+	// SimulatedOnly is set on a type that is never a real site: its
+	// tile says so while it cannot be chosen.
+	SimulatedOnly bool
 }
 
 // siteTypeGroup is the tiles under one heading of "Site type".
@@ -199,7 +276,7 @@ func (f *siteForm) TypeGroups() []siteTypeGroup {
 		var out []siteType
 		for _, v := range values {
 			p, _ := placeNamed(v)
-			out = append(out, siteType{Value: p.Value, Name: p.Name, Line: p.Line})
+			out = append(out, siteType{Value: p.Value, Name: p.Name, Line: p.Line, Disabled: f.Live() && !liveType(p), SimulatedOnly: !liveType(p)})
 		}
 		return out
 	}
@@ -252,6 +329,9 @@ func (f *siteForm) Check() siteCheck {
 		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
 	}
 	fields := []string{f.PV, f.Inverter}
+	if f.LiveSolar() {
+		fields = []string{f.LiveInverter, f.BatteryPower}
+	}
 	switch f.Place {
 	case _placeShared:
 		fields = []string{f.Limit, f.Peak}
@@ -310,6 +390,9 @@ func (f *siteForm) Check() siteCheck {
 	if f.Place != _placeSolar {
 		return siteCheck{}
 	}
+	if f.Live() {
+		return f.liveSolarCheck(low, full, draw)
+	}
 	// A solar site's limit is its inverter.
 	if inv, ok := kw(f.Inverter); ok && inv < low {
 		return tooLow("the inverter", inv, low)
@@ -320,6 +403,43 @@ func (f *siteForm) Check() siteCheck {
 		return siteCheck{}
 	}
 	hours := batt * (1 - reserve/100) / full
+	return siteCheck{Text: fmt.Sprintf("%s A full battery runs them at full power for about %s.", draw, plural(int(math.Round(hours)), "hour", "hours"))}
+}
+
+// liveSolarCheck is the line under the fields of a real solar site. Two
+// things are refused: an inverter, and a battery, that gives less than
+// the GPUs need at their lowest. With neither night time typed the line
+// warns. Otherwise it is the solar site's line, worked out from the
+// battery size in force, evcc's or the one typed, and the reserve typed.
+func (f *siteForm) liveSolarCheck(low, full float64, draw string) siteCheck {
+	kw := func(raw string) (float64, bool) {
+		v, err := strconv.ParseFloat(raw, 64)
+		return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0) && v > 0
+	}
+	if inv, ok := kw(f.LiveInverter); ok && inv < low {
+		return tooLow("the inverter", inv, low)
+	}
+	if power, ok := kw(f.BatteryPower); ok && power < low {
+		return tooLow("the battery", power, low)
+	}
+	if !f.Fixed && !f.Box.Numbers() {
+		// The box says what is missing.
+		return siteCheck{}
+	}
+	if f.Until == "" && f.ReadyBy == "" {
+		return siteCheck{Text: _noNightTimes, Warn: true}
+	}
+	var size float64
+	if f.Box.Numbers() && f.Box.SizeKWh > 0 {
+		size = f.Box.SizeKWh
+	} else if v, ok := kw(f.LiveBattery); ok {
+		size = v
+	}
+	reserve, err := strconv.ParseFloat(f.LiveReserve, 64)
+	if size <= 0 || err != nil || reserve < 0 || reserve >= 100 || full <= 0 {
+		return siteCheck{}
+	}
+	hours := size * (1 - reserve/100) / full
 	return siteCheck{Text: fmt.Sprintf("%s A full battery runs them at full power for about %s.", draw, plural(int(math.Round(hours)), "hour", "hours"))}
 }
 
@@ -396,13 +516,25 @@ func (f *siteForm) Input(id string) siteInput {
 		in.Name, in.Value = "volts", f.Volts
 	case "share":
 		in.Name, in.Value = "share", f.Share
+	case "live-inv":
+		in.Name, in.Value = "live_inverter", f.LiveInverter
+	case "bp":
+		in.Name, in.Value = "battery_power", f.BatteryPower
+	case "live-reserve":
+		in.Name, in.Value = "live_reserve", f.LiveReserve
+	case "until":
+		in.Name, in.Value, in.Decimal = "battery_until", f.Until, false
+	case "ready":
+		in.Name, in.Value, in.Decimal = "ready_by", f.ReadyBy, false
+	case "live-batt":
+		in.Name, in.Value, in.Help = "live_battery", f.LiveBattery, ""
 	}
 	switch id {
-	case "pv", "inv", "limit", "peak", "rack":
+	case "pv", "inv", "limit", "peak", "rack", "live-inv", "bp":
 		in.Unit = "kW"
-	case "batt":
+	case "batt", "live-batt":
 		in.Unit = "kWh"
-	case "reserve", "share":
+	case "reserve", "share", "live-reserve":
 		in.Unit = "%"
 	}
 	// A solar site's sizes have a hint under them on New site only. The
@@ -462,6 +594,24 @@ func newSiteForm(st siteSettings, site simSite) *siteForm {
 	return f
 }
 
+// liveSolarOf fills the fields of a real solar site from what is stored.
+// Nothing comes from a simulator.
+func (f *siteForm) liveSolarOf(settings map[string]*inventoryv1.Setting) {
+	stored := func(key string, per float64) string {
+		v, err := strconv.ParseFloat(settings[key].GetValue(), 64)
+		if err != nil {
+			return ""
+		}
+		return number(v / per)
+	}
+	f.LiveInverter = stored(_keySiteRatedAC, 1000)
+	f.BatteryPower = stored(_keySiteMaxDischarge, 1000)
+	f.LiveReserve = stored(_keySiteReserve, 1)
+	f.LiveBattery = stored(_keySiteBattery, 1000)
+	f.Until = settings[_keyBatteryUntil].GetValue()
+	f.ReadyBy = settings[_keyReadyBy].GetValue()
+}
+
 // number writes a value with at most three decimals and no zeros at the
 // end, such as "10", "2.5" or "0.125".
 func number(v float64) string {
@@ -480,7 +630,12 @@ func siteFormOf(r *http.Request) *siteForm {
 	if r.PostFormValue("supply") == _supplyThree {
 		supply = _supplyThree
 	}
+	source := _sourceSimulation
+	if r.PostFormValue("source") == _sourceLive {
+		source = _sourceLive
+	}
 	return &siteForm{
+		Source:   source,
 		Place:    p.Value,
 		Rack:     strings.TrimSpace(r.PostFormValue("rack_kw")),
 		Amps:     strings.TrimSpace(r.PostFormValue("amps")),
@@ -494,6 +649,13 @@ func siteFormOf(r *http.Request) *siteForm {
 		Inverter: strings.TrimSpace(r.PostFormValue("inverter")),
 		Battery:  strings.TrimSpace(r.PostFormValue("battery")),
 		Reserve:  strings.TrimSpace(r.PostFormValue("reserve")),
+
+		LiveInverter: strings.TrimSpace(r.PostFormValue("live_inverter")),
+		BatteryPower: strings.TrimSpace(r.PostFormValue("battery_power")),
+		LiveReserve:  strings.TrimSpace(r.PostFormValue("live_reserve")),
+		Until:        strings.TrimSpace(r.PostFormValue("battery_until")),
+		ReadyBy:      strings.TrimSpace(r.PostFormValue("ready_by")),
+		LiveBattery:  strings.TrimSpace(r.PostFormValue("live_battery")),
 	}
 }
 
@@ -576,6 +738,58 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 		}
 		return site
 	}
+	if f.Live() {
+		// A real solar site: what evcc cannot know.
+		inv := above("live-inv", f.LiveInverter, "kW")
+		power := above("bp", f.BatteryPower, "kW")
+		// Nothing fills the reserve: an empty one is refused.
+		reserve, err := strconv.ParseFloat(f.LiveReserve, 64)
+		if err != nil || math.IsNaN(reserve) || reserve < 0 || reserve > _reserveMaxPct {
+			f.Errors["live-reserve"] = fmt.Sprintf("Enter a percentage from 0 to %d.", _reserveMaxPct)
+		}
+		// The two times may be left empty.
+		minutes := func(id, raw string) int {
+			t, err := time.Parse("15:04", raw)
+			if err != nil {
+				f.Errors[id] = "Enter a time such as 07:30."
+				return -1
+			}
+			return t.Hour()*60 + t.Minute()
+		}
+		until, ready := -1, -1
+		if f.Until != "" {
+			until = minutes("until", f.Until)
+		}
+		if f.ReadyBy != "" {
+			ready = minutes("ready", f.ReadyBy)
+		}
+		switch {
+		case f.ReadyBy != "" && f.Until == "":
+			f.Errors["ready"] = "Enter \"Battery must last until\" too."
+		case until >= 0 && ready >= 0 && ready-until < 60:
+			f.Errors["ready"] = "Enter a time at least an hour after \"Battery must last until\"."
+		}
+		var size float64
+		if f.Box.NeedSize() || f.LiveBattery != "" {
+			// evcc gives no size, or one is typed anyway: it is used
+			// only while evcc gives none.
+			size = above("live-batt", f.LiveBattery, "kWh")
+		}
+		if len(f.Errors) > 0 {
+			return nil
+		}
+		site = append(site,
+			&inventoryv1.SettingChange{Key: _keySiteRatedAC, Value: number(inv * 1000)},
+			&inventoryv1.SettingChange{Key: _keySiteMaxDischarge, Value: number(power * 1000)},
+			&inventoryv1.SettingChange{Key: _keySiteReserve, Value: number(reserve)},
+			&inventoryv1.SettingChange{Key: _keyBatteryUntil, Value: f.Until},
+			&inventoryv1.SettingChange{Key: _keyReadyBy, Value: f.ReadyBy},
+		)
+		if size > 0 {
+			site = append(site, &inventoryv1.SettingChange{Key: _keySiteBattery, Value: number(size * 1000)})
+		}
+		return site
+	}
 	pv := above("pv", f.PV, "kW")
 	inv := above("inv", f.Inverter, "kW")
 	batt := above("batt", f.Battery, "kWh")
@@ -620,7 +834,13 @@ func (s *Server) refused(ctx context.Context, form *siteForm) bool {
 }
 
 func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess session) {
+	// While a real site exists no site is made.
+	if s.liveSite(r.Context()) != nil {
+		http.Redirect(w, r, "/sites", http.StatusSeeOther)
+		return
+	}
 	form := s.newSiteDefaults(r.Context())
+	form.Source = _sourceSimulation
 	// A link may name the type the page opens with.
 	if p, ok := placeNamed(r.URL.Query().Get("type")); ok {
 		form.Place = p.Value
@@ -630,16 +850,48 @@ func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess sess
 
 func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess session) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
+	if live := s.liveSite(r.Context()); live != nil {
+		s.renderSites(w, r, sess, http.StatusConflict, realSiteText(newSiteCard(live, 0, nil).Name))
+		return
+	}
 	form := siteFormOf(r)
+	if p, _ := placeNamed(form.Place); form.Live() && !liveType(p) {
+		// A real site is not an EV charging site yet: the page does not
+		// offer it.
+		form.Place = _placeRack
+		form.Errors = map[string]string{}
+		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
+		return
+	}
+	if form.LiveSolar() {
+		// What evcc has: without solar and a battery no site is made.
+		form.Box = s.evccBox(r.Context())
+	}
 	changes := form.changes()
+	if form.CannotCreate() {
+		if form.Errors == nil {
+			form.Errors = map[string]string{}
+		}
+		s.renderNewSite(w, r, sess, http.StatusConflict, form)
+		return
+	}
 	if changes == nil || s.refused(r.Context(), form) {
 		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
 		return
 	}
+	if form.Live() && s.limitsSet(r.Context()) {
+		// The page is drawn again with "Real site" switched off.
+		s.renderNewSite(w, r, sess, http.StatusConflict, form)
+		return
+	}
 	s.opMu.Lock()
-	_, err := s.addSite(r.Context(), changes)
+	_, err := s.addSite(r.Context(), form.Source, changes)
 	s.opMu.Unlock()
 	switch {
+	case status.Code(err) == codes.FailedPrecondition && strings.Contains(status.Convert(err).Message(), "limits"):
+		form.Problem = _stopLimitsFirst
+		s.renderNewSite(w, r, sess, http.StatusConflict, form)
+		return
 	case status.Code(err) == codes.FailedPrecondition:
 		form.Problem = _runGoing
 		s.renderNewSite(w, r, sess, http.StatusConflict, form)
@@ -655,7 +907,28 @@ func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess 
 	if _, err := s.siteToken(r.Context()); err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
 	}
+	if form.Live() {
+		http.Redirect(w, r, "/live", http.StatusSeeOther)
+		return
+	}
 	http.Redirect(w, r, "/replay", http.StatusSeeOther)
+}
+
+// limitsSet reports whether limits are being set on real GPUs: a real
+// site is then neither made nor deleted. False when the inventory
+// manager does not answer: it keeps the rule itself.
+func (s *Server) limitsSet(ctx context.Context) bool {
+	f, err := s.fleet(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list nodes: %v", err)
+		return false
+	}
+	settings, err := s.settings(ctx)
+	if err != nil {
+		s.cfg.Logger.Printf("console: list settings: %v", err)
+		return false
+	}
+	return f.Mode() == _modeReal && limitStateOf(f, settings) == _limitsSet
 }
 
 // renderNewSite shows New site.
@@ -668,6 +941,15 @@ func (s *Server) renderNewSite(w http.ResponseWriter, r *http.Request, sess sess
 	p.Shell.InSite = false
 	p.Parent, p.ParentURL = "", ""
 	form.Fleet = f
+	form.LimitsSet = f.Mode() == _modeReal && limitStateOf(f, p.settings) == _limitsSet
+	if form.LimitsSet {
+		form.Source = _sourceSimulation
+	}
+	if form.Box == nil {
+		// The box is on the page whatever is chosen: choosing "Real
+		// site" and "Solar + battery" shows it.
+		form.Box = s.evccBox(r.Context())
+	}
 	p.Site = form
 	p.CancelURL = "/sites"
 	s.render(w, code, s.pages["new-site"], "layout", p)
@@ -691,7 +973,13 @@ func (s *Server) handleSitePage(w http.ResponseWriter, r *http.Request, sess ses
 	}
 	p.Site = newSiteForm(siteOf(p.settings), site)
 	p.Site.Fixed, p.Site.Fleet = true, f
+	p.Site.Real = isLive(p.settings)
+	p.Site.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
 	p.Site.Saved = r.URL.Query().Get("saved") == "1"
+	if p.Site.LiveSolar() {
+		p.Site.liveSolarOf(p.settings)
+		p.Site.Box = s.evccBox(r.Context())
+	}
 	s.render(w, http.StatusOK, s.pages["site"], "layout", p)
 }
 
@@ -711,7 +999,21 @@ func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess
 		// form's to change.
 		form.Place = siteOf(p.settings).Place.Value
 		form.Fleet = f
+		form.Real = isLive(p.settings)
+		form.IdleRelease = r.PostFormValue("idle_release") == _on
+		form.Fixed = true
+		if form.LiveSolar() {
+			form.Box = s.evccBox(r.Context())
+		}
 		if changes := form.changes(); changes != nil && !form.Check().Error {
+			if form.Real {
+				// A real site has the switch a replay has on its page.
+				release := _off
+				if form.IdleRelease {
+					release = _on
+				}
+				changes = append(changes, &inventoryv1.SettingChange{Key: _keyIdleRelease, Value: release})
+			}
 			err := s.storeSettings(r.Context(), changes)
 			if err == nil {
 				http.Redirect(w, r, "/site?saved=1", http.StatusSeeOther)
