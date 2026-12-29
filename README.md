@@ -1,9 +1,6 @@
 <p align="center">
   <a href="https://baaz.dev/wattplane">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
-      <img src="docs/img/logo-light.svg" alt="WattPlane" width="250">
-    </picture>
+    <img src="docs/img/logo.svg" alt="WattPlane" width="250">
   </a>
 </p>
 
