@@ -71,7 +71,7 @@ func export(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 		}
 	}
 
-	// Unencrypted for now; mutual TLS comes before any real site.
+	// Unencrypted: docs/install.md says so under "What it does not do".
 	conn, err := grpc.NewClient(inventoryAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", inventoryAddr, err)

@@ -68,7 +68,7 @@ func run(args []string) (err error) {
 		logger.Printf("no $%s: sessions end when the console restarts", _sessionKeyEnv)
 	}
 
-	// Unencrypted for now; mutual TLS comes before any real site.
+	// Unencrypted: docs/install.md says so under "What it does not do".
 	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)

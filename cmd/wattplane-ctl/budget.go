@@ -39,7 +39,7 @@ func budget(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 	if len(args) == 0 {
 		return errors.New("usage: " + _budgetUsage)
 	}
-	// Unencrypted for now, the token too; TLS comes before any real site.
+	// Unencrypted, the token too: docs/install.md says so under "What it does not do".
 	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 	// With no token the call is made without one, and the inventory
 	// manager refuses it: it says what is missing.

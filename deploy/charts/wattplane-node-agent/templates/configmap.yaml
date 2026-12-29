@@ -1,4 +1,4 @@
-# Everything the agent is told, in one file. docs/node-agent.md describes
+# Everything the agent is told, in one file. docs/configuration.md describes
 # each key. node_name is not set: it is $NODE_NAME, the node each pod runs
 # on.
 apiVersion: v1

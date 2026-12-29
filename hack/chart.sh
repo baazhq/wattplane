@@ -11,7 +11,7 @@
 #
 # REGISTRY is where the image and the charts are published. It is the
 # charts' "registry" value: the account "baazhq" on Docker Hub unless set.
-# The image is then <REGISTRY>/wattplane and the console's install command
+# The image is then $REGISTRY/wattplane and the console's install command
 # names the wattplane-node-agent chart there. A registry other than Docker
 # Hub is named with its host and a path, without "oci://". Nothing is
 # pushed: that is hack/publish.sh.

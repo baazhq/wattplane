@@ -209,7 +209,7 @@ type GPU struct {
 	LimitOwner     string `json:"limit_owner,omitempty"`
 	PowerDrawMW    int64  `json:"power_draw_mw"`
 
-	// Thermal & telemetry (for Phase 1 / later use cases)
+	// Thermal and telemetry
 	SlowdownTempC  int     `json:"slowdown_temp_c,omitempty"`
 	GPUTempC       int     `json:"gpu_temp_c,omitempty"`
 	MemTempC       int     `json:"mem_temp_c,omitempty"`

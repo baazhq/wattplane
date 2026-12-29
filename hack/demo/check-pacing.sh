@@ -33,7 +33,7 @@
 # stays up.
 #
 # The day is testdata/traces/aemo-solar-2019-09-07.csv, a recorded one
-# (docs/third-party.md). Its time, 07:30, is in hack/demo/day.sh: the
+# (docs/datasets.md). Its time, 07:30, is in hack/demo/day.sh: the
 # quarter hour after its sun first carries the fleet's full draw of 3,300 W.
 # The replay starts at 14:00 and 07:30 is 17.5 site hours on: a little over
 # 7 minutes at speed 144. Then it removes the setting and puts the scenarios

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks, on the cluster made by hack/kind-up.sh, that the node agent's
 # chart is safe on real GPUs: it starts by setting nothing, and limits are
-# put back to their defaults in the three ways docs/node-agent.md names,
+# put back to their defaults in the three ways docs/install.md names,
 # and in no other. The driver here is NVIDIA's nvml-mock, and every limit
 # is read from it with nvidia-smi, not only from what the agents report.
 #

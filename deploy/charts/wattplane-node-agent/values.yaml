@@ -1,5 +1,5 @@
 # The WattPlane node agent. The console's install command sets the first
-# two values; docs/node-agent-chart.md describes every one.
+# two values; docs/install.md describes every one.
 
 inventory:
   # host:port of the site's inventory manager, as the agents reach it.
@@ -25,7 +25,7 @@ cluster: default
 registry: "baazhq"
 
 image:
-  # Where the image is pulled from. Empty: <registry>/wattplane, or
+  # Where the image is pulled from. Empty: the registry value and /wattplane, or
   # "wattplane" with no registry.
   repository: ""
   # Empty: the chart's appVersion.
@@ -36,7 +36,7 @@ image:
 # them.
 imagePullSecrets: []
 
-# Every other key of the agent's config file, as docs/node-agent.md
+# Every other key of the agent's config file, as docs/configuration.md
 # describes them. What is here is for GPU servers run by the NVIDIA GPU
 # operator: each GPU is read from the DCGM exporter on its node, and its
 # limit range from the driver through NVML.
@@ -66,7 +66,7 @@ config:
 
 uninstall:
   # How long "helm uninstall" waits for the agents to put every GPU back to
-  # its default limit and stop. See docs/node-agent-chart.md.
+  # its default limit and stop. See docs/install.md.
   timeoutSeconds: 120
 
 redfish:

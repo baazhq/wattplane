@@ -11,7 +11,7 @@ import (
 	"github.com/baazhq/wattplane/internal/site"
 )
 
-// defaultCluster is the two-node cluster of docs/gpu_follows_supply.md:
+// defaultCluster is a two-node cluster:
 // node-a with four GPUs of 150 W to 600 W, node-b with two of 300 W to
 // 600 W, every GPU enforcing 600 W and 200 W of base power per node.
 func defaultCluster() inventory.ClusterSnapshot {

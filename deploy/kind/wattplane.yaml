@@ -202,9 +202,8 @@ data:
       start: "14:00"
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's GPUs. The two
-      # efficiencies and the own use are working values, until a power
-      # engineer has reviewed the model.
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
@@ -244,9 +243,8 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's GPUs. The two
-      # efficiencies and the own use are working values, until a power
-      # engineer has reviewed the model.
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
@@ -275,7 +273,7 @@ data:
     http_listen: ":8020"
     trace_dir: /etc/wattplane/traces
     replay:
-      # A recorded day, a file in the image: see docs/third-party.md.
+      # A recorded day, a file in the image: see docs/datasets.md.
       trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
       # 24 hours of site time in 10 minutes.
       speed: 144
@@ -286,9 +284,8 @@ data:
       loop: true
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's GPUs. The two
-      # efficiencies and the own use are working values, until a power
-      # engineer has reviewed the model.
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
@@ -316,7 +313,7 @@ data:
     http_listen: ":8020"
     trace_dir: /etc/wattplane/traces
     replay:
-      # A recorded day, a file in the image: see docs/third-party.md.
+      # A recorded day, a file in the image: see docs/datasets.md.
       trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
       # 24 hours of site time in 10 minutes.
       speed: 144
@@ -331,9 +328,8 @@ data:
       day_scale_pct: [100, 54, 45, 100]
       # Where the load is read from: what the nodes and GPUs draw.
       inventory: wattplane-inventory-manager.wattplane:9090
-      # Invented numbers, sized for this cluster's GPUs. The two
-      # efficiencies and the own use are working values, until a power
-      # engineer has reviewed the model.
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
       site:
         rated_ac_w: 5000
         pv_peak_w: 10000
@@ -430,11 +426,11 @@ data:
     raise_cooldown: 2s
     # Points of charge above the reserve that the plan leaves in the battery
     # when it paces it: what the controller.reserve_margin setting starts
-    # with. A working value, like the simulator's losses.
+    # with. A chosen value, like the simulator's losses.
     reserve_margin_pct: 10
     # Extra energy counted for the night, in percent, when
     # controller.ready_by is stored: what the controller.night_allowance
-    # setting starts with. A working value too.
+    # setting starts with. A chosen value too.
     night_allowance_pct: 10
 ---
 apiVersion: apps/v1
@@ -500,7 +496,7 @@ data:
     simulator_url: http://wattplane-sim.wattplane:8020
     controller_url: http://wattplane-controller.wattplane:8080
     # Where the "Docs" links lead. There is no docs site yet.
-    docs_url: https://docs.wattplane.example/
+    docs_url: https://github.com/baazhq/wattplane/blob/main/docs/
     seed_demo_sites: true
     # The grid connection and the charger peak of "Apartment garage", in
     # watts.

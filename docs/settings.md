@@ -1,8 +1,10 @@
 # Settings
 
-The numbers of the kind cluster on this page are those of the `l40s` fleet: `make kind-up FLEET=l40s`.
+This page is the reference for every stored setting: what each one does, its default, and how the site controller plans with it. It is for a person who tunes a site, and for a person who reads a decision's reason and wants the rule behind it.
 
-Every setting of a site is stored in Postgres, in the `settings` table, behind the inventory manager's `SettingsService`. A console can list them, with their descriptions, ranges and defaults, and change them. Until the console exists, `wattplane-ctl` does the same from a terminal.
+Every setting is stored in Postgres, behind the inventory manager's `SettingsService`. The console's Settings page lists them all, and its Site page and Replay page store the ones a person chooses there ([console.md](console.md#settings)). `wattplane-ctl` lists and changes every one from a terminal.
+
+The settings, the stored readings and the controller's status call the power the plan hands out on a tick its budget (`budget_mw`), and this page does too. The examples with eight GPUs of 100 W to 350 W are from the simulated `l40s` fleet: `make kind-up FLEET=l40s`.
 
 A change needs no restart. The inventory manager applies its own settings at once. It sends the node agents their settings with every answer to a report, and the site controller its settings with every cluster snapshot, so both follow within one of their intervals, about 2 seconds.
 
@@ -10,11 +12,11 @@ A change needs no restart. The inventory manager applies its own settings at onc
 
 | Key | Default | What it does |
 |---|---|---|
-| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time. Keep the [DCGM exporter's own interval](node-agent.md#the-exporters-own-interval) at or below it |
+| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time. Keep the [DCGM exporter's own interval](install.md#when-something-goes-wrong) at or below it |
 | `agent.rediscover_interval` | the agent's `rediscover_interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
 | `agent.call_timeout` | the agent's own (5s) | How long an agent waits for one call to the inventory manager or to its GPU backend |
 | `agent.base_power_poll_interval` | 10s | How often each agent that reads its server's BMC asks it for the server's power, from which the node's base power is worked out |
-| `agent.limit_mode` | the agent's `limit_mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. `restore`: each agent sets every GPU to its default limit, once, and after that acts as in `recommend`; see [node-agent.md](node-agent.md#putting-limits-back). An agent with no way to set limits stays in recommend mode. On real GPUs the console stores it: "Set limits" stores `autonomous`, "Stop setting limits" stores `recommend` or `restore`, and after a restore the console stores `recommend` once every GPU is back at its default ([console.md](console.md#limits-on-real-gpus)) |
+| `agent.limit_mode` | the agent's `limit_mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. `restore`: each agent sets every GPU to its default limit, once, and after that acts as in `recommend`; see [node-agent.md](install.md#recommend-only-set-limits-and-putting-limits-back). An agent with no way to set limits stays in recommend mode. On real GPUs the console stores it: "Set limits" stores `autonomous`, "Stop setting limits" stores `recommend` or `restore`, and after a restore the console stores `recommend` once every GPU is back at its default ([console.md](install.md#recommend-only-set-limits-and-putting-limits-back)) |
 | `gpu.safe_limit` | 0 | The limit, in watts, every GPU falls to when the supply cannot be seen or the site controller stops. It is fitted into the range each GPU accepts. 0 means each GPU model's own safe limit, from the table in `internal/gpu/dcgm/profiles.yaml` |
 | `inventory.node_stale_after` | the inventory manager's `node_stale_after` (5s) | How long after its last report a node counts as stale |
 | `inventory.limits_valid_for` | the inventory manager's `limits_valid_for` (15s) | How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit |
@@ -31,17 +33,17 @@ A change needs no restart. The inventory manager applies its own settings at onc
 | `controller.idle_release` | the controller's `idle_release` (`off`) | `off` or `on`: whether idle GPUs give up their power. `off` shares the power by class only. See [Idle GPUs](#idle-gpus) |
 | `controller.idle_below` | the controller's `idle_below_pct` (5) | A GPU whose use is below this, in percent from 0 to 100, is idle |
 | `controller.idle_after` | the controller's `idle_after` (5m) | How long a GPU must stay idle before it gives up its power, on the controller's own clock, like `controller.raise_cooldown`. A GPU that no pod uses gives it up at once |
-| `controller.outside_budget_required` | the controller's `outside_budget_required` (`off`) | `off` or `on`: whether the site runs only under a [budget from outside](outside-budget.md). `on`: while none is in force, every GPU goes to its safe limit. `off`: with none, limits follow the site's own supply |
-| `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the site's supply is, fitted into the range each GPU accepts. For comparing a fixed limit with limits that follow the supply, see below. It gives way to a budget from outside it does not fit under. With none, limits follow the supply |
+| `controller.outside_budget_required` | the controller's `outside_budget_required` (`off`) | `off` or `on`: whether the site runs only under an [external cap](external-cap.md). `on`: while none is in force, every GPU goes to its safe limit. `off`: with none, limits follow the site's own supply |
+| `controller.hold_limit` | none | One limit, in watts, held on every GPU whatever the site's supply is, fitted into the range each GPU accepts. For comparing a fixed cap with limits that follow the site, see below. It gives way to an external cap it does not fit under. With none, limits follow the supply |
 | `site.name` | none | The site's name, from 1 to 60 characters on one line. See [the site](#the-site) |
 | `site.pv_peak` | none | The most the solar panels make in full sun, in watts, above 0 |
 | `site.rated_ac` | none | The inverter's rating, in watts, above 0: the most power the site can deliver at one time |
 | `site.battery_capacity` | none | What the battery holds when full, in watt-hours, above 0 |
 | `site.battery_reserve` | none | The share of the battery kept back and never used, in percent from 0 to 50 |
 | `site.battery_max_discharge` | none | The most power the battery gives at one time, in watts, above 0. Read on [a real solar site](#a-real-solar-site) only: a simulated site's battery says its own |
-| `site.kind` | none, which reads as `solar_battery` | The site's power source: `solar_battery`, solar panels and a battery behind an inverter, or `grid`, [a grid connection](grid-site.md) with a limit that compute shares with another load. The console goes by it. The site controller does not read it: it goes by the device it reads, an inverter or a meter |
+| `site.kind` | none, which reads as `solar_battery` | The site's power source: `solar_battery`, solar panels and a battery behind an inverter, or `grid`, [a grid connection](ev-charging.md) with a limit that the GPUs share with chargers. The console goes by it. The site controller does not read it: it goes by the device it reads, an inverter or a meter |
 | `site.connection_limit` | none | The limit of a grid connection, in watts, above 0: the most the GPUs, the servers and everything else on the connection may draw together. On a meter's reading the controller hands out this less what the meter measures. With none stored and a meter read, every GPU goes to its safe limit. See [A grid connection](#a-grid-connection) |
-| `site.other_load_peak` | 0 | The most the other load on a grid connection draws, in watts, 0 or more. A replay scales [a recorded day of other load](grid-site.md#recorded-days-of-other-load) to it. 0 means nothing else is on the connection. The console stores it from "Charger peak (kW)" of an EV charging site |
+| `site.other_load_peak` | 0 | The most the chargers on a grid connection draw, in watts, 0 or more. A replay scales [a recorded day of charger load](datasets.md#charger-days) to it. 0 means nothing else is on the connection. The console stores it from "Charger peak (kW)" of an EV charging site |
 | `site.place` | none | Where the GPUs are: `rack`, `room`, `venue`, `shared` or `solar_battery`. The console's EV charging site is `shared`. The console reads it, and on a real site the site controller does too. See [The place](#the-place) |
 | `site.source` | none, which reads as `simulation` | Whether the site is simulated or real: `simulation` or `live`. New site stores it with the site, and nothing changes it afterwards: `UpdateSettings` refuses the key. See [A real site](#a-real-site) |
 | `site.breaker_amps` | none | For a room or a venue: the breaker's rating in amps, above 0 |
@@ -55,7 +57,7 @@ The defaults named above are keys of each program's config file; see [Configurat
 
 ## The site
 
-The `site.` settings are the site as the web console shows it: its name, the kind of its power source and that source's sizes. A solar and battery site has four sizes; [a grid connection](#a-grid-connection) has `site.kind`, `site.connection_limit` and `site.other_load_peak`. They are the settings of the console's open site: the console stores them from its New site and Site pages, keeps the `site.` settings of every other site with that site, and puts them back here when the site is opened. It sends the four sizes with every replay and every calculated fixed limit it asks the simulator for ([console.md](console.md#sites)). No other program reads the name and the four solar sizes: the controller reads the sizes from the inverters, as it would at a real site. The connection limit is the one size the controller is sent, because a meter cannot report it. None has a default; with no site the console's Sites page offers to make one, and with no size stored the simulator's configured one is used.
+The `site.` settings are the site as the web console shows it: its name, the kind of its power source and that source's sizes. A Solar + battery site has four sizes; [a grid connection](#a-grid-connection) has `site.kind`, `site.connection_limit` and `site.other_load_peak`. They are the settings of the console's open site: the console stores them from its New site and Site pages, keeps the `site.` settings of every other site with that site, and puts them back here when the site is opened. It sends the four sizes with every replay and every calculated fixed cap it asks the simulator for ([console.md](console.md#sites)). No other program reads the name and the four solar sizes: on a simulated site the controller reads the sizes from the simulator. The connection limit is the one size the controller is sent, because a meter cannot report it. None has a default; with no site the console's Sites page offers to make one, and with no size stored the simulator's configured one is used.
 
 ## Pacing the battery
 
@@ -86,13 +88,13 @@ The budget is not corrected for the losses. The controller works a new plan out 
 
 One thing follows from that. Near the end of the night the usable energy can reach zero a little before `controller.battery_until`. The budget then falls below the fleet's lowest draw, which no limit can follow: every GPU sits at its lowest limit, the report counts those readings as over budget, and the battery draws on the margin until the sun is up. The margin has to be large enough to carry that. With `controller.ready_by` stored the budget is never below the lowest draw, so no reading is over it ([Ready for the night](#ready-for-the-night)).
 
-On the kind cluster the simulated site has [losses](mock-and-query.md#losses) and the controller's `reserve_margin_pct` is 10. Both are working values, until a power engineer has reviewed the model.
+On the local cluster the simulated site has [losses](simulator.md#the-model-of-a-solar--battery-site) and the controller's `reserve_margin_pct` is 10. Both are chosen values.
 
 ## Ready for the night
 
-Pacing alone plans the battery for the night. By day the GPUs get all the sun, and the batteries get what is left over. On a very sunny day that still fills them. On an ordinary day it does not: the batteries start the night part full, and the site goes dark before morning.
+Pacing alone plans the battery for the night. By day the GPUs get all the sun, and the batteries get what is left over. On a very sunny day that still fills them. On an ordinary day it does not: the batteries start the night part full, and the site is down before morning.
 
-`controller.ready_by` is the time of day by which the batteries should hold the energy for the coming night. The value to store is two hours before the sun stops carrying the fleet's full draw on a clear day; `hack/demo/solartrace convert` prints it for a recorded day. It needs `controller.battery_until`, and the inventory manager refuses a value that is not at least an hour later on the clock than that.
+`controller.ready_by` is the time of day by which the batteries should hold the energy for the coming night. The value to store is two hours before the sun stops carrying the fleet's full draw on a clear day; the console works it out for a recorded day. It needs `controller.battery_until`, and the inventory manager refuses a value that is not at least an hour later on the clock than that.
 
 With both times stored, every tick's budget is worked out from four numbers:
 
@@ -126,18 +128,18 @@ One thing to expect: at `battery_until`, after a night that drained the batterie
 
 Not part of this rule: switching servers off when the batteries cannot carry even the lowest draw, smoothing the sun's short dips before they reach the GPUs, and any weather forecast.
 
-On the kind cluster the controller's `night_allowance_pct` is 10, a working value. `make demo` stores `controller.ready_by=14:30` for its run that follows the supply, and `make demo-days` replays three days with it and without it ([demo.md](demo.md#three-days-in-a-row)).
+On the local cluster the controller's `night_allowance_pct` is 10, a chosen value. The console stores `controller.ready_by` for each Solar + battery replay, from the chosen day.
 
 ## Firm and flexible
 
-There is no setting for this: it is how the plan hands out whatever it has, the supply or the paced budget. Each GPU has the class of the work on it, `firm` or `flexible`, from a label on its pod ([node-agent.md](node-agent.md#workload-class)). What is left of the supply after the nodes' base power is handed out in four steps:
+There is no setting for this: it is how the plan hands out whatever it has, the supply or the paced budget. Each GPU has the class of the work on it, `firm` or `flexible`, from a label on its pod ([install.md](install.md#the-label-for-firm-and-flexible-work)). What is left of the supply after the nodes' base power is handed out in four steps:
 
 1. Every GPU gets its lowest limit.
 2. What is left goes to the firm GPUs, up to their highest limit, each in proportion to the room between its lowest and highest limit.
 3. What is still left goes to the flexible GPUs, by the same rule.
 4. Every limit is rounded down to a whole watt, so the limits together never pass what was handed out.
 
-On the kind cluster, with 500 W of base power and four firm and four flexible GPUs of 100 W to 350 W:
+On the `l40s` fleet, with 500 W of base power and four firm and four flexible GPUs of 100 W to 350 W:
 
 | Handed out | Firm GPUs | Flexible GPUs |
 |---|---|---|
@@ -158,7 +160,7 @@ Each decision carries the class its GPU had (`decisions.workload_class`). The co
 }
 ```
 
-A held limit and the safe limit of a supply that cannot be seen are one value for every GPU, whatever its class.
+A fixed cap and the safe limit of a supply that cannot be seen are one value for every GPU, whatever its class.
 
 ## Idle GPUs
 
@@ -173,7 +175,7 @@ With `controller.idle_release` set to `on`, idle GPUs give that power up:
 
 **What this does and does not do.** An idle GPU draws its idle power whatever its limit is, so lowering its limit saves no energy on that GPU. The gain is that the power held for it goes to GPUs that are working: more work from the same site power.
 
-**Power moves in two steps, so the site is never overdrawn.** A GPU with a high limit can draw all of it at once, the moment its work starts. So a limit is lowered first, and the power it frees is handed out only when the lower limit is in force on the GPU:
+**Power moves in two steps, so the site is never over its limit.** A GPU with a high limit can draw all of it at once, the moment its work starts. So a limit is lowered first, and the power it frees is handed out only when the lower limit is in force on the GPU:
 
 - When a GPU is released, its limit comes down on that tick. While it still enforces more than its lowest limit, no other GPU is raised unless the limits the GPUs enforce now, by their latest samples, leave room in the pool.
 - When a released GPU wakes, the others' limits come down on that tick. The woken GPU stays at its lowest limit, where it cannot draw more than that, until the enforced limits leave room for its new one. With agents that report every 2 seconds that is a tick or two.
@@ -181,25 +183,25 @@ With `controller.idle_release` set to `on`, idle GPUs give that power up:
 
 A decision that lowers a GPU because it is idle carries the reason `idle_release`, and one that raises a GPU after it wakes carries `idle_wake`, also while the battery is paced. The controller logs each release and each wake, and its `/status` lists the idle GPUs under `idle_gpus` (each with `idle_since` and `released`) and the GPUs waiting to be raised under `waking_gpus`.
 
-Nothing else changes. A supply that cannot be seen still sends every GPU to its safe limit, released or not. A held limit (`controller.hold_limit`) is one limit on every GPU: idle GPUs keep it. `controller.battery_until`, `controller.ready_by` and the night rule work as before: the fleet's lowest draw and the night's need still count every GPU.
+Nothing else changes. A supply that cannot be seen still sends every GPU to its safe limit, released or not. A fixed cap (`controller.hold_limit`) is one limit on every GPU: idle GPUs keep it. `controller.battery_until`, `controller.ready_by` and the night rule work as before: the fleet's lowest draw and the night's need still count every GPU.
 
-In recommend mode the agents set no limit, so a released GPU's lower limit is never in force and the raises that wait for it are not recommended until a person applies it.
+While limits are recommended only, the agents set no limit, so a released GPU's lower limit is never in force and the raises that wait for it are not recommended until a person applies it.
 
-The console's GPUs page shows each GPU's use and whether it is working, idle or released, a replay's log says when a GPU is released and when it wakes, and the Replay page has a switch that stores `controller.idle_release` for one run ([console.md](console.md#replaying-a-day)). `make demo-usage` runs the same three days with the setting off and on and sets the two side by side ([demo.md](demo.md#idle-gpus-give-up-their-power)).
+The console's GPUs page shows each GPU's use and whether it is working, idle or released, a replay's log says when a GPU is released and when it wakes, and the Replay page has a switch that stores `controller.idle_release` for one run ([console.md](console.md#replay)).
 
 `controller.idle_after` counts on the controller's clock, and a replay plays a day in minutes. So for a replay the console stores `controller.idle_after` as 30 minutes of site time at the replay's speed (12.5 s when a day takes 10 minutes), never less than two controller ticks, and puts back what was stored when the run ends or is stopped.
 
 ## A grid connection
 
-A site whose power comes through a grid connection has a meter in place of an inverter, and `site.connection_limit` in place of the sun and the battery ([grid-site.md](grid-site.md)). On a meter's reading the controller hands out the connection limit less the other load the meter measures, never less than zero. The reading's `budget_rule` is `supply`. The battery's settings, `controller.battery_until`, `controller.ready_by`, `controller.night_allowance` and `controller.reserve_margin`, do nothing on such a reading; every other setting works as on a solar site, a [budget from outside](#a-budget-from-outside) and a [held limit](#holding-one-limit) among them.
+A site whose power comes through a grid connection has a meter in place of an inverter, and `site.connection_limit` in place of the sun and the battery ([ev-charging.md](ev-charging.md)). On a meter's reading the controller hands out the connection limit less the charger load the meter measures, never less than zero. The reading's `budget_rule` is `supply`. The battery's settings, `controller.battery_until`, `controller.ready_by`, `controller.night_allowance` and `controller.reserve_margin`, do nothing on such a reading; every other setting works as on a solar site, an [external cap](#an-external-cap) and a [fixed cap](#holding-one-limit) among them.
 
 While the controller reads a meter and no `site.connection_limit` is stored, every GPU goes to its safe limit: the reading's rule and the decisions' reason are `connection_limit_missing`. The controller logs it once.
 
-The controller is sent the connection limit whenever one is stored and uses it only on a meter's reading. `site.kind` tells the console which figures to ask for and which replay to start; a solar site with a connection limit stored behaves as one with none.
+The controller is sent the grid connection's limit whenever one is stored and uses it only on a meter's reading. `site.kind` tells the console which figures to ask for and which replay to start; a solar site with a connection limit stored behaves as one with none.
 
 ## A real site
 
-A site with `site.source` `live` is a real site ([console.md](console.md#a-real-site)): the site controller follows the site's power as it is now, in place of the simulator. A site with none stored, or `simulation`, is a simulated site, as every site was before the setting existed.
+A site with `site.source` `live` is a real site ([live.md](live.md)): the site controller follows the site's power as it is now, in place of the simulator. A site with none stored, or `simulation`, is a simulated site, as every site was before the setting existed.
 
 An install has one real site, and the inventory manager keeps it the open one:
 
@@ -218,7 +220,7 @@ A controller that has just started knows none of this yet, so its first tick onl
 
 | `site.place` | What the controller reads | `source` in `GET /status` |
 |---|---|---|
-| `rack`, `room`, `venue` | Nothing: the limit is fixed. Every reading is one of a meter with no other load, so the GPUs get `site.connection_limit` | `fixed` |
+| `rack`, `room`, `venue` | Nothing: the limit is fixed. Every reading is one of a meter with no charger load, so the GPUs get `site.connection_limit` | `fixed` |
 | `solar_battery` | evcc's `GET /api/state`. See [A real solar site](#a-real-solar-site) | `evcc` |
 | `shared` | Nothing: an EV charging site is a simulated site only ([live.md](live.md#the-site-types)). The read fails with `site_type_unknown`, with or without `evcc.url`, and every GPU goes to its safe limit. The console never stores such a site | `none` |
 | Anything else | The read fails with `site_type_unknown` | `none` |
@@ -256,32 +258,32 @@ A read fails, and `last_read_error` in `GET /status` begins, with one of these w
 
 ## The place
 
-`site.place` goes with the console's site type ([console.md](console.md#site-types)). New site offers five types: a data center rack (`rack`), a room or closet (`room`), a temporary venue (`venue`), an EV charging site (`shared`) and Solar + battery (`solar_battery`). The console stores the place with the site kind that goes with it: `rack`, `room`, `venue` and `shared` are on a grid connection (`site.kind=grid`), and `solar_battery` is a solar and battery site. With none stored a solar site is shown as `solar_battery` and a grid site as `shared`.
+`site.place` goes with the console's site type ([console.md](console.md#new-site)). New site offers five types: a data center rack (`rack`), a room or closet (`room`), a temporary venue (`venue`), an EV charging site (`shared`) and Solar + battery (`solar_battery`). The console stores the place with the site kind that goes with it: `rack`, `room`, `venue` and `shared` are on a grid connection (`site.kind=grid`), and `solar_battery` is a Solar + battery site. With none stored a solar site is shown as `solar_battery` and a grid site as `shared`.
 
 For a room or a venue the console also stores what the person typed, `site.breaker_amps`, `site.voltage`, `site.supply` and `site.breaker_share`, and the limit that comes out of them as `site.connection_limit`: amps times volts times the share on one phase, and 1.732 times the volts between phases times the amps times the share on three. The four are kept so that the form opens with them again. Nothing works the limit out a second time: a value changed with `wattplane-ctl set site.breaker_amps=...` does not change `site.connection_limit`; save the form on the Site page for that.
 
 None of the five is sent to the site controller or read by it. The controller goes by the device it reads and by `site.connection_limit`, as before.
 
-## A budget from outside
+## An external cap
 
-A system outside WattPlane can hand it a power budget with an end time, through the inventory manager's `BudgetService`. The controller then plans with the lower of that budget and the site's own, whichever rule set the site's own. [outside-budget.md](outside-budget.md) has the calls, the token and what is recorded.
+An energy management system can hand WattPlane an external cap with an end time, through the inventory manager's `BudgetService`. The API and the settings call it a budget. The controller then plans with the lower of that cap and the site's own budget, whichever rule set the site's own. [external-cap.md](external-cap.md) has the calls, the token and what is recorded.
 
-The budget itself is not a setting: it comes and ends by itself. The one setting is `controller.outside_budget_required`. With it `on` and no budget in force, the controller decides the safe limit for every GPU of a live node, with the reason `outside_budget_missing`, and the reading's `budget_rule` is `outside_missing`. A budget that arrives lifts that on the next tick. A change of the setting takes effect on the tick after the one that reads it, like the others.
+The cap itself is not a setting: it comes and ends by itself. The one setting is `controller.outside_budget_required`. With it `on` and no cap in force, the controller decides the safe limit for every GPU of a live node, with the reason `outside_budget_missing`, and the reading's `budget_rule` is `outside_missing`. A cap that arrives lifts that on the next tick. A change of the setting takes effect on the tick after the one that reads it, like the others.
 
 ## Holding one limit
 
 While `controller.hold_limit` is stored, the controller decides that limit for every GPU of a live node, fitted into the GPU's range, with the reason `held`. It does not look at the supply to do so, and it wins over the site's own rules: `controller.battery_until`, `controller.ready_by` and the supply itself. The supply is still read and stored on every tick; the reading's `budget_rule` is `held`, and `usable_wh`, `battery_share_mw` and `budget_mw` are NULL, because nothing was handed out.
 
-This is for running the same day with every GPU at one fixed limit. The demo's comparison runs use it, and so does the console: "Fixed cap" under the Replay page's Options stores it for one replay and removes it when the replay ends ([console.md](console.md#a-fixed-cap)). A site held at a limit its supply cannot carry runs its battery down to the reserve and goes dark. On a grid connection nothing is lowered when the chargers rise, so a held limit that does not fit at charger peak takes the site over its limit.
+This is for running the same day with every GPU at one fixed cap. The console uses it: "Fixed cap" under the Replay page's Options stores it for one replay and removes it when the replay ends ([console.md](console.md#replay)). A site held at a limit its supply cannot carry runs its battery down to the reserve and has downtime. On a grid connection nothing is lowered when the chargers rise, so a fixed cap that does not fit at charger peak takes the site over its limit.
 
-A held limit gives way to a [budget from outside](outside-budget.md) that it does not fit under. While a limit is held and a budget is in force, the controller adds up the base power of every live node and the held limit of every GPU, each fitted into the GPU's range. If that total is at or under the budget less `controller.margin`, the limit is held as always. If it is over, the hold is set aside for that tick: the normal plan runs under the budget, the reading's `budget_rule` is `outside` and the decisions' reason is `outside_budget`. The normal plan takes the lower of the budget and the site's own figure, so the limits then follow the supply too where that is lower. The hold comes back on the tick the budget has ended or the held total fits again. The controller logs each change once.
+A fixed cap gives way to an [external cap](external-cap.md) that it does not fit under. While a fixed cap is stored and an external cap is in force, the controller adds up the base power of every live node and the fixed cap of every GPU, each fitted into the GPU's range. If that total is at or under the cap less `controller.margin`, the limit is held as always. If it is over, the hold is set aside for that tick: the normal plan runs under the cap, the reading's `budget_rule` is `outside` and the decisions' reason is `outside_budget`. The normal plan takes the lower of the cap and the site's own budget, so the limits then follow the supply too where that is lower. The hold comes back on the tick the budget has ended or the fixed cap's total fits again. The controller logs each change once.
 
 What wins, highest first:
 
 1. a supply that cannot be seen: every GPU goes to its safe limit;
-2. a budget from outside that is required and missing (`controller.outside_budget_required`): the same;
-3. a budget from outside;
-4. a held limit;
+2. an external cap that is required and missing (`controller.outside_budget_required`): the same;
+3. an external cap;
+4. a fixed cap;
 5. the site's own rules.
 
 A supply that cannot be seen for `controller.supply_stale_after` sends every GPU to its safe limit, with the reason `supply_stale`. And, as with the site's own budget, a change of `controller.hold_limit` takes effect on the tick after the one that reads it.
@@ -312,17 +314,10 @@ wattplane-ctl set agent.report_interval=1s inventory.node_stale_after=3s
 wattplane-ctl set gpu.safe_limit=             # remove the stored value
 ```
 
-`wattplane-ctl budget set`, `budget clear` and `budget status` hand in, end and show a [budget from outside](outside-budget.md#setting-a-budget).
+`wattplane-ctl budget set`, `budget clear` and `budget status` hand in, end and show an [external cap](external-cap.md#the-three-calls).
 
-`-inventory` or `$WATTPLANE_INVENTORY` names the inventory manager; the default is `localhost:9090`. On the kind cluster:
+`-inventory` or `$WATTPLANE_INVENTORY` names the inventory manager; the default is `localhost:9090`. On the local cluster of [quick-start.md](quick-start.md):
 
 ```sh
 kubectl -n wattplane exec deploy/wattplane-inventory-manager -- wattplane-ctl settings
 ```
-
-## Not settings yet
-
-- The agent's registration retry times are keys of its config file, `register_retry` and `register_retry_max`, not stored settings. An agent retries when it cannot reach the inventory manager, which is where stored settings come from.
-- The power limits each GPU model accepts, and each model's own safe limit, are the table in the repository. `gpu.safe_limit` is one value for the whole site.
-- Things that say where a program runs or what it connects to are not settings: addresses, the cluster and node name, the NVML library, the BMC's address and credentials. They are in each program's [config file](configuration.md), and passwords in Secrets.
-- A node's base power is not a setting: it is read from the server's BMC.

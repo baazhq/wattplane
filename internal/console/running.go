@@ -159,7 +159,7 @@ func (s *Server) handleRunningLive(w http.ResponseWriter, r *http.Request, sess 
 	if err != nil {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
-	p := page{DocsURL: s.cfg.DocsURL, Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}, Run: s.runningView(r, lr, f, err)}
+	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}, Run: s.runningView(r, lr, f, err)}
 	s.render(w, http.StatusOK, s.pages["running"], "live", p)
 }
 

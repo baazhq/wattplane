@@ -11,7 +11,7 @@
 registry: "baazhq"
 
 image:
-  # Empty: <registry>/wattplane, or "wattplane" with no registry.
+  # Empty: the registry value and /wattplane, or "wattplane" with no registry.
   repository: ""
   # Empty: the chart's appVersion.
   tag: ""
@@ -60,7 +60,7 @@ inventoryManager:
   resources: {}
 
 # The token a call must carry to set or read the power budget from outside
-# (docs/outside-budget.md). Never the agents' token.
+# (docs/external-cap.md). Never the agents' token.
 budget:
   # Empty: the chart makes a token once and keeps it.
   token: ""
@@ -76,7 +76,7 @@ simulator:
     replay:
       speed: 144
       start: "14:00"
-      # Working values, until a power engineer has reviewed the model. A
+      # Chosen values. A
       # replay started from the console carries the numbers of its site.
       site:
         rated_ac_w: 5000
@@ -135,7 +135,7 @@ console:
   agentChart: ""
   agentInventory: ""
   # Where the "Docs" links lead.
-  docsUrl: https://docs.wattplane.example/
+  docsUrl: https://github.com/baazhq/wattplane/blob/main/docs/
   # Where the "Source code" links lead. The licence has the console offer
   # its source to everyone who uses it: a changed version points at its own.
   sourceUrl: https://github.com/baazhq/wattplane

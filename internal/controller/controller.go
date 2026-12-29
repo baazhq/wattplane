@@ -515,7 +515,7 @@ func (s *Server) Step(ctx context.Context) error {
 	cfg := s.config()
 	now := cfg.Now()
 
-	// evcc is asked on every tick, also before a real site exists: New
+	// evcc is asked on every tick, also while no real site exists: New
 	// site shows what it has.
 	s.askEvcc(ctx, cfg)
 

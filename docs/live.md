@@ -1,5 +1,7 @@
 # Run a real site
 
+This page says how a site follows a place's real power, and what each type of site reads. It is for a person who has installed WattPlane on real GPUs and is about to make their site.
+
 A real site follows the place's power as it is now. A simulated site replays a recorded day and reads nothing real. The choice is made once, on New site, under "Simulated or real", and is stored with the site as `site.source` ([settings.md](settings.md#a-real-site)).
 
 On a real site every number is read or typed. A person types what nothing can read: a limit, an inverter's size. WattPlane works none of them out and makes none up. When a number is missing or too old, every GPU goes to its safe limit and the Live page names what is missing.
@@ -25,20 +27,20 @@ An install has one real site, and it stays the open one. What follows from that:
 
 **Why an EV charging site is a simulated site only.** WattPlane would read the chargers through evcc, and evcc cannot say when a charger stops answering: it keeps the charger's last number, with nothing to mark it. A charger that went quiet at 0 W would hide the next car that charges on it, and WattPlane would give that power to the GPUs.
 
-With "Real site" chosen, the tile "EV charging site" cannot be chosen and carries the tag "Simulated sites only". As a simulated site it works as before ([grid-site.md](grid-site.md)).
+With "Real site" chosen, the tile "EV charging site" cannot be chosen and carries the tag "Simulated sites only". As a simulated site it works as before ([ev-charging.md](ev-charging.md)).
 
-A [power budget from outside](outside-budget.md) works on the four types that can be real sites, as on a simulated site: the lowest number wins.
+An [external cap](external-cap.md) works on the four types that can be real sites, as on a simulated site: the lowest number wins.
 
 ## The steps in the console
 
-1. Install WattPlane and add your GPU servers ([install.md](install.md)). The agents start in recommend mode: they read the GPUs and set no limit.
+1. Install WattPlane and add your GPU servers ([install.md](install.md)). The agents start in Recommend only: they read the GPUs and set no limit.
 2. For a Solar + battery site, connect evcc first ([evcc.md](evcc.md)). A rack, a room and a venue need no evcc and no device.
 3. Open "Sites", then "New site". Under "Simulated or real" choose "Real site". While limits are being set on real GPUs this choice is switched off and says "Stop setting limits first."
 4. Choose the site type and type its numbers. A rack asks for "Rack power". A room and a venue ask for the breaker. Solar + battery asks for "Inverter", "Battery power", "Reserve", and the two times "Battery must last until" and "Battery ready by"; the box "Inverter and battery" beside them must say "Connected" before "Create site" works.
 5. "Create site" opens Live. The site starts in "Recommend only": Live and the GPUs page show what WattPlane wants, and nothing is set on a GPU.
 6. When the numbers look right, press "Set limits" on the GPUs page. From then on WattPlane sets the limit of every GPU. "Stop setting limits" puts every GPU back.
 
-[console.md](console.md#a-real-site) has every page of a real site and its words.
+[console.md](console.md#new-site) has every page of a real site and its words.
 
 ## What Live says when a number is missing
 
@@ -67,4 +69,4 @@ With "Battery ready by" set, the plan wants the night's energy in the battery by
 
 ## Checked on kind
 
-`make demo-live` makes a real rack and a real Solar + battery site on the kind cluster, on either fleet, with evcc started by the check ([console.md](console.md#the-checks)). It has not run on real GPUs or on a real inverter.
+`make demo-live` makes a real rack and a real Solar + battery site on the local cluster, on either simulated fleet, with evcc started by the check ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)). It has not run on real GPUs or on a real inverter.

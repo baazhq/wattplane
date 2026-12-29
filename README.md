@@ -1,83 +1,191 @@
-# wattplane
+<p align="center">
+  <a href="https://baaz.dev/wattplane">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="docs/img/logo-dark.svg">
+      <img src="docs/img/logo-light.svg" alt="WattPlane" width="250">
+    </picture>
+  </a>
+</p>
 
-wattplane sets every GPU's power limit to match what an energy site can supply, as the supply changes.
-It reads the site's inverters over Modbus TCP (SunSpec) and reads every GPU from the DCGM exporter on its node.
-It then keeps the GPUs' total draw inside the supply.
-It only reads the energy side. Its only writes are GPU power limits.
+<p align="center">
+  <b>More work from every kWh.</b><br>
+  WattPlane decides how much power your GPUs get, and which GPUs get it, wherever they run.
+</p>
 
-**Status.** Working today, with no inverter and no GPU needed:
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3366FF" alt="License: AGPL-3.0"></a>
+  <a href="https://github.com/baazhq/wattplane/releases"><img src="https://img.shields.io/github/v/release/baazhq/wattplane?color=3366FF" alt="Latest release"></a>
+  <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/baazhq/wattplane?color=3366FF" alt="Go version"></a>
+</p>
 
-- a mock inverter (`wattplane-sim`) with 8 site scenarios
-- a SunSpec reader and query client (`wattplane-query`)
-- the site controller (`wattplane-controller`): every 2 seconds it reads the inverters, stores the reading in the inventory, reads every GPU from it and stores a limit decision per GPU
-- the inventory manager (`wattplane-inventory-manager`): the gRPC API on Postgres
-- the node agent (`wattplane-node-agent`): reads its node from Kubernetes and its GPUs from the DCGM exporter, registers them with the inventory manager and reports their readings. It sets each GPU's limit through NVML, or only recommends it, and brings every GPU down to a safe limit when the limits stop being renewed
-- settings stored in Postgres and changed while everything runs (`wattplane-ctl`), ready for a console
-- a local kind cluster with the fake GPU operator, where all of this runs together (`make kind-up`)
+<p align="center">
+  <a href="docs/quick-start.md"><b>Quick start</b></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="docs/install.md"><b>Install on your GPUs</b></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="docs/README.md"><b>Docs</b></a>
+  &nbsp;&nbsp;&nbsp;&nbsp;
+  <a href="https://baaz.dev/wattplane"><b>Website</b></a>
+</p>
 
-To see it work end to end, follow [the demo](docs/demo.md). What comes next is in the [roadmap](docs/roadmap.md).
+<p align="center">
+  <img src="docs/img/results.png" alt="The WattPlane console: the result of a day of GPU compute at an EV charging site" width="880">
+</p>
 
-**Site assumption: off-grid.** Solar and a battery feed a hybrid inverter, and the inverter feeds the GPU nodes. There is no grid. The register map follows the SunSpec layout as used by Fronius GEN24-style hybrid inverters.
+WattPlane is open-source power management for NVIDIA GPUs on Kubernetes. It is built for distributed compute at energy sites, where solar panels, a battery, EV chargers or a grid connection decide how much power the GPUs may use. It works the same way under the fixed limit of a data center rack, a room or a venue.
 
-## Quick start
+Outside a large data center, power is the first constraint, not the last. WattPlane takes the limit the place gives and turns it into a power limit for every GPU. It reads the power side of your site, and it writes one thing: GPU power limits.
 
-Needs Go 1.24 or later.
+## Where GPUs run
 
-```bash
-make build
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/where-gpus-run-dark.svg">
+    <img src="docs/img/where-gpus-run-light.svg" alt="Five kinds of place. The limit is fixed in a data center rack, a room or closet and a temporary venue. The limit moves through the day at an EV charging site and at a solar and battery site." width="880">
+  </picture>
+</p>
+
+A cap set once by hand is too low for most of a day that moves, or too high for part of it. WattPlane follows the limit instead. [Concepts](docs/concepts.md) explains the five places in a page.
+
+## Distributed compute at energy sites
+
+GPUs can go where the power already is: a site with solar panels and a battery, an EV charging site, or any site with room left on its grid connection. That is distributed compute: many sites, each with its own power limit, in place of one large data center. At each of them the power moves through the day.
+
+WattPlane runs at each site, beside that site's GPUs, and keeps them inside what the site can give at that moment.
+
+## What it does
+
+### It follows the site
+
+The limit moves with the power the site has. WattPlane plans again every 2 seconds, lowers GPU limits at once and raises them more slowly.
+
+<p align="center">
+  <img src="docs/img/follows-the-site.png" alt="A day at an EV charging site while it is replayed: the GPUs take what the chargers leave of the grid connection" width="880">
+</p>
+
+### Firm work keeps full power
+
+One label on a pod says which work must not slow down, such as AI inference that serves users. Flexible work, such as fine-tuning or batch jobs, gives way first. With one setting on, idle GPUs hand their power to GPUs that are working.
+
+<p align="center">
+  <img src="docs/img/firm-work-first.png" alt="The GPUs at a busy hour: the ones with firm work are at full power and the ones with flexible work are lowered. Beside them, the events of the day." width="880">
+</p>
+
+### It changes nothing until you say so
+
+On real GPUs the agents start in Recommend only. They show the limit WattPlane wants for each GPU and set nothing. One page turns limits on, and when you stop you can put every GPU back to its default.
+
+<p align="center">
+  <img src="docs/img/set-limits.png" alt="The page that turns limits on: the servers and GPUs, their limit range, what happens if WattPlane stops, and how to undo" width="720">
+</p>
+
+## Also built in
+
+<table>
+  <tr>
+    <td width="33%" valign="top"><b>Fails safe</b><br>If the site's readings go missing or limits stop arriving, every GPU drops to a safe limit by itself.</td>
+    <td width="33%" valign="top"><b>Knows the fleet</b><br>Every GPU server reports its GPUs, their limit range, their work and their draw.</td>
+    <td width="33%" valign="top"><b>Compares with a fixed cap</b><br>Replay the same day with one fixed cap on every GPU, and set the two replays side by side.</td>
+  </tr>
+  <tr>
+    <td valign="top"><b>Energy by workload</b><br>Energy, GPU-hours and idle hours for each workload.</td>
+    <td valign="top"><b>Replays your own site</b><br>Upload a CSV of your own readings and see how your GPUs would have run that day.</td>
+    <td valign="top"><b>Shows its work</b><br>Every limit is stored with the reason for it.</td>
+  </tr>
+</table>
+
+## How it works
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/how-it-works-dark.svg">
+    <img src="docs/img/how-it-works-light.svg" alt="How WattPlane works: it reads the power side of your site, or takes a cap from your energy management system, and sets a power limit for every GPU through a node agent on each server. Firm work keeps full power and flexible work slows first." width="880">
+  </picture>
+</p>
+
+A solar + battery site is read through [evcc](https://evcc.io), a separate open-source program that reads inverters and batteries of many makers. WattPlane asks evcc for the site's numbers and writes nothing to it.
+
+WattPlane never commands a battery, an inverter, a charger or the grid connection. Your site's own equipment and software stay in charge of electrical safety. [Architecture](docs/architecture.md) has the parts and how they talk.
+
+## Integrate with your EMS
+
+If your site has an energy management system (EMS), it stays in charge of the site. It tells WattPlane how many watts compute may use and until when. WattPlane shares them among the GPUs, firm work first, and answers with what compute draws, the lowest it can go and whether the cap is met.
+
+```python
+# Give WattPlane the watts your EMS allows compute, for the next two minutes.
+wattplane.SetBudget(
+    pb.SetBudgetRequest(budget_mw=watts * 1000, valid_for=Duration(seconds=120), source="my-ems"),
+    metadata=[("authorization", f"Bearer {token}")],
+)
 ```
 
-Start the mock inverter:
+The API is three gRPC calls: set a cap, read the status, clear the cap. A cap always ends, so an EMS that stops sending is not obeyed forever. [`examples/ems`](examples/ems/README.md) is a working bridge to copy, and [External cap](docs/external-cap.md) has the rules.
 
-```bash
-bin/wattplane-sim -scenario night_discharge
+## Get started
+
+### In simulation, on a laptop
+
+You need Docker, kind, kubectl and helm. No GPU and no inverter.
+
+```sh
+make kind-up     # a local cluster with 32 simulated GPUs
+make console     # prints the address and the sign-in
 ```
 
-In a second terminal, read the site summary over Modbus:
+Open the site "Apartment garage", pick a recorded day and press "Start replay". [Quick start](docs/quick-start.md) has the rest, and [the sample charging site, number by number](docs/charging-site-numbers.md) shows how every number on the page is worked out.
 
-```bash
-bin/wattplane-query -site
+### On your GPUs
+
+You need a Kubernetes cluster whose GPU servers are run by the NVIDIA GPU operator, with its DCGM exporter, and Helm.
+
+```sh
+helm install wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
+  --namespace wattplane --create-namespace \
+  --set console.email=you@example.com \
+  --set console.password='<a password>'
 ```
 
-Switch the scenario and read again:
+Make a site in the console, choose "Add your GPU servers" and run the command it shows. WattPlane then reads your GPUs and, once you turn it on, sets their limits.
 
-```bash
-bin/wattplane-ctl scenario at_reserve
-```
+A site is simulated or real, and you choose which when you make it. A simulated site replays a recorded day, so you can see how your GPUs would run before anything is wired. A real site follows the place's power as it is now: a rack, a room or a venue on the limit you type, and a solar + battery site through evcc. An EV charging site is replayed from recorded days only. Every page says which kind of site is open.
 
-The site controller needs an inventory manager with GPUs in it, which node agents fill. The quickest way to run all of it is the local cluster:
+[Install](docs/install.md) has every step and the first-run check. [Run a real site](docs/live.md) and [Connect evcc](docs/evcc.md) come after it.
 
-```bash
-make kind-up
-```
-
-Docker needs 4 GB of memory and 2 CPUs for it: 32 simulated H100 on four servers. `make kind-up FLEET=l40s` is a smaller fleet that needs 3 GB and 2 CPUs.
-
-That creates the cluster, installs the site and starts the node agents and the sample workloads. `make console` then opens the [web console](docs/console.md): sign in, open a site and press "Start replay". `make kind-up SEED=0` starts with no site, so the first one is yours to make. [The demo](docs/demo.md) walks through the same by hand, from `make kind-bare`. `make demo` then replays a recorded day of sun three times, following the supply and at two fixed limits, and writes a report that compares the runs to `out/demo/report.html`. It takes a little over 30 minutes. `make demo-days` replays three days in a row, two of them with weak sun.
+The agents and the server talk without TLS in this version. Keep them on one cluster network.
 
 ## Docs
 
-| Doc | What it covers |
-|---|---|
-| [Architecture](docs/architecture.md) | The services, how they talk, and what is built so far |
-| [Inventory design](docs/inventory-design.md) | The inventory manager's gRPC API and Postgres tables |
-| [Web console](docs/console.md) | The pages: sites, replaying a day, results and GPUs, the look, `make console`, and how sign-in works |
-| [Demo](docs/demo.md) | One use case end to end on a local cluster, step by step, and `make demo`: one recorded day replayed three times and compared |
-| [Database reference](docs/database.md) | Every table and column: what it holds, its unit and where the value comes from |
-| [Configuration](docs/configuration.md) | The config file of each program, every key and flag, and where secrets and settings go |
-| [Settings](docs/settings.md) | Every setting, how it is stored and how to change it while everything runs |
-| [A power budget from outside](docs/outside-budget.md) | A system outside WattPlane says how much compute may use and until when: the calls, the token, what the controller does and `make demo-budget` |
-| [The sample charging site, number by number](docs/charging-site-numbers.md) | Where each number of the default cluster's "Apartment garage" comes from, and the sums behind what its pages print |
-| [A site on a grid connection](docs/grid-site.md) | A meter and a connection limit in place of the sun and the battery: what the controller does, what is stored and reported, recorded days of other load on a shared connection, `make demo-grid` and `make demo-grid-days` |
-| [Run reports](docs/report.md) | Exporting a run to files, the numbers of a run and the HTML report |
-| [Node agent](docs/node-agent.md) | Discovery, reports, power limits, the fall to the safe limit, base power from the BMC and the config file |
-| [Node agent Helm chart](docs/node-agent-chart.md) | The chart the console's install command installs, its values, `make chart` and what publishing would take |
-| [Roadmap](docs/roadmap.md) | The order of work, one use case at a time |
-| [Development](docs/development.md) | Building, testing, linting, code layout and conventions |
-| [Mock inverter and query client](docs/mock-and-query.md) | Flags, HTTP routes and how SunSpec decoding works |
-| [Use case 1.1: GPU power follows the supply](docs/gpu_follows_supply.md) | Supply reader, inventory contract and the decision maths |
-| [Third-party software](docs/third-party.md) | Licenses of bundled and linked code |
+| Page | What it covers |
+| --- | --- |
+| [Quick start](docs/quick-start.md) | From a clone to a first replay, on a laptop |
+| [Concepts](docs/concepts.md) | The five places, the limit, firm and flexible work |
+| [A site with a fixed limit](docs/rack-room-venue.md) | A rack, a room or a venue |
+| [EV charging site](docs/ev-charging.md) | GPUs and chargers on one grid connection, replayed from recorded days, and [the sample site, number by number](docs/charging-site-numbers.md) |
+| [Solar + battery site](docs/solar-battery.md) | GPUs on the sun by day and the battery by night |
+| [Run a real site](docs/live.md) | A real rack, room, venue or solar + battery site, and what the Live page says |
+| [Connect evcc](docs/evcc.md) | The separate program a real solar + battery site is read through |
+| [External cap](docs/external-cap.md) | A cap from your EMS or other software: the rules and the three calls |
+| [Console](docs/console.md) | Every page, and what its numbers mean |
+| [Install](docs/install.md) | Real GPUs: the two charts and the first-run check |
+| [Reports](docs/report.md) | Exporting a run, and reading its numbers |
+| [Datasets](docs/datasets.md) | Where the recorded days come from |
+| [Architecture](docs/architecture.md) | The parts, and how they talk |
+| [Configuration](docs/configuration.md), [Settings](docs/settings.md), [Simulator](docs/simulator.md) | Reference |
+
+## When you don't need this
+
+If you can add battery or firm power cheaply and quickly, do that first. WattPlane is for sites where that is blocked or not enough.
+
+## Built by BaaZ
+
+WattPlane is built by [BaaZ](https://baaz.dev). We are GPU infrastructure engineers, and our work is distributed GPU compute at energy sites: bring-up, networking, scheduling and operations. If you want GPUs running at your site with WattPlane fitted to it, talk to us at [baaz.dev](https://baaz.dev).
+
+To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
 
 ## License
 
-WattPlane is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE). Third-party components keep their own licenses; see [docs/third-party.md](docs/third-party.md).
+WattPlane is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0-only). See [LICENSE](LICENSE).
+
+The API's definition in `proto/`, the Go client in `gen/` and the examples in `examples/` are licensed under the Apache License 2.0, so that software that talks to WattPlane can use them, open source or not. See [LICENSING.md](LICENSING.md).
+
+Third-party components keep their own licenses; see [THIRD_PARTY.md](THIRD_PARTY.md).

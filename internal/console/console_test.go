@@ -412,7 +412,7 @@ func TestPagesNeedASession(t *testing.T) {
 		t.Fatalf("/sign-in: status %d", a.status)
 	}
 	wantContains(t, "sign-in", a.body, "<h1", "Sign in", "The power and efficiency layer for GPU fleets.",
-		`<label for="email"`, "Work email", `<label for="password"`, `href="https://docs.example/"`)
+		`<label for="email"`, "Work email", `<label for="password"`, `href="https://docs.example/README.md"`)
 	// One account, set in a Secret: no way to reset a password.
 	wantWithout(t, "sign-in", a.body, "Forgot password", "fonts.googleapis.com")
 	if csp := a.header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'self'") {
@@ -632,7 +632,7 @@ func TestShellAndOverview(t *testing.T) {
 		"<title>WattPlane Console: Results</title>",
 		"Controller connected", "background: var(--good)",
 		`<a href="/results" aria-current="page"`, `<a href="/replay" style=`, `<a href="/gpus" style=`, `<a href="/site" style=`, `<a href="/settings" style=`,
-		`href="https://docs.example/"`, `action="/sign-out"`, "Sign out",
+		`href="https://docs.example/README.md"`, `action="/sign-out"`, "Sign out",
 		"No replay yet", "Replay a day")
 	wantWithout(t, "overview", a.body, "Controller not responding", "fonts.googleapis.com", "Demo site")
 	if n := strings.Count(a.body, `aria-current="page"`); n != 1 {

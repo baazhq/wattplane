@@ -1,6 +1,8 @@
 # Configuration
 
-Every wattplane program is configured the same way, in three layers. This is the shape a Helm chart fills in.
+This page lists every key of every program's config file. It is for a person who installs WattPlane and wants to know what a chart value ends up as, and for a person who runs a program by hand.
+
+Every WattPlane program is configured the same way, in three layers. The Helm charts fill them in ([install.md](install.md)).
 
 | Layer | Holds | Where it lives | Changed by |
 |---|---|---|---|
@@ -46,9 +48,9 @@ limits_valid_for: 15s
 | `node_stale_after` | `5s` | How long after its last report a node counts as stale | `-stale-after` | `inventory.node_stale_after` |
 | `limits_valid_for` | `15s` | How long limits stay in force after the site controller's last tick | `-limits-valid-for` | `inventory.limits_valid_for` |
 
-Every `AgentService` call must carry the site's token, which the console makes ([console.md](console.md#the-install-command)). `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
+Every `AgentService` call must carry the site's token, which the console makes ([console.md](console.md#add-your-gpu-servers)). `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
 
-Every `BudgetService` call must carry the budget token: `$WATTPLANE_BUDGET_TOKEN`, from a Secret, with no key in the file. With it a system outside WattPlane hands in a [power budget](outside-budget.md#the-budget-token). It must not be the same as `$WATTPLANE_AGENT_TOKEN`: the inventory manager does not start if it is. Without it the inventory manager takes no budget.
+Every `BudgetService` call must carry the budget token: `$WATTPLANE_BUDGET_TOKEN`, from a Secret, with no key in the file. With it an energy management system sets an [external cap](external-cap.md#the-token), which the API calls a budget. It must not be the same as `$WATTPLANE_AGENT_TOKEN`: the inventory manager does not start if it is. Without it the inventory manager takes no external cap.
 
 ## Site controller
 
@@ -84,11 +86,11 @@ evcc:
 |---|---|---|---|---|
 | `inventory` | `localhost:9090` | Address of the inventory manager | `-inventory` | no |
 | `listen` | `:8080` | HTTP listen address for `/healthz` and `/status` | `-listen` | no |
-| `inverters.addresses` | `[localhost:5020]` | Modbus TCP addresses of the SunSpec inverters. At least one | `-addrs`, comma-separated | no |
+| `inverters.addresses` | `[localhost:5020]` | Modbus TCP addresses of the simulator, which a simulated site is read from over SunSpec. At least one | `-addrs`, comma-separated | no |
 | `inverters.unit` | `1` | Modbus unit ID, 0 to 247 | `-unit` | no |
-| `inverters.timeout` | `3s` | How long to wait for one inverter request | `-timeout` | `controller.inverter_timeout` |
+| `inverters.timeout` | `3s` | How long to wait for one request to the simulator | `-timeout` | `controller.inverter_timeout` |
 | `site.time_zone` | `UTC` | The time zone the site keeps its clock in, as an IANA name such as `Australia/Brisbane`. An offset such as `+10:00` is not accepted. The program carries its own copy of the time zone database | `-site-time-zone` | no |
-| `poll_interval` | `2s` | How often to read the inverters and decide limits | `-poll-interval` | `controller.poll_interval` |
+| `poll_interval` | `2s` | How often to read the site's power and decide limits | `-poll-interval` | `controller.poll_interval` |
 | `supply_stale_after` | `15s` | How long after the last good reading the supply counts as stale | `-stale-after` | `controller.supply_stale_after` |
 | `margin_watts` | `0` | Watts held back from the supply before it is shared among the GPUs | `-margin-w` | `controller.margin` |
 | `min_raise_watts` | `5` | The smallest raise of a GPU's limit worth making | `-min-raise-w` | `controller.min_raise` |
@@ -98,15 +100,13 @@ evcc:
 | `idle_release` | `false` | `true`: [idle GPUs give up their power](settings.md#idle-gpus) to the GPUs that are working | `-idle-release` | `controller.idle_release` (`on` or `off`) |
 | `idle_below_pct` | `5` | A GPU whose use is below this, in percent from 0 to 100, is idle | `-idle-below-pct` | `controller.idle_below` |
 | `idle_after` | `5m` | How long a GPU must stay idle before it gives up its power | `-idle-after` | `controller.idle_after` |
-| `outside_budget_required` | `false` | `true`: with no [budget from outside](outside-budget.md#a-budget-that-is-required) in force, every GPU goes to its safe limit until one arrives | `-outside-budget-required` | `controller.outside_budget_required` (`on` or `off`) |
-| `evcc.url` | none | Address of evcc, such as `http://evcc.energy:7070`, for [a real solar site](settings.md#a-real-solar-site). The controller asks its `GET /api/state`. With none a real solar site has no reading. The chart sets it from its `evcc` block: `evcc.url`, or its own evcc's Service with `evcc.enabled` ([install.md](install.md#values), [evcc.md](evcc.md)) | `-evcc-url` | no |
+| `outside_budget_required` | `false` | `true`: with no [external cap](external-cap.md#a-cap-that-is-required) in force, every GPU goes to its safe limit until one arrives | `-outside-budget-required` | `controller.outside_budget_required` (`on` or `off`) |
+| `evcc.url` | none | Address of evcc, such as `http://evcc.energy:7070`, for [a real solar site](settings.md#a-real-solar-site). The controller asks its `GET /api/state`. With none a real solar site has no reading. The chart sets it from its `evcc` block: `evcc.url`, or its own evcc's Service with `evcc.enabled` ([install.md](install.md#values-of-the-server-chart), [evcc.md](evcc.md)) | `-evcc-url` | no |
 | `evcc.timeout` | `3s` | How long to wait for evcc's answer | `-evcc-timeout` | no |
 
 ## Node agent
 
 `wattplane-node-agent -config node-agent.yaml`
-
-[Node agent: the config file](node-agent.md#the-config-file) has the whole file with a comment on every key.
 
 | Key | Default | What it does | Flag | Also a setting |
 |---|---|---|---|---|
@@ -121,7 +121,7 @@ evcc:
 | `register_retry` | `1s` | Wait before the first retry of a registration that did not go through. It doubles each time | `-register-retry` | no |
 | `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |
 | `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
-| `simulate_power` | `false` | Simulate each GPU's draw and energy. Fake GPUs only | `-simulate-power` | no |
+| `simulate_power` | `false` | Simulate each GPU's draw and energy. Simulated GPUs only | `-simulate-power` | no |
 | `test_report_real_power` | `false` | Test only. With `simulate_power`, the agent says its GPU power is real, so that the pages and checks for real GPUs can be reached on fake ones. The agent reports the switch too (`test_switch`), and the console, a run's line and `make real-check` say so. Never set it on a real server | `-test-report-real-power` | no |
 | `dcgm.url` | found through Kubernetes | URL of the node's DCGM exporter metrics | `-dcgm-url` | no |
 | `dcgm.namespace` | `gpu-operator` | Namespace of the DCGM exporter pods | `-dcgm-namespace` | no |
@@ -138,9 +138,9 @@ evcc:
 
 How often the BMC is read is the `agent.base_power_poll_interval` setting, 10 seconds unless one is stored. The agent finds the chassis and the power reading by itself.
 
-## Mock inverter
+## Simulator
 
-`wattplane-sim -config sim.yaml`. Development only.
+`wattplane-sim -config sim.yaml`. The simulator is the power side of simulated sites ([simulator.md](simulator.md)). No real site reads it.
 
 ```yaml
 data: testdata/wattplane-sunspec-mock.yaml
@@ -160,20 +160,20 @@ trace_dir: testdata/traces
 | `unit` | `1` | Modbus unit ID answered | `-unit` |
 | `cycle` | `0s` | Step through the scenarios at this interval. `0s` stays on one | `-cycle` |
 | `http_listen` | `:8020` | HTTP control listen address. Empty turns it off | `-http` |
-| `trace_dir` | `testdata/traces` | Directory of the trace files that `GET /traces` lists and `POST /replay` plays by name | `-trace-dir` |
+| `trace_dir` | `testdata/traces` | Directory of the day files that `GET /traces` lists and `POST /replay` plays by name | `-trace-dir` |
 
 ### Replaying a day
 
-The `replay:` block is the site of a replay: a battery that fills and drains, and a load that is what the nodes and GPUs really draw. With a `trace` in it the mock inverter starts on a replay of that trace in place of the scenarios. Without one it starts on the scenarios, and a replay is started and stopped [over HTTP](mock-and-query.md#the-replay-over-http). The scenarios are loaded either way: they are served again when a replay is stopped. With no such block the scenarios are served, and a replay cannot be started. [mock-and-query.md](mock-and-query.md#replaying-a-day) says what it simulates.
+The `replay:` block is the site of a replay: a battery that fills and drains, and a load that is what the nodes and GPUs really draw. With a day file named in it the simulator starts on a replay of that trace in place of the scenarios. Without one it starts on the scenarios, and a replay is started and stopped [over HTTP](simulator.md#replaying-a-day-over-its-api). The scenarios are loaded either way: they are served again when a replay is stopped. With no such block the scenarios are served, and a replay cannot be started. [simulator.md](simulator.md#the-model-of-a-solar--battery-site) says what it simulates.
 
 ```yaml
 replay:
   trace: /etc/wattplane/traces/sample-day.csv
   speed: 144          # 24 hours of site time in 10 minutes
-  start: "14:00"      # time of day on the trace's clock
-  loop: true          # at midnight the trace starts again; site time keeps counting up
+  start: "14:00"      # time of day on the day file's clock
+  loop: true          # at midnight the day starts again; site time keeps counting up
   inventory: wattplane-inventory-manager.wattplane:9090   # where the load is read from
-  site:               # invented numbers, sized for the kind fleet
+  site:               # chosen numbers
     rated_ac_w: 5000
     pv_peak_w: 10000
     battery:
@@ -187,22 +187,22 @@ replay:
 
 | Key | Default | What it does |
 |---|---|---|
-| `replay.trace` | none | The trace file to play from the start. Left out, the simulator starts on the scenarios |
+| `replay.trace` | none | The day file to play from the start. Left out, the simulator starts on the scenarios |
 | `replay.speed` | `1` | Seconds of site time for each second of real time. Also what a replay started over HTTP uses when the request names none |
-| `replay.start` | `00:00` | Time of day on the trace's clock the replay starts at, `HH:MM`. Also for a replay started over HTTP |
-| `replay.loop` | `false` | At midnight, start the trace again. Without it the replay stops at midnight |
-| `replay.day_scale_pct` | none | A list of numbers from 0 to 100, such as `[100, 54, 45, 100]`: the sun of each day of the run, in percent of the trace. See [several days](mock-and-query.md#several-days) |
+| `replay.start` | `00:00` | Time of day on the day file's clock the replay starts at, `HH:MM`. Also for a replay started over HTTP |
+| `replay.loop` | `false` | At midnight, start the day again. Without it the replay stops at midnight |
+| `replay.day_scale_pct` | none | A list of numbers from 0 to 100, such as `[100, 54, 45, 100]`: the sun of each day of the run, in percent of the day file. See [several days](simulator.md#replaying-a-day-over-its-api) |
 | `replay.inventory` | none | Address of the inventory manager the load is read from, once a second. Empty means no load |
 | `replay.site.rated_ac_w` | none, required | The inverter's AC rating, in watts |
-| `replay.site.pv_peak_w` | none, required | The array's rating: its output where the trace says 1 |
-| `replay.site.inverter_efficiency_pct` | `100` | Of the power the inverter takes in for the load, the share that reaches it, from 50 to 100. See [losses](mock-and-query.md#losses) |
+| `replay.site.pv_peak_w` | none, required | The array's rating: its output where the day file says 1 |
+| `replay.site.inverter_efficiency_pct` | `100` | Of the power the inverter takes in for the load, the share that reaches it, from 50 to 100. See [losses](simulator.md#the-model-of-a-solar--battery-site) |
 | `replay.site.own_use_w` | `0` | What the inverter draws for itself, in watts, whether it serves a load or not |
 | `replay.site.battery.capacity_wh` | none, required | The battery's capacity, in watt-hours |
 | `replay.site.battery.reserve_pct` | `0` | The charge the battery keeps back |
 | `replay.site.battery.max_charge_w` | none, required | The most the battery charges at |
 | `replay.site.battery.max_discharge_w` | none, required | The most the battery discharges at |
 | `replay.site.battery.start_soc_pct` | none, required | The charge a replay starts with, from `reserve_pct` to 100 |
-| `replay.site.battery.restart_margin_pct` | `0` | How far above the reserve the charge must be before a dark site serves its load again |
+| `replay.site.battery.restart_margin_pct` | `0` | How far above the reserve the charge must be before a site that is down serves its load again |
 | `replay.site.battery.round_trip_efficiency_pct` | `100` | Of the energy sent into the battery, the share that comes out again, from 50 to 100. Half of the loss is taken on the way in and half on the way out |
 
 The replay keys have no flags.
@@ -216,7 +216,7 @@ listen: ":8090"
 inventory: wattplane-inventory-manager.wattplane:9090
 simulator_url: http://wattplane-sim.wattplane:8020
 controller_url: http://wattplane-controller.wattplane:8080
-docs_url: https://docs.wattplane.example/
+docs_url: https://github.com/baazhq/wattplane/blob/main/docs/
 timeout: 3s
 ```
 
@@ -226,11 +226,11 @@ timeout: 3s
 | `inventory` | `localhost:9090` | Address of the inventory manager's gRPC API | `-inventory` | no |
 | `simulator_url` | `http://localhost:8020` | HTTP address of the simulator. The console asks it whether a replay is running | `-simulator-url` | no |
 | `controller_url` | `http://localhost:8080` | HTTP address of the site controller. The console asks its `/healthz` | `-controller-url` | no |
-| `docs_url` | `https://docs.wattplane.example/` | Where the "Docs" links lead | `-docs-url` | no |
+| `docs_url` | `https://github.com/baazhq/wattplane/blob/main/docs/` | Where the "Docs" links lead | `-docs-url` | no |
 | `source_url` | `https://github.com/baazhq/wattplane` | Where the "Source code" links on the sign-in page and at the foot of the side menu lead: the source of the console that is running. WattPlane is under AGPL-3.0, which has a program used over a network offer its source to its users, so a changed version sets this to its own source | `-source-url` | no |
-| `seed_demo_sites` | `false` | Whether the console makes the local demo's two sites, "Apartment garage" and "Rooftop", when there is no site, as on the kind cluster. | `-seed-demo-sites` | no |
-| `demo_garage_limit_w` | `5000` | Grid connection of the demo's "Apartment garage", in watts. On the kind cluster it comes from the fleet's file, `deploy/kind/fleets/` | `-demo-garage-limit-w` | no |
-| `demo_garage_peak_w` | `3500` | Charger peak of the demo's "Apartment garage", in watts | `-demo-garage-peak-w` | no |
+| `seed_demo_sites` | `false` | Whether the console makes the two sample sites, "Apartment garage" and "Rooftop", when there is no site, as on the local cluster of [quick-start.md](quick-start.md) | `-seed-demo-sites` | no |
+| `demo_garage_limit_w` | `5000` | Grid connection of the sample site "Apartment garage", in watts | `-demo-garage-limit-w` | no |
+| `demo_garage_peak_w` | `3500` | Charger peak of the sample site "Apartment garage", in watts | `-demo-garage-peak-w` | no |
 | `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry-1.docker.io/baazhq/wattplane-node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
@@ -240,17 +240,10 @@ timeout: 3s
 
 `$WATTPLANE_CONSOLE_SESSION_KEY`, from the same Secret, signs the session cookies. It has no key in the file. [console.md](console.md#sign-in) says what each of the three does.
 
-`$WATTPLANE_CONSOLE_TOKEN_KEY`, from the same Secret, makes the site's token. It is required, at least 32 characters, and must not change: the agents run with the token it made. [console.md](console.md#the-install-command) says how.
+`$WATTPLANE_CONSOLE_TOKEN_KEY`, from the same Secret, makes the site's token. It is required, at least 32 characters, and must not change: the agents run with the token it made. [console.md](console.md#add-your-gpu-servers) says how.
 
-`$WATTPLANE_BUDGET_TOKEN`, the inventory manager's budget token from its Secret, lets a replay apply [an external cap](console.md#an-external-cap). It is optional: without it that switch is off.
+`$WATTPLANE_BUDGET_TOKEN`, the inventory manager's budget token from its Secret, lets a replay apply [an external cap](console.md#replay). It is optional: without it that switch is off.
 
 ## Settings with no config key
 
 Three settings exist only in the settings store: `gpu.safe_limit` (default `0`, each GPU model's own safe limit), `agent.call_timeout` (default `5s`) and `agent.base_power_poll_interval` (default `10s`).
-
-## Adding an input
-
-1. Add the key to the program's `config` struct in `cmd/<program>/config.go`, with its default in `defaults()` and its check in `loadConfig`.
-2. If it is a secret, give it an environment variable or a `..._file` key, so that it can come from a Secret.
-3. If a person should be able to change it while everything runs, also add it to the settings in `internal/inventorymanager/settings.go`.
-4. Add it to this page and to the ConfigMap in `deploy/kind/wattplane.yaml`.

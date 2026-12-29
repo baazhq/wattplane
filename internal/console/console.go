@@ -59,7 +59,8 @@ type Config struct {
 	// simulator and the site controller, such as "http://host:8020".
 	SimulatorURL  string
 	ControllerURL string
-	// DocsURL is where the "Docs" links lead.
+	// DocsURL is the address the docs are under. The "Docs" links lead to
+	// its README.md, and the links to one page to that page under it.
 	DocsURL string
 	// EvccLink is the address a person's browser opens for evcc's own
 	// pages: where "Open evcc" leads. Empty for none.
@@ -378,7 +379,7 @@ func (s *Server) handleSignInPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) renderSignIn(w http.ResponseWriter, r *http.Request, status int, email, problem string) {
-	page := signInPage{DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.visitorToken(w, r), Email: email, Error: problem}
+	page := signInPage{DocsURL: docsIndexURL(s.cfg.DocsURL), SourceURL: s.cfg.SourceURL, Token: s.auth.visitorToken(w, r), Email: email, Error: problem}
 	s.render(w, status, s.signIn, "sign-in.html", page)
 }
 
@@ -561,10 +562,10 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	}
 	connected := newServersView(*f)
 	return page{
-		Page: name, Title: title, DocsURL: s.cfg.DocsURL, NumbersURL: numbersURL(s.cfg.DocsURL),
+		Page: name, Title: title, DocsURL: docsIndexURL(s.cfg.DocsURL), NumbersURL: numbersURL(s.cfg.DocsURL),
 		Shell: shell{
 			Site: site, Type: kind, InSite: open != nil, Mode: tag, ModeLive: tagLive, Live: live, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
-			DocsURL: s.cfg.DocsURL, SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
+			DocsURL: docsIndexURL(s.cfg.DocsURL), SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
 			Others: others,
 		},
 		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
@@ -599,7 +600,7 @@ func (s *Server) handleGPUs(w http.ResponseWriter, r *http.Request, sess session
 }
 
 func (s *Server) handleGPUsLive(w http.ResponseWriter, r *http.Request, _ session) {
-	p := page{DocsURL: s.cfg.DocsURL, Fleet: s.gpusView(r.Context())}
+	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Fleet: s.gpusView(r.Context())}
 	s.render(w, http.StatusOK, s.pages["gpus"], "live", p)
 }
 
@@ -796,6 +797,17 @@ func contextWithTimeout(r *http.Request, d time.Duration) (context.Context, cont
 // _numbersPage is the docs page behind "How these numbers are worked
 // out".
 const _numbersPage = "charging-site-numbers.md"
+
+// _docsIndex is the page the "Docs" links open: the index of the docs.
+const _docsIndex = "README.md"
+
+// docsIndexURL is the address of the index under the docs.
+func docsIndexURL(docs string) string {
+	if docs == "" {
+		return ""
+	}
+	return strings.TrimSuffix(docs, "/") + "/" + _docsIndex
+}
 
 // numbersURL is the address of that page under the docs.
 func numbersURL(docs string) string {

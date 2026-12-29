@@ -1,8 +1,10 @@
 # Connect evcc
 
+This page says how a real Solar + battery site is read through evcc. It is for a person who connects such a site.
+
 [evcc](https://evcc.io) is a separate open-source program that reads inverters, batteries and chargers of many makers and answers with one state for the site. A real "Solar + battery" site ([live.md](live.md)) takes every moving number from it: the solar power, the battery's power and its charge.
 
-WattPlane only reads evcc: one `GET /api/state` on every tick of the site controller. It writes nothing to evcc, and nothing of evcc is part of WattPlane ([third-party.md](third-party.md#programs-wattplane-talks-to)). The inverter and the battery are added in evcc by a person, never in WattPlane.
+WattPlane only reads evcc: one `GET /api/state` on every tick of the site controller. It writes nothing to evcc, and nothing of evcc is part of WattPlane ([third-party.md](../THIRD_PARTY.md#programs-wattplane-talks-to)). The inverter and the battery are added in evcc by a person, never in WattPlane.
 
 WattPlane is checked against evcc 0.321.1. The chart runs that release, and it is raised only after `make demo-live` passes on a newer one, its stopped-inverter step included: the rule for a stopped inverter rests on how this release behaves.
 

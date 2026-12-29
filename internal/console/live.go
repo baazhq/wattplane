@@ -811,7 +811,7 @@ func (s *Server) handleLiveLive(w http.ResponseWriter, r *http.Request, sess ses
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	p := page{DocsURL: s.cfg.DocsURL, Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}}
+	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}}
 	p.Live = s.liveView(r.Context(), open, settings, 0)
 	s.render(w, http.StatusOK, s.pages["live"], "live", p)
 }

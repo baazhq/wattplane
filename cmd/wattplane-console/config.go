@@ -98,7 +98,7 @@ func defaults() config {
 		Inventory:     "localhost:9090",
 		SimulatorURL:  "http://localhost:8020",
 		ControllerURL: "http://localhost:8080",
-		DocsURL:       "https://docs.wattplane.example/",
+		DocsURL:       "https://github.com/baazhq/wattplane/blob/main/docs/",
 		SourceURL:     "https://github.com/baazhq/wattplane",
 		Timeout:       3 * time.Second,
 	}

@@ -257,7 +257,7 @@ func TestGetStarted(t *testing.T) {
 	}
 	says(t, page.body, "<title>WattPlane Console: Get started</title>", ">Get started<",
 		`data-start="simulation"`, ">Simulation<", "Simulated GPUs on a laptop. Nothing real is touched.",
-		"From the repository", "make kind-up\nmake console", `<a href="https://docs.example/"`, "Quick start",
+		"From the repository", "make kind-up\nmake console", `<a href="https://docs.example/README.md"`, "Quick start",
 		`data-start="real"`, ">Real GPUs<", "Your own GPU servers. Starts in Recommend only.",
 		`<a href="/gpus/add"`, ">Add your GPU servers<", "No GPU server is connected yet.")
 	saysNot(t, page.body, "New site", "data-mode")

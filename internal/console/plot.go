@@ -69,7 +69,7 @@ type plotSeries struct {
 	// Line is the line's path and Area the same path closed along what
 	// it stands on. A series with no Area has no fill.
 	Line, Area string
-	// Dotted draws the line dotted and thin: what is still to come.
+	// Dotted draws the line dotted and thin: what lies ahead.
 	Dotted bool
 }
 

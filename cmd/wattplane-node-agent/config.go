@@ -38,7 +38,7 @@ const (
 
 // config is everything the agent is told at start-up: the file named by
 // -config, with any flag given on the command line put over it. The YAML
-// names are the file's keys; docs/node-agent.md describes each.
+// names are the file's keys; docs/configuration.md describes each.
 type config struct {
 	Inventory          string        `yaml:"inventory"`
 	Cluster            string        `yaml:"cluster"`

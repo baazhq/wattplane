@@ -1,19 +1,32 @@
 # Where make publish pushes the image and both charts, and what make chart
 # writes into the packaged charts: the account baazhq on Docker Hub.
 REGISTRY ?= baazhq
+# The processors the one image tag of make publish holds, whatever machine
+# runs it.
+PLATFORMS ?= linux/amd64,linux/arm64
 
-.PHONY: build test lint fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint docs-check fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
 
+# GOTESTFLAGS goes to go test: make test GOTESTFLAGS=-v lists every test,
+# and whether it was skipped. The tests that need Postgres are skipped
+# unless WATTPLANE_TEST_DATABASE_URL is set: see CONTRIBUTING.md.
+GOTESTFLAGS ?=
 test:
-	go test ./...
+	go test $(GOTESTFLAGS) ./...
 
 # Needs golangci-lint v2: https://golangci-lint.run/docs/welcome/install/
-lint:
+lint: docs-check
 	golangci-lint run ./...
 	hack/check-headers.sh
+
+# Checks the README, the files beside it and every page of docs/: links,
+# headings, pictures, each page's budget of words, the index, and the words
+# the pages do not use. Needs Go only. Part of make lint.
+docs-check:
+	go run ./hack/docscheck
 
 fmt:
 	golangci-lint fmt ./...
@@ -52,19 +65,20 @@ chart:
 	REGISTRY=$(REGISTRY) hack/chart.sh
 
 # Run by hand: no workflow publishes. Needs docker and helm, and a sign-in
-# to Docker Hub. Builds the image, tags it with the charts' appVersion, and
-# pushes baazhq/wattplane and the charts baazhq/wattplane-server and
-# baazhq/wattplane-node-agent. PUBLISH_DRY_RUN=1 prints each push in place of running it. See
-# docs/install.md.
+# to Docker Hub. Builds the image for every processor of PLATFORMS, tags it
+# with the charts' appVersion, and pushes baazhq/wattplane and the charts
+# baazhq/wattplane-server and baazhq/wattplane-node-agent.
+# PUBLISH_DRY_RUN=1 builds everything and prints each push in place of
+# running it. See docs/install.md.
 publish:
-	REGISTRY=$(REGISTRY) hack/publish.sh
+	REGISTRY=$(REGISTRY) PLATFORMS=$(PLATFORMS) hack/publish.sh
 
 # Needs docker, kind, kubectl and helm. Creates a local cluster with fake
 # GPUs and installs the site on it: Postgres, the inventory manager, the
 # mock inverter, the site controller and the web console. Then it starts
 # the node agents and the mixed sample workloads, and ends by printing
 # "make console": after the two, a replay starts from the console with
-# nothing else to set up. It checks nothing. See docs/demo.md.
+# nothing else to set up. It checks nothing. See docs/quick-start.md.
 #
 # make kind-up SEED=0 leaves out the console's two sample sites, so the
 # console opens on Sites, with no site yet. Sites that are there already stay.
@@ -81,7 +95,7 @@ kind-up:
 	WATTPLANE_SEED_SITES=$(SEED) WATTPLANE_FLEET=$(FLEET) WATTPLANE_SERVERS=$(SERVERS) hack/kind-up.sh
 
 # The cluster and the site only, with no node agents and no workloads: the
-# steps of docs/demo.md that start them by hand begin here.
+# steps of CONTRIBUTING.md that start them by hand begin here.
 kind-bare:
 	WATTPLANE_SEED_SITES=$(SEED) WATTPLANE_FLEET=$(FLEET) WATTPLANE_SERVERS=$(SERVERS) hack/kind-up.sh bare
 
@@ -160,14 +174,14 @@ console-words:
 # The demo: one recorded day of sun, replayed three times on the kind
 # cluster, and a report that compares the runs in out/demo/report.html. A
 # little over 30 minutes. Brings the cluster up if it is not. See
-# docs/demo.md.
+# CONTRIBUTING.md.
 demo:
 	hack/demo/demo.sh
 
 # Three days in a row with weaker sun on the second and third, replayed
 # twice on the kind cluster: with the rule for the day
 # (controller.ready_by) and without it. A little over an hour. Brings the
-# cluster up if it is not. See docs/demo.md.
+# cluster up if it is not. See CONTRIBUTING.md.
 demo-days:
 	hack/demo/check-days.sh
 
@@ -176,7 +190,7 @@ demo-days:
 # "wattplane-node-agent -restore-limits" and "helm uninstall" each put
 # every GPU back to its default limit, and a restart of the agents does
 # not. About 6 minutes. Needs the cluster up (make kind-up FLEET=l40s). See
-# docs/node-agent-chart.md.
+# docs/install.md.
 demo-restore:
 	hack/demo/check-restore.sh
 
@@ -210,7 +224,7 @@ demo-live:
 # Idle GPUs give up their power: the mixed workloads through three recorded
 # days, with controller.idle_release off and then on, and a report that
 # sets the two side by side. A little over an hour. Brings the cluster up
-# if it is not. See docs/demo.md.
+# if it is not. See CONTRIBUTING.md.
 demo-usage:
 	hack/demo/check-usage.sh
 
@@ -218,7 +232,7 @@ demo-usage:
 # budget of 2,000 W set from 11:00 to 14:00 on the site's clock, and checks
 # that the fleet is under it within 15 seconds, stays under it, and rises
 # again after it. About 15 minutes. Brings the cluster up if it is not.
-# See docs/outside-budget.md.
+# See docs/external-cap.md.
 demo-budget:
 	hack/demo/check-budget.sh
 
@@ -228,7 +242,7 @@ demo-budget:
 # that a site with no grid connection stored is held at the safe limit.
 # Then a run of a day of charger load from the console, and make demo on
 # the site switched back to solar. About 15 minutes and the time of make
-# demo. Brings the cluster up if it is not. See docs/grid-site.md.
+# demo. Brings the cluster up if it is not. See docs/ev-charging.md.
 demo-grid:
 	hack/demo/check-grid.sh
 
@@ -237,7 +251,7 @@ demo-grid:
 # the GPUs are lowered within 15 seconds when the other load rises, lists
 # each spell over the limit, and that a budget from outside still wins.
 # About 15 minutes. Brings the cluster up if it is not. See
-# docs/grid-site.md.
+# docs/ev-charging.md.
 demo-grid-days:
 	hack/demo/check-grid-days.sh
 

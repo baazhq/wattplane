@@ -77,7 +77,7 @@ func TestANewSiteOpensOnReplay(t *testing.T) {
 		// The line under the fields, from the fleet: 4 GPUs of 120 to
 		// 400 W on two servers of 200 W.
 		"4 GPUs and their servers draw 0.9 to 2 kW. A full battery runs them at full power for about 9 hours.",
-		`<a href="/sites" aria-current="page"`, `href="https://docs.example/"`)
+		`<a href="/sites" aria-current="page"`, `href="https://docs.example/README.md"`)
 	// No type is held back, and the side menu holds no page of a site.
 	saysNot(t, page.body, "Coming soon", "Data centre rack", "Room or venue", `href="/replay"`, `href="/site"`,
 		"Other load", "Where are your GPUs")

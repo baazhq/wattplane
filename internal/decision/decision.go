@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
 
-// Package decision implements the cluster-wide per-GPU power decision math
-// for Use Case 1.1 in milliwatts (mW).
+// Package decision implements the cluster-wide per-GPU power decision math,
+// in milliwatts (mW).
 package decision
 
 import (
@@ -23,7 +23,7 @@ type Options struct {
 	SafeLimitMW int64
 }
 
-// DefaultOptions returns default options for Use Case 1.1 (5 W min raise, 2s cooldown).
+// DefaultOptions returns default options (5 W min raise, 2s cooldown).
 func DefaultOptions() Options {
 	return Options{
 		MinRaiseMW:    5_000,

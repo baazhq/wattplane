@@ -187,7 +187,7 @@ func evFigures(lr *liveRun, f fleet) []tile {
 }
 
 // highestW is the most power a run's plot has to show: its limit, the
-// most that was drawn, and later, a power still to come or one a plot
+// most that was drawn, and later, a power of the hours ahead or one a plot
 // beside this one reaches.
 func (e evRun) highestW(later float64) float64 {
 	highest := math.Max(e.limitW, later)
@@ -302,7 +302,7 @@ func evAxis(d day, origin time.Time, days int) (axis []axisLabel, spread bool) {
 }
 
 // evLiveChart is the Running page's chart "Power": the readings so far,
-// a hairline at the site's time, and the charger load still to come as a
+// a hairline at the site's time, and the charger load of the hours ahead as a
 // dotted line.
 func evLiveChart(lr *liveRun, first time.Time, started bool) (plot, []legendItem) {
 	d := lr.sun.day
@@ -320,7 +320,7 @@ func evLiveChart(lr *liveRun, first time.Time, started bool) (plot, []legendItem
 	at := func(t time.Time) float64 { return t.Sub(origin).Hours() / hours }
 	peakW := lr.run.GetSite().GetOtherLoadPeakW()
 
-	// The charger load still to come: the day's rows from now on.
+	// The charger load of the hours ahead: the day's rows from now on.
 	var later string
 	var laterTop float64
 	legend := []legendItem{{Name: "GPUs", Colour: _colourGPUs}, {Name: chargers, Colour: _colourChargers}}

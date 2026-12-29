@@ -25,7 +25,7 @@
 #   hack/kind-up.sh bare     the cluster and the site only, with no node
 #                            agents and no workloads: those are then
 #                            started by hand, with the commands this prints
-#                            at its end (docs/demo.md)
+#                            at its end (CONTRIBUTING.md)
 #   hack/kind-up.sh agents   start the node agents of
 #                            deploy/kind/wattplane.yaml, each with its mock
 #                            BMC, unless agents run already
@@ -349,7 +349,7 @@ Start the workloads, one pod on each of the ${WANT_GPUS} GPUs:
 Open the console (Ctrl-C stops it):
   make console
 
-docs/demo.md has the rest: stopping them again, the agents through the
+CONTRIBUTING.md has the rest: stopping them again, the agents through the
 console's install command, the mixed workloads and what to look at.
 EOF
 }
@@ -499,7 +499,7 @@ expect_base_power "${BMC_OTHER_W}"
 bmc_power "${NODE_BASE_W}"
 expect_base_power "${NODE_BASE_W}"
 
-# Use case 1.1, GPU power follows the supply. The battery is at its reserve
+# GPU power follows the supply. The battery is at its reserve
 # and there is no sun: the site can supply nothing, so the controller moves
 # every GPU to the lowest limit it accepts.
 scenario at_reserve
@@ -531,7 +531,7 @@ decisions=$("${PSQL[@]}" -Atc "SELECT count(*) FROM decisions")
   || fail "${decisions} decisions stored, ${orphans} of them without a supply reading"
 echo "kind-up: OK: ${decisions} decisions stored, each with its supply reading"
 
-# Use case 2.2, safe floor. The safe limit is a setting. With the site
+# The safe limit. It is a setting. With the site
 # controller stopped, nothing renews the limits; they run out after 15
 # seconds and every agent brings its GPUs down to the safe limit.
 settings "gpu.safe_limit=${SAFE_W}"

@@ -65,7 +65,7 @@ type inventory struct {
 }
 
 func withInventory(addr string, fn func(inventory) error) error {
-	// Unencrypted for now; TLS comes before any real site.
+	// Unencrypted: docs/install.md says so under "What it does not do".
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", addr, err)

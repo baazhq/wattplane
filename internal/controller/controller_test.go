@@ -62,7 +62,7 @@ func (c *clock) Advance(d time.Duration) {
 }
 
 // site is a real inventory manager on its own Postgres database, with the
-// two-node cluster of docs/gpu_follows_supply.md registered in it the way
+// two-node cluster of the decision tests registered in it the way
 // node agents register: node-a with four GPUs of 150 W to 600 W, node-b
 // with two of 300 W to 600 W, 200 W of base power per node. Tests that use
 // it are skipped without a test database.

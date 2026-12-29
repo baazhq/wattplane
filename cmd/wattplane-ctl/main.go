@@ -156,7 +156,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // withSettings calls fn with a client of the inventory manager's settings.
 func withSettings(addr string, fn func(inventoryv1.SettingsServiceClient) error) error {
-	// Unencrypted for now; mutual TLS comes before any real site.
+	// Unencrypted: docs/install.md says so under "What it does not do".
 	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", addr, err)
