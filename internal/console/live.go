@@ -174,7 +174,8 @@ type realDay struct {
 //
 // staleAfter is the age from which the site controller calls a reading
 // too old: on a solar site the day's events say when that began.
-func (d *realDay) add(points []report.Point, decisions []report.Decision, baseMW int64, highest map[string]int64, names map[string]string, staleAfter time.Duration) {
+// safe is true when limits are actually being set on the GPUs.
+func (d *realDay) add(points []report.Point, decisions []report.Decision, baseMW int64, highest map[string]int64, names map[string]string, staleAfter time.Duration, safe bool) {
 	event := func(at time.Time, title string) {
 		d.events = append(d.events, moment{Time: at.In(d.zone).Format("15:04"), Title: title, at: at})
 	}
@@ -191,7 +192,7 @@ func (d *realDay) add(points []report.Point, decisions []report.Decision, baseMW
 			continue
 		}
 		if d.solar {
-			d.addSolar(r, at, staleAfter, event)
+			d.addSolar(r, at, staleAfter, safe, event)
 		}
 		if len(p.GPUs) == 0 {
 			continue
@@ -375,7 +376,7 @@ func (d *realDay) view() dayView {
 // budget has passed: a console that starts in the afternoon fills the
 // day over a few reloads, and from then on a reload reads the last
 // seconds only.
-func (s *Server) readDay(ctx context.Context, site int64, made time.Time, zone *time.Location, f fleet, solar bool, staleAfter, budget time.Duration) dayView {
+func (s *Server) readDay(ctx context.Context, site int64, made time.Time, zone *time.Location, f fleet, solar bool, staleAfter, budget time.Duration, safe bool) dayView {
 	s.dayMu.Lock()
 	defer s.dayMu.Unlock()
 	now := s.cfg.Now()
@@ -422,7 +423,7 @@ func (s *Server) readDay(ctx context.Context, site int64, made time.Time, zone *
 			points = report.EveryRead(run)
 		}
 		d.lowestMW = f.LowestDrawMW()
-		d.add(points, run.Decisions, f.BaseMW, highest, names, staleAfter)
+		d.add(points, run.Decisions, f.BaseMW, highest, names, staleAfter, safe)
 		d.readAt = now
 		if caughtUp {
 			d.doneTo = now
@@ -528,9 +529,11 @@ func (s *Server) liveView(ctx context.Context, site *inventoryv1.Site, settings 
 	if site.GetCreatedAt() != nil {
 		made = site.GetCreatedAt().AsTime()
 	}
-	day := s.readDay(ctx, site.GetId(), made, zone, f, solar, staleAfter, budget)
+	state := limitStateOf(f, settings)
+	recommend := f.Mode() == _modeReal && state != _limitsSet
+	day := s.readDay(ctx, site.GetId(), made, zone, f, solar, staleAfter, budget, !recommend)
 	ctl := liveControl{Up: up, Says: says, EvccLink: s.cfg.EvccLink, SafeMW: siteSafeLimitMW(settings)}
-	view := newLivePage(st, f, limitStateOf(f, settings), day, s.cfg.Now().In(zone), ctl)
+	view := newLivePage(st, f, state, day, s.cfg.Now().In(zone), ctl)
 	if err != nil {
 		view.Problem = "The inventory manager is not answering."
 	}

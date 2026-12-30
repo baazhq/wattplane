@@ -276,12 +276,17 @@ func TestEvccThatCannotBeRead(t *testing.T) {
 	_, err = serveBody(t, http.StatusOK, `<html>`).Read(ctx)
 	wantWord(t, "not JSON", err, WordUnreachable)
 
-	// A missing path: the battery without its charge, without its power,
-	// and a state without its interval.
+	// A missing path or out-of-range value: battery without soc/power,
+	// soc outside 0-100, and a missing or overflowing interval.
 	for _, body := range []string{
 		`{"interval":10,"pvPower":0,"battery":{"power":300}}`,
 		`{"interval":10,"pvPower":0,"battery":{"soc":50}}`,
+		`{"interval":10,"pvPower":0,"battery":{"power":300,"soc":-1}}`,
+		`{"interval":10,"pvPower":0,"battery":{"power":300,"soc":101}}`,
 		`{"pvPower":0,"battery":{"power":300,"soc":50}}`,
+		`{"interval":0,"pvPower":0,"battery":{"power":300,"soc":50}}`,
+		`{"interval":1e12,"pvPower":0,"battery":{"power":300,"soc":50}}`,
+		`{"interval":1e20,"pvPower":0,"battery":{"power":300,"soc":50}}`,
 	} {
 		_, err = serveBody(t, http.StatusOK, body).Read(ctx)
 		wantWord(t, body, err, WordUnreachable)

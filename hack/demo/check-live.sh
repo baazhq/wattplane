@@ -38,6 +38,10 @@
 #      simulator: within supply_stale_after plus 30 s Live says "evcc has no reading from the inverter.", and every GPU
 #      goes to its safe limit. The simulator is started again, and Events
 #      has "Readings are back"
+#   9  the chart's own evcc (evcc.enabled=true): clears evcc.url, upgrades
+#      with evcc.enabled=true, waits for deployment/<release>-evcc to become
+#      ready on GET /api/state, and checks the controller sees url_set true
+#      with no solar or battery yet
 #
 # At the end the namespace is removed and the manifest's agents are put
 # back. About 8 minutes. Needs kubectl, helm, curl and go, and the cluster
@@ -727,5 +731,20 @@ else
   controller_says "8: the plan again" '"stale":false'
   ok "8: with the simulator back Events has \"Readings are back\" and the controller plans on a fresh reading. On this fleet the plan's limit is the safe limit, before the stop too (${above} of ${WANT_GPUS} GPUs were above it): the chart's 10 kW inverter does not carry more"
 fi
+
+echo "== Check 9: the chart's own evcc (evcc.enabled=true)"
+"${HELM[@]}" -n "${NS}" upgrade "${RELEASE}" deploy/charts/wattplane-server --reuse-values \
+  --set evcc.url= --set evcc.enabled=true --set "evcc.link=${EVCC_LINK}" >/dev/null || fail "helm upgrade with evcc.enabled=true"
+"${KCTL[@]}" -n "${NS}" rollout status "deployment/${RELEASE}-evcc" --timeout 4m >/dev/null || fail "chart-managed evcc did not become ready"
+"${KCTL[@]}" -n "${NS}" rollout status "deployment/${RELEASE}-controller" --timeout 4m >/dev/null || fail "the controller did not restart for evcc.enabled=true"
+# The forwarded port led to the controller's old pod.
+kill "${FORWARDS[1]}" 2>/dev/null || true
+sleep 1
+forward controller "${STATUS_PORT}" 8080
+controller_says "9: chart-managed evcc" '"evcc":{[^}]*"url_set":true'
+controller_says "9: chart-managed evcc empty state" '"evcc":{[^}]*"has_solar":false[^}]*}'
+grep -q '"has_battery":false' "${WORK}/status" \
+  || fail "9: GET /status of chart-managed evcc should have no battery: $(grep -o '"evcc":{[^}]*}' "${WORK}/status")"
+ok "9: evcc.enabled=true started ${RELEASE}-evcc, served /api/state, and the controller reached it with url_set=true"
 
 echo "check-live: OK"

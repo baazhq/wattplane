@@ -92,8 +92,9 @@ type solarDay struct {
 	saving, saved bool
 }
 
-// addSolar counts one reading of a solar site, taken at at.
-func (d *realDay) addSolar(r *report.Reading, at time.Time, staleAfter time.Duration, event func(time.Time, string)) {
+// addSolar counts one reading of a solar site, taken at at. safe is true
+// when limits are actually being set on the GPUs.
+func (d *realDay) addSolar(r *report.Reading, at time.Time, staleAfter time.Duration, safe bool, event func(time.Time, string)) {
 	if r.Error != "" {
 		since := d.goodAt
 		if since.IsZero() {
@@ -101,7 +102,11 @@ func (d *realDay) addSolar(r *report.Reading, at time.Time, staleAfter time.Dura
 		}
 		if !d.noReading && at.Sub(since) >= staleAfter {
 			d.noReading, d.fellAt = true, at
-			event(at, "No reading. Every GPU to its safe limit")
+			msg := "No reading."
+			if safe {
+				msg = "No reading. Every GPU to its safe limit"
+			}
+			event(at, msg)
 		}
 		return
 	}

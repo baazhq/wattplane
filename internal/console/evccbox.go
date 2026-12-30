@@ -83,8 +83,9 @@ func (b *evccBox) Numbers() bool { return b != nil && b.State == _boxConnected }
 func (b *evccBox) NeedSize() bool { return b.Numbers() && b.SizeKWh <= 0 }
 
 // newEvccBox words what the controller read of evcc. up is false when
-// the controller did not answer.
-func newEvccBox(says evccSays, up bool, openURL, docsURL string) *evccBox {
+// the controller did not answer. staleAfter is the controller's
+// supply_stale_after duration, used to word an evcc_interval error.
+func newEvccBox(says evccSays, up bool, openURL, docsURL, staleAfter string) *evccBox {
 	b := &evccBox{OpenURL: openURL}
 	has := func(v *bool) bool { return v != nil && *v }
 	switch {
@@ -107,6 +108,11 @@ func newEvccBox(says evccSays, up bool, openURL, docsURL string) *evccBox {
 		b.State, b.Title, b.Line = _boxNotFound, "Not found yet", "Add your battery in evcc. WattPlane reads it from there."
 	case !has(says.HasSolar):
 		b.State, b.Title, b.Line = _boxNotFound, "Not found yet", "Add your solar in evcc. WattPlane reads it from there."
+	case says.Word == _wordEvccInterval:
+		b.State, b.Title, b.Line = _boxFailed, "Too slow", "evcc refreshes too slowly."
+		if after, err := time.ParseDuration(staleAfter); err == nil && says.IntervalSeconds > 0 {
+			b.Line = "evcc refreshes every " + trim(says.IntervalSeconds, 1) + " s. WattPlane needs " + trim(after.Seconds(), 1) + " s or less."
+		}
 	default:
 		b.State, b.Title = _boxConnected, "Connected"
 		if says.PVW != nil {
@@ -134,7 +140,7 @@ func (s *Server) controllerStatus(ctx context.Context) (st controllerSays, up bo
 // evccBox reads the box "Inverter and battery".
 func (s *Server) evccBox(ctx context.Context) *evccBox {
 	st, up := s.controllerStatus(ctx)
-	return newEvccBox(st.Evcc, up, s.cfg.EvccLink, s.cfg.DocsURL)
+	return newEvccBox(st.Evcc, up, s.cfg.EvccLink, s.cfg.DocsURL, st.Settings.SupplyStaleAfter)
 }
 
 // handleEvccBox serves the box alone: New site and the Site page reload

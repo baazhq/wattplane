@@ -225,10 +225,15 @@ func TestTheBoxSaysWhatEvccHas(t *testing.T) {
 		{"a device it could not start", map[string]any{"url_set": true, "ok": false, "word": "evcc_device_failed", "device_failed": true, "has_solar": false, "has_battery": false},
 			"failed", "Not working", "evcc could not start a device. Open evcc to see which."},
 		{"does not answer", map[string]any{"url_set": true, "ok": false, "word": "evcc_unreachable"}, "down", "Not answering", "evcc is not answering."},
+		{"refreshes too slowly", map[string]any{"url_set": true, "ok": false, "word": "evcc_interval", "interval_seconds": 30.0, "has_solar": true, "has_battery": true},
+			"failed", "Too slow", "evcc refreshes every 30 s. WattPlane needs 15 s or less."},
 		{"not asked yet", map[string]any{"url_set": true}, "down", "Not answering", "evcc is not answering."},
 		{"not set at install", map[string]any{"url_set": false}, "unset", "Not connected", "evcc is not connected to this install."},
 	} {
 		tc.evccStatus(c.evcc)
+		tc.mu.Lock()
+		tc.status["settings"] = map[string]any{"supply_stale_after": "15s"}
+		tc.mu.Unlock()
 		page := b.get("/sites/new?type=solar_battery")
 		says(t, page.body, `data-evcc-state="`+c.state+`"`, ">Inverter and battery<", c.title+"</span>", c.line)
 		saysNot(t, page.body, ">Solar now<", ">Connected<")
@@ -262,17 +267,23 @@ func TestOpenEvccLeadsToTheLinkOfTheInstall(t *testing.T) {
 	pv, soc := 75_200.0, 83.0
 	size := 320_000.0
 	says1.OK, says1.HasSolar, says1.HasBattery, says1.PVW, says1.SoCPct, says1.CapacityWh = &ok, &yes, &yes, &pv, &soc, &size
-	box := newEvccBox(says1, true, "http://192.168.1.20:7070", "https://docs.example/")
+	box := newEvccBox(says1, true, "http://192.168.1.20:7070", "https://docs.example/", "15s")
 	if !box.Numbers() || box.NeedSize() || box.Solar != "75.2 kW" || box.Battery != "83%" || box.Size != "320 kWh" || box.OpenURL != "http://192.168.1.20:7070" {
 		t.Errorf("box = %+v", box)
 	}
+	// An evcc_interval error without a parseable supply_stale_after falls back to a short message.
+	slowSays := evccSays{URLSet: true, OK: new(bool), Word: _wordEvccInterval, IntervalSeconds: 30, HasSolar: &yes, HasBattery: &yes}
+	slow := newEvccBox(slowSays, true, "http://192.168.1.20:7070", "", "")
+	if slow.Numbers() || slow.Title != "Too slow" || slow.Line != "evcc refreshes too slowly." {
+		t.Errorf("slow box = %+v", slow)
+	}
 	// A controller that does not answer.
-	down := newEvccBox(evccSays{}, false, "http://192.168.1.20:7070", "")
+	down := newEvccBox(evccSays{}, false, "http://192.168.1.20:7070", "", "")
 	if down.Numbers() || down.Title != "Not answering" || !strings.Contains(down.Line, "site controller") {
 		t.Errorf("box with no controller = %+v", down)
 	}
 	// With no evcc set there is nothing to open.
-	unset := newEvccBox(evccSays{}, true, "http://192.168.1.20:7070", "")
+	unset := newEvccBox(evccSays{}, true, "http://192.168.1.20:7070", "", "")
 	if unset.OpenURL != "" || unset.ConnectURL != "" || unset.Title != "Not connected" {
 		t.Errorf("box with no evcc set = %+v", unset)
 	}
@@ -427,6 +438,26 @@ func TestLivePageOfASolarSiteWithNoReading(t *testing.T) {
 	if n := strings.Count(page, "Readings are back"); n != 1 {
 		t.Errorf("the day says %d times that the readings are back, want once", n)
 	}
+
+	// The day's event does not claim limits moved when in Recommend only.
+	tcRec, bRec := realSolarSite(t)
+	tcRec.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
+	tcRec.inv.mu.Lock()
+	tcRec.inv.stored[_keyLimitMode] = _limitRecommend
+	tcRec.inv.mu.Unlock()
+	recTick := func(tk tick) {
+		tcRec.clock.Advance(10 * time.Second)
+		tk.site = tcRec.clock.Now()
+		tcRec.inv.record(tk)
+	}
+	recTick(tick{limitW: 400, pvW: 5200, chargePct: 59})
+	for range 4 {
+		recTick(tick{limitW: 400, err: failed})
+	}
+	tcRec.reads(50*time.Second, failed)
+	recPage := bRec.get("/live").body
+	says(t, recPage, "<div>No reading.</div>")
+	saysNot(t, recPage, "Every GPU to its safe limit", "Every GPU is at its safe limit.")
 }
 
 func TestTheBarOfEachFailedRead(t *testing.T) {

@@ -262,17 +262,18 @@ func parse(body []byte) (State, error) {
 		return State{}, fmt.Errorf("the answer is not a state: %w", err)
 	}
 	var s State
-	if w.Interval != nil {
-		s.Interval = time.Duration(*w.Interval * float64(time.Second))
-	}
 	if len(w.Fatal) > 0 {
 		// evcc could not start a device: the state has no site.
+		if w.Interval != nil && !math.IsNaN(*w.Interval) && !math.IsInf(*w.Interval, 0) && *w.Interval > 0 && *w.Interval <= float64(math.MaxInt64/int64(time.Second)) {
+			s.Interval = time.Duration(*w.Interval * float64(time.Second))
+		}
 		s.DeviceFailed = true
 		return s, nil
 	}
-	if w.Interval == nil || *w.Interval <= 0 {
-		return State{}, errors.New("the state has no interval")
+	if w.Interval == nil || math.IsNaN(*w.Interval) || math.IsInf(*w.Interval, 0) || *w.Interval <= 0 || *w.Interval > float64(math.MaxInt64/int64(time.Second)) {
+		return State{}, errors.New("the state has no valid interval")
 	}
+	s.Interval = time.Duration(*w.Interval * float64(time.Second))
 	if w.PVPower != nil {
 		s.HasSolar, s.PVW = true, *w.PVPower
 	}
@@ -282,6 +283,9 @@ func parse(body []byte) (State, error) {
 		}
 		if b.Soc == nil {
 			return State{}, errors.New("the state's battery has no soc")
+		}
+		if math.IsNaN(*b.Soc) || math.IsInf(*b.Soc, 0) || *b.Soc < 0 || *b.Soc > 100 {
+			return State{}, fmt.Errorf("the state's battery soc %g is not from 0 to 100", *b.Soc)
 		}
 		s.HasBattery, s.BatteryW, s.SoCPct = true, *b.Power, *b.Soc
 		// The size is known only when evcc knows it of every battery.
