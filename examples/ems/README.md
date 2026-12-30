@@ -42,6 +42,8 @@ Change the number while it runs, and watch the limits follow on the console's GP
 echo 16000 > allowed.txt
 ```
 
+The two numbers are for the quick start's default fleet, 32 H100 on four servers, with no replay running. That fleet draws 30,400 W at full power and 14,400 W at its lowest, so both caps lower it. The smaller fleet (`make kind-up FLEET=l40s`, 8 L40S on two servers) draws 3,300 W at full power and 1,300 W at its lowest, so 20000 and 16000 change nothing there: use `2500` and then `2000`.
+
 Stop the bridge with Ctrl-C. The cap ends by itself two rounds later.
 
 ## The three calls

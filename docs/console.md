@@ -70,11 +70,11 @@ Each number must be above 0, the reserve from 0 to 50, and the name from 1 to 60
 | Inverter (kW) | The most the site can deliver at one time. Refused below what the GPUs draw at their lowest |
 | Battery power (kW) | The most the battery gives at one time. Refused below the same |
 | Reserve (%) | The share of the battery never used. It must be typed |
-| Battery must last until | The time from which the sun alone carries the GPUs at full power, such as 07:30 |
-| Battery ready by | The time by which the battery should hold the night's energy. At least an hour after the first |
-| Battery (kWh) | Asked only when evcc gives no size for the battery |
+| Battery must last until | The time from which the sun alone carries the GPUs at full power, as HH:MM, such as 07:30. It can be left empty |
+| Battery ready by | The time by which the battery should hold the night's energy, as HH:MM. At least an hour after the first. It can be left empty |
+| Battery (kWh) | The total the battery can store. Asked only when evcc gives no size for the battery |
 
-Beside them the box "Inverter and battery" says what WattPlane reads from evcc: "Connected" with "Solar now", "Battery" and "Battery size"; "Not found yet" when evcc has no inverter or no battery; "Not working" when evcc could not start a device; "Not answering"; or "Not connected" when the install has no address for evcc. "Create site" works only while the box says "Connected".
+Beside them the box "Inverter and battery" says what WattPlane reads from evcc: "Connected" with "Solar now", "Battery now" and "Battery size"; "Not found yet" when evcc has no inverter or no battery; "Not working" when evcc could not start a device; "Not answering"; or "Not connected" when the install has no address for evcc. "Create site" works only while the box says "Connected".
 
 "Create site" opens Replay on a simulated site and Live on a real one.
 

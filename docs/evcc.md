@@ -49,7 +49,7 @@ Add them in evcc, in its own pages or in its `evcc.yaml` file, as evcc's docs de
 
 The chart's own evcc starts with a file that holds the interval and nothing else, so the devices are added in evcc's pages and kept on its volume.
 
-On New site, the box "Inverter and battery" says what WattPlane reads of evcc: "Not found yet" until evcc has both, then "Connected" with "Solar now", "Battery" and, when evcc knows it, "Battery size". When evcc gives no size for the battery, New site asks for it.
+On New site, the box "Inverter and battery" says what WattPlane reads of evcc: "Not found yet" until evcc has both, then "Connected" with "Solar now", "Battery now" and, when evcc knows it, "Battery size". When evcc gives no size for the battery, New site asks for it.
 
 Connect the inverter over the local network or a cable. The stopped inverter was tested on such a connection only, not on one that goes through the maker's cloud.
 

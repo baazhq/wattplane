@@ -527,7 +527,7 @@ func (f *siteForm) Input(id string) siteInput {
 	case "ready":
 		in.Name, in.Value, in.Decimal = "ready_by", f.ReadyBy, false
 	case "live-batt":
-		in.Name, in.Value, in.Help = "live_battery", f.LiveBattery, ""
+		in.Name, in.Value = "live_battery", f.LiveBattery
 	}
 	switch id {
 	case "pv", "inv", "limit", "peak", "rack", "live-inv", "bp":

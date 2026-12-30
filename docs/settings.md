@@ -12,11 +12,11 @@ A change needs no restart. The inventory manager applies its own settings at onc
 
 | Key | Default | What it does |
 |---|---|---|
-| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time. Keep the [DCGM exporter's own interval](install.md#when-something-goes-wrong) at or below it |
+| `agent.report_interval` | the inventory manager's `report_interval` (2s) | How often each node agent reads its GPUs and reports them. A new limit reaches a GPU within this time. Keep the [DCGM exporter's own interval](install.md#add-your-gpu-servers) at or below it |
 | `agent.rediscover_interval` | the agent's `rediscover_interval` (30s) | How often each agent looks for a change in its node labels and GPUs |
 | `agent.call_timeout` | the agent's own (5s) | How long an agent waits for one call to the inventory manager or to its GPU backend |
 | `agent.base_power_poll_interval` | 10s | How often each agent that reads its server's BMC asks it for the server's power, from which the node's base power is worked out |
-| `agent.limit_mode` | the agent's `limit_mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. `restore`: each agent sets every GPU to its default limit, once, and after that acts as in `recommend`; see [node-agent.md](install.md#recommend-only-set-limits-and-putting-limits-back). An agent with no way to set limits stays in recommend mode. On real GPUs the console stores it: "Set limits" stores `autonomous`, "Stop setting limits" stores `recommend` or `restore`, and after a restore the console stores `recommend` once every GPU is back at its default ([console.md](install.md#recommend-only-set-limits-and-putting-limits-back)) |
+| `agent.limit_mode` | the agent's `limit_mode` (`recommend`) | `autonomous`: agents set limits on the GPUs. `recommend`: they only record them for a person to apply. `restore`: each agent sets every GPU to its default limit, once, and after that acts as in `recommend`; see [install.md](install.md#recommend-only-set-limits-and-putting-limits-back). An agent with no way to set limits stays in recommend mode. On real GPUs the console stores it: "Set limits" stores `autonomous`, "Stop setting limits" stores `recommend` or `restore`, and after a restore the console stores `recommend` once every GPU is back at its default ([install.md](install.md#recommend-only-set-limits-and-putting-limits-back)) |
 | `gpu.safe_limit` | 0 | The limit, in watts, every GPU falls to when the supply cannot be seen or the site controller stops. It is fitted into the range each GPU accepts. 0 means each GPU model's own safe limit, from the table in `internal/gpu/dcgm/profiles.yaml` |
 | `inventory.node_stale_after` | the inventory manager's `node_stale_after` (5s) | How long after its last report a node counts as stale |
 | `inventory.limits_valid_for` | the inventory manager's `limits_valid_for` (15s) | How long limits stay in force after the site controller's last tick. After that every GPU falls to its safe limit |
@@ -262,7 +262,7 @@ A read fails, and `last_read_error` in `GET /status` begins, with one of these w
 
 For a room or a venue the console also stores what the person typed, `site.breaker_amps`, `site.voltage`, `site.supply` and `site.breaker_share`, and the limit that comes out of them as `site.connection_limit`: amps times volts times the share on one phase, and 1.732 times the volts between phases times the amps times the share on three. The four are kept so that the form opens with them again. Nothing works the limit out a second time: a value changed with `wattplane-ctl set site.breaker_amps=...` does not change `site.connection_limit`; save the form on the Site page for that.
 
-None of the five is sent to the site controller or read by it. The controller goes by the device it reads and by `site.connection_limit`, as before.
+On a simulated site none of the five is sent to the site controller or read by it: the controller goes by the device it reads and by `site.connection_limit`. On a real site `site.place` is sent to it, and the controller goes by it ([A real site](#a-real-site)).
 
 ## An external cap
 

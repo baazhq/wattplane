@@ -68,8 +68,8 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 		`>Inverter</label>`, "The most it can deliver at once.",
 		`>Battery power</label>`, "The most the battery can give at once.",
 		`>Reserve</label>`, "Where your inverter stops using the battery.",
-		`>Battery must last until</label>`, "When the sun alone can run the GPUs again.",
-		`>Battery ready by</label>`, "When it should hold the night&#39;s energy.",
+		`>Battery must last until</label>`, "When the sun alone can run the GPUs again. HH:MM, optional.",
+		`>Battery ready by</label>`, "When it should hold the night&#39;s energy. HH:MM, optional.",
 		`name="live_inverter" type="text" inputmode="decimal" value=""`, `name="live_reserve" type="text" inputmode="decimal" value=""`,
 		`name="battery_until" type="text" value=""`,
 		`data-evcc-box data-src="/sites/new/evcc"`, `data-evcc-state="connected" data-size-kwh="13.5"`,
@@ -183,7 +183,7 @@ func TestABatterySizeEvccDoesNotGiveIsAsked(t *testing.T) {
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	tc.evccStatus(evccConnected(0))
 	page := b.get("/sites/new?type=solar_battery")
-	says(t, page.body, `data-evcc-state="connected" data-size-kwh="0"`, ">Solar now<", ">Battery now<", `>Battery</label>`, `name="live_battery"`)
+	says(t, page.body, `data-evcc-state="connected" data-size-kwh="0"`, ">Solar now<", ">Battery now<", `>Battery</label>`, `name="live_battery"`, `aria-describedby="live-batt-help"`, "The total it can store, in kWh.")
 	saysNot(t, page.body, ">Battery size<")
 
 	form := solarForm(b.token(page))
