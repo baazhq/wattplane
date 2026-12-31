@@ -202,7 +202,7 @@ last_run() {
 # nothing if it lists none.
 site_id() {
   status GET /sites >/dev/null
-  tr '\n' ' ' <"${WORK}/body" | sed 's/<article /\n<article /g' | grep -F "aria-label=\"Open $1\"" \
+  tr '\n' ' ' <"${WORK}/body" | sed 's/<article /\n<article /g' | grep -F -e "aria-label=\"Open $1\"" -e ">$1</span>" \
     | grep -o 'data-site="[0-9]*"' | head -1 | tr -dc 0-9
 }
 # open_site NAME opens the site of that name from the Sites page.

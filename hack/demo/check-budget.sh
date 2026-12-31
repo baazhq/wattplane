@@ -145,7 +145,7 @@ site_seconds() {
 # limits the GPUs enforce, in watts.
 LIMITED_SQL="(SELECT coalesce(sum(base_power_mw), 0) FROM nodes) + (SELECT coalesce(sum(enforced_limit_mw), 0) FROM gpus WHERE removed_at IS NULL)"
 limited_w() {
-  sql "SELECT (${LIMITED_SQL}) / 1000"
+  sql "SELECT ((${LIMITED_SQL}) / 1000)::bigint"
 }
 # first_reading STARTED prints when the controller's first good reading of
 # the replay started at STARTED was stored.
@@ -210,8 +210,8 @@ wait_for 120 "the GPUs do not report the all-busy pods: ${WANT_GPUS} GPUs, firm 
 
 # What the fleet draws at full power and at its lowest, from the fleet.
 read -r FULL_W LOWEST_W < <(sql "SELECT
-  ((SELECT sum(base_power_mw) FROM nodes) + (SELECT sum(max_limit_mw) FROM gpus WHERE removed_at IS NULL)) / 1000,
-  ((SELECT sum(base_power_mw) FROM nodes) + (SELECT sum(min_limit_mw) FROM gpus WHERE removed_at IS NULL)) / 1000")
+  (((SELECT sum(base_power_mw) FROM nodes) + (SELECT sum(max_limit_mw) FROM gpus WHERE removed_at IS NULL)) / 1000)::bigint,
+  (((SELECT sum(base_power_mw) FROM nodes) + (SELECT sum(min_limit_mw) FROM gpus WHERE removed_at IS NULL)) / 1000)::bigint")
 echo "demo-budget: the fleet draws ${FULL_W} W at full power and ${LOWEST_W} W at its lowest"
 [[ "${LOWEST_W}" -lt "${BUDGET_W}" && "${BUDGET_W}" -lt "${FULL_W}" ]] \
   || fail "the budget of ${BUDGET_W} W is not between the fleet's lowest draw, ${LOWEST_W} W, and its full draw, ${FULL_W} W"
@@ -324,8 +324,8 @@ read -r firm_lowered flexible_off_lowest lowest_firm highest_flexible highest_to
          count(*) FILTER (WHERE NOT firm AND enforced_limit_mw <> min_limit_mw),
          coalesce(min(enforced_limit_mw) FILTER (WHERE firm), 0) / 1000,
          coalesce(max(enforced_limit_mw) FILTER (WHERE NOT firm), 0) / 1000,
-         ((SELECT sum(base_power_mw) FROM nodes)
-           + (SELECT coalesce(sum(m), 0) FROM (SELECT max(enforced_limit_mw) AS m FROM w GROUP BY gpu_uuid) x)) / 1000
+         (((SELECT sum(base_power_mw) FROM nodes)
+           + (SELECT coalesce(sum(m), 0) FROM (SELECT max(enforced_limit_mw) AS m FROM w GROUP BY gpu_uuid) x)) / 1000)::bigint
   FROM w")
 read -r tagged tagged_outside plan_over < <(sql "SELECT count(*), count(*) FILTER (WHERE budget_rule = 'outside'),
     count(*) FILTER (WHERE budget_mw > outside_budget_mw)

@@ -262,6 +262,14 @@ says() {
   page=$(text)
   [[ "${page}" == *"$1"* ]]
 }
+# main_says WHAT is true if the page's own part has the words: the page in
+# ${WORK}/body without its side menu, whose list of sites names each
+# other site with its type.
+main_says() {
+  local page
+  page=$(tr '\n' ' ' <"${WORK}/body" | sed 's/.*<main[^>]*>//; s/<\/main>.*//' | sed "s/<[^>]*>/ /g" | tr -s ' ')
+  [[ "${page}" == *"$1"* ]]
+}
 # exact CARD prints the exact number of a card of the result.
 exact() {
   grep -o "data-card=\"$1\" data-exact=\"[^\"]*\"" "${WORK}/body" | head -1 | sed 's/.*data-exact="//; s/"$//'
@@ -575,7 +583,7 @@ code=$(status GET /replay/run)
 for want in "Charger load" "Available to GPUs" "GPU power" "Overshoots"; do
   says "${want}" || bad "6: the Running page has no figure \"${want}\""
 done
-if says "Battery" || says "Solar"; then
+if main_says "Battery" || main_says "Solar"; then
   bad "6: the Running page of an EV charging site shows the sun or the battery"
 fi
 echo "demo-grid: waiting for the run started from the console, $((86400 / CONSOLE_SPEED / 60)) minutes"

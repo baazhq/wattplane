@@ -142,7 +142,10 @@ calc() {
 
 # run LABEL SETTING... replays the three days once with the settings given,
 # and exports the run under LABEL. It leaves the run's span in Postgres's
-# real time in RUN_SINCE and RUN_UNTIL.
+# real time in RUN_SINCE and RUN_UNTIL, and in RUN_SET the time just
+# before its settings were stored: the controller may act on a setting in
+# the seconds before the run's first reading.
+RUN_SET=""
 RUN_SINCE=""
 RUN_UNTIL=""
 run() {
@@ -150,6 +153,7 @@ run() {
   shift
   echo
   echo "== Run ${label}: $*"
+  RUN_SET=$("${PSQL[@]}" -Atc "SELECT now()")
   "${CTL[@]}" set "$@" >/dev/null
   # Two ticks, so that the controller has read the settings before the
   # run starts.
@@ -257,6 +261,7 @@ run off "${same[@]}" controller.idle_release=off
 OFF_SINCE="${RUN_SINCE}"
 OFF_UNTIL="${RUN_UNTIL}"
 run on "${same[@]}" controller.idle_release=on
+ON_SET="${RUN_SET}"
 ON_SINCE="${RUN_SINCE}"
 ON_UNTIL="${RUN_UNTIL}"
 
@@ -276,7 +281,7 @@ WHERE s.recorded_at > rel.at + interval '10 seconds' AND s.recorded_at <= '$2'
   AND coalesce(s.pod_name, '') IN ('reserved', '')
 SQL
 }
-read -r held_gpus held_off_lowest < <("${PSQL[@]}" -AtF' ' -c "$(released_sql "${ON_SINCE}" "${ON_UNTIL}")")
+read -r held_gpus held_off_lowest < <("${PSQL[@]}" -AtF' ' -c "$(released_sql "${ON_SET}" "${ON_UNTIL}")")
 released_off=$("${PSQL[@]}" -Atc "SELECT count(*) FROM decisions
   WHERE reason IN ('idle_release', 'idle_wake') AND decided_at >= '${OFF_SINCE}' AND decided_at <= '${OFF_UNTIL}'")
 released_on=$("${PSQL[@]}" -Atc "SELECT count(*) FROM decisions
