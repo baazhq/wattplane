@@ -5,7 +5,6 @@ package console
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -60,27 +59,6 @@ func isLive(settings map[string]*inventoryv1.Setting) bool {
 	return settings[_keySiteSource].GetValue() == _sourceLive
 }
 
-// liveSiteOf returns the real site among all. Nil with none.
-func liveSiteOf(all []*inventoryv1.Site) *inventoryv1.Site {
-	for _, st := range all {
-		if st.GetSettings()[_keySiteSource] == _sourceLive {
-			return st
-		}
-	}
-	return nil
-}
-
-// liveSite returns the real site, nil with none or when the inventory
-// manager does not answer.
-func (s *Server) liveSite(ctx context.Context) *inventoryv1.Site {
-	all, _, err := s.sites(ctx)
-	if err != nil {
-		s.cfg.Logger.Printf("console: %v", err)
-		return nil
-	}
-	return liveSiteOf(all)
-}
-
 // siteTag is the tag in the side menu's box for the open site on these
 // servers, and whether it is "Live", which is drawn in the good colours
 // with a dot. Empty with no server, and with servers of both kinds.
@@ -109,7 +87,7 @@ func siteTag(f fleet, live bool) (tag string, good bool) {
 func (s *Server) onSimulated(next func(http.ResponseWriter, *http.Request, session)) http.Handler {
 	return s.inSite(func(w http.ResponseWriter, r *http.Request, sess session) {
 		if settings, err := s.settings(r.Context()); err == nil && isLive(settings) {
-			http.Redirect(w, r, "/live", http.StatusSeeOther)
+			http.Redirect(w, r, sitePage(r, "/live"), http.StatusSeeOther)
 			return
 		}
 		next(w, r, sess)
@@ -382,7 +360,7 @@ func (s *Server) readDay(ctx context.Context, site int64, made time.Time, zone *
 	now := s.cfg.Now()
 	local := now.In(zone)
 	start := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, zone)
-	d := s.day
+	d := s.liveDays[site]
 	if d == nil || d.site != site || !d.start.Equal(start) || d.solar != solar {
 		from := start
 		if made.After(from) {
@@ -392,7 +370,7 @@ func (s *Server) readDay(ctx context.Context, site int64, made time.Time, zone *
 			site: site, start: start, from: from, zone: zone, doneTo: from, solar: solar,
 			idle: map[string]string{}, pending: map[string]report.Decision{}, released: map[string]bool{},
 		}
-		s.day = d
+		s.liveDays[site] = d
 	}
 	highest, names := map[string]int64{}, map[string]string{}
 	for _, g := range f.each() {
@@ -447,8 +425,11 @@ type livePage struct {
 	Down string
 	// When is the line under the title: the date and the site's time.
 	When string
-	// Source is where the numbers come from, such as "Fixed limit".
+	// Source is where the numbers come from, such as "Fixed limit", and
+	// "External cap" while one is in force: Capped then draws its dot in
+	// the warning colour.
 	Source  string
+	Capped  bool
 	Figures []liveFigure
 	// Legend and Plot are the chart "Power today".
 	Legend []legendItem
@@ -500,19 +481,20 @@ type controllerSays struct {
 // kept in. up is false when it does not answer: the clock is then the
 // one it last named, or UTC.
 func (s *Server) siteClock(ctx context.Context) (zone *time.Location, st controllerSays, up bool) {
-	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
-	up = err == nil && status == http.StatusOK && json.Unmarshal(body, &st) == nil
+	st, up = s.loopSays(ctx)
+	id := siteIn(ctx)
 	s.dayMu.Lock()
 	defer s.dayMu.Unlock()
 	if up {
+		s.noteAnswer(id)
 		if loc, err := time.LoadLocation(st.Settings.SiteTimeZone); err == nil && st.Settings.SiteTimeZone != "" {
-			s.zone = loc
+			s.zones[id] = loc
 		}
 	}
-	if s.zone == nil {
-		s.zone = time.UTC
+	if s.zones[id] == nil {
+		s.zones[id] = time.UTC
 	}
-	return s.zone, st, up
+	return s.zones[id], st, up
 }
 
 // liveView reads what the Live page shows of the real site open.
@@ -532,7 +514,10 @@ func (s *Server) liveView(ctx context.Context, site *inventoryv1.Site, settings 
 	state := limitStateOf(f, settings)
 	recommend := f.Mode() == _modeReal && state != _limitsSet
 	day := s.readDay(ctx, site.GetId(), made, zone, f, solar, staleAfter, budget, !recommend)
-	ctl := liveControl{Up: up, Says: says, EvccLink: s.cfg.EvccLink, SafeMW: siteSafeLimitMW(settings)}
+	ctl := liveControl{
+		Up: up, Says: says, EvccLink: s.evccOpenURL(settings[_keySiteEvccURL].GetValue()), SafeMW: siteSafeLimitMW(settings),
+		DownText: s.downText(ctx), Cap: s.capNow(ctx),
+	}
 	view := newLivePage(st, f, state, day, s.cfg.Now().In(zone), ctl)
 	if err != nil {
 		view.Problem = "The inventory manager is not answering."
@@ -562,10 +547,26 @@ func newLivePage(st siteSettings, f fleet, state limitState, day dayView, now ti
 		}
 	}
 	if !up {
-		view.Down = "The site controller is not responding."
-		if !recommend {
+		view.Down = ctl.DownText
+		if view.Down == "" {
+			view.Down = _controllerDownText
+		}
+		// A new site whose loop has not answered yet is starting.
+		if !recommend && view.Down != _startingText {
 			view.Down += " Every GPU is at its safe limit."
 		}
+	}
+	// A cap in force: its figure, its line on the chart and the word at
+	// the top right.
+	var capW float64
+	var capFigure *liveFigure
+	if c := ctl.Cap; c != nil {
+		capW = float64(c.GetBudgetMw()) / 1000
+		capFigure = &liveFigure{
+			Label: "External cap", Value: kw(capW),
+			Note: "Until " + c.GetValidUntil().AsTime().In(now.Location()).Format("15:04") + ", from " + sourceText(c.GetSource()),
+		}
+		view.Source, view.Capped = "External cap", true
 	}
 
 	limitW := st.ConnectionLimitW
@@ -589,13 +590,29 @@ func newLivePage(st siteSettings, f fleet, state limitState, day dayView, now ti
 		third = wantsFigure(f)
 	}
 	view.Figures = []liveFigure{limit, power, third}
+	if capFigure != nil {
+		view.Figures = []liveFigure{limit, *capFigure, power, third}
+	}
 
 	view.GPUs, view.All = liveRows(f)
 	if day.Solar != nil {
 		view.solar(f, day, now, ctl, recommend)
+		if capFigure != nil {
+			// Before "GPU power", as on a site with a fixed limit.
+			for i, fig := range view.Figures {
+				if fig.Label == power.Label {
+					view.Figures = append(view.Figures[:i:i], append([]liveFigure{*capFigure}, view.Figures[i:]...)...)
+					break
+				}
+			}
+			view.Plot.capLine(capW)
+		}
 		return view
 	}
 	view.Plot, view.Legend = livePlot(day, pl, limitW, float64(f.BaseMW)/1000, now, recommend)
+	if capFigure != nil {
+		view.Plot.capLine(capW)
+	}
 	return view
 }
 
@@ -677,7 +694,7 @@ func livePlot(day dayView, pl place, limitW, baseW float64, now time.Time, recom
 		highest = math.Max(highest, baseW+m.W)
 	}
 	sc := newScale(highest)
-	p := plot{Height: 280, YLabels: sc.labels(func(v float64) string { return kw(v) }), Spread: true}
+	p := plot{Height: 280, YLabels: sc.labels(func(v float64) string { return kw(v) }), Spread: true, top: sc.Top}
 	for h := 0; h <= 24; h += 3 {
 		p.Axis = append(p.Axis, axisLabel{Text: fmt.Sprintf("%02d:00", h), At: round1(float64(h) / 24 * 100)})
 	}
@@ -789,7 +806,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request, sess session
 	}
 	if p.settings == nil {
 		p.Problem = "The inventory manager did not answer, so the site cannot be shown. Reload the page to try again."
-		s.render(w, http.StatusBadGateway, s.pages["live"], "layout", p)
+		s.render(w, r, http.StatusBadGateway, s.pages["live"], "layout", p)
 		return
 	}
 	_, open, err := s.sites(r.Context())
@@ -797,7 +814,7 @@ func (s *Server) handleLive(w http.ResponseWriter, r *http.Request, sess session
 		s.cfg.Logger.Printf("console: %v", err)
 	}
 	p.Live = s.liveView(r.Context(), open, p.settings, _liveFirstRead)
-	s.render(w, http.StatusOK, s.pages["live"], "layout", p)
+	s.render(w, r, http.StatusOK, s.pages["live"], "layout", p)
 }
 
 // handleLiveLive serves the part of the Live page that reloads. When the
@@ -816,5 +833,5 @@ func (s *Server) handleLiveLive(w http.ResponseWriter, r *http.Request, sess ses
 	}
 	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}}
 	p.Live = s.liveView(r.Context(), open, settings, 0)
-	s.render(w, http.StatusOK, s.pages["live"], "live", p)
+	s.render(w, r, http.StatusOK, s.pages["live"], "live", p)
 }

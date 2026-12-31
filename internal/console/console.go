@@ -62,8 +62,13 @@ type Config struct {
 	// DocsURL is the address the docs are under. The "Docs" links lead to
 	// its README.md, and the links to one page to that page under it.
 	DocsURL string
+	// EvccURL is the evcc address New site offers for a real Solar +
+	// battery site, as the site controller reaches it. Empty for none.
+	EvccURL string
 	// EvccLink is the address a person's browser opens for evcc's own
-	// pages: where "Open evcc" leads. Empty for none.
+	// pages: where "Open evcc" leads for a site whose evcc address is
+	// EvccURL. Another site's "Open evcc" opens its own address. Empty
+	// for none.
 	EvccLink string
 	// SourceURL is where the "Source code" links lead: the source of the
 	// program that is running, which its licence has it offer to everyone
@@ -138,8 +143,13 @@ type Server struct {
 	// tokens is the token of each site once read, by the id of the real
 	// site, zero for the install's own; mu guards it too.
 	tokens map[int64]string
-	// one is inv: it names the real site in the calls.
-	one *oneSite
+	// capTokens is the cap token of each real site once read, by its id,
+	// and answered the real sites whose loop has answered the console;
+	// mu guards both.
+	capTokens map[int64]string
+	answered  map[int64]bool
+	// real is the real sites as the side menu last read them.
+	real realSitesCache
 	// resultMu guards result, the last finished run as the Overview shows
 	// it, and comparedAt, when the simulator was last asked for the fixed
 	// limits of a run that has none.
@@ -151,13 +161,14 @@ type Server struct {
 	keptMu  sync.Mutex
 	kept    map[int64]*result
 	keptIDs []int64
-	// dayMu guards day, what the Live page keeps of the real site's day
-	// so far, and zone, the clock the site controller last named for it.
-	dayMu sync.Mutex
-	day   *realDay
-	zone  *time.Location
-	auth  *auth
-	pages map[string]*template.Template
+	// dayMu guards liveDays, what the Live page keeps of each real site's
+	// day so far, and zones, the clock the site controller last named
+	// for each, both by the site's id.
+	dayMu    sync.Mutex
+	liveDays map[int64]*realDay
+	zones    map[int64]*time.Location
+	auth     *auth
+	pages    map[string]*template.Template
 	// signIn is the page without the shell.
 	signIn *template.Template
 	static http.Handler
@@ -199,15 +210,15 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 	cfg.SimulatorURL = strings.TrimRight(cfg.SimulatorURL, "/")
 	cfg.ControllerURL = strings.TrimRight(cfg.ControllerURL, "/")
 
-	one := &oneSite{Inventory: inv}
+	one := &bySite{Inventory: inv}
 	s := &Server{
-		cfg:    cfg,
-		nodes:  one,
-		inv:    one,
-		one:    one,
-		tokens: map[int64]string{},
-		sim:    sim{base: cfg.SimulatorURL, client: cfg.HTTPClient, timeout: cfg.Timeout},
-		rows:   map[string][]float64{}, saved: map[int64]savedTrace{}, uploads: map[string]pendingUpload{},
+		cfg:      cfg,
+		nodes:    one,
+		inv:      one,
+		liveDays: map[int64]*realDay{}, zones: map[int64]*time.Location{},
+		tokens: map[int64]string{}, capTokens: map[int64]string{}, answered: map[int64]bool{},
+		sim:  sim{base: cfg.SimulatorURL, client: cfg.HTTPClient, timeout: cfg.Timeout},
+		rows: map[string][]float64{}, saved: map[int64]savedTrace{}, uploads: map[string]pendingUpload{},
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}
@@ -291,6 +302,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /results/compare", s.onSimulated(s.handleCompare))
 	mux.Handle("GET /live", s.inSite(s.handleLive))
 	mux.Handle("GET /live/live", s.signedIn(s.handleLiveLive))
+	mux.Handle("GET /site/evcc", s.signedIn(s.handleEvccBox))
 	mux.Handle("GET /site", s.inSite(s.handleSitePage))
 	mux.Handle("POST /site", s.inSite(s.handleSitePagePost))
 	mux.Handle("GET /site/delete", s.inSite(s.handleDeleteSite))
@@ -321,7 +333,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/", s.signedIn(func(w http.ResponseWriter, r *http.Request, _ session) {
 		http.NotFound(w, r)
 	}))
-	return headers(mux)
+	return headers(s.forSiteInUse(mux))
 }
 
 // moved answers a page's old address with its new one.
@@ -360,6 +372,21 @@ func (s *Server) signedIn(next func(http.ResponseWriter, *http.Request, session)
 			http.Error(w, "This form is out of date. Go back, reload the page and try again.", http.StatusForbidden)
 			return
 		}
+		if s.gone(r) {
+			// The real site in the address is not there any more. The
+			// part of Live that reloads leaves on a 204, and the other
+			// parts reload their page on anything that is not theirs.
+			switch {
+			case r.URL.Path == "/live/live":
+				w.WriteHeader(http.StatusNoContent)
+				return
+			case isFragment(r.URL.Path):
+				http.NotFound(w, r)
+				return
+			}
+			http.Redirect(w, r, "/sites", http.StatusSeeOther)
+			return
+		}
 		next(w, r, sess)
 	})
 }
@@ -385,7 +412,7 @@ func (s *Server) handleSignInPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) renderSignIn(w http.ResponseWriter, r *http.Request, status int, email, problem string) {
 	page := signInPage{DocsURL: docsIndexURL(s.cfg.DocsURL), SourceURL: s.cfg.SourceURL, Token: s.auth.visitorToken(w, r), Email: email, Error: problem}
-	s.render(w, status, s.signIn, "sign-in.html", page)
+	s.render(w, r, status, s.signIn, "sign-in.html", page)
 }
 
 func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
@@ -409,11 +436,6 @@ func (s *Server) handleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.start(w, r)
-	// With a real site the console opens on its Live page.
-	if s.liveSite(r.Context()) != nil {
-		http.Redirect(w, r, "/live", http.StatusSeeOther)
-		return
-	}
 	http.Redirect(w, r, "/sites", http.StatusSeeOther)
 }
 
@@ -448,9 +470,18 @@ type shell struct {
 	DocsURL      string
 	// Token is the session's token, for the forms.
 	Token string
-	// Others are the sites that are not open, for the list the site box
-	// at the top of the side menu opens.
-	Others []siteTile
+	// Others are the simulated sites that are not the site in use, and
+	// Reals the real ones, for the list the site box at the top of the
+	// side menu opens: real sites first. Grouped is true with a real
+	// site: the list then names its two groups.
+	Others  []siteTile
+	Reals   []realSite
+	Grouped bool
+	// ControllerDown is what the foot of the side menu says while the
+	// site controller does not answer for the site in use, and Starting
+	// is true while that is a new site whose loop has not answered yet.
+	ControllerDown string
+	Starting       bool
 }
 
 // page is what a page's template gets.
@@ -558,20 +589,43 @@ func (s *Server) newPage(r *http.Request, sess session, name, title string, f *f
 	}
 	live := settings != nil && isLive(settings)
 	tag, tagLive := siteTag(*f, live)
+	// The list under the site box: every site but the one in use, the
+	// real sites first.
 	var others []siteTile
+	var reals []realSite
+	for _, st := range s.realSites(r.Context(), all, false) {
+		if st.ID != open.GetId() {
+			st.URL = pageOf(st.ID, "/live")
+			reals = append(reals, st)
+		}
+	}
+	grouped := false
 	for _, st := range all {
-		// A real site stays open: its box lists no other site.
-		if open != nil && st.GetId() != open.GetId() && !live {
+		switch {
+		case st.GetReal():
+			grouped = true
+		case open == nil || st.GetId() != open.GetId():
 			others = append(others, newSiteCard(st, 0, nil))
+		}
+	}
+	up, down := s.controllerUp(r.Context()), "Controller not responding"
+	starting := false
+	if id := siteIn(r.Context()); id != 0 {
+		if _, answers := s.loopSays(r.Context()); answers {
+			s.noteAnswer(id)
+		} else if !s.started(id) {
+			up, starting, down = false, true, _startingText
+		} else {
+			up = false
 		}
 	}
 	connected := newServersView(*f)
 	return page{
 		Page: name, Title: title, DocsURL: docsIndexURL(s.cfg.DocsURL), NumbersURL: numbersURL(s.cfg.DocsURL),
 		Shell: shell{
-			Site: site, Type: kind, InSite: open != nil, Mode: tag, ModeLive: tagLive, Live: live, Fleet: f.Summary(), ControllerUp: s.controllerUp(r.Context()),
+			Site: site, Type: kind, InSite: open != nil, Mode: tag, ModeLive: tagLive, Live: live, Fleet: f.Summary(), ControllerUp: up,
 			DocsURL: docsIndexURL(s.cfg.DocsURL), SourceURL: s.cfg.SourceURL, Token: s.auth.token(sess),
-			Others: others,
+			Others: others, Reals: reals, Grouped: grouped, ControllerDown: down, Starting: starting,
 		},
 		Connected: connected.Ready, ConnectedVerb: connected.ReadyVerb,
 		settings: settings,
@@ -593,7 +647,7 @@ func (s *Server) handleOverview(w http.ResponseWriter, r *http.Request, sess ses
 		// A replay's own budget is on the page of the running replay.
 		p.BudgetNow = s.budgetNow(r.Context())
 	}
-	s.render(w, http.StatusOK, s.pages["overview"], "layout", p)
+	s.render(w, r, http.StatusOK, s.pages["overview"], "layout", p)
 }
 
 func (s *Server) handleGPUs(w http.ResponseWriter, r *http.Request, sess session) {
@@ -601,12 +655,12 @@ func (s *Server) handleGPUs(w http.ResponseWriter, r *http.Request, sess session
 	p := s.newPage(r, sess, "gpus", "GPUs", &view.fleet)
 	p.Fleet = view
 	p.AddServers = true
-	s.render(w, http.StatusOK, s.pages["gpus"], "layout", p)
+	s.render(w, r, http.StatusOK, s.pages["gpus"], "layout", p)
 }
 
 func (s *Server) handleGPUsLive(w http.ResponseWriter, r *http.Request, _ session) {
 	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Fleet: s.gpusView(r.Context())}
-	s.render(w, http.StatusOK, s.pages["gpus"], "live", p)
+	s.render(w, r, http.StatusOK, s.pages["gpus"], "live", p)
 }
 
 func (s *Server) gpusView(ctx context.Context) gpusView {
@@ -631,7 +685,7 @@ func (s *Server) gpusView(ctx context.Context) gpusView {
 	}
 	lr := s.live()
 	s.markIdle(ctx, &f, lr)
-	view := gpusView{fleet: f, AtRest: f.BelowFull == 0 && lr == nil && !s.replayRunning(ctx)}
+	view := gpusView{fleet: f, AtRest: f.BelowFull == 0 && lr == nil && (siteIn(ctx) != 0 || !s.replayRunning(ctx))}
 	if f.Mode() == _modeReal {
 		settings, err := s.settings(ctx)
 		if err != nil {
@@ -782,7 +836,7 @@ func (s *Server) get(ctx context.Context, url string) (int, []byte, error) {
 
 // render writes a template. A template that fails writes nothing of
 // itself: the browser gets an error instead of half a page.
-func (s *Server) render(w http.ResponseWriter, status int, t *template.Template, name string, data any) {
+func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, t *template.Template, name string, data any) {
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
 		s.cfg.Logger.Printf("console: template %s: %v", name, err)
@@ -791,7 +845,7 @@ func (s *Server) render(w http.ResponseWriter, status int, t *template.Template,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
-	_, _ = w.Write(buf.Bytes())
+	_, _ = w.Write(inUse(r, buf.Bytes()))
 }
 
 // contextWithTimeout bounds one call made for a request.

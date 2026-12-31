@@ -50,8 +50,12 @@ type config struct {
 	ControllerURL string `yaml:"controller_url"`
 	// DocsURL is where the "Docs" links lead.
 	DocsURL string `yaml:"docs_url"`
+	// EvccURL is the evcc address New site offers for a real Solar +
+	// battery site, as the site controller reaches it. Empty for none.
+	EvccURL string `yaml:"evcc_url"`
 	// EvccLink is the address a person's browser opens for evcc's own
-	// pages: where "Open evcc" leads. Empty for none.
+	// pages: where "Open evcc" leads for a site whose evcc address is
+	// EvccURL. Empty for none.
 	EvccLink string `yaml:"evcc_link"`
 	// SourceURL is where the "Source code" links lead: the source of the
 	// program that is running. A changed version points at its own.
@@ -120,6 +124,7 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 	fs.StringVar(&f.SimulatorURL, "simulator-url", def.SimulatorURL, "HTTP address of the simulator")
 	fs.StringVar(&f.ControllerURL, "controller-url", def.ControllerURL, "HTTP address of the site controller")
 	fs.StringVar(&f.DocsURL, "docs-url", def.DocsURL, "where the Docs links lead")
+	fs.StringVar(&f.EvccURL, "evcc-url", def.EvccURL, "the evcc address New site offers for a real Solar + battery site, such as http://192.168.1.20:7070; empty for none")
 	fs.StringVar(&f.EvccLink, "evcc-link", def.EvccLink, "the address a browser opens for evcc's own pages, where \"Open evcc\" leads; empty for none")
 	fs.StringVar(&f.SourceURL, "source-url", def.SourceURL, "where the Source code links lead: the source of this program, changes included")
 	fs.BoolVar(&f.SeedDemoSites, "seed-demo-sites", def.SeedDemoSites, "make the local demo's two sites when there is no site")
@@ -149,6 +154,8 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 			cfg.ControllerURL = f.ControllerURL
 		case "docs-url":
 			cfg.DocsURL = f.DocsURL
+		case "evcc-url":
+			cfg.EvccURL = f.EvccURL
 		case "evcc-link":
 			cfg.EvccLink = f.EvccLink
 		case "source-url":
@@ -210,6 +217,12 @@ func loadConfig(args []string, getenv func(string) (string, bool)) (config, erro
 		return config{}, fmt.Errorf("$%s: a key of at least %d characters is required, and must stay the same: the site's token is made with it", _tokenKeyEnv, sitetoken.MinKeyLen)
 	case strings.ContainsAny(cfg.AgentChart+cfg.AgentInventory, " \t\n'\"\\$`;&|"):
 		return config{}, errors.New("agent_chart and agent_inventory: an address without spaces or shell characters")
+	}
+	if cfg.EvccURL = strings.TrimSpace(cfg.EvccURL); cfg.EvccURL != "" {
+		u, err := url.Parse(cfg.EvccURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return config{}, fmt.Errorf("evcc_url %q: want an address such as http://192.168.1.20:7070", cfg.EvccURL)
+		}
 	}
 	if cfg.EvccLink = strings.TrimSpace(cfg.EvccLink); cfg.EvccLink != "" {
 		u, err := url.Parse(cfg.EvccLink)

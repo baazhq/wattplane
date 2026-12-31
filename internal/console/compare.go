@@ -102,14 +102,14 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request, sess sess
 	if err != nil {
 		s.cfg.Logger.Printf("console: compare runs: %v", err)
 		p.Problem = "The inventory manager did not answer, so replays cannot be compared. Reload the page to try again."
-		s.render(w, http.StatusOK, s.pages["compare"], "layout", p)
+		s.render(w, r, http.StatusOK, s.pages["compare"], "layout", p)
 		return
 	}
 
 	runs := resp.GetRuns()
 	if len(runs) < 2 {
 		p.Compare = &comparePage{Empty: true}
-		s.render(w, http.StatusOK, s.pages["compare"], "layout", p)
+		s.render(w, r, http.StatusOK, s.pages["compare"], "layout", p)
 		return
 	}
 
@@ -133,7 +133,7 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request, sess sess
 	}
 	if runA.GetId() == runB.GetId() {
 		p.Compare.Same = true
-		s.render(w, http.StatusOK, s.pages["compare"], "layout", p)
+		s.render(w, r, http.StatusOK, s.pages["compare"], "layout", p)
 		return
 	}
 	like := likenessOf(runA, runB)
@@ -170,7 +170,7 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request, sess sess
 			whose = "Replay B's"
 		}
 		p.Problem = "Could not load " + whose + " readings. Choose another replay, or reload the page."
-		s.render(w, http.StatusOK, s.pages["compare"], "layout", p)
+		s.render(w, r, http.StatusOK, s.pages["compare"], "layout", p)
 		return
 	}
 
@@ -191,7 +191,7 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request, sess sess
 		cardA.Foot, cardA.SourceURL, cardB.Foot, cardB.SourceURL = "", "", "", ""
 	}
 	p.Compare.RunA, p.Compare.RunB = cardA, cardB
-	s.render(w, http.StatusOK, s.pages["compare"], "layout", p)
+	s.render(w, r, http.StatusOK, s.pages["compare"], "layout", p)
 }
 
 // pickRun is the run of a list with the id a query names, or nil.

@@ -1,6 +1,6 @@
 {{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
         <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">
-          <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Add your GPU servers</h1>
+          <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{if .Servers.Site}}Add GPU servers to {{.Servers.Site}}{{else}}Add your GPU servers{{end}}</h1>
           {{with .Servers.Mode}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}
         </div>
         {{with .Servers.Mixed}}<div role="alert" data-mixed style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>{{end}}
@@ -12,10 +12,14 @@
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Install command</h2>
               {{template "copy" .}}
             </div>
-            {{template "install" .}}
-            {{if and .Install .Servers.Real}}<p data-starts style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">Starts in Recommend only.</span> It reads your GPUs and sets nothing.</p>{{end}}
+            {{if .Servers.Site}}{{if .Install}}<div role="group" aria-label="{{.Servers.Site}}&#39;s cluster" data-cluster="{{if .Servers.Shared}}shared{{else}}own{{end}}" style="align-self: flex-start; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: 10px; background: var(--soft)"><a href="/gpus/add" role="button" aria-pressed="{{if .Servers.Shared}}false{{else}}true{{end}}" style="display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13.5px; {{if .Servers.Shared}}color: var(--text-2); font-weight: 500{{else}}background: var(--card); box-shadow: var(--shadow); color: var(--text); font-weight: 600{{end}}">A cluster of its own</a><a href="/gpus/add?cluster=shared" role="button" aria-pressed="{{if .Servers.Shared}}true{{else}}false{{end}}" style="display: inline-flex; align-items: center; min-height: 32px; padding: 0 14px; border-radius: 8px; font-size: 13.5px; {{if .Servers.Shared}}background: var(--card); box-shadow: var(--shadow); color: var(--text); font-weight: 600{{else}}color: var(--text-2); font-weight: 500{{end}}">A cluster shared with other sites</a></div>
+            {{if .Servers.Shared}}<div style="font-size: 13.5px; font-weight: 600; color: var(--text)">Label {{.Servers.Site}}&#39;s servers</div>
+            <pre id="label-command" style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text)">{{.Servers.Label}}</pre>
+            <div style="font-size: 13.5px; font-weight: 600; color: var(--text)">Install with a name and a selector of its own</div>
+            {{end}}{{end}}{{end}}{{template "install" .}}
+            {{if and .Install .Servers.Site}}<p data-token-of style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">This token is {{.Servers.Site}}&#39;s.</span> A server that sends it joins {{.Servers.Site}} and no other site. It starts in Recommend only.</p>{{else if and .Install .Servers.Real}}<p data-starts style="margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--text-2)"><span style="color: var(--text); font-weight: 600">Starts in Recommend only.</span> It reads your GPUs and sets nothing.</p>{{end}}
           </div>
-          <div id="live" data-src="/gpus/add/live" style="display: contents">
+          <div id="live" data-src="/gpus/add/live{{if .Servers.Shared}}?cluster=shared{{end}}" style="display: contents">
 {{template "live" .}}
           </div>
           <div style="box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
@@ -59,10 +63,11 @@
             <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
               <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Servers found</h2>
               {{if .Servers.Error}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad)"></span>{{.Servers.Error}}</div>
-              {{else}}<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent)"></span>Listening for more servers</div>
+              {{else}}<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--accent)"></span>Listening for {{if and .Servers.Site (not .Servers.Rows)}}servers{{else}}more servers{{end}}</div>
               {{end}}
             </div>
-            <div style="overflow-x: auto">
+            {{if and .Servers.Site (not .Servers.Rows)}}<div data-no-server style="padding-bottom: 6px; font-size: 14px; line-height: 1.5; color: var(--text-2)">No server has reported to {{.Servers.Site}} yet. A server shows here a few seconds after its agent starts.</div>
+            {{else}}<div style="overflow-x: auto">
               <table class="ends-card" style="width: 100%; min-width: 560px; border-collapse: collapse; font-size: 14px">
                 <thead>
                   <tr>
@@ -87,10 +92,12 @@
                   {{end}}
                 </tbody>
               </table>
-            </div>
+            </div>{{end}}
           </div>
           <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
-            {{if .Servers.ReadyLine}}<div style="font-size: 14px; color: var(--text-2)">{{.Servers.ReadyLine}}</div>
+            {{if .Servers.Site}}<div style="font-size: 14px; color: var(--text-2)">{{if .Servers.ReadyLine}}{{.Servers.ReadyLine}}{{else}}No server yet.{{end}}</div>
+            <a href="{{.Servers.Next}}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">Go to Live</a>
+            {{else if .Servers.ReadyLine}}<div style="font-size: 14px; color: var(--text-2)">{{.Servers.ReadyLine}}</div>
             <a href="{{.Servers.Next}}" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">Continue</a>
             {{else}}<div style="font-size: 14px; color: var(--text-2)">Continue once the first server reports.</div>
             <span role="link" aria-disabled="true" style="display: inline-flex; align-items: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; opacity: 0.4; cursor: not-allowed">Continue</span>

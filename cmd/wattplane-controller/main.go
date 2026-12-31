@@ -118,9 +118,10 @@ func run() (err error) {
 	}
 
 	// The loop of the simulated side reads the devices of the config
-	// file, and asks the config file's evcc for what New site shows.
+	// file and asks no evcc. Its timeout is the one a check of an
+	// address is read with (POST /evcc/check).
 	sideConfig := loopConfig()
-	sideConfig.Evcc = &evcc.Client{URL: cfg.Evcc.URL, Timeout: cfg.Evcc.Timeout}
+	sideConfig.Evcc = &evcc.Client{Timeout: cfg.Evcc.Timeout}
 	sideConfig.InverterTimeout = cfg.Inverters.Timeout
 	sideConfig.OnInverterTimeout = func(stored time.Duration) {
 		if stored <= 0 {

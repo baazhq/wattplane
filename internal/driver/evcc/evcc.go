@@ -18,6 +18,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -183,6 +184,16 @@ type Client struct {
 	Now func() time.Time
 }
 
+// CheckURL says whether address can be the address of an evcc: an http or
+// https address with a host.
+func CheckURL(address string) error {
+	u, err := url.Parse(address)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%q is not an address such as \"http://evcc.example:7070\"", address)
+	}
+	return nil
+}
+
 // _direct is the client of a Client with none of its own. It follows no
 // proxy and no redirect.
 var _direct = &http.Client{
@@ -212,7 +223,7 @@ type wireState struct {
 // that can be read. Whether the state can be a reading is State.Check's.
 func (c *Client) Read(ctx context.Context) (State, error) {
 	if c == nil || strings.TrimSpace(c.URL) == "" {
-		return State{}, failed(WordNotSet, "no evcc.url is set in the site controller's config file")
+		return State{}, failed(WordNotSet, "no address of an evcc is given")
 	}
 	timeout := c.Timeout
 	if timeout <= 0 {

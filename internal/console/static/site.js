@@ -2,8 +2,9 @@
 // chosen, switches off the type a real site cannot be of, and works out
 // the line under them as the fields change. A room or a venue has its
 // limit worked out of the breaker's numbers as they are typed. A real
-// solar site has the box "Inverter and battery", which reloads every 5
-// seconds.
+// solar site has the box "Inverter and battery": "Check" reads the evcc
+// address typed once and shows what answers there. The Site page of a
+// real site shows its cap token when "Show" is pressed.
 (function () {
   "use strict";
   var numbers = document.querySelector("[data-site-numbers]");
@@ -68,7 +69,9 @@
       var v = read(ids[i]);
       if (v >= 1000) return { text: "That is " + one(v / 1000) + " MW. These fields are in kW.", warn: true };
     }
-    if (!gpus) return { text: "" };
+    // A real site has no GPU server when it is made: New site says
+    // nothing of what its GPUs draw.
+    if (!gpus || (!fixed && live)) return { text: "" };
     var draw = gpus + (gpus === 1 ? " GPU" : " GPUs") + " and their servers draw " + one(low) + " to " + one(full) + " kW.";
     if (p === "shared") {
       var limit = read("limit");
@@ -150,9 +153,6 @@
       if (!off && !fixed && el.hasAttribute("data-need-size")) off = !(st.numbers && st.size <= 0);
       el.hidden = off;
     });
-    // A real solar site is made only once evcc has solar and a battery.
-    var create = document.querySelector("[data-create]");
-    if (create) create.disabled = src === "live" && p === "solar_battery" && !st.numbers;
     if (!line || !lineText) return;
     var c = check();
     // The line's three looks: plain with its tick, a warning with a
@@ -174,12 +174,15 @@
   numbers.addEventListener("change", show);
   show();
 
-  // The box reloads every 5 seconds, as the servers of "Add your GPU
-  // servers" do.
-  if (box) {
-    setInterval(function () {
-      if (box.hidden) return;
-      fetch(box.getAttribute("data-src"), { credentials: "same-origin", redirect: "manual" })
+  // "Check" reads the evcc address typed, once, and the box shows what
+  // answers there.
+  var checkButton = document.querySelector("[data-evcc-check]");
+  var address = document.getElementById("evcc");
+  if (box && checkButton && address) {
+    checkButton.addEventListener("click", function (event) {
+      event.preventDefault();
+      checkButton.disabled = true;
+      fetch(box.getAttribute("data-src") + "?url=" + encodeURIComponent(address.value.trim()), { credentials: "same-origin", redirect: "manual" })
         .then(function (res) {
           if (!res.ok) { window.location.reload(); return null; }
           return res.text();
@@ -189,8 +192,24 @@
           box.innerHTML = html;
           show();
         })
-        .catch(function () { /* The next try is 5 seconds away. */ });
-    }, 5000);
+        .catch(function () { /* The button can be pressed again. */ })
+        .then(function () { checkButton.disabled = false; });
+    });
+  }
+
+  // The cap token of a real site is hidden until "Show" is pressed.
+  var capToken = document.querySelector("[data-cap-token]");
+  var capShow = document.querySelector("[data-cap-show]");
+  var capFull = document.getElementById("cap-token");
+  if (capToken && capShow && capFull) {
+    capShow.hidden = false;
+    capShow.addEventListener("click", function () {
+      var shown = capShow.getAttribute("aria-pressed") === "true";
+      capToken.textContent = shown ? capToken.getAttribute("data-masked") : capFull.textContent;
+      capShow.setAttribute("aria-pressed", shown ? "false" : "true");
+      var label = capShow.querySelector("[data-label]");
+      if (label) label.textContent = shown ? "Show" : "Hide";
+    });
   }
 
   // "Simulated or real" on New site: an EV charging site is never a real

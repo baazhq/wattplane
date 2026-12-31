@@ -24,6 +24,9 @@ const (
 
 // plot is one graph.
 type plot struct {
+	// top is the value at the plot's top edge, where the code that built
+	// the plot kept it: capLine places a line by it.
+	top float64
 	// Description says what the graph shows, for a screen reader.
 	Description string
 	// Height is the plot's height on the page, in pixels.
@@ -155,4 +158,14 @@ type legendItem struct {
 	Name, Colour string
 	// Kind is "", "dotted" or "dashed".
 	Kind string
+}
+
+// capLine adds the dashed line of an external cap of capW watts, named
+// at its start so that it stays clear of the limit's name at the end.
+func (p *plot) capLine(capW float64) {
+	if p.top <= 0 || capW <= 0 || capW > p.top {
+		return
+	}
+	at := round1((1 - capW/p.top) * 100)
+	p.Limits = append(p.Limits, plotLimit{Y: round1(_chartH * (1 - capW/p.top)), At: at, Label: "External cap " + kw(capW), Left: true})
 }

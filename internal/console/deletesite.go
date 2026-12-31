@@ -27,6 +27,9 @@ type deleteSitePage struct {
 	// LimitsSet says that the site is a real site and limits are being
 	// set on real GPUs: it cannot be deleted until that is stopped.
 	LimitsSet bool
+	// Real says that the site is a real site, one of several: the page
+	// then says what goes with it and what stays.
+	Real bool
 }
 
 // _stopLimitsThenDelete is what Delete site says of a real site while
@@ -42,13 +45,15 @@ func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request, sess s
 func (s *Server) renderDeleteSite(w http.ResponseWriter, r *http.Request, sess session, code int, problem string) {
 	p := s.newPage(r, sess, "site", "Delete site", nil)
 	p.Parent, p.ParentURL = "Site", "/site"
-	p.Delete = &deleteSitePage{Name: p.Shell.Site, Running: s.replayGoing(r.Context()), Problem: problem}
+	real := siteIn(r.Context()) != 0
+	// A replay is the simulated side's and holds no real site back.
+	p.Delete = &deleteSitePage{Name: p.Shell.Site, Real: real, Running: !real && s.replayGoing(r.Context()), Problem: problem}
 	p.Delete.LimitsSet = p.Shell.Live && s.limitsSet(r.Context())
 	if p.settings == nil && problem == "" {
 		code = http.StatusBadGateway
 		p.Delete.Problem = "The inventory manager did not answer. Reload the page to try again."
 	}
-	s.render(w, code, s.pages["delete-site"], "layout", p)
+	s.render(w, r, code, s.pages["delete-site"], "layout", p)
 }
 
 // replayGoing reports whether a replay is going, as the inventory manager
@@ -95,6 +100,16 @@ func (s *Server) handleDeleteSitePost(w http.ResponseWriter, r *http.Request, se
 // starts while it does. The error of a site with a replay going has the
 // code FAILED_PRECONDITION.
 func (s *Server) deleteSite(ctx context.Context) error {
+	if siteIn(ctx) != 0 {
+		// A real site: no replay is its own, and none waits for it.
+		cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+		defer cancel()
+		if _, err := s.inv.DeleteSite(cctx, &inventoryv1.DeleteSiteRequest{}); err != nil {
+			return fmt.Errorf("delete site: %w", err)
+		}
+		s.forgetRealSites()
+		return nil
+	}
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if s.live() != nil {

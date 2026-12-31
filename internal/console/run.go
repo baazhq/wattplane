@@ -182,7 +182,7 @@ func (s *Server) Watch(ctx context.Context) {
 // Tick is one look at the run that is going: it reads what is new of it,
 // and ends it when it has covered its hours or cannot go on.
 func (s *Server) Tick(ctx context.Context) {
-	s.finishRestore(ctx)
+	s.finishRestores(ctx)
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if err := s.resume(ctx); err != nil {

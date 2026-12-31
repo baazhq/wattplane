@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+
 	"github.com/baazhq/wattplane/internal/report"
 )
 
@@ -40,6 +42,11 @@ type liveControl struct {
 	Says controllerSays
 	// EvccLink is the address "Open evcc" leads to. Empty with none.
 	EvccLink string
+	// DownText is what the page says while the controller does not
+	// answer for the site: empty for the usual words. Cap is the
+	// external cap in force, nil with none.
+	DownText string
+	Cap      *inventoryv1.OutsideBudget
 	// SafeMW is the site's safe limit, zero for each GPU's own.
 	SafeMW int64
 }
@@ -364,7 +371,7 @@ func solarPlot(day dayView, f fleet, now time.Time, stale bool) (plot, []legendI
 		highest = math.Max(highest, baseW+m.W)
 	}
 	sc := newScale(highest)
-	p := plot{Height: 280, YLabels: sc.labels(func(v float64) string { return kw(v) }), Spread: true}
+	p := plot{Height: 280, YLabels: sc.labels(func(v float64) string { return kw(v) }), Spread: true, top: sc.Top}
 	for h := 0; h <= 24; h += 3 {
 		p.Axis = append(p.Axis, axisLabel{Text: fmt.Sprintf("%02d:00", h), At: round1(float64(h) / 24 * 100)})
 	}

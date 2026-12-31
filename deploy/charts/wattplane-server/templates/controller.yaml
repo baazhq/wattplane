@@ -4,10 +4,6 @@
 {{- $addresses := .Values.controller.inverters.addresses | default (list (printf "%s-sim.%s:5020" $full .Release.Namespace)) -}}
 {{- $inverters := dict "addresses" $addresses "unit" .Values.controller.inverters.unit "timeout" .Values.controller.inverters.timeout -}}
 {{- $fixed := dict "inventory" (include "wattplane.inventory" .) "listen" ":8080" "inverters" $inverters -}}
-{{- /* evcc's address comes from the chart's evcc block. */ -}}
-{{- with include "wattplane.evccURL" . -}}
-{{- $_ := set $fixed "evcc" (dict "url" .) -}}
-{{- end -}}
 {{- $config := mergeOverwrite (deepCopy .Values.controller.config) $fixed -}}
 # The site controller: reads the supply, and every tick records it in the
 # inventory manager, reads the cluster from it and records its decisions.

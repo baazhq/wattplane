@@ -29,8 +29,12 @@ data:
     agent_chart: {{ $agentChart | quote }}
     agent_inventory: {{ .Values.console.agentInventory | default (include "wattplane.inventory" .) | quote }}
     timeout: {{ .Values.console.timeout }}
+    {{- with include "wattplane.evccURL" . }}
+    # The evcc address New site offers for a real Solar + battery site.
+    evcc_url: {{ . | quote }}
+    {{- end }}
     {{- with .Values.evcc.link }}
-    # Where "Open evcc" leads.
+    # Where "Open evcc" leads, for a site whose address is evcc_url.
     evcc_link: {{ . | quote }}
     {{- end }}
 ---
@@ -52,10 +56,13 @@ spec:
         {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
       annotations:
         # A changed config file, account or key restarts it. evcc's link
-        # is counted only when set, so that an install without one keeps
-        # its pod.
+        # and address are counted only when set, so that an install
+        # without them keeps its pod.
         {{- $sum := list .Values.console .Values.registry .Values.budget }}
         {{- with .Values.evcc.link }}
+        {{- $sum = append $sum . }}
+        {{- end }}
+        {{- with include "wattplane.evccURL" . }}
         {{- $sum = append $sum . }}
         {{- end }}
         checksum/config: {{ toJson $sum | sha256sum }}

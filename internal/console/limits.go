@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync/atomic"
+	"sync"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/report"
@@ -174,6 +174,8 @@ type setLimitsPage struct {
 	None string
 	// Problem is why the setting was not stored. Empty with none.
 	Problem string
+	// Intro is the line above the rows.
+	Intro string
 }
 
 // _noServerCan is what Set limits says when no agent has a way to set a
@@ -217,6 +219,22 @@ func newSetLimitsPage(f fleet, siteSafeMW int64) *setLimitsPage {
 	}
 }
 
+// named words the page for a real site: one of several, so every line
+// that could be read as all of them names it.
+func (p *setLimitsPage) named(name, kind string) {
+	p.Intro = "WattPlane will change the power limit of these GPUs. It never stops or moves your work, and no other site changes."
+	if p.None != "" {
+		return
+	}
+	p.Title = strings.Replace(p.Title, "Set limits on ", "Set limits on "+name+"'s ", 1)
+	for i, row := range p.Rows {
+		if row.Label == "If WattPlane stops" {
+			p.Rows[i].Value = strings.Replace(row.Value, "Every GPU falls to ", "Every GPU of "+name+" falls to ", 1)
+		}
+	}
+	p.Rows = append([]limitsRow{{"Site", name + ", " + kind}}, p.Rows...)
+}
+
 // limitsPage reads what both pages need: the page with its shell, the
 // servers and the settings. ok is false when the answer is written: the
 // GPUs are not real ones, so there is nothing to set.
@@ -226,7 +244,7 @@ func (s *Server) limitsPage(w http.ResponseWriter, r *http.Request, sess session
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
 	if f.Mode() != _modeReal {
-		http.Redirect(w, r, "/gpus", http.StatusSeeOther)
+		http.Redirect(w, r, sitePage(r, "/gpus"), http.StatusSeeOther)
 		return page{}, f, nil, false
 	}
 	p = s.newPage(r, sess, "gpus", title, &f)
@@ -244,8 +262,12 @@ func (s *Server) renderSetLimits(w http.ResponseWriter, r *http.Request, sess se
 		return
 	}
 	p.SetLimits = newSetLimitsPage(f, siteSafeLimitMW(settings))
+	p.SetLimits.Intro = "WattPlane will change the power limit of these GPUs. It never stops or moves your work."
+	if siteIn(r.Context()) != 0 {
+		p.SetLimits.named(p.Shell.Site, p.Shell.Type)
+	}
 	p.SetLimits.Problem = problem
-	s.render(w, code, s.pages["set-limits"], "layout", p)
+	s.render(w, r, code, s.pages["set-limits"], "layout", p)
 }
 
 // handleSetLimitsPost is the "Set limits" button: the one place where the
@@ -258,7 +280,7 @@ func (s *Server) handleSetLimitsPost(w http.ResponseWriter, r *http.Request, ses
 		return
 	}
 	if f.Mode() != _modeReal {
-		http.Redirect(w, r, "/gpus", http.StatusSeeOther)
+		http.Redirect(w, r, sitePage(r, "/gpus"), http.StatusSeeOther)
 		return
 	}
 	if _, gpus := f.able(); len(gpus) == 0 {
@@ -270,12 +292,12 @@ func (s *Server) handleSetLimitsPost(w http.ResponseWriter, r *http.Request, ses
 		s.renderSetLimits(w, r, sess, http.StatusBadGateway, "The setting could not be stored, so nothing was changed. Try again.")
 		return
 	}
-	http.Redirect(w, r, "/gpus", http.StatusSeeOther)
+	http.Redirect(w, r, sitePage(r, "/gpus"), http.StatusSeeOther)
 }
 
 // storeLimitMode stores the mode every agent takes.
 func (s *Server) storeLimitMode(ctx context.Context, mode string) error {
-	s.restoring.Store(mode == _limitRestore)
+	s.restoring.Store(siteIn(ctx), mode == _limitRestore)
 	return s.storeSettings(ctx, []*inventoryv1.SettingChange{{Key: _keyLimitMode, Value: mode}})
 }
 
@@ -287,6 +309,8 @@ type stopChoice struct {
 
 // stopLimitsPage is what Stop setting limits shows.
 type stopLimitsPage struct {
+	// Title is the heading: a real site's names the site.
+	Title   string
 	Choices []stopChoice
 	// Picked is the value of the choice picked.
 	Picked string
@@ -373,6 +397,7 @@ func (s *Server) renderStopLimits(w http.ResponseWriter, r *http.Request, sess s
 		picked = _stopLeave
 	}
 	view := &stopLimitsPage{
+		Title:  "Stop setting limits",
 		Picked: picked, Problem: problem,
 		Choices: []stopChoice{
 			{Value: _stopLeave, Name: "Leave limits as they are", Line: "Each GPU keeps the limit it has now.", Picked: picked == _stopLeave},
@@ -382,16 +407,20 @@ func (s *Server) renderStopLimits(w http.ResponseWriter, r *http.Request, sess s
 	if picked == _stopDefault {
 		view.Warning = defaultsWarning(f, siteOf(settings))
 	}
-	if s.live() != nil || s.replayRunning(r.Context()) {
+	if siteIn(r.Context()) != 0 {
+		view.Title = "Stop setting limits on " + p.Shell.Site + "'s GPUs"
+	} else if s.live() != nil || s.replayRunning(r.Context()) {
+		// A replay is the simulated side's: a real site's limits are
+		// not its business.
 		view.Running = _runGoing
 	}
 	p.StopLimits = view
-	s.render(w, code, s.pages["stop-limits"], "layout", p)
+	s.render(w, r, code, s.pages["stop-limits"], "layout", p)
 }
 
 func (s *Server) handleStopLimitsPost(w http.ResponseWriter, r *http.Request, sess session) {
 	picked := r.PostFormValue("choice")
-	if s.live() != nil || s.replayRunning(r.Context()) {
+	if siteIn(r.Context()) == 0 && (s.live() != nil || s.replayRunning(r.Context())) {
 		// A replay needs its limits: nothing is stored.
 		s.renderStopLimits(w, r, sess, http.StatusConflict, picked, "")
 		return
@@ -405,23 +434,57 @@ func (s *Server) handleStopLimitsPost(w http.ResponseWriter, r *http.Request, se
 		s.renderStopLimits(w, r, sess, http.StatusBadGateway, picked, "The setting could not be stored, so nothing was changed. Try again.")
 		return
 	}
-	http.Redirect(w, r, "/gpus", http.StatusSeeOther)
+	http.Redirect(w, r, sitePage(r, "/gpus"), http.StatusSeeOther)
 }
 
 // restoreWatch is whether the console is waiting for the GPUs to come
 // back to their defaults. It starts true: the console may have been
 // restarted while they were.
-type restoreWatch struct{ off atomic.Bool }
+// Each site has its own, by its id.
+type restoreWatch struct {
+	mu  sync.Mutex
+	off map[int64]bool
+}
 
-func (w *restoreWatch) Store(on bool) { w.off.Store(!on) }
-func (w *restoreWatch) Load() bool    { return !w.off.Load() }
+func (w *restoreWatch) Store(site int64, on bool) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.off == nil {
+		w.off = map[int64]bool{}
+	}
+	w.off[site] = !on
+}
+
+func (w *restoreWatch) Load(site int64) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return !w.off[site]
+}
+
+// finishRestores is finishRestore for the simulated side and for every
+// real site.
+func (s *Server) finishRestores(ctx context.Context) {
+	s.finishRestore(ctx)
+	lctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	resp, err := s.inv.ListSites(lctx, &inventoryv1.ListSitesRequest{})
+	cancel()
+	if err != nil {
+		return
+	}
+	for _, st := range resp.GetSites() {
+		if st.GetReal() {
+			s.finishRestore(withSite(ctx, st.GetId()))
+		}
+	}
+}
 
 // finishRestore ends "Back to default limits": once every GPU on a
 // server that can set limits is at its default, it stores recommend, so
 // that the agents are left setting nothing. The console itself does it,
 // so a closed browser changes nothing.
 func (s *Server) finishRestore(ctx context.Context) {
-	if !s.restoring.Load() {
+	site := siteIn(ctx)
+	if !s.restoring.Load(site) {
 		return
 	}
 	settings, err := s.settings(ctx)
@@ -430,7 +493,7 @@ func (s *Server) finishRestore(ctx context.Context) {
 		return
 	}
 	if settings[_keyLimitMode].GetValue() != _limitRestore {
-		s.restoring.Store(false)
+		s.restoring.Store(site, false)
 		return
 	}
 	f, err := s.fleet(ctx)
@@ -455,6 +518,6 @@ func (s *Server) finishRestore(ctx context.Context) {
 	}
 	if err := s.storeLimitMode(ctx, _limitRecommend); err != nil {
 		s.cfg.Logger.Printf("console: store %s: %v", _keyLimitMode, err)
-		s.restoring.Store(true)
+		s.restoring.Store(site, true)
 	}
 }

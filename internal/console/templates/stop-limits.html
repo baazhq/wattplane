@@ -1,4 +1,4 @@
-{{define "content"}}{{with .StopLimits}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Stop setting limits</h1>
+{{define "content"}}{{with .StopLimits}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Title}}</h1>
       <div data-stop-limits style="box-sizing: border-box; max-width: 760px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
         {{with .Problem}}<div role="alert" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>
         {{end}}<div role="group" aria-label="What happens to the limits" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px">

@@ -17,13 +17,33 @@
         </div>
         {{end}}
       </form>
-      {{end}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+      {{with .Cap}}<section id="external-cap" aria-labelledby="external-cap-title" data-cap="{{if .InForce}}in-force{{else}}none{{end}}" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 16px; display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px"><h2 id="external-cap-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">External cap</h2>{{if .InForce}}<span data-cap-state style="display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; background: var(--warn-tint); color: var(--warn)"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--warn)"></span>In force</span>{{else}}<span data-cap-state style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; background: var(--soft); color: var(--label)">None in force</span>{{end}}</div>
+        <div style="font-size: 14px; line-height: 1.5; color: var(--text-2)">An energy management system can cap this site&#39;s GPU power for a time. It sends the cap with this token, and the cap is for this site alone.</div>
+        {{if .InForce}}<dl style="margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); font-size: 14px">
+          <div style="display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 0; border-bottom: 1px solid var(--line)"><dt style="flex: 0 0 180px; color: var(--muted)">Cap</dt><dd style="margin: 0; flex: 1 1 240px; min-width: 0; font-weight: 500">{{.Cap}}</dd></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 0; border-bottom: 1px solid var(--line)"><dt style="flex: 0 0 180px; color: var(--muted)">Until</dt><dd style="margin: 0; flex: 1 1 240px; min-width: 0; font-weight: 500">{{.Until}}</dd></div>
+          <div style="display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 10px 0"><dt style="flex: 0 0 180px; color: var(--muted)">Sent by</dt><dd style="margin: 0; flex: 1 1 240px; min-width: 0; font-weight: 500">{{.SentBy}}</dd></div>
+        </dl>
+        {{end}}{{if .Problem}}<div role="alert" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.Problem}}</div>
+        {{else}}<div style="display: flex; flex-direction: column; gap: 7px">
+          <span id="cap-token-label" style="font-size: 13px; font-weight: 500; color: var(--label)">Cap token</span>
+          <div style="display: flex; flex-wrap: wrap; gap: 8px">
+            <div data-cap-token data-masked="{{.Masked}}" aria-labelledby="cap-token-label" style="flex: 1 1 280px; min-width: 0; display: flex; align-items: center; height: 36px; box-sizing: border-box; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--field); font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; color: var(--label); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{.Masked}}</div>
+            <span id="cap-token" hidden>{{.Token}}</span>
+            <button type="button" data-cap-show aria-pressed="false" hidden style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-label>Show</span></button>
+            <button type="button" data-copy="cap-token" hidden style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; color: var(--text); font-family: inherit; font-size: 13px; font-weight: 500; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15V6a2 2 0 0 1 2-2h9"></path></svg><span data-label>Copy</span></button>
+          </div>
+        </div>
+        {{end}}<pre data-cap-command style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text)">{{.Command}}</pre>
+      </section>
+      {{end}}{{end}}<section id="delete-site" aria-labelledby="delete-site-title" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 14px 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
         <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 340px">
           <h2 id="delete-site-title" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Delete site</h2>
-          <p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2)">Removes this site and its replays. GPU servers stay connected.</p>
+          <p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2)">{{if .Site}}{{.Site.DeleteText}}{{else}}Removes this site and its replays. GPU servers stay connected.{{end}}</p>
         </div>
         <a href="/site/delete" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--bad-line); background: var(--card); color: var(--bad); font-size: 14px; font-weight: 600">Delete site</a>
       </section>
 {{end}}
 
-{{define "scripts"}}<script src="/static/site.js"></script>{{end}}
+{{define "scripts"}}<script src="/static/site.js"></script><script src="/static/copy.js"></script>{{end}}

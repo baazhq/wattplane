@@ -7,7 +7,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -59,12 +58,10 @@ type siteConfig struct {
 	location *time.Location
 }
 
-// evccConfig is the evcc a real site's solar and battery are read
-// through. WattPlane only asks it GET /api/state.
+// evccConfig is how the evcc of a real site is read. Its address is not
+// here: each real site stores its own (site.evcc_url). WattPlane only
+// asks it GET /api/state.
 type evccConfig struct {
-	// URL is where evcc answers, such as http://192.168.1.20:7070. Empty
-	// means none is set.
-	URL string `yaml:"url"`
 	// Timeout bounds one read.
 	Timeout time.Duration `yaml:"timeout"`
 }
@@ -121,7 +118,6 @@ func loadConfig(args []string) (config, error) {
 	fs.BoolVar(&f.IdleRelease, "idle-release", def.IdleRelease, "idle GPUs give up their power: each goes to its lowest limit, and what it held is shared among the working GPUs")
 	fs.Float64Var(&f.IdleBelowPct, "idle-below-pct", def.IdleBelowPct, "a GPU whose use is below this, in percent from 0 to 100, is idle")
 	fs.DurationVar(&f.IdleAfter, "idle-after", def.IdleAfter, "how long a GPU must stay idle before it gives up its power")
-	fs.StringVar(&f.Evcc.URL, "evcc-url", def.Evcc.URL, "where the evcc of a real site answers, such as http://192.168.1.20:7070; empty for none")
 	fs.DurationVar(&f.Evcc.Timeout, "evcc-timeout", def.Evcc.Timeout, "how long one read of evcc may take")
 	fs.BoolVar(&f.OutsideBudgetRequired, "outside-budget-required", def.OutsideBudgetRequired, "with no budget from outside in force, every GPU goes to its safe limit until one arrives")
 	if err := fs.Parse(args); err != nil {
@@ -177,8 +173,6 @@ func loadConfig(args []string) (config, error) {
 			cfg.IdleAfter = f.IdleAfter
 		case "outside-budget-required":
 			cfg.OutsideBudgetRequired = f.OutsideBudgetRequired
-		case "evcc-url":
-			cfg.Evcc.URL = f.Evcc.URL
 		case "evcc-timeout":
 			cfg.Evcc.Timeout = f.Evcc.Timeout
 		}
@@ -191,13 +185,6 @@ func loadConfig(args []string) (config, error) {
 		}
 	}
 	cfg.Inverters.Addresses = addresses
-	cfg.Evcc.URL = strings.TrimSpace(cfg.Evcc.URL)
-	if cfg.Evcc.URL != "" {
-		u, err := url.Parse(cfg.Evcc.URL)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return config{}, fmt.Errorf("evcc.url %q: want an address such as http://192.168.1.20:7070", cfg.Evcc.URL)
-		}
-	}
 
 	switch {
 	case len(cfg.Inverters.Addresses) == 0:

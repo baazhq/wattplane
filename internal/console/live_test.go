@@ -6,6 +6,7 @@ package console
 import (
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -14,11 +15,12 @@ import (
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 )
 
-// realSite is a console whose open site is a real one: a rack of
+// realSiteConsole is a console whose open site is a real one: a rack of
 // rackW watts, on servers that report real power in a limit mode.
-func realSite(t *testing.T, rackW string, mode inventoryv1.LimitMode) (*testConsole, *browser) {
+func realSiteConsole(t *testing.T, rackW string, mode inventoryv1.LimitMode) (*testConsole, *browser) {
 	t.Helper()
 	tc, b := newReplayConsole(t)
+	b = b.on(tc.realSite())
 	tc.nodes.set(realNodes(mode, 400, 400), nil)
 	tc.inv.mu.Lock()
 	tc.inv.stored[_keySiteSource], tc.inv.stored[_keySiteName] = _sourceLive, "Lab rack"
@@ -29,6 +31,43 @@ func realSite(t *testing.T, rackW string, mode inventoryv1.LimitMode) (*testCons
 	}
 	tc.inv.mu.Unlock()
 	return tc, b
+}
+
+// realSite makes a real site the only site and the fake's data site: its
+// settings are the fake's stored ones. It returns the site's id.
+func (tc *testConsole) realSite() int64 {
+	tc.inv.mu.Lock()
+	tc.inv.sites = nil
+	tc.inv.mu.Unlock()
+	id := tc.inv.realSite(nil)
+	tc.inv.follow(id)
+	return id
+}
+
+// reals returns the real sites.
+func (tc *testConsole) reals() []*inventoryv1.Site {
+	tc.inv.mu.Lock()
+	defer tc.inv.mu.Unlock()
+	var out []*inventoryv1.Site
+	for _, st := range tc.inv.sites {
+		if st.GetReal() {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// settingsOf returns what a site that is not the data site stores, as
+// "key=value" words in order.
+func (tc *testConsole) settingsOf(id int64) string {
+	tc.inv.mu.Lock()
+	defer tc.inv.mu.Unlock()
+	var out []string
+	for key, value := range tc.inv.farLocked(id).stored {
+		out = append(out, key+"="+value)
+	}
+	sort.Strings(out)
+	return strings.Join(out, " ")
 }
 
 func (tc *testConsole) source() string {
@@ -50,19 +89,42 @@ func TestNewSiteAsksSimulatedOrReal(t *testing.T) {
 	}
 
 	// A real site of a type whose power moves is not made.
-	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Yard"}, "place": {_placeShared}, "limit": {"4.5"}})
-	if a.status != http.StatusBadRequest || tc.source() != "" {
-		t.Fatalf("a real EV charging site = %d, stored source %q: want 400 and none", a.status, tc.source())
+	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Yard"}, "place": {_placeShared}, "limit": {"4.5"}, "time_zone": {"Europe/Berlin"}})
+	if a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
+		t.Fatalf("a real EV charging site = %d, %d real sites: want 400 and none", a.status, len(tc.reals()))
 	}
 	says(t, a.body, `name="source" value="live" checked`, `name="place" value="rack" checked`)
 
-	// A real rack is made, and opens on Live.
-	a = b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}})
-	if a.status != http.StatusSeeOther || a.location != "/live" {
-		t.Fatalf("Create a real site = %d to %q, want 303 to /live: %s", a.status, a.location, a.body)
+	// A real site asks its time zone, and offers the install's.
+	says(t, page.body, `name="time_zone"`, `value="Etc/GMT-3"`, ">Time zone</label>", "The site&#39;s own clock.")
+	a = b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}, "time_zone": {"Mars/Base"}})
+	if a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
+		t.Fatalf("a time zone that is none = %d, %d real sites: want 400 and none", a.status, len(tc.reals()))
 	}
-	if got := tc.inv.storedSettings(); got != "site.connection_limit=3000 site.kind=grid site.name=Lab rack site.place=rack site.source=live site.time_zone=Etc/GMT-3" {
+	says(t, a.body, "Enter a time zone such as Europe/Berlin or UTC.")
+
+	// A real rack is made beside the open site, which stays open, and
+	// leads to its own Add GPU servers.
+	tc.inv.changed()
+	a = b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}, "time_zone": {"Europe/Berlin"}})
+	reals := tc.reals()
+	if len(reals) != 1 {
+		t.Fatalf("Create a real site = %d, %d real sites: %s", a.status, len(reals), a.body)
+	}
+	id := reals[0].GetId()
+	if a.status != http.StatusSeeOther || a.location != pageOf(id, "/gpus/add") {
+		t.Fatalf("Create a real site = %d to %q, want 303 to %s", a.status, a.location, pageOf(id, "/gpus/add"))
+	}
+	if got := tc.settingsOf(id); got != "site.connection_limit=3000 site.kind=grid site.name=Lab rack site.place=rack site.source=live site.time_zone=Europe/Berlin" {
 		t.Errorf("stored %q", got)
+	}
+	if got := tc.inv.storedSettings(); strings.Contains(got, "Lab rack") || strings.Contains(got, _sourceLive) {
+		t.Errorf("the open site took the real site's settings: %q", got)
+	}
+	for _, call := range tc.inv.changed() {
+		if strings.HasPrefix(call, "OpenSite") {
+			t.Errorf("making a real site made the call %s", call)
+		}
 	}
 }
 
@@ -86,110 +148,124 @@ func TestASimulatedSiteStoresItsSource(t *testing.T) {
 	saysNot(t, b.get("/replay").body, `href="/live"`)
 }
 
-func TestARealSiteClosesTheOthers(t *testing.T) {
-	tc, b := garage(t)
-	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
+// With a real site live, the simulated sites stay as they were: one
+// opens, one is made and a replay starts. The real site's pages carry
+// it in their address.
+func TestARealSiteLeavesTheOthersOpen(t *testing.T) {
+	tc, b := newReplayConsole(t)
 	tc.inv.mu.Lock()
-	var other int64
-	for _, st := range tc.inv.sites {
-		if !st.GetOpen() {
-			other = st.GetId()
-		}
-	}
+	first := tc.inv.sites[0].GetId()
 	tc.inv.mu.Unlock()
 	page := b.get("/sites/new")
-	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}})
-	if a.status != http.StatusSeeOther || a.location != "/live" {
+	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}, "time_zone": {"Europe/Berlin"}})
+	if a.status != http.StatusSeeOther || len(tc.reals()) != 1 {
 		t.Fatalf("Create a real site = %d to %q", a.status, a.location)
 	}
+	id := tc.reals()[0].GetId()
+	base := pageOf(id, "")
 
-	// The console opens on Live, and the pages of a simulated site lead
-	// there.
-	for _, path := range []string{"/", "/replay", "/results", "/results/compare", "/replay/run", "/replay/upload"} {
-		if a := b.get(path); a.status != http.StatusSeeOther || a.location != "/live" {
-			t.Errorf("GET %s on a real site = %d to %q, want 303 to /live", path, a.status, a.location)
+	// The console opens on Sites, after sign-in too, and the simulated
+	// site's pages are where they were.
+	if a := b.get("/"); a.status != http.StatusSeeOther || a.location != "/sites" {
+		t.Errorf("GET / = %d to %q, want 303 to /sites", a.status, a.location)
+	}
+	if a := tc.browser().signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther || a.location != "/sites" {
+		t.Errorf("sign-in with a real site = %d to %q, want 303 to /sites", a.status, a.location)
+	}
+	for _, path := range []string{"/replay", "/results", "/replay/upload", "/site", "/gpus"} {
+		if a := b.get(path); a.status != http.StatusOK {
+			t.Errorf("GET %s beside a real site = %d to %q, want 200", path, a.status, a.location)
 		}
 	}
-	token := b.token(b.get("/settings"))
-	if a := b.post("/replay/start", url.Values{"token": {token}, "day": {_testLoadDay}, "speed": {"144"}}); a.status != http.StatusSeeOther || a.location != "/live" {
-		t.Errorf("Start replay on a real site = %d to %q, want 303 to /live", a.status, a.location)
-	}
-	if tc.srv.live() != nil || tc.inv.lastRun() != nil {
-		t.Error("a replay started on a real site")
-	}
 
-	// Sign-in leads there too.
-	if a := tc.browser().signIn(_testEmail, _testPassword); a.status != http.StatusSeeOther || a.location != "/live" {
-		t.Errorf("sign-in with a real site = %d to %q, want 303 to /live", a.status, a.location)
-	}
-
-	// The side menu has Live in place of Replay and Results, and its
-	// box lists no other site.
-	live := b.get("/live")
+	// The real site's pages carry it in their address, and so do their
+	// links. Its side menu has Live in place of Replay and Results.
+	live := b.get(base + "/live")
 	if live.status != http.StatusOK {
-		t.Fatalf("GET /live = %d", live.status)
+		t.Fatalf("GET %s/live = %d to %q", base, live.status, live.location)
 	}
-	says(t, live.body, "<title>WattPlane Console: Live</title>", `<a href="/live" `, `data-mode="live"`, ">Lab rack<")
-	saysNot(t, live.body, `<a href="/replay" `, `<a href="/results" `, `aria-label="Switch to `)
+	says(t, live.body, "<title>WattPlane Console: Live</title>", `<a href="`+base+`/live" `, `<a href="`+base+`/gpus" `, `<a href="`+base+`/site" `,
+		`href="`+base+`/settings"`, `data-src="`+base+`/live/live"`, ">Lab rack<")
+	saysNot(t, live.body, `<a href="/replay" `, `<a href="/results" `, `href="/live"`, `href="/gpus"`)
+	for _, path := range []string{"/gpus", "/site", "/settings", "/gpus/add", "/gpus/set-limits", "/site/delete"} {
+		a := b.get(base + path)
+		if a.status != http.StatusOK && a.location != base+"/gpus" {
+			t.Errorf("GET %s%s = %d to %q", base, path, a.status, a.location)
+		}
+		saysNot(t, a.body, `href="/live"`, `href="/gpus"`, `href="/site"`, `action="/site"`, `action="/gpus/`)
+	}
+	// A page the site does not have leads to its Live, and a site that
+	// is none to Sites.
+	if a := b.get(base + "/replay"); a.status != http.StatusSeeOther || a.location != base+"/live" {
+		t.Errorf("GET %s/replay = %d to %q, want 303 to its Live", base, a.status, a.location)
+	}
+	if a := b.get("/sites/999999/live"); a.status != http.StatusSeeOther || a.location != "/sites" {
+		t.Errorf("the Live page of no site = %d to %q, want 303 to /sites", a.status, a.location)
+	}
+	if a := b.get("/sites/999999/live/live"); a.status != http.StatusNoContent {
+		t.Errorf("the Live part of no site = %d, want 204", a.status)
+	}
 
-	// Sites lists the real site first; the others are closed.
+	// Sites lists the real site first and the simulated sites after it,
+	// open as before, with "New site".
 	sites := b.get("/sites").body
-	says(t, sites, "data-real-site", "data-closed", "Closed while Lab rack is live")
-	saysNot(t, sites, `<a href="/sites/new"`)
-	if strings.Index(sites, ">Lab rack<") > strings.Index(sites, "Closed while Lab rack is live") {
-		t.Error("the real site is not the first card")
+	says(t, sites, "data-real-sites", "data-real-site", "data-simulated-sites", `<a href="/sites/new"`, ">Real sites<", ">Simulated sites<", `href="`+base+`/gpus/add"`, ">Add GPU servers<", "Waiting for servers")
+	saysNot(t, sites, "Closed while")
+	if strings.Index(sites, ">Lab rack<") > strings.Index(sites, "data-simulated-sites") {
+		t.Error("the real site is not listed first")
 	}
 
-	// No other site opens, and none is made.
-	want := "Lab rack is a real site and runs these GPUs. The other sites stay closed until it is deleted."
-	a = b.post("/sites/open", url.Values{"token": {token}, "site": {strconv.FormatInt(other, 10)}})
-	if a.status != http.StatusConflict || !strings.Contains(a.body, want) {
-		t.Errorf("open another site = %d, want 409 with %q", a.status, want)
-	}
-	if a := b.get("/sites/new"); a.status != http.StatusSeeOther || a.location != "/sites" {
-		t.Errorf("GET /sites/new with a real site = %d to %q, want 303 to /sites", a.status, a.location)
-	}
-	a = b.post("/sites/new", url.Values{"token": {token}, "name": {"Yard"}, "place": {_placeRack}, "rack_kw": {"3"}})
-	if a.status != http.StatusConflict || !strings.Contains(a.body, want) {
-		t.Errorf("make a site with a real site = %d, want 409 with %q", a.status, want)
-	}
-	if got := tc.source(); got != _sourceLive {
-		t.Fatalf("the open site's source is %q, want live", got)
+	// Choosing the real site changed nothing.
+	tc.inv.changed()
+	b.get(base + "/live")
+	b.get(base + "/site")
+	b.get(base + "/gpus")
+	if calls := tc.inv.changed(); len(calls) != 0 {
+		t.Errorf("opening the real site's pages made the calls %v", calls)
 	}
 
-	// Deleted, the others open again.
-	if a := b.post("/site/delete", url.Values{"token": {token}}); a.status != http.StatusSeeOther {
-		t.Fatalf("Delete the real site = %d: %s", a.status, a.body)
+	// A simulated site is made, another opens, and a replay starts.
+	token := b.token(b.get("/settings"))
+	if a := b.post("/sites/new", url.Values{"token": {token}, "name": {"Yard"}, "place": {_placeRack}, "rack_kw": {"3"}}); a.status != http.StatusSeeOther {
+		t.Errorf("make a simulated site beside a real one = %d, want 303", a.status)
 	}
-	if a := b.post("/sites/open", url.Values{"token": {token}, "site": {strconv.FormatInt(other, 10)}}); a.status != http.StatusSeeOther || a.location == "/live" {
-		t.Errorf("open a site after the delete = %d to %q", a.status, a.location)
+	if a := b.post("/sites/open", url.Values{"token": {token}, "site": {strconv.FormatInt(first, 10)}}); a.status != http.StatusSeeOther {
+		t.Errorf("open another site = %d: want 303", a.status)
 	}
-	says(t, b.get("/sites").body, `<a href="/sites/new"`)
+	if a := b.startReplay(_testDay, "144"); a.status != http.StatusSeeOther || a.location != "/replay/run" {
+		t.Errorf("Start replay beside a real site = %d to %q, want 303 to /replay/run", a.status, a.location)
+	}
+	if tc.srv.live() == nil {
+		t.Error("no replay started beside a real site")
+	}
+
+	// While the replay runs the real site is deleted from its own Site
+	// page, and Sites lists the others as they were.
+	page = b.get(base + "/site/delete")
+	says(t, page.body, "Delete Lab rack?", "data-kept-real", `action="`+base+`/site/delete"`)
+	saysNot(t, page.body, "data-delete-running")
+	before := len(tc.inv.sites)
+	if a := b.post(base+"/site/delete", url.Values{"token": {token}}); a.status != http.StatusSeeOther || a.location != "/sites" {
+		t.Fatalf("Delete the real site = %d to %q: %s", a.status, a.location, a.body)
+	}
+	if len(tc.reals()) != 0 || len(tc.inv.sites) != before-1 || tc.srv.live() == nil {
+		t.Errorf("after the delete: %d real sites, %d sites (were %d), replay going %t", len(tc.reals()), len(tc.inv.sites), before, tc.srv.live() != nil)
+	}
+	sites = b.get("/sites").body
+	saysNot(t, sites, "Lab rack", "data-real-sites")
+	says(t, sites, ">Yard<", `<a href="/sites/new"`)
+	if a := b.get(base + "/live"); a.status != http.StatusSeeOther || a.location != "/sites" {
+		t.Errorf("the deleted site's Live = %d to %q, want 303 to /sites", a.status, a.location)
+	}
 }
 
 func TestLimitsBeingSetHoldARealSite(t *testing.T) {
-	// Limits are being set on real GPUs of a simulated site: no real
-	// site is made.
-	tc, b := newReplayConsole(t)
-	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
-	tc.inv.mu.Lock()
-	tc.inv.stored[_keyLimitMode] = _limitAutonomous
-	tc.inv.mu.Unlock()
-	page := b.get("/sites/new")
-	says(t, page.body, "data-source-refused", "Stop setting limits first.", `name="source" value="live" disabled`, `name="source" value="simulation" checked`)
-	saysNot(t, page.body, "Follows the site&#39;s power as it is now.")
-	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"3"}})
-	if a.status != http.StatusConflict || tc.source() != "" {
-		t.Fatalf("a real site while limits are set = %d, stored source %q: want 409 and none", a.status, tc.source())
-	}
-	says(t, a.body, "Stop setting limits first.")
-
-	// And a real site is not deleted.
-	tc, b = realSite(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
-	page = b.get("/site/delete")
+	// A real site is not deleted while limits are being set.
+	tc, b := realSiteConsole(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
+	page := b.get("/site/delete")
 	says(t, page.body, "data-delete-limits", `<a href="/gpus/stop-limits"`, ">Stop setting limits</a>, then delete the site.")
 	saysNot(t, page.body, `action="/site/delete"`)
-	a = b.post("/site/delete", url.Values{"token": {b.token(b.get("/settings"))}})
+	a := b.post("/site/delete", url.Values{"token": {b.token(b.get("/settings"))}})
 	if a.status != http.StatusConflict || tc.source() != _sourceLive {
 		t.Fatalf("delete a real site while limits are set = %d, source %q: want 409 and live", a.status, tc.source())
 	}
@@ -201,7 +277,7 @@ func TestLimitsBeingSetHoldARealSite(t *testing.T) {
 }
 
 func TestTheTagOfARealSite(t *testing.T) {
-	tc, b := realSite(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
+	tc, b := realSiteConsole(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
 	page := b.get("/live").body
 	says(t, page, `data-mode="live"`, "</span>Live</span>")
 	saysNot(t, page, "Simulated site", "test switch", ">Simulation<")
@@ -223,7 +299,7 @@ func TestTheTagOfARealSite(t *testing.T) {
 func TestLivePageInRecommendOnly(t *testing.T) {
 	// Four GPUs at 400 W and two servers of 200 W draw 2 kW on a rack of
 	// 1.5 kW; WattPlane wants the flexible ones at 150 W.
-	tc, b := realSite(t, "1500", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
+	tc, b := realSiteConsole(t, "1500", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
 	nodes := realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400)
 	for _, n := range nodes {
 		n.Gpus[1].DesiredLimitMw = 150_000
@@ -259,7 +335,7 @@ func TestLivePageInRecommendOnly(t *testing.T) {
 }
 
 func TestLivePageWithLimitsSet(t *testing.T) {
-	tc, b := realSite(t, "1500", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
+	tc, b := realSiteConsole(t, "1500", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
 	// A few readings of the day: the GPUs draw 2 kW with their servers,
 	// then follow 250 W each.
 	for range 3 {
@@ -285,7 +361,7 @@ func TestLivePageWithLimitsSet(t *testing.T) {
 }
 
 func TestLivePageListsEightGPUs(t *testing.T) {
-	tc, b := realSite(t, "9000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
+	tc, b := realSiteConsole(t, "9000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
 	var nodes []*inventoryv1.Node
 	for range 3 {
 		nodes = append(nodes, realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400)...)
@@ -306,12 +382,12 @@ func TestLivePageListsEightGPUs(t *testing.T) {
 }
 
 func TestSitePageOfARealSite(t *testing.T) {
-	tc, b := realSite(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
+	tc, b := realSiteConsole(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND)
 	page := b.get("/site")
 	says(t, page.body, "data-real-site", ">Real site<", ">Data center rack</span>", "Reclaim power from idle GPUs", "Idle GPUs give their power to working ones.", "Used from the next reading.")
 	saysNot(t, page.body, "Used from the next replay.", `name="source"`)
 
-	a := b.post("/site", url.Values{"token": {b.token(page)}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"4"}, "idle_release": {"on"}})
+	a := b.post("/site", url.Values{"token": {b.token(page)}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"4"}, "idle_release": {"on"}, "time_zone": {"Europe/Berlin"}})
 	if a.status != http.StatusSeeOther && a.status != http.StatusOK {
 		t.Fatalf("Save the real site = %d: %s", a.status, a.body)
 	}
@@ -332,7 +408,7 @@ func TestSitePageOfARealSite(t *testing.T) {
 func TestLiveEventsOfABudgetFromOutside(t *testing.T) {
 	// A rack of 3 kW: a budget from outside of 1.2 kW lowers the limit,
 	// and ends.
-	tc, b := realSite(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
+	tc, b := realSiteConsole(t, "3000", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS)
 	record := func(tk tick) {
 		tc.clock.Advance(10 * time.Second)
 		tk.site, tk.meter, tk.ceilingW = tc.clock.Now(), true, 3000

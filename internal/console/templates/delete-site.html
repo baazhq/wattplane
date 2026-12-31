@@ -7,16 +7,19 @@
         {{end}}<div style="display: flex; flex-direction: column; gap: 6px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What is deleted</h2>
           <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">
-            <li>The site's name, where its GPUs are, and the numbers of its power source</li>
-            <li>Every replay and its result</li>
+            {{if .Real}}<li>{{.Name}}, its settings, its token for GPU servers and its cap token</li>
+            <li>Its history: every reading, limit and event</li>{{else}}<li>The site's name, where its GPUs are, and the numbers of its power source</li>
+            <li>Every replay and its result</li>{{end}}
           </ul>
         </div>
         <div style="display: flex; flex-direction: column; gap: 6px">
           <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">What is kept</h2>
           <ul style="margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">
-            <li>Your GPU servers. They keep reporting, with the same install command, and join the new site.</li>
+            {{if .Real}}<li data-kept-real>Every other site, with its GPU servers, settings and history</li>
+            <li>The GPU servers themselves. They leave WattPlane with {{.Name}}: add them to another site with that site's command.</li>
+            {{else}}<li>Your GPU servers. They keep reporting, with the same install command, and join the new site.</li>
             <li>Data you uploaded</li>
-            <li>The settings that are not the site's own, such as the controller's timings</li>
+            <li>The settings that are not the site's own, such as the controller's timings</li>{{end}}
           </ul>
         </div>
         {{if .LimitsSet}}<div data-delete-limits role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5"><a href="/gpus/stop-limits" style="color: inherit; font-weight: 600">Stop setting limits</a>, then delete the site.</div>

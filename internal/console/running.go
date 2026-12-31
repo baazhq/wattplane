@@ -144,7 +144,7 @@ func (s *Server) handleRunning(w http.ResponseWriter, r *http.Request, sess sess
 	}
 	p := s.newPage(r, sess, "replay", "Replay", &f)
 	p.Run = s.runningView(r, lr, f, err)
-	s.render(w, http.StatusOK, s.pages["running"], "layout", p)
+	s.render(w, r, http.StatusOK, s.pages["running"], "layout", p)
 }
 
 // handleRunningLive serves the part of the running page that reloads.
@@ -160,7 +160,7 @@ func (s *Server) handleRunningLive(w http.ResponseWriter, r *http.Request, sess 
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 	}
 	p := page{DocsURL: docsIndexURL(s.cfg.DocsURL), Shell: shell{Token: s.auth.token(sess), SourceURL: s.cfg.SourceURL}, Run: s.runningView(r, lr, f, err)}
-	s.render(w, http.StatusOK, s.pages["running"], "live", p)
+	s.render(w, r, http.StatusOK, s.pages["running"], "live", p)
 }
 
 // runningView reads what the running page needs beside the run itself.

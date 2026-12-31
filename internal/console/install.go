@@ -32,20 +32,20 @@ func installCommand(chart, inventory, token string) string {
 
 // removeCommand is the command that takes the node agent off a cluster's
 // GPU servers again. It puts every GPU back to its default limit.
-func removeCommand() string {
-	return fmt.Sprintf("helm uninstall %s --namespace %s", _installRelease, _installNamespace)
+func removeCommand() string { return removeCommandOf(_installRelease) }
+
+// removeCommandOf is removeCommand for the release named.
+func removeCommandOf(release string) string {
+	return fmt.Sprintf("helm uninstall %s --namespace %s", release, _installNamespace)
 }
 
-// siteToken returns the token of the site the console follows, and makes
-// it first when the site has none: the real site's own token, or the
-// install's when there is no real site.
+// siteToken returns the token of the site in use, and makes it first
+// when the site has none: the real site's own token, or the install's on
+// the simulated side.
 func (s *Server) siteToken(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
-	site, err := s.one.real(ctx)
-	if err != nil {
-		return "", fmt.Errorf("the site's token: %w", err)
-	}
+	site := siteIn(ctx)
 	s.mu.Lock()
 	token := s.tokens[site]
 	s.mu.Unlock()

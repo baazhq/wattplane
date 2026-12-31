@@ -108,6 +108,11 @@ type testConsole struct {
 	limitMissing bool
 	// idle is the idle_gpus the controller's /status gives.
 	idle []map[string]any
+	// noLoop is the real sites, by id as text, that the controller has
+	// no loop for yet: their /status?site= is 404.
+	noLoop map[string]bool
+	// checked is every evcc address the controller was asked to check.
+	checked []string
 	// status is more of what the controller's /status gives, by key:
 	// "evcc", "source", "stale", "last_read_error" and "last_read_at".
 	status map[string]any
@@ -167,11 +172,16 @@ func newTestConsole(t *testing.T) *testConsole {
 			w.WriteHeader(http.StatusServiceUnavailable)
 		}
 	})
-	others.HandleFunc("GET /controller/status", func(w http.ResponseWriter, _ *http.Request) {
+	others.HandleFunc("GET /controller/status", func(w http.ResponseWriter, r *http.Request) {
 		tc.mu.Lock()
 		defer tc.mu.Unlock()
 		if !tc.controllerUp {
 			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if id := r.URL.Query().Get("site"); id != "" && tc.noLoop[id] {
+			// No loop runs for the site yet.
+			w.WriteHeader(http.StatusNotFound)
 			return
 		}
 		settings := map[string]any{"poll_interval": "2s", "site_time_zone": tc.zone, "idle_below_pct": 5.0}
@@ -195,6 +205,31 @@ func newTestConsole(t *testing.T) *testConsole {
 			out[key] = value
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	})
+	// The check of an evcc address: the fake says of every address what
+	// its /status says of evcc, and keeps the addresses asked.
+	others.HandleFunc("POST /controller/evcc/check", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			URL string `json:"url"`
+		}
+		tc.mu.Lock()
+		defer tc.mu.Unlock()
+		if !tc.controllerUp {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if json.NewDecoder(r.Body).Decode(&in) != nil || in.URL == "" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		tc.checked = append(tc.checked, in.URL)
+		stale := "15s"
+		if more, ok := tc.status["settings"].(map[string]any); ok {
+			if v, ok := more["supply_stale_after"].(string); ok {
+				stale = v
+			}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"evcc": tc.status["evcc"], "supply_stale_after": stale})
 	})
 	tc.sim = &fakeSim{pvPeakW: 8000}
 	others.Handle("/sim/", http.StripPrefix("/sim", tc.sim.handler()))
@@ -255,6 +290,28 @@ type browser struct {
 	t      *testing.T
 	base   string
 	client *http.Client
+	// site is the start of the addresses of a real site's pages, such
+	// as "/sites/7": a browser with one asks for that site's pages and
+	// reads their links, and where an answer leads, without it. Empty
+	// for a browser that asks as written.
+	site string
+}
+
+var _sitePagePath = regexp.MustCompile(`^/(live|gpus|site|settings)([/?]|$)`)
+
+// at returns the address a path is asked at.
+func (b *browser) at(path string) string {
+	if b.site != "" && _sitePagePath.MatchString(path) {
+		return b.base + b.site + path
+	}
+	return b.base + path
+}
+
+// on returns the browser, asking for the pages of a real site.
+func (b *browser) on(site int64) *browser {
+	c := *b
+	c.site = pageOf(site, "")
+	return &c
 }
 
 func (tc *testConsole) browser() *browser {
@@ -287,12 +344,19 @@ func (b *browser) do(req *http.Request) answer {
 	if err != nil {
 		b.t.Fatal(err)
 	}
-	return answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(body), header: resp.Header}
+	a := answer{status: resp.StatusCode, location: resp.Header.Get("Location"), body: string(body), header: resp.Header}
+	if b.site != "" {
+		a.location = strings.TrimPrefix(a.location, b.site)
+		for _, attr := range []string{"href", "action", "data-src", "data-after"} {
+			a.body = strings.ReplaceAll(a.body, attr+`="`+b.site+"/", attr+`="/`)
+		}
+	}
+	return a
 }
 
 func (b *browser) get(path string) answer {
 	b.t.Helper()
-	req, err := http.NewRequest(http.MethodGet, b.base+path, nil)
+	req, err := http.NewRequest(http.MethodGet, b.at(path), nil)
 	if err != nil {
 		b.t.Fatal(err)
 	}
@@ -301,7 +365,7 @@ func (b *browser) get(path string) answer {
 
 func (b *browser) post(path string, form url.Values) answer {
 	b.t.Helper()
-	req, err := http.NewRequest(http.MethodPost, b.base+path, strings.NewReader(form.Encode()))
+	req, err := http.NewRequest(http.MethodPost, b.at(path), strings.NewReader(form.Encode()))
 	if err != nil {
 		b.t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ make console</pre>
       <p style="margin: 0; font-size: 13px; color: var(--muted)">No GPU server is connected yet.</p>
 {{else}}      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
         <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Sites</h1>
-        {{if not (and .Sites (or .Sites.Empty .Sites.Real))}}<a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">New site</a>{{end}}
+        {{if not (and .Sites .Sites.Empty)}}<a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">New site</a>{{end}}
       </div>
       {{with .Sites}}{{with .Strip}}{{if .Mixed}}<div role="alert" data-mixed style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.Mixed}}</div>
       {{else}}<div data-strip style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 10px 16px; min-height: 58px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
@@ -38,7 +38,30 @@ make console</pre>
         <p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2)">A site is one place where your GPUs get their power: a rack, a room, a venue, a charging site or a solar site.</p>
         <a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New site</a>
       </div>
-      {{else}}<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px">
+      {{else}}{{if .Reals}}<section aria-labelledby="s-real" data-real-sites style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px"><h2 id="s-real" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Real sites</h2><span data-real-totals style="font-size: 13px; color: var(--text-2)">{{.RealTotals}}</span></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px">
+        {{range .Reals}}<article data-site="{{.ID}}" data-real-site data-state="{{.State}}" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 8px; {{if .Solar}}background: var(--warn-tint); color: var(--sun){{else}}background: var(--accent-tint); color: var(--accent){{end}}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px">{{if .Solar}}<circle cx="12" cy="12" r="3.5"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>{{else}}<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"></path>{{end}}</svg></span>
+            <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 17px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere">{{.Name}}</span><span style="font-size: 13px; color: var(--text-2)">{{.Type}}</span></span>
+            <a href="{{.URL}}" aria-label="{{.Button}}: {{.Name}}" style="flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">{{.Button}}</a>
+          </div>
+          <dl style="margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 32px">
+            {{range .Figures}}<div style="display: flex; flex-direction: column; gap: 4px"><dt style="font-size: 12.5px; color: var(--muted)">{{.Label}}</dt><dd style="margin: 0; font-size: 18px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums">{{.Value}}</dd>{{if .Note}}<dd style="margin: 0; font-size: 12.5px; color: var(--muted)">{{.Note}}</dd>{{end}}</div>
+            {{end}}
+          </dl>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 24px">
+            <span data-limits style="font-size: 13px; color: var(--text-2)">{{.Limits}}</span>
+            <span data-state-text style="display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; {{if eq .State "live"}}background: var(--good-tint); color: var(--good){{else if or (eq .State "no-reading") (eq .State "down")}}background: var(--bad-tint); color: var(--bad){{else}}background: var(--soft); color: var(--label){{end}}">{{if eq .State "live"}}<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--good)"></span>{{else if or (eq .State "no-reading") (eq .State "down")}}<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--bad)"></span>{{end}}{{.StateText}}</span>
+          </div>
+        </article>
+        {{end}}
+        </div>
+      </section>
+      {{end}}{{if or .Cards (not .Reals)}}{{if .Reals}}<section aria-labelledby="s-sim" data-simulated-sites style="display: flex; flex-direction: column; gap: 12px; padding-top: 8px">
+        <h2 id="s-sim" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Simulated sites</h2>
+      {{end}}<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px">
         {{range .Cards}}<article data-site="{{.ID}}"{{if .Live}} data-real-site{{end}} style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: {{if .Closed}}var(--bg){{else}}var(--card){{end}}; box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 12px">
           <div style="display: flex; align-items: center; gap: 14px">
             <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 8px; {{if .Solar}}background: var(--warn-tint); color: var(--sun){{else}}background: var(--accent-tint); color: var(--accent){{end}}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px">{{if .Solar}}<circle cx="12" cy="12" r="3.5"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"></path>{{else}}<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"></path>{{end}}</svg></span>
@@ -61,7 +84,9 @@ make console</pre>
         </article>
         {{end}}
       </div>
-      {{end}}
+      {{if .Reals}}<p data-simulated-foot style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{if .SimTag}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.SimTag}}</span>{{end}}<span>{{.SimText}}</span></p>
+      </section>
+      {{end}}{{end}}{{end}}
       {{end}}
 {{end}}{{end}}
 

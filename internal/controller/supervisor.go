@@ -10,8 +10,11 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/baazhq/wattplane/internal/driver/evcc"
 )
 
 // SiteLister says which real sites exist.
@@ -177,17 +180,71 @@ func (v *Supervisor) loop(id int64) *Server {
 	return nil
 }
 
-// Handler returns the HTTP handler exposing /healthz and /status.
+// Handler returns the HTTP handler exposing /healthz, /status and
+// /evcc/check.
 //
 // GET /status is the simulated side's loop, as it always was, with one
 // more key: "sites", a line for the loop of each real site. GET
 // /status?site=ID is the whole status of that site's loop, in the same
 // shape, and 404 when no loop runs for the site.
+//
+// POST /evcc/check reads the evcc at an address once, before a site
+// stores the address: see handleEvccCheck.
 func (v *Supervisor) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", v.side.handleHealthz)
 	mux.HandleFunc("GET /status", v.handleStatus)
+	mux.HandleFunc("POST /evcc/check", v.handleEvccCheck)
 	return mux
+}
+
+// _maxCheckBody is the most of a POST /evcc/check that is read.
+const _maxCheckBody = 4 << 10
+
+// handleEvccCheck serves POST /evcc/check. The body is {"url": ADDRESS},
+// an http or https address of an evcc. The controller reads that evcc's
+// GET /api/state once, with the timeout of its config file, and checks
+// the answer as a loop checks its site's. It answers
+//
+//	{"evcc": {...}, "supply_stale_after": "10s"}
+//
+// where "evcc" has the shape of the "evcc" of GET /status. An address
+// that is not one is a 400. Nothing is stored, and no loop is touched.
+func (v *Supervisor) handleEvccCheck(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	var in struct {
+		URL string `json:"url"`
+	}
+	refuse := func(why string) {
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": why})
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, _maxCheckBody)).Decode(&in); err != nil {
+		refuse("the body is not {\"url\": ADDRESS}")
+		return
+	}
+	addr := strings.TrimSpace(in.URL)
+	if err := evcc.CheckURL(addr); err != nil {
+		refuse(err.Error())
+		return
+	}
+	cfg := v.side.config()
+	client := evcc.Client{URL: addr}
+	if cfg.Evcc != nil {
+		client = *cfg.Evcc
+		client.URL = addr
+	}
+	now := cfg.Now()
+	state, err := client.Read(r.Context())
+	if err == nil {
+		state.At = now
+		err = state.Check(cfg.StaleAfter)
+	}
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"evcc":               evccStatus(addr, true, state, err, now),
+		"supply_stale_after": cfg.StaleAfter.String(),
+	})
 }
 
 func (v *Supervisor) handleStatus(w http.ResponseWriter, r *http.Request) {

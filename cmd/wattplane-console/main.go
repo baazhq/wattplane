@@ -102,6 +102,7 @@ func run(args []string) (err error) {
 		SimulatorURL:     cfg.SimulatorURL,
 		ControllerURL:    cfg.ControllerURL,
 		DocsURL:          cfg.DocsURL,
+		EvccURL:          cfg.EvccURL,
 		EvccLink:         cfg.EvccLink,
 		SourceURL:        cfg.SourceURL,
 		SeedDemoSites:    cfg.SeedDemoSites,

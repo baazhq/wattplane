@@ -40,14 +40,36 @@ func evccConnected(sizeWh float64) map[string]any {
 	return out
 }
 
+// made follows the real site that was just made, so that the fake's
+// stored settings are its own, and returns a browser on its pages.
+func (tc *testConsole) made(t *testing.T, b *browser, a answer) *browser {
+	t.Helper()
+	reals := tc.reals()
+	if len(reals) != 1 {
+		t.Fatalf("Create site = %d, %d real sites: %s", a.status, len(reals), a.body)
+	}
+	id := reals[0].GetId()
+	if a.status != http.StatusSeeOther || a.location != pageOf(id, "/gpus/add") {
+		t.Fatalf("Create site = %d to %q, want 303 to %s", a.status, a.location, pageOf(id, "/gpus/add"))
+	}
+	nodes := tc.nodes.nodes
+	tc.inv.follow(id)
+	tc.nodes.set(nodes, nil)
+	return b.on(id)
+}
+
 // solarForm is New site filled in for a real solar site.
 func solarForm(token string) url.Values {
 	return url.Values{
 		"token": {token}, "source": {_sourceLive}, "place": {_placeSolar}, "name": {"Rooftop"},
 		"live_inverter": {"5"}, "battery_power": {"3"}, "live_reserve": {"10"},
 		"battery_until": {"08:15"}, "ready_by": {"13:30"},
+		"evcc_url": {_testEvccURL}, "time_zone": {"Europe/Berlin"},
 	}
 }
+
+// _testEvccURL is the evcc address the test install offers.
+const _testEvccURL = "http://evcc.internal:7070"
 
 func (tc *testConsole) stored(key string) string {
 	tc.inv.mu.Lock()
@@ -57,6 +79,7 @@ func (tc *testConsole) stored(key string) string {
 
 func TestNewSiteOfARealSolarSite(t *testing.T) {
 	tc, b := newReplayConsole(t)
+	tc.srv.cfg.EvccURL = _testEvccURL
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	tc.evccStatus(evccConnected(13_500))
 
@@ -73,12 +96,13 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 		`name="live_inverter" type="text" inputmode="decimal" value=""`, `name="live_reserve" type="text" inputmode="decimal" value=""`,
 		`name="battery_until" type="text" value=""`,
 		`data-evcc-box data-src="/sites/new/evcc"`, `data-evcc-state="connected" data-size-kwh="13.5"`,
+		`>evcc address</label>`, `name="evcc_url"`, `value="`+_testEvccURL+`"`, "data-evcc-check", ">Check<", `name="time_zone"`,
 		">Inverter and battery<", ">Connected<", ">Solar now<", ">5.2 kW<", ">Battery now<", ">64%<", ">Battery size<", ">13.5 kWh<")
-	saysNot(t, page.body, "Open evcc", "Connect evcc")
+	saysNot(t, page.body, "Connect evcc")
 	token := b.token(page)
 
-	// The box alone, as it reloads.
-	part := b.get("/sites/new/evcc")
+	// The box alone, as "Check" reads it.
+	part := b.get("/sites/new/evcc?url=" + url.QueryEscape(_testEvccURL))
 	if part.status != http.StatusOK {
 		t.Fatalf("GET /sites/new/evcc = %d", part.status)
 	}
@@ -89,8 +113,8 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 	form := solarForm(token)
 	form.Set("live_reserve", "")
 	a := b.post("/sites/new", form)
-	if a.status != http.StatusBadRequest || tc.source() != "" {
-		t.Fatalf("an empty reserve = %d, stored source %q: want 400 and none", a.status, tc.source())
+	if a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
+		t.Fatalf("an empty reserve = %d, %d real sites: want 400 and none", a.status, len(tc.reals()))
 	}
 	says(t, a.body, "Enter a percentage from 0 to 50.", `name="source" value="live" checked`, `name="live_inverter" type="text" inputmode="decimal" value="5"`)
 
@@ -105,35 +129,19 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 	form.Set("battery_until", "")
 	says(t, b.post("/sites/new", form).body, "Enter &#34;Battery must last until&#34; too.")
 
-	// An inverter, and a battery, that gives less than the GPUs need at
-	// their lowest is refused. Four GPUs and two servers draw 0.9 kW at
-	// their lowest.
-	form = solarForm(token)
-	form.Set("live_inverter", "0.5")
-	a = b.post("/sites/new", form)
-	says(t, a.body, `data-look="error"`, "The inverter gives only 0.5 kW. The GPUs need 0.9 kW at their lowest.")
-	form = solarForm(token)
-	form.Set("battery_power", "0.6")
-	a = b.post("/sites/new", form)
-	if a.status != http.StatusBadRequest || tc.source() != "" {
-		t.Fatalf("a battery under the lowest draw = %d, source %q", a.status, tc.source())
-	}
-	says(t, a.body, `data-look="error"`, "The battery gives only 0.6 kW. The GPUs need 0.9 kW at their lowest.")
-
-	// The page drawn again has the check line of a solar site, from the
-	// size evcc gives and the reserve typed: 13.5 kWh less 10% over 2 kW.
+	// New site says nothing of what GPUs draw: a real site has no GPU
+	// servers until it is made, so no limit is refused for them.
 	form = solarForm(token)
 	form.Set("name", "")
 	a = b.post("/sites/new", form)
-	says(t, a.body, `data-look="plain"`, "4 GPUs and their servers draw 0.9 to 2 kW. A full battery runs them at full power for about 6 hours.")
+	saysNot(t, a.body, "GPUs and their servers draw", "A full battery runs them")
 
 	// Stored: what a person typed, and the two times. Not the size: evcc
 	// gives it.
 	a = b.post("/sites/new", solarForm(token))
-	if a.status != http.StatusSeeOther || a.location != "/live" {
-		t.Fatalf("Create site = %d to %q, want 303 to /live: %s", a.status, a.location, a.body)
-	}
+	b = tc.made(t, b, a)
 	for key, want := range map[string]string{
+		_keySiteEvccURL: _testEvccURL, _keySiteTimeZone: "Europe/Berlin",
 		_keySiteSource: _sourceLive, _keySitePlace: _placeSolar, _keySiteKind: _kindSolar, _keySiteName: "Rooftop",
 		_keySiteRatedAC: "5000", _keySiteMaxDischarge: "3000", _keySiteReserve: "10",
 		_keyBatteryUntil: "08:15", _keyReadyBy: "13:30", _keySiteBattery: "", _keySitePVPeak: "",
@@ -148,8 +156,19 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 	says(t, site, "data-real-site", `data-source="live"`, `name="live_inverter" type="text" inputmode="decimal" value="5"`,
 		`name="battery_power" type="text" inputmode="decimal" value="3"`, `name="live_reserve" type="text" inputmode="decimal" value="10"`,
 		`name="battery_until" type="text" value="08:15"`, `name="ready_by" type="text" value="13:30"`, ">Inverter and battery<", ">Connected<")
+	// With its own servers on it, an inverter that gives less than the
+	// GPUs need at their lowest is refused: four GPUs and two servers
+	// draw 0.9 kW at their lowest.
+	low := solarForm(b.token(b.get("/site")))
+	low.Set("live_inverter", "0.5")
+	a = b.post("/site", low)
+	if a.status != http.StatusBadRequest || tc.stored(_keySiteRatedAC) != "5000" {
+		t.Fatalf("an inverter under the lowest draw = %d, stored %q", a.status, tc.stored(_keySiteRatedAC))
+	}
+	says(t, a.body, `data-look="error"`, "The inverter gives only 0.5 kW. The GPUs need 0.9 kW at their lowest.")
 	a = b.post("/site", url.Values{"token": {b.token(b.get("/site"))}, "name": {"Rooftop"},
-		"live_inverter": {"6"}, "battery_power": {"4"}, "live_reserve": {"15"}, "battery_until": {""}, "ready_by": {""}})
+		"live_inverter": {"6"}, "battery_power": {"4"}, "live_reserve": {"15"}, "battery_until": {""}, "ready_by": {""},
+		"evcc_url": {_testEvccURL}, "time_zone": {"Europe/Berlin"}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("Save the site = %d: %s", a.status, a.body)
 	}
@@ -160,6 +179,7 @@ func TestNewSiteOfARealSolarSite(t *testing.T) {
 
 func TestNewSiteWarnsOfNoNightTimes(t *testing.T) {
 	tc, b := newReplayConsole(t)
+	tc.srv.cfg.EvccURL = _testEvccURL
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	tc.evccStatus(evccConnected(13_500))
 	form := solarForm(b.token(b.get("/sites/new")))
@@ -170,9 +190,7 @@ func TestNewSiteWarnsOfNoNightTimes(t *testing.T) {
 	says(t, a.body, `data-look="warn"`, "No night times. The GPUs use the battery freely until its reserve.")
 	// It warns, and is stored with it.
 	form.Set("name", "Rooftop")
-	if a = b.post("/sites/new", form); a.status != http.StatusSeeOther {
-		t.Fatalf("Create site with no night times = %d: %s", a.status, a.body)
-	}
+	tc.made(t, b, b.post("/sites/new", form))
 	if tc.stored(_keyBatteryUntil) != "" || tc.stored(_keyReadyBy) != "" {
 		t.Errorf("night times stored: %q %q", tc.stored(_keyBatteryUntil), tc.stored(_keyReadyBy))
 	}
@@ -180,6 +198,7 @@ func TestNewSiteWarnsOfNoNightTimes(t *testing.T) {
 
 func TestABatterySizeEvccDoesNotGiveIsAsked(t *testing.T) {
 	tc, b := newReplayConsole(t)
+	tc.srv.cfg.EvccURL = _testEvccURL
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	tc.evccStatus(evccConnected(0))
 	page := b.get("/sites/new?type=solar_battery")
@@ -193,14 +212,8 @@ func TestABatterySizeEvccDoesNotGiveIsAsked(t *testing.T) {
 	}
 	says(t, a.body, "Enter a number of kWh above 0.")
 	form.Set("live_battery", "20")
-	// The check line is worked out from the size typed: 20 kWh less 10%
-	// over 2 kW.
-	form.Set("name", "")
-	says(t, b.post("/sites/new", form).body, "A full battery runs them at full power for about 9 hours.")
 	form.Set("name", "Rooftop")
-	if a = b.post("/sites/new", form); a.status != http.StatusSeeOther {
-		t.Fatalf("Create site = %d: %s", a.status, a.body)
-	}
+	tc.made(t, b, b.post("/sites/new", form))
 	if got := tc.stored(_keySiteBattery); got != "20000" {
 		t.Errorf("stored site.battery_capacity = %q, want 20000", got)
 	}
@@ -208,11 +221,13 @@ func TestABatterySizeEvccDoesNotGiveIsAsked(t *testing.T) {
 
 func TestTheBoxSaysWhatEvccHas(t *testing.T) {
 	tc, b := newReplayConsole(t)
+	tc.srv.cfg.EvccURL = _testEvccURL
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND, 400, 400), nil)
 	answers := func(solar, battery bool) map[string]any {
 		return map[string]any{"url_set": true, "ok": false, "word": "evcc_no_solar", "interval_seconds": 10.0,
 			"device_failed": false, "has_solar": solar, "has_battery": battery}
 	}
+	const typed = "http://192.168.7.20:7070"
 	for _, c := range []struct {
 		name         string
 		evcc         map[string]any
@@ -224,38 +239,74 @@ func TestTheBoxSaysWhatEvccHas(t *testing.T) {
 		{"no solar", answers(false, true), "not-found", "Not found yet", "Add your solar in evcc. WattPlane reads it from there."},
 		{"a device it could not start", map[string]any{"url_set": true, "ok": false, "word": "evcc_device_failed", "device_failed": true, "has_solar": false, "has_battery": false},
 			"failed", "Not working", "evcc could not start a device. Open evcc to see which."},
-		{"does not answer", map[string]any{"url_set": true, "ok": false, "word": "evcc_unreachable"}, "down", "Not answering", "evcc is not answering."},
+		{"does not answer", map[string]any{"url_set": true, "ok": false, "word": "evcc_unreachable"}, "down", "Not answering",
+			"Nothing answers at this address. The site can still be made, and it reads nothing until evcc answers."},
 		{"refreshes too slowly", map[string]any{"url_set": true, "ok": false, "word": "evcc_interval", "interval_seconds": 30.0, "has_solar": true, "has_battery": true},
 			"failed", "Too slow", "evcc refreshes every 30 s. WattPlane needs 15 s or less."},
-		{"not asked yet", map[string]any{"url_set": true}, "down", "Not answering", "evcc is not answering."},
-		{"not set at install", map[string]any{"url_set": false}, "unset", "Not connected", "evcc is not connected to this install."},
 	} {
 		tc.evccStatus(c.evcc)
+		// The address the install offers is checked when the page opens,
+		// and an address typed when "Check" is pressed. Neither stores
+		// anything.
 		tc.mu.Lock()
-		tc.status["settings"] = map[string]any{"supply_stale_after": "15s"}
+		tc.checked = nil
 		tc.mu.Unlock()
+		tc.inv.changed()
 		page := b.get("/sites/new?type=solar_battery")
 		says(t, page.body, `data-evcc-state="`+c.state+`"`, ">Inverter and battery<", c.title+"</span>", c.line)
-		saysNot(t, page.body, ">Solar now<", ">Connected<")
-		if c.state == "unset" {
-			says(t, page.body, `<a href="https://docs.example/evcc.md"`, ">Connect evcc<")
-		} else {
-			saysNot(t, page.body, "Connect evcc")
+		saysNot(t, page.body, ">Solar now<", ">Connected<", "Connect evcc")
+		part := b.get("/sites/new/evcc?url=" + url.QueryEscape(typed))
+		says(t, part.body, `data-evcc-state="`+c.state+`"`, c.title+"</span>", c.line)
+		tc.mu.Lock()
+		checked := strings.Join(tc.checked, " ")
+		tc.mu.Unlock()
+		if checked != _testEvccURL+" "+typed {
+			t.Errorf("%s: the controller checked %q, want the address offered and then the one typed", c.name, checked)
 		}
-		// No site is made while the box has no numbers, and the page
-		// drawn again cannot be sent.
-		a := b.post("/sites/new", solarForm(b.token(page)))
-		if a.status != http.StatusConflict || tc.source() != "" {
-			t.Errorf("%s: Create site = %d, stored source %q: want 409 and none", c.name, a.status, tc.source())
+		if calls := tc.inv.changed(); len(calls) != 0 {
+			t.Errorf("%s: the check made the calls %v", c.name, calls)
 		}
-		says(t, a.body, `data-create disabled`, c.line)
-		saysNot(t, a.body, "data-site-check role=\"status\" data-look")
+		if strings.Contains(c.line, "Open evcc") || c.state == "not-found" {
+			says(t, part.body, `<a href="`+typed+`"`, ">Open evcc<", `target="_blank"`)
+		}
+
+		// The site is made all the same: it reads nothing until evcc
+		// answers with what a site needs.
+		form := solarForm(b.token(page))
+		form.Set("evcc_url", typed)
+		form.Set("live_battery", "20")
+		a := b.post("/sites/new", form)
+		reals := tc.reals()
+		if a.status != http.StatusSeeOther || len(reals) != 1 {
+			t.Fatalf("%s: Create site = %d, %d real sites: want 303 and one", c.name, a.status, len(reals))
+		}
+		if got := tc.settingsOf(reals[0].GetId()); !strings.Contains(got, "site.evcc_url="+typed+" ") {
+			t.Errorf("%s: the site stores %q, want the address typed", c.name, got)
+		}
+		if a := b.post(pageOf(reals[0].GetId(), "/site/delete"), url.Values{"token": {b.token(page)}}); a.status != http.StatusSeeOther {
+			t.Fatalf("%s: delete the site = %d", c.name, a.status)
+		}
+	}
+
+	// With no address the box has not checked, and no real solar site
+	// is made.
+	tc.srv.cfg.EvccURL = ""
+	page := b.get("/sites/new?type=solar_battery")
+	says(t, page.body, `data-evcc-state="unset"`, "Not checked yet</span>", "Type this site&#39;s evcc address and press Check.")
+	form := solarForm(b.token(page))
+	form.Set("evcc_url", "")
+	a := b.post("/sites/new", form)
+	if a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
+		t.Errorf("a solar site with no evcc address = %d, %d real sites: want 400 and none", a.status, len(tc.reals()))
+	}
+	says(t, a.body, "Enter this site&#39;s evcc address.")
+	form.Set("evcc_url", "evcc.example:7070")
+	if a := b.post("/sites/new", form); a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
+		t.Errorf("an address that is none = %d, %d real sites: want 400 and none", a.status, len(tc.reals()))
 	}
 
 	// A simulated site, and a real rack, are made whatever evcc says.
-	page := b.get("/sites/new")
-	saysNot(t, page.body, `data-create disabled`)
-	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"1.5"}})
+	a = b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Lab rack"}, "place": {_placeRack}, "rack_kw": {"1.5"}, "time_zone": {"UTC"}})
 	if a.status != http.StatusSeeOther {
 		t.Fatalf("a real rack with no evcc = %d: %s", a.status, a.body)
 	}
@@ -304,13 +355,16 @@ func realSolarSite(t *testing.T) (*testConsole, *browser) {
 	if left := midnight.Sub(local); left < 2*time.Hour {
 		tc.clock.Advance(left + time.Minute)
 	}
+	site := tc.realSite()
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
 	tc.inv.mu.Lock()
 	tc.inv.stored[_keySiteSource], tc.inv.stored[_keySiteName] = _sourceLive, "Rooftop"
 	tc.inv.stored[_keySitePlace], tc.inv.stored[_keySiteKind] = _placeSolar, _kindSolar
 	tc.inv.stored[_keyLimitMode] = _limitAutonomous
+	tc.inv.stored[_keySiteEvccURL] = _testEvccURL
+	tc.srv.cfg.EvccURL = _testEvccURL
 	tc.inv.mu.Unlock()
-	return tc, tc.signedIn()
+	return tc, tc.signedIn().on(site)
 }
 
 // reads makes the fake controller say how its reads go: the last good
@@ -329,7 +383,7 @@ func (tc *testConsole) reads(ago time.Duration, failed string) {
 
 func TestLivePageOfASolarSite(t *testing.T) {
 	tc, b := realSolarSite(t)
-	clock := func() string { return tc.clock.Now().In(tc.srv.zone).Format("15:04") }
+	clock := func() string { return tc.clock.Now().In(tc.srv.zones[tc.inv.dataSite]).Format("15:04") }
 	record := func(step time.Duration, tk tick) {
 		tc.clock.Advance(step)
 		tk.site = tc.clock.Now()
@@ -381,7 +435,7 @@ func TestLivePageOfASolarSite(t *testing.T) {
 func TestLivePageOfASolarSiteWithNoReading(t *testing.T) {
 	tc, b := realSolarSite(t)
 	tc.srv.cfg.EvccLink = "https://evcc.example/"
-	clock := func() string { return tc.clock.Now().In(tc.srv.zone).Format("15:04") }
+	clock := func() string { return tc.clock.Now().In(tc.srv.zones[tc.inv.dataSite]).Format("15:04") }
 	record := func(tk tick) {
 		tc.clock.Advance(10 * time.Second)
 		tk.site = tc.clock.Now()
@@ -549,7 +603,7 @@ func TestTheEVTileOfARealSiteSaysSimulatedSitesOnly(t *testing.T) {
 	}
 
 	a := b.post("/sites/new", url.Values{"token": {b.token(page)}, "source": {_sourceLive}, "name": {"Chargers"}, "place": {_placeShared}, "limit": {"40"}})
-	if a.status != http.StatusBadRequest || tc.source() != "" {
+	if a.status != http.StatusBadRequest || len(tc.reals()) != 0 {
 		t.Fatalf("a real EV charging site = %d, stored source %q: want 400 and none", a.status, tc.source())
 	}
 	says(t, a.body, `>Simulated sites only<`, `value="shared" disabled`)

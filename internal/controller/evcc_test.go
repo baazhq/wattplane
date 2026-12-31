@@ -4,6 +4,9 @@
 package controller
 
 import (
+	"encoding/json"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -475,5 +478,65 @@ func TestARealEVChargingSiteFailsItsReadWithEvccSetToo(t *testing.T) {
 	r.wantSource("a real EV charging site with evcc set", "none")
 	if r.sup.reads != 0 {
 		t.Errorf("the simulator was read %d times, want never", r.sup.reads)
+	}
+}
+
+// evccCheck is the Supervisor's POST /evcc/check for an address.
+func evccCheck(t *testing.T, v *Supervisor, body string) (int, map[string]any) {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	v.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/evcc/check", strings.NewReader(body)))
+	var out map[string]any
+	if err := json.NewDecoder(rec.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	return rec.Code, out
+}
+
+func TestTheCheckReadsAnAddressOnceAndStoresNothing(t *testing.T) {
+	r := newLiveRun(t)
+	side := r.unsettled(r.sup, Config{StaleAfter: 15 * time.Second, Evcc: &evcc.Client{Timeout: time.Second}})
+	v := NewSupervisor(side, nil, nil, 0, log.New(io.Discard, "", 0))
+
+	f := newFakeEvcc(t, "day.json")
+	code, out := evccCheck(t, v, `{"url": "`+f.srv.URL+`"}`)
+	says, _ := out["evcc"].(map[string]any)
+	if code != http.StatusOK || says["ok"] != true || says["has_solar"] != true || says["has_battery"] != true || says["url"] != f.srv.URL {
+		t.Fatalf("the check of an evcc that answers = %d %v", code, out)
+	}
+	if out["supply_stale_after"] != "15s" {
+		t.Errorf("supply_stale_after = %v, want 15s", out["supply_stale_after"])
+	}
+	if f.times() != 1 {
+		t.Errorf("evcc was asked %d times, want once", f.times())
+	}
+
+	// Each state that is no reading has the word a loop would give it.
+	for file, word := range map[string]string{"nothing.json": evcc.WordNoSolar, "no-battery.json": evcc.WordNoBattery, "fatal.json": evcc.WordDeviceFailed} {
+		f.serve(file)
+		_, out := evccCheck(t, v, `{"url": "`+f.srv.URL+`"}`)
+		if says, _ := out["evcc"].(map[string]any); says["ok"] != false || says["word"] != word {
+			t.Errorf("%s: the check says %v, want the word %s", file, out, word)
+		}
+	}
+
+	// Nothing answers at the address.
+	f.srv.Close()
+	code, out = evccCheck(t, v, `{"url": "`+f.srv.URL+`"}`)
+	if says, _ := out["evcc"].(map[string]any); code != http.StatusOK || says["ok"] != false || says["word"] != evcc.WordUnreachable {
+		t.Errorf("the check of an address where nothing answers = %d %v, want %s", code, out, evcc.WordUnreachable)
+	}
+
+	// What is no address is refused, and nothing is asked.
+	for _, body := range []string{`{"url": ""}`, `{"url": "evcc:7070"}`, `{"url": "file:///etc/passwd"}`, `not json`} {
+		if code, out := evccCheck(t, v, body); code != http.StatusBadRequest {
+			t.Errorf("%s: the check answers %d %v, want 400", body, code, out)
+		}
+	}
+
+	// The simulated side's loop asks no evcc, and its status has none.
+	step(t, side)
+	if got, _ := side.Status()["evcc"].(map[string]any); got["url_set"] != false {
+		t.Errorf("the simulated side's /status evcc = %v, want no address", got)
 	}
 }

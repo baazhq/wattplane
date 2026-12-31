@@ -213,7 +213,7 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 		}
 		fillChooseGrid(view, st, f, parseSpeed(speed), chosen)
 		s.chooseSwitches(r, &p, view, f, problem)
-		s.render(w, status, s.pages["replay"], "layout", p)
+		s.render(w, r, status, s.pages["replay"], "layout", p)
 		return
 	}
 
@@ -230,7 +230,7 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 		view.Problem = "The simulator has no days to replay."
 	}
 	if view.Problem != "" {
-		s.render(w, http.StatusBadGateway, s.pages["replay"], "layout", p)
+		s.render(w, r, http.StatusBadGateway, s.pages["replay"], "layout", p)
 		return
 	}
 
@@ -239,12 +239,12 @@ func (s *Server) renderChoose(w http.ResponseWriter, r *http.Request, sess sessi
 	if err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
 		view.Problem = "The simulator is not answering, so the day cannot be shown."
-		s.render(w, http.StatusBadGateway, s.pages["replay"], "layout", p)
+		s.render(w, r, http.StatusBadGateway, s.pages["replay"], "layout", p)
 		return
 	}
 	fillChoose(view, days, pl, parseSpeed(speed))
 	s.chooseSwitches(r, &p, view, f, problem)
-	s.render(w, status, s.pages["replay"], "layout", p)
+	s.render(w, r, status, s.pages["replay"], "layout", p)
 }
 
 // chooseSwitches fills the Replay page's three switches and the line
@@ -622,7 +622,7 @@ func (s *Server) lastRun(r *http.Request) (*inventoryv1.Run, error) {
 func (s *Server) handleReplayStart(w http.ResponseWriter, r *http.Request, sess session) {
 	// A real site has no replays: the inventory manager starts none.
 	if settings, err := s.settings(r.Context()); err == nil && isLive(settings) {
-		http.Redirect(w, r, "/live", http.StatusSeeOther)
+		http.Redirect(w, r, sitePage(r, "/live"), http.StatusSeeOther)
 		return
 	}
 	file, speed := r.PostFormValue("day"), r.PostFormValue("speed")

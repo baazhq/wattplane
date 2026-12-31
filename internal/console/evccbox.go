@@ -4,9 +4,12 @@
 package console
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -129,22 +132,68 @@ func newEvccBox(says evccSays, up bool, openURL, docsURL, staleAfter string) *ev
 	return b
 }
 
-// controllerStatus asks the site controller for its GET /status. up is
-// false when it does not answer.
-func (s *Server) controllerStatus(ctx context.Context) (st controllerSays, up bool) {
-	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
-	up = err == nil && status == http.StatusOK && json.Unmarshal(body, &st) == nil
-	return st, up
+// goodEvccURL reports whether address can be the address of an evcc: an
+// http or https address with a host.
+func goodEvccURL(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
-// evccBox reads the box "Inverter and battery".
-func (s *Server) evccBox(ctx context.Context) *evccBox {
-	st, up := s.controllerStatus(ctx)
-	return newEvccBox(st.Evcc, up, s.cfg.EvccLink, s.cfg.DocsURL, st.Settings.SupplyStaleAfter)
+// evccOpenURL is where "Open evcc" leads for a site whose evcc address is
+// address: the install's evcc_link when the address is the install's own
+// evcc_url, and else the address itself. Empty with no address.
+func (s *Server) evccOpenURL(address string) string {
+	switch {
+	case address == "" || !goodEvccURL(address):
+		return ""
+	case address == s.cfg.EvccURL && s.cfg.EvccLink != "":
+		return s.cfg.EvccLink
+	}
+	return address
 }
 
-// handleEvccBox serves the box alone: New site and the Site page reload
-// it every 5 seconds.
+// checkEvcc reads the evcc at address once and words the answer for the
+// box "Inverter and battery". Only the site controller talks to evcc: the
+// console sends it the address (POST /evcc/check). fixed is true on the
+// Site page, whose site exists already.
+func (s *Server) checkEvcc(ctx context.Context, address string, fixed bool) *evccBox {
+	address = strings.TrimSpace(address)
+	switch {
+	case address == "":
+		return &evccBox{State: _boxUnset, Title: "Not checked yet", Line: "Type this site's evcc address and press Check."}
+	case !goodEvccURL(address):
+		return &evccBox{State: _boxUnset, Title: "Not checked yet", Line: "That is not an address such as http://192.168.1.20:7070."}
+	}
+	var out struct {
+		Evcc       evccSays `json:"evcc"`
+		StaleAfter string   `json:"supply_stale_after"`
+	}
+	body, _ := json.Marshal(map[string]string{"url": address})
+	cctx, cancel := context.WithTimeout(ctx, 2*s.cfg.Timeout)
+	defer cancel()
+	up := false
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, s.cfg.ControllerURL+"/evcc/check", bytes.NewReader(body))
+	if err == nil {
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := s.cfg.HTTPClient.Do(req); err == nil {
+			raw, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+			_ = resp.Body.Close()
+			up = rerr == nil && resp.StatusCode == http.StatusOK && json.Unmarshal(raw, &out) == nil
+		}
+	}
+	box := newEvccBox(out.Evcc, up, s.evccOpenURL(address), s.cfg.DocsURL, out.StaleAfter)
+	if up && box.State == _boxDown {
+		box.Line = "Nothing answers at this address. The site can still be made, and it reads nothing until evcc answers."
+		if fixed {
+			box.Line = "Nothing answers at this address. The site reads nothing until evcc answers."
+		}
+	}
+	return box
+}
+
+// handleEvccBox serves the box alone, for the address in its "url":
+// "Check" on New site and on the Site page reads it.
 func (s *Server) handleEvccBox(w http.ResponseWriter, r *http.Request, _ session) {
-	s.render(w, http.StatusOK, s.pages["new-site"], "evcc-box", s.evccBox(r.Context()))
+	fixed := r.URL.Path == "/site/evcc"
+	s.render(w, r, http.StatusOK, s.pages["new-site"], "evcc-box", s.checkEvcc(r.Context(), r.URL.Query().Get("url"), fixed))
 }

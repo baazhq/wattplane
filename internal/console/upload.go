@@ -571,7 +571,7 @@ func (s *Server) renderUpload(w http.ResponseWriter, r *http.Request, sess sessi
 		s.cfg.Logger.Printf("console: %v", err)
 	}
 	p.Upload = &view
-	s.render(w, status, s.pages["upload"], "layout", p)
+	s.render(w, r, status, s.pages["upload"], "layout", p)
 }
 
 // siteCard is the card of the sizes a file's readings are replayed on.

@@ -5,7 +5,7 @@ REGISTRY ?= baazhq
 # runs it.
 PLATFORMS ?= linux/amd64,linux/arm64
 
-.PHONY: build test lint docs-check fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint docs-check fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-realsites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -162,6 +162,15 @@ console-regions:
 # docs/console.md.
 console-sites:
 	hack/demo/check-console-sites.sh
+
+# Checks the console with two real sites on the kind cluster: each gets
+# its GPU servers with the command of its own page, each page shows its
+# own site alone, "Set limits" and an external cap reach one site, a site
+# is deleted from its Site page, and a replay started in the console runs
+# to its end beside a live real site. For any fleet with two GPU servers
+# or more. About 10 minutes. Needs the cluster up with its agents.
+console-realsites:
+	hack/demo/check-console-realsites.sh
 
 # Reads every page the console of the kind cluster serves, with each of
 # its two sites open, for the words it no longer says and the colours of

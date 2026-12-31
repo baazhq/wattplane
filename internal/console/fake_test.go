@@ -72,11 +72,99 @@ type fakeInventory struct {
 	ensures   int
 	// budgets is every budget from outside received, oldest first.
 	budgets []*inventoryv1.OutsideBudget
+	// dataSite is the site whose settings are in stored and whose
+	// servers, readings, limits and budgets the fake holds: 0 is the
+	// simulated side. far is what every other site has, by its id.
+	dataSite int64
+	far      map[int64]*farSite
+	// calls is every call that changes something, as "Name=site".
+	calls []string
 }
 
-func (f *fakeInventory) ListOutsideBudgets(context.Context, *inventoryv1.ListOutsideBudgetsRequest, ...grpc.CallOption) (*inventoryv1.ListOutsideBudgetsResponse, error) {
+// farSite is what the fake keeps of a site that is not the data site.
+type farSite struct {
+	stored  map[string]string
+	nodes   []*inventoryv1.Node
+	budgets []*inventoryv1.OutsideBudget
+	tokens  map[inventoryv1.SiteTokenKind]*inventoryv1.SiteToken
+}
+
+// farLocked returns what is kept of a site that is not the data site,
+// nil for the data site.
+func (f *fakeInventory) farLocked(id int64) *farSite {
+	if id == f.dataSite {
+		return nil
+	}
+	if f.far == nil {
+		f.far = map[int64]*farSite{}
+	}
+	if f.far[id] == nil {
+		f.far[id] = &farSite{stored: map[string]string{}, tokens: map[inventoryv1.SiteTokenKind]*inventoryv1.SiteToken{}}
+	}
+	return f.far[id]
+}
+
+// follow makes a site the data site: what the fake held of it becomes
+// the fake's own settings and servers, and the data site's go aside.
+func (f *fakeInventory) follow(id int64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	to := f.farLocked(id)
+	if to == nil {
+		return
+	}
+	f.fakeNodes.mu.Lock()
+	from := &farSite{stored: f.stored, nodes: f.nodes, budgets: f.budgets, tokens: map[inventoryv1.SiteTokenKind]*inventoryv1.SiteToken{}}
+	f.stored, f.nodes, f.budgets = to.stored, to.nodes, to.budgets
+	f.fakeNodes.mu.Unlock()
+	if f.siteToken != nil {
+		from.tokens[inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_UNSPECIFIED] = f.siteToken
+	}
+	f.siteToken = to.tokens[inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_UNSPECIFIED]
+	f.far[f.dataSite] = from
+	delete(f.far, id)
+	f.dataSite = id
+}
+
+// realSite makes a real site with settings and returns its id.
+func (f *fakeInventory) realSite(settings map[string]string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := &inventoryv1.Site{Id: f.id(), Real: true, CreatedAt: timestamppb.New(f.now())}
+	f.sites = append(f.sites, st)
+	far := f.farLocked(st.GetId())
+	far.stored[_keySiteSource] = _sourceLive
+	for key, value := range settings {
+		far.stored[key] = value
+	}
+	return st.GetId()
+}
+
+// changed returns the calls that changed something since the last look.
+func (f *fakeInventory) changed() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := f.calls
+	f.calls = nil
+	return out
+}
+
+func (f *fakeInventory) ListNodes(ctx context.Context, in *inventoryv1.ListNodesRequest, opts ...grpc.CallOption) (*inventoryv1.ListNodesResponse, error) {
+	f.mu.Lock()
+	far := f.farLocked(in.GetSiteId())
+	f.mu.Unlock()
+	if far != nil {
+		return &inventoryv1.ListNodesResponse{Nodes: far.nodes}, nil
+	}
+	return f.fakeNodes.ListNodes(ctx, in, opts...)
+}
+
+func (f *fakeInventory) ListOutsideBudgets(_ context.Context, in *inventoryv1.ListOutsideBudgetsRequest, _ ...grpc.CallOption) (*inventoryv1.ListOutsideBudgetsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if far := f.farLocked(in.GetSiteId()); far != nil {
+		return &inventoryv1.ListOutsideBudgetsResponse{Budgets: append([]*inventoryv1.OutsideBudget(nil), far.budgets...)}, nil
+	}
 	return &inventoryv1.ListOutsideBudgetsResponse{Budgets: append([]*inventoryv1.OutsideBudget(nil), f.budgets...)}, nil
 }
 
@@ -102,6 +190,9 @@ func between(at time.Time, start, end *timestamppb.Timestamp) bool {
 func (f *fakeInventory) ListSupplyReadings(_ context.Context, in *inventoryv1.ListSupplyReadingsRequest, _ ...grpc.CallOption) (*inventoryv1.ListSupplyReadingsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.farLocked(in.GetSiteId()) != nil {
+		return &inventoryv1.ListSupplyReadingsResponse{}, nil
+	}
 	f.readingLists++
 	if f.noRows != nil {
 		if err := f.noRows(in.GetStartTime().AsTime()); err != nil {
@@ -120,6 +211,9 @@ func (f *fakeInventory) ListSupplyReadings(_ context.Context, in *inventoryv1.Li
 func (f *fakeInventory) ListDecisions(_ context.Context, in *inventoryv1.ListDecisionsRequest, _ ...grpc.CallOption) (*inventoryv1.ListDecisionsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.farLocked(in.GetSiteId()) != nil {
+		return &inventoryv1.ListDecisionsResponse{}, nil
+	}
 	resp := &inventoryv1.ListDecisionsResponse{}
 	for i := len(f.decisions) - 1; i >= 0; i-- {
 		if between(f.decisions[i].GetDecidedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
@@ -132,6 +226,9 @@ func (f *fakeInventory) ListDecisions(_ context.Context, in *inventoryv1.ListDec
 func (f *fakeInventory) ListSamples(_ context.Context, in *inventoryv1.ListSamplesRequest, _ ...grpc.CallOption) (*inventoryv1.ListSamplesResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.farLocked(in.GetSiteId()) != nil {
+		return &inventoryv1.ListSamplesResponse{}, nil
+	}
 	resp := &inventoryv1.ListSamplesResponse{}
 	for i := len(f.samples) - 1; i >= 0; i-- {
 		if between(f.samples[i].GetRecordedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
@@ -144,6 +241,9 @@ func (f *fakeInventory) ListSamples(_ context.Context, in *inventoryv1.ListSampl
 func (f *fakeInventory) ListNodePower(_ context.Context, in *inventoryv1.ListNodePowerRequest, _ ...grpc.CallOption) (*inventoryv1.ListNodePowerResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.farLocked(in.GetSiteId()) != nil {
+		return &inventoryv1.ListNodePowerResponse{}, nil
+	}
 	resp := &inventoryv1.ListNodePowerResponse{}
 	for i := len(f.power) - 1; i >= 0; i-- {
 		if between(f.power[i].GetRecordedAt().AsTime(), in.GetStartTime(), in.GetEndTime()) {
@@ -154,8 +254,12 @@ func (f *fakeInventory) ListNodePower(_ context.Context, in *inventoryv1.ListNod
 }
 
 func (f *fakeInventory) settingsLocked() []*inventoryv1.Setting {
+	return f.settingsOfLocked(f.stored)
+}
+
+func (f *fakeInventory) settingsOfLocked(stored map[string]string) []*inventoryv1.Setting {
 	keys := map[string]bool{}
-	for key := range f.stored {
+	for key := range stored {
 		keys[key] = true
 	}
 	for key := range f.defaults {
@@ -175,7 +279,7 @@ func (f *fakeInventory) settingsLocked() []*inventoryv1.Setting {
 		if d := described[key]; d != nil {
 			st = proto.Clone(d).(*inventoryv1.Setting)
 		}
-		if v, ok := f.stored[key]; ok {
+		if v, ok := stored[key]; ok {
 			st.Value, st.UpdatedAt = v, timestamppb.New(f.now())
 		}
 		out = append(out, st)
@@ -184,9 +288,12 @@ func (f *fakeInventory) settingsLocked() []*inventoryv1.Setting {
 	return out
 }
 
-func (f *fakeInventory) ListSettings(context.Context, *inventoryv1.ListSettingsRequest, ...grpc.CallOption) (*inventoryv1.ListSettingsResponse, error) {
+func (f *fakeInventory) ListSettings(_ context.Context, in *inventoryv1.ListSettingsRequest, _ ...grpc.CallOption) (*inventoryv1.ListSettingsResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if far := f.farLocked(in.GetSiteId()); far != nil {
+		return &inventoryv1.ListSettingsResponse{Settings: f.settingsOfLocked(far.stored)}, nil
+	}
 	return &inventoryv1.ListSettingsResponse{Settings: f.settingsLocked()}, nil
 }
 
@@ -195,6 +302,17 @@ func (f *fakeInventory) UpdateSettings(_ context.Context, in *inventoryv1.Update
 	defer f.mu.Unlock()
 	if f.settingsErr != nil {
 		return nil, f.settingsErr
+	}
+	f.calls = append(f.calls, fmt.Sprintf("UpdateSettings=%d", in.GetSiteId()))
+	if far := f.farLocked(in.GetSiteId()); far != nil {
+		for _, c := range in.GetChanges() {
+			if c.GetValue() == "" {
+				delete(far.stored, c.GetKey())
+			} else {
+				far.stored[c.GetKey()] = c.GetValue()
+			}
+		}
+		return &inventoryv1.UpdateSettingsResponse{Settings: f.settingsOfLocked(far.stored)}, nil
 	}
 	for _, c := range in.GetChanges() {
 		if c.GetKey() == _keyHoldLimit {
@@ -225,9 +343,7 @@ func (f *fakeInventory) storedSettings() string {
 func (f *fakeInventory) CreateRun(_ context.Context, in *inventoryv1.CreateRunRequest, _ ...grpc.CallOption) (*inventoryv1.CreateRunResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.stored[_keySiteSource] == _sourceLive {
-		return nil, status.Error(codes.FailedPrecondition, "the open site is a real site")
-	}
+	f.calls = append(f.calls, "CreateRun")
 	if f.runsErr != nil {
 		return nil, f.runsErr
 	}
@@ -350,6 +466,24 @@ func (f *fakeInventory) EnsureSiteToken(_ context.Context, in *inventoryv1.Ensur
 	if f.tokenErr != nil {
 		return nil, f.tokenErr
 	}
+	far := f.farLocked(in.GetSiteId())
+	if far == nil && in.GetKind() == inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_CAP {
+		// The data site's cap token is kept beside its own.
+		if f.far == nil {
+			f.far = map[int64]*farSite{}
+		}
+		if f.far[-1] == nil {
+			f.far[-1] = &farSite{tokens: map[inventoryv1.SiteTokenKind]*inventoryv1.SiteToken{}}
+		}
+		far = f.far[-1]
+	}
+	if far != nil {
+		made := far.tokens[in.GetKind()] == nil
+		if made {
+			far.tokens[in.GetKind()] = &inventoryv1.SiteToken{Nonce: in.GetNonce(), TokenHash: in.GetTokenHash(), CreatedAt: timestamppb.New(f.now())}
+		}
+		return &inventoryv1.EnsureSiteTokenResponse{Token: proto.Clone(far.tokens[in.GetKind()]).(*inventoryv1.SiteToken), Created: made}, nil
+	}
 	created := f.siteToken == nil
 	if created {
 		f.siteToken = &inventoryv1.SiteToken{Nonce: in.GetNonce(), TokenHash: in.GetTokenHash(), CreatedAt: timestamppb.New(f.now())}
@@ -387,7 +521,7 @@ func (f *fakeInventory) openLocked() *inventoryv1.Site {
 			return st
 		}
 	}
-	if len(f.siteStoredLocked()) == 0 {
+	if f.dataSite != 0 || len(f.siteStoredLocked()) == 0 {
 		return nil
 	}
 	st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
@@ -410,8 +544,24 @@ func (f *fakeInventory) parkLocked() {
 // siteLocked is a copy of a site as ListSites returns it.
 func (f *fakeInventory) siteLocked(st *inventoryv1.Site) *inventoryv1.Site {
 	out := proto.Clone(st).(*inventoryv1.Site)
-	if out.GetOpen() {
+	switch {
+	case st.GetReal() && st.GetId() == f.dataSite, out.GetOpen() && f.dataSite == 0:
 		out.Settings = f.siteStoredLocked()
+	case st.GetReal():
+		out.Settings = map[string]string{}
+		for key, value := range f.farLocked(st.GetId()).stored {
+			if strings.HasPrefix(key, "site.") {
+				out.Settings[key] = value
+			}
+		}
+	case out.GetOpen():
+		// The open simulated site while a real site is the data site.
+		out.Settings = map[string]string{}
+		for key, value := range f.farLocked(0).stored {
+			if strings.HasPrefix(key, "site.") {
+				out.Settings[key] = value
+			}
+		}
 	}
 	for i := len(f.runs) - 1; i >= 0 && out.LastRun == nil; i-- {
 		if id := f.runs[i].GetSiteId(); id == st.GetId() || (id == 0 && st.GetOpen()) {
@@ -435,25 +585,20 @@ func (f *fakeInventory) ListSites(context.Context, *inventoryv1.ListSitesRequest
 	return resp, nil
 }
 
-// liveLocked returns the real site, nil with none: the inventory
-// manager's rules for one are kept here too.
-func (f *fakeInventory) liveLocked() *inventoryv1.Site {
-	for _, st := range f.sites {
-		if f.siteLocked(st).GetSettings()[_keySiteSource] == _sourceLive {
-			return st
-		}
-	}
-	return nil
-}
-
 // limitsSetLocked reports whether limits are being set on real GPUs.
-func (f *fakeInventory) limitsSetLocked() bool {
-	if f.stored[_keyLimitMode] != _limitAutonomous {
+func (f *fakeInventory) limitsSetLocked(site int64) bool {
+	stored, nodes := f.stored, []*inventoryv1.Node(nil)
+	if far := f.farLocked(site); far != nil {
+		stored, nodes = far.stored, far.nodes
+	} else {
+		f.fakeNodes.mu.Lock()
+		nodes = f.nodes
+		f.fakeNodes.mu.Unlock()
+	}
+	if stored[_keyLimitMode] != _limitAutonomous {
 		return false
 	}
-	f.fakeNodes.mu.Lock()
-	defer f.fakeNodes.mu.Unlock()
-	for _, n := range f.nodes {
+	for _, n := range nodes {
 		if !n.GetInfo().GetSimulatedPower() {
 			return true
 		}
@@ -467,12 +612,37 @@ func (f *fakeInventory) CreateSite(_ context.Context, in *inventoryv1.CreateSite
 	switch {
 	case f.sitesErr != nil:
 		return nil, f.sitesErr
+	case in.GetSource() == _sourceLive:
+		// A real site: it is made beside every other and is never the
+		// open one.
+		st := &inventoryv1.Site{Id: f.id(), Real: true, CreatedAt: timestamppb.New(f.now())}
+		f.sites = append(f.sites, st)
+		f.farLocked(st.GetId()).stored[_keySiteSource] = _sourceLive
+		f.calls = append(f.calls, fmt.Sprintf("CreateSite=%d", st.GetId()))
+		return &inventoryv1.CreateSiteResponse{Site: f.siteLocked(st)}, nil
 	case f.goingLocked():
 		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
-	case f.liveLocked() != nil:
-		return nil, status.Error(codes.FailedPrecondition, "a real site exists")
-	case in.GetSource() == _sourceLive && f.limitsSetLocked():
-		return nil, status.Error(codes.FailedPrecondition, "limits are being set on real GPUs")
+	}
+	f.calls = append(f.calls, "CreateSite")
+	if f.dataSite != 0 {
+		// The simulated side's settings are kept aside.
+		for _, st := range f.sites {
+			if st.GetOpen() {
+				st.Open, st.Settings = false, map[string]string{}
+				for key, value := range f.farLocked(0).stored {
+					if strings.HasPrefix(key, "site.") {
+						st.Settings[key] = value
+						delete(f.farLocked(0).stored, key)
+					}
+				}
+			}
+		}
+		st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
+		f.sites = append(f.sites, st)
+		if in.GetSource() != "" {
+			f.farLocked(0).stored[_keySiteSource] = in.GetSource()
+		}
+		return &inventoryv1.CreateSiteResponse{Site: f.siteLocked(st)}, nil
 	}
 	f.parkLocked()
 	st := &inventoryv1.Site{Id: f.id(), Open: true, CreatedAt: timestamppb.New(f.now())}
@@ -492,9 +662,7 @@ func (f *fakeInventory) OpenSite(_ context.Context, in *inventoryv1.OpenSiteRequ
 	case f.goingLocked():
 		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
 	}
-	if live := f.liveLocked(); live != nil && live.GetId() != in.GetSiteId() {
-		return nil, status.Error(codes.FailedPrecondition, "a real site exists")
-	}
+	f.calls = append(f.calls, fmt.Sprintf("OpenSite=%d", in.GetSiteId()))
 	f.openLocked()
 	for _, st := range f.sites {
 		if st.GetId() != in.GetSiteId() {
@@ -518,7 +686,26 @@ func (f *fakeInventory) DeleteSite(_ context.Context, in *inventoryv1.DeleteSite
 	switch {
 	case f.settingsErr != nil:
 		return nil, f.settingsErr
-	case f.goingLocked():
+	}
+	f.calls = append(f.calls, fmt.Sprintf("DeleteSite=%d", in.GetSiteId()))
+	for i, st := range f.sites {
+		if !st.GetReal() || st.GetId() != in.GetSiteId() {
+			continue
+		}
+		// A real site: a replay does not hold it, limits being set do.
+		if f.limitsSetLocked(st.GetId()) {
+			return nil, status.Error(codes.FailedPrecondition, "limits are being set on real GPUs")
+		}
+		if far := f.farLocked(st.GetId()); far != nil {
+			delete(f.far, st.GetId())
+		} else {
+			f.stored = map[string]string{}
+			f.set(nil, nil)
+		}
+		f.sites = append(f.sites[:i:i], f.sites[i+1:]...)
+		return &inventoryv1.DeleteSiteResponse{}, nil
+	}
+	if f.goingLocked() {
 		return nil, status.Error(codes.FailedPrecondition, "a replay run is going")
 	}
 	open := f.openLocked()
@@ -526,9 +713,6 @@ func (f *fakeInventory) DeleteSite(_ context.Context, in *inventoryv1.DeleteSite
 	for i, st := range f.sites {
 		if st.GetId() != in.GetSiteId() && (in.GetSiteId() != 0 || st != open) {
 			continue
-		}
-		if f.siteLocked(st).GetSettings()[_keySiteSource] == _sourceLive && f.limitsSetLocked() {
-			return nil, status.Error(codes.FailedPrecondition, "limits are being set on real GPUs")
 		}
 		if st.GetOpen() {
 			for key := range f.siteStoredLocked() {

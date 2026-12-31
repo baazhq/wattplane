@@ -185,9 +185,6 @@ type siteForm struct {
 	// a real site.
 	Source string
 	Real   bool
-	// LimitsSet says that limits are being set on real GPUs: "Real
-	// site" then cannot be chosen.
-	LimitsSet bool
 	// IdleRelease is how the switch "Reclaim power from idle GPUs"
 	// stands on the Site page of a real site.
 	IdleRelease bool
@@ -199,9 +196,18 @@ type siteForm struct {
 	// opens with a simulator's number.
 	LiveInverter, BatteryPower, LiveReserve string
 	Until, ReadyBy, LiveBattery             string
+	// Evcc is the evcc address of a real solar site, and Zone the time
+	// zone a real site of any type keeps its clock in.
+	Evcc, Zone string
 	// Box is the box "Inverter and battery" of a real solar site: what
-	// evcc has. Nil on a page that does not show it.
-	Box *evccBox
+	// evcc has at the address. Nil on a page that does not show it.
+	// BoxURL is where the box alone is read for another address.
+	Box    *evccBox
+	BoxURL string
+	// Cap is the part "External cap" on the Site page of a real site.
+	Cap *capView
+	// DeleteText is the line under "Delete site".
+	DeleteText string
 }
 
 // LiveSolar reports whether the form is of a real solar site.
@@ -213,17 +219,9 @@ func (f *siteForm) NeedSize() bool {
 	return f.Box.NeedSize() || (f.Fixed && f.LiveBattery != "" && !(f.Box.Numbers() && f.Box.SizeKWh > 0))
 }
 
-// CannotCreate reports whether "Create site" cannot be pressed: a real
-// solar site while the box has no numbers.
-func (f *siteForm) CannotCreate() bool { return f.LiveSolar() && !f.Fixed && !f.Box.Numbers() }
-
 // _noNightTimes is the line of a real solar site with neither night time
 // typed.
 const _noNightTimes = "No night times. The GPUs use the battery freely until its reserve."
-
-// _stopLimitsFirst is the line under "Real site" while limits are being
-// set on real GPUs.
-const _stopLimitsFirst = "Stop setting limits first."
 
 // siteSource is one tile of "Simulated or real" on New site.
 type siteSource struct {
@@ -234,9 +232,6 @@ type siteSource struct {
 // Sources are the two tiles of "Simulated or real".
 func (f *siteForm) Sources() []siteSource {
 	live := siteSource{Value: _sourceLive, Name: "Real site", Line: "Follows the site's power as it is now.", Chosen: f.Live()}
-	if f.LimitsSet {
-		live.Line, live.Disabled, live.Chosen = _stopLimitsFirst, true, false
-	}
 	return []siteSource{
 		{Value: _sourceSimulation, Name: "Simulated site", Line: "Replays a recorded day. Nothing real is read.", Chosen: !live.Chosen},
 		live,
@@ -346,6 +341,9 @@ func (f *siteForm) Check() siteCheck {
 		}
 	}
 	if f.Fleet.GPUs == 0 {
+		if f.LiveSolar() && f.Until == "" && f.ReadyBy == "" {
+			return siteCheck{Text: _noNightTimes, Warn: true}
+		}
 		return siteCheck{}
 	}
 	low, full := float64(f.Fleet.LowestDrawMW())/1e6, float64(f.Fleet.FullDrawMW())/1e6
@@ -528,6 +526,10 @@ func (f *siteForm) Input(id string) siteInput {
 		in.Name, in.Value, in.Decimal = "ready_by", f.ReadyBy, false
 	case "live-batt":
 		in.Name, in.Value = "live_battery", f.LiveBattery
+	case "evcc":
+		in.Name, in.Value, in.Decimal = "evcc_url", f.Evcc, false
+	case "tz":
+		in.Name, in.Value, in.Decimal = "time_zone", f.Zone, false
 	}
 	switch id {
 	case "pv", "inv", "limit", "peak", "rack", "live-inv", "bp":
@@ -612,6 +614,16 @@ func (f *siteForm) liveSolarOf(settings map[string]*inventoryv1.Setting) {
 	f.ReadyBy = settings[_keyReadyBy].GetValue()
 }
 
+// liveOf fills what every real site stores: its time zone, and for a
+// solar site its evcc address. A site made before it had a time zone of
+// its own opens with offered, the install's.
+func (f *siteForm) liveOf(settings map[string]*inventoryv1.Setting, offered string) {
+	f.Evcc = settings[_keySiteEvccURL].GetValue()
+	if f.Zone = settings[_keySiteTimeZone].GetValue(); f.Zone == "" {
+		f.Zone = offered
+	}
+}
+
 // number writes a value with at most three decimals and no zeros at the
 // end, such as "10", "2.5" or "0.125".
 func number(v float64) string {
@@ -656,6 +668,8 @@ func siteFormOf(r *http.Request) *siteForm {
 		Until:        strings.TrimSpace(r.PostFormValue("battery_until")),
 		ReadyBy:      strings.TrimSpace(r.PostFormValue("ready_by")),
 		LiveBattery:  strings.TrimSpace(r.PostFormValue("live_battery")),
+		Evcc:         strings.TrimSpace(r.PostFormValue("evcc_url")),
+		Zone:         strings.TrimSpace(r.PostFormValue("time_zone")),
 	}
 }
 
@@ -686,6 +700,28 @@ func (f *siteForm) changes() []*inventoryv1.SettingChange {
 		{Key: _keySiteName, Value: f.Name},
 		{Key: _keySitePlace, Value: p.Value},
 		{Key: _keySiteKind, Value: p.Kind},
+	}
+	if f.Live() {
+		// A real site keeps its own clock, and a solar one is read at
+		// its own evcc.
+		switch _, err := time.LoadLocation(f.Zone); {
+		case f.Zone == "":
+			f.Errors["tz"] = "Enter the site's time zone, such as Europe/Berlin."
+		case err != nil || f.Zone == "Local":
+			f.Errors["tz"] = "Enter a time zone such as Europe/Berlin or UTC."
+		default:
+			site = append(site, &inventoryv1.SettingChange{Key: _keySiteTimeZone, Value: f.Zone})
+		}
+		if p.Value == _placeSolar {
+			switch {
+			case f.Evcc == "":
+				f.Errors["evcc"] = "Enter this site's evcc address."
+			case !goodEvccURL(f.Evcc):
+				f.Errors["evcc"] = "Enter an address such as http://192.168.1.20:7070."
+			default:
+				site = append(site, &inventoryv1.SettingChange{Key: _keySiteEvccURL, Value: f.Evcc})
+			}
+		}
 	}
 	switch {
 	case p.Breaker():
@@ -834,26 +870,20 @@ func (s *Server) refused(ctx context.Context, form *siteForm) bool {
 }
 
 func (s *Server) handleNewSite(w http.ResponseWriter, r *http.Request, sess session) {
-	// While a real site exists no site is made.
-	if s.liveSite(r.Context()) != nil {
-		http.Redirect(w, r, "/sites", http.StatusSeeOther)
-		return
-	}
 	form := s.newSiteDefaults(r.Context())
 	form.Source = _sourceSimulation
 	// A link may name the type the page opens with.
 	if p, ok := placeNamed(r.URL.Query().Get("type")); ok {
 		form.Place = p.Value
 	}
+	// A real site is offered the install's own evcc address and time
+	// zone, and the address offered is checked when the page opens.
+	form.Evcc, form.Zone = s.cfg.EvccURL, s.chartZone(r.Context())
 	s.renderNewSite(w, r, sess, http.StatusOK, form)
 }
 
 func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess session) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
-	if live := s.liveSite(r.Context()); live != nil {
-		s.renderSites(w, r, sess, http.StatusConflict, realSiteText(newSiteCard(live, 0, nil).Name))
-		return
-	}
 	form := siteFormOf(r)
 	if p, _ := placeNamed(form.Place); form.Live() && !liveType(p) {
 		// A real site is not an EV charging site yet: the page does not
@@ -864,34 +894,27 @@ func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess 
 		return
 	}
 	if form.LiveSolar() {
-		// What evcc has: without solar and a battery no site is made.
-		form.Box = s.evccBox(r.Context())
+		// What evcc has at the address typed. A site is made whatever
+		// answers there, and reads nothing until evcc does.
+		form.Box = s.checkEvcc(r.Context(), form.Evcc, false)
 	}
-	changes := form.changes()
-	if form.CannotCreate() {
-		if form.Errors == nil {
-			form.Errors = map[string]string{}
-		}
-		s.renderNewSite(w, r, sess, http.StatusConflict, form)
+	if r.PostFormValue("check") != "" {
+		// "Check" without a script: the page again, with the box.
+		form.Errors = map[string]string{}
+		s.renderNewSite(w, r, sess, http.StatusOK, form)
 		return
 	}
-	if changes == nil || s.refused(r.Context(), form) {
+	changes := form.changes()
+	// A real site has no GPU server when it is made: nothing is known of
+	// what its GPUs draw, and no limit is refused for it.
+	if changes == nil || (!form.Live() && s.refused(r.Context(), form)) {
 		s.renderNewSite(w, r, sess, http.StatusBadRequest, form)
 		return
 	}
-	if form.Live() && s.limitsSet(r.Context()) {
-		// The page is drawn again with "Real site" switched off.
-		s.renderNewSite(w, r, sess, http.StatusConflict, form)
-		return
-	}
 	s.opMu.Lock()
-	_, err := s.addSite(r.Context(), form.Source, changes)
+	id, err := s.addSite(r.Context(), form.Source, changes)
 	s.opMu.Unlock()
 	switch {
-	case status.Code(err) == codes.FailedPrecondition && strings.Contains(status.Convert(err).Message(), "limits"):
-		form.Problem = _stopLimitsFirst
-		s.renderNewSite(w, r, sess, http.StatusConflict, form)
-		return
 	case status.Code(err) == codes.FailedPrecondition:
 		form.Problem = _runGoing
 		s.renderNewSite(w, r, sess, http.StatusConflict, form)
@@ -902,14 +925,16 @@ func (s *Server) handleNewSitePost(w http.ResponseWriter, r *http.Request, sess 
 		s.renderNewSite(w, r, sess, http.StatusBadGateway, form)
 		return
 	}
-	// The site's token is made with the first site. Should the inventory
-	// manager not answer now, "Add your GPU servers" makes it.
+	if form.Live() {
+		// Next the site's GPU servers are added, with its own token.
+		s.forgetRealSites()
+		http.Redirect(w, r, pageOf(id, "/gpus/add"), http.StatusSeeOther)
+		return
+	}
+	// The install's token is made with the first site. Should the
+	// inventory manager not answer now, "Add your GPU servers" makes it.
 	if _, err := s.siteToken(r.Context()); err != nil {
 		s.cfg.Logger.Printf("console: %v", err)
-	}
-	if form.Live() {
-		http.Redirect(w, r, "/live", http.StatusSeeOther)
-		return
 	}
 	http.Redirect(w, r, "/replay", http.StatusSeeOther)
 }
@@ -941,18 +966,20 @@ func (s *Server) renderNewSite(w http.ResponseWriter, r *http.Request, sess sess
 	p.Shell.InSite = false
 	p.Parent, p.ParentURL = "", ""
 	form.Fleet = f
-	form.LimitsSet = f.Mode() == _modeReal && limitStateOf(f, p.settings) == _limitsSet
-	if form.LimitsSet {
-		form.Source = _sourceSimulation
+	if form.Live() {
+		// A real site has no GPU servers until it is made: the page
+		// says nothing of what GPUs draw.
+		form.Fleet = fleet{}
 	}
 	if form.Box == nil {
 		// The box is on the page whatever is chosen: choosing "Real
 		// site" and "Solar + battery" shows it.
-		form.Box = s.evccBox(r.Context())
+		form.Box = s.checkEvcc(r.Context(), form.Evcc, false)
 	}
+	form.BoxURL = "/sites/new/evcc"
 	p.Site = form
 	p.CancelURL = "/sites"
-	s.render(w, code, s.pages["new-site"], "layout", p)
+	s.render(w, r, code, s.pages["new-site"], "layout", p)
 }
 
 func (s *Server) handleSitePage(w http.ResponseWriter, r *http.Request, sess session) {
@@ -963,7 +990,7 @@ func (s *Server) handleSitePage(w http.ResponseWriter, r *http.Request, sess ses
 	p := s.newPage(r, sess, "site", "Site", &f)
 	if p.settings == nil {
 		p.Site = &siteForm{Fixed: true, Problem: "The inventory manager did not answer, so the site cannot be shown. Reload the page to try again."}
-		s.render(w, http.StatusBadGateway, s.pages["site"], "layout", p)
+		s.render(w, r, http.StatusBadGateway, s.pages["site"], "layout", p)
 		return
 	}
 	// A size not stored yet is shown as the simulator has it.
@@ -976,11 +1003,15 @@ func (s *Server) handleSitePage(w http.ResponseWriter, r *http.Request, sess ses
 	p.Site.Real = isLive(p.settings)
 	p.Site.IdleRelease = p.settings[_keyIdleRelease].GetValue() == _on
 	p.Site.Saved = r.URL.Query().Get("saved") == "1"
+	if p.Site.Real {
+		p.Site.liveOf(p.settings, s.chartZone(r.Context()))
+	}
 	if p.Site.LiveSolar() {
 		p.Site.liveSolarOf(p.settings)
-		p.Site.Box = s.evccBox(r.Context())
+		p.Site.Box = s.checkEvcc(r.Context(), p.Site.Evcc, true)
 	}
-	s.render(w, http.StatusOK, s.pages["site"], "layout", p)
+	s.sitePageParts(r, p.Site)
+	s.render(w, r, http.StatusOK, s.pages["site"], "layout", p)
 }
 
 func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess session) {
@@ -1003,7 +1034,15 @@ func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess
 		form.IdleRelease = r.PostFormValue("idle_release") == _on
 		form.Fixed = true
 		if form.LiveSolar() {
-			form.Box = s.evccBox(r.Context())
+			form.Box = s.checkEvcc(r.Context(), form.Evcc, true)
+		}
+		if r.PostFormValue("check") != "" {
+			// "Check" without a script: the page again, with the box.
+			form.Errors = map[string]string{}
+			s.sitePageParts(r, form)
+			p.Site = form
+			s.render(w, r, http.StatusOK, s.pages["site"], "layout", p)
+			return
 		}
 		if changes := form.changes(); changes != nil && !form.Check().Error {
 			if form.Real {
@@ -1016,7 +1055,8 @@ func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess
 			}
 			err := s.storeSettings(r.Context(), changes)
 			if err == nil {
-				http.Redirect(w, r, "/site?saved=1", http.StatusSeeOther)
+				s.forgetRealSites()
+				http.Redirect(w, r, sitePage(r, "/site?saved=1"), http.StatusSeeOther)
 				return
 			}
 			s.cfg.Logger.Printf("console: store the site: %v", err)
@@ -1024,8 +1064,9 @@ func (s *Server) handleSitePagePost(w http.ResponseWriter, r *http.Request, sess
 		}
 	}
 	form.Fixed, form.Fleet = true, f
+	s.sitePageParts(r, form)
 	p.Site = form
-	s.render(w, code, s.pages["site"], "layout", p)
+	s.render(w, r, code, s.pages["site"], "layout", p)
 }
 
 // serversView is the part of "Add your GPU servers" that reloads: the
@@ -1051,6 +1092,13 @@ type serversView struct {
 	// Next is where "Continue" leads: New site with no site, else the
 	// Replay page. Remove is the command that takes the agents off.
 	Next, Remove string
+	// Site is the name of the real site the page adds servers to: empty
+	// on the simulated side. Shared is true when "A cluster shared with
+	// other sites" is chosen, and Label is then the command that labels
+	// the site's servers.
+	Site   string
+	Shared bool
+	Label  string
 }
 
 // serverRow is one server of the table.
@@ -1124,11 +1172,66 @@ func (s *Server) serversView(ctx context.Context) (serversView, fleet) {
 		s.cfg.Logger.Printf("console: list nodes: %v", err)
 		view.Error = "The inventory manager did not answer. Trying again."
 	}
-	// With no site the next step is to make one.
-	if all, _, err := s.sites(ctx); err == nil && len(all) == 0 {
+	all, open, err := s.sites(ctx)
+	switch {
+	case err != nil:
+	case len(all) == 0:
+		// With no site the next step is to make one.
 		view.Next = "/sites/new"
+	case siteIn(ctx) != 0 && open != nil:
+		// A real site: its own servers, and Live after them.
+		view.Site, view.Next = newSiteCard(open, 0, nil).Name, "/live"
+		view.Mode, view.Mixed = "", ""
 	}
 	return view, f
+}
+
+// _siteLabel is the node label that sets a real site's servers apart on a
+// cluster shared with other sites.
+const _siteLabel = "wattplane-site"
+
+// siteSlug is what names the real site id in its node label and in the
+// name of its agents' release: its name in lower-case letters, digits and
+// dashes, and "site-ID" when that is empty or another real site's too.
+func siteSlug(id int64, all []*inventoryv1.Site) string {
+	slug := func(st *inventoryv1.Site) string {
+		var b strings.Builder
+		dash := false
+		for _, r := range strings.ToLower(st.GetSettings()[_keySiteName]) {
+			switch {
+			case r >= 'a' && r <= 'z' || r >= '0' && r <= '9':
+				if dash && b.Len() > 0 {
+					b.WriteByte('-')
+				}
+				dash = false
+				b.WriteRune(r)
+			default:
+				dash = true
+			}
+		}
+		out := b.String()
+		// A Helm release name holds 53 characters.
+		if limit := 53 - len(_installRelease) - 1; len(out) > limit {
+			out = strings.TrimRight(out[:limit], "-")
+		}
+		return out
+	}
+	fallback := "site-" + strconv.FormatInt(id, 10)
+	var mine string
+	for _, st := range all {
+		if st.GetId() == id {
+			mine = slug(st)
+		}
+	}
+	if mine == "" {
+		return fallback
+	}
+	for _, st := range all {
+		if st.GetReal() && st.GetId() != id && slug(st) == mine {
+			return fallback
+		}
+	}
+	return mine
 }
 
 func (s *Server) handleAddServers(w http.ResponseWriter, r *http.Request, sess session) {
@@ -1142,12 +1245,26 @@ func (s *Server) handleAddServers(w http.ResponseWriter, r *http.Request, sess s
 	}
 	p.Servers = &view
 	s.withInstall(ctx, &p)
-	s.render(w, http.StatusOK, s.pages["add-servers"], "layout", p)
+	if view.Site != "" {
+		// A real site: its own command, with its own token.
+		p.Title, p.Parent, p.ParentURL = "Add GPU servers", "", ""
+		if r.URL.Query().Get("cluster") == "shared" && p.Install != "" {
+			all, _, _ := s.sites(ctx)
+			slug := siteSlug(siteIn(ctx), all)
+			release := _installRelease + "-" + slug
+			view.Shared = true
+			view.Label = fmt.Sprintf("kubectl label node <server> <server> %s=%s", _siteLabel, slug)
+			view.Remove = removeCommandOf(release)
+			p.Install = strings.Replace(p.Install, "helm install "+_installRelease+" ", "helm install "+release+" ", 1) +
+				fmt.Sprintf(" \\\n  --set nodeSelector.%s=%s", _siteLabel, slug)
+		}
+	}
+	s.render(w, r, http.StatusOK, s.pages["add-servers"], "layout", p)
 }
 
 func (s *Server) handleAddServersLive(w http.ResponseWriter, r *http.Request, _ session) {
 	view, _ := s.serversView(r.Context())
-	s.render(w, http.StatusOK, s.pages["add-servers"], "live", page{Servers: &view})
+	s.render(w, r, http.StatusOK, s.pages["add-servers"], "live", page{Servers: &view})
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess session) {
@@ -1158,18 +1275,24 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	p := s.newPage(r, sess, "settings", "Settings", &f)
 	if p.settings == nil {
 		p.Problem = "The inventory manager did not answer, so the settings cannot be shown. Reload the page to try again."
-		s.render(w, http.StatusBadGateway, s.pages["settings"], "layout", p)
+		s.render(w, r, http.StatusBadGateway, s.pages["settings"], "layout", p)
 		return
 	}
-	p.All = s.allSettings(p.settings, f, fleetErr)
-	s.render(w, http.StatusOK, s.pages["settings"], "layout", p)
+	// A replay is the simulated side's: a real site's settings are as
+	// stored while one runs.
+	real := siteIn(r.Context()) != 0
+	p.All = s.allSettings(p.settings, f, fleetErr, !real && s.live() != nil)
+	if real {
+		p.All.Site = p.Shell.Site
+	}
+	s.render(w, r, http.StatusOK, s.pages["settings"], "layout", p)
 }
 
 // allSettings builds the read-only part of Settings from the settings and
 // the fleet as they were just read. fleetErr is why the fleet could not be
 // read, nil if it was.
-func (s *Server) allSettings(settings map[string]*inventoryv1.Setting, f fleet, fleetErr error) *allSettings {
-	all := newAllSettings(settings, s.live() != nil)
+func (s *Server) allSettings(settings map[string]*inventoryv1.Setting, f fleet, fleetErr error, running bool) *allSettings {
+	all := newAllSettings(settings, running)
 	switch {
 	case fleetErr != nil:
 		all.ModelsProblem = "The inventory manager did not answer, so the GPUs cannot be listed. Reload the page to try again."

@@ -119,21 +119,16 @@ func (s *Server) seedSites(ctx context.Context) error {
 	return err
 }
 
-// addSite adds a site that follows source, opens it and stores its
-// settings. source is _sourceSimulation, _sourceLive, or empty for a site
-// that stores none, which is a simulated one. A site whose settings are
-// not taken is removed again. opMu is held. The error of a site the
-// inventory manager refuses has the code FAILED_PRECONDITION: a replay is
-// going, a real site exists, or a real site is asked for while limits
-// are being set on real GPUs.
+// addSite adds a site that follows source and stores its settings.
+// source is _sourceSimulation, _sourceLive, or empty for a site that
+// stores none, which is a simulated one. A simulated site is opened; a
+// real site is not: it is chosen in the browser. A site whose settings
+// are not taken is removed again. opMu is held. A simulated site is
+// refused while a replay is going, with the code FAILED_PRECONDITION: it
+// would become the open site.
 func (s *Server) addSite(ctx context.Context, source string, changes []*inventoryv1.SettingChange) (int64, error) {
-	if s.live() != nil {
+	if source != _sourceLive && s.live() != nil {
 		return 0, status.Error(codes.FailedPrecondition, "a replay is going")
-	}
-	if source == _sourceLive {
-		// Read before the site is made: afterwards the status asked for
-		// is the new site's.
-		changes = append(changes, s.chartSettings(ctx, changes)...)
 	}
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
@@ -142,45 +137,40 @@ func (s *Server) addSite(ctx context.Context, source string, changes []*inventor
 		return 0, err
 	}
 	id := resp.GetSite().GetId()
-	if err := s.storeSettings(ctx, changes); err != nil {
+	// A real site's settings are its own: the calls name it.
+	sctx := ctx
+	if source == _sourceLive {
+		sctx = withSite(ctx, id)
+	}
+	if err := s.storeSettings(sctx, changes); err != nil {
 		if _, derr := s.inv.DeleteSite(cctx, &inventoryv1.DeleteSiteRequest{SiteId: id}); derr != nil {
 			s.cfg.Logger.Printf("console: remove the site that was not stored: %v", derr)
 		}
 		return 0, err
 	}
-	s.forgetResult()
+	if source != _sourceLive {
+		s.forgetResult()
+	}
 	return id, nil
 }
 
-// chartSettings is what a real site gets of the install's own values when
-// it is made, until New site asks for them: the time zone of the site
-// controller's config file as the site's site.time_zone, and for a solar
-// + battery site the config file's evcc address as its site.evcc_url.
-// The site controller names both in its GET /status. A value it does not
-// name is not stored. changes is what the site is made with.
-func (s *Server) chartSettings(ctx context.Context, changes []*inventoryv1.SettingChange) []*inventoryv1.SettingChange {
+// chartZone is the time zone New site offers a real site: the one of the
+// site controller's config file, which the controller names in its GET
+// /status, and UTC when it names none.
+func (s *Server) chartZone(ctx context.Context) string {
 	var st struct {
 		Settings struct {
 			SiteTimeZone string `json:"site_time_zone"`
 		} `json:"settings"`
-		Evcc struct {
-			URL string `json:"url"`
-		} `json:"evcc"`
 	}
 	code, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
 	if err != nil || code != http.StatusOK || json.Unmarshal(body, &st) != nil {
-		return nil
+		return "UTC"
 	}
-	var out []*inventoryv1.SettingChange
 	if zone := st.Settings.SiteTimeZone; zone != "" && zone != "Local" {
-		out = append(out, &inventoryv1.SettingChange{Key: _keySiteTimeZone, Value: zone})
+		return zone
 	}
-	for _, c := range changes {
-		if c.GetKey() == _keySitePlace && c.GetValue() == _placeSolar && st.Evcc.URL != "" {
-			out = append(out, &inventoryv1.SettingChange{Key: _keySiteEvccURL, Value: st.Evcc.URL})
-		}
-	}
-	return out
+	return "UTC"
 }
 
 // forgetResult drops the result kept of the last finished run: the open
@@ -226,9 +216,14 @@ type sitesPage struct {
 	// Start shows "Get started" in place of the sites: there is no site
 	// and no GPU server is known.
 	Start bool
-	// Real is true while a real site exists: the page has no "New site"
-	// button.
-	Real bool
+	// Reals are the real sites, which come first, and RealTotals the
+	// line beside their heading: their GPUs and what they draw now. With
+	// a real site the simulated sites follow under a heading of their
+	// own, and SimTag and SimText are the line under them: what their
+	// GPUs are.
+	Reals           []realSite
+	RealTotals      string
+	SimTag, SimText string
 	// Replaying is the name of the site a replay is running on. The page
 	// then says why the other sites stay closed, and they have no "Open".
 	// Empty with no replay.
@@ -367,19 +362,8 @@ func runTag(run *inventoryv1.Run) (tag, kind string) {
 	return "No downtime", "good"
 }
 
-// realSiteText is what Sites says under its title while the real site
-// named exists.
-func realSiteText(name string) string {
-	return name + " is a real site and runs these GPUs. The other sites stay closed until it is deleted."
-}
-
-// handleRoot is where the console opens after sign-in: the real site's
-// Live page while there is one, and Sites otherwise.
+// handleRoot is where the console opens after sign-in: Sites.
 func (s *Server) handleRoot(w http.ResponseWriter, r *http.Request, _ session) {
-	if s.liveSite(r.Context()) != nil {
-		http.Redirect(w, r, "/live", http.StatusSeeOther)
-		return
-	}
 	http.Redirect(w, r, "/sites", http.StatusSeeOther)
 }
 
@@ -412,7 +396,7 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 		p.Title = "Get started"
 		view.Start = true
 		p.Sites = view
-		s.render(w, code, s.pages["sites"], "layout", p)
+		s.render(w, r, code, s.pages["sites"], "layout", p)
 		return
 	case len(all) == 0:
 		// A server and no site: the page says so and offers New site.
@@ -420,38 +404,35 @@ func (s *Server) renderSites(w http.ResponseWriter, r *http.Request, sess sessio
 	}
 	if err == nil {
 		clocks := s.clocks(r.Context())
-		live := liveSiteOf(all)
+		view.Reals = s.realSites(r.Context(), all, true)
 		for _, st := range all {
-			card := newSiteCard(st, f.GPUs, clocks)
-			switch {
-			case replaying && !st.GetOpen():
-				card.Closed = _closedByReplay
-				view.Cards = append(view.Cards, card)
-			case live == nil:
-				view.Cards = append(view.Cards, card)
-			case st.GetId() == live.GetId():
-				// The real site's card comes first.
-				view.Cards = append([]siteTile{card}, view.Cards...)
-			default:
-				card.Closed = "Closed while " + newSiteCard(live, 0, nil).Name + " is live"
-				view.Cards = append(view.Cards, card)
+			if st.GetReal() {
+				continue
 			}
+			card := newSiteCard(st, f.GPUs, clocks)
+			if replaying && !st.GetOpen() {
+				card.Closed = _closedByReplay
+			}
+			view.Cards = append(view.Cards, card)
 		}
 		if replaying {
 			view.Replaying = newSiteCard(open, 0, nil).Name
 		}
-		view.Strip = s.newSitesStrip(r.Context(), f)
-		if live != nil {
-			// The strip says which site runs the GPUs. Simulated and
-			// real servers at once are still refused first.
-			view.Real = true
-			if view.Strip == nil || view.Strip.Mixed == "" {
-				view.Strip = &sitesStrip{Tag: _tagLive, Live: true, Text: realSiteText(newSiteCard(live, 0, nil).Name)}
+		if len(view.Reals) == 0 {
+			view.Strip = s.newSitesStrip(r.Context(), f)
+		} else {
+			// The real sites have their own GPU servers. The line under
+			// the simulated sites says what theirs are.
+			view.RealTotals = realTotals(view.Reals)
+			view.SimTag = f.Tag()
+			view.SimText = fmt.Sprintf("These sites share %s of their own. One replay runs at a time.", plural(f.GPUs, "GPU", "GPUs"))
+			if f.Mode() == _modeMixed {
+				view.SimTag, view.SimText = "", _mixedServers
 			}
 		}
 	}
 	p.Sites = view
-	s.render(w, code, s.pages["sites"], "layout", p)
+	s.render(w, r, code, s.pages["sites"], "layout", p)
 }
 
 func (s *Server) handleSiteOpen(w http.ResponseWriter, r *http.Request, sess session) {
@@ -460,16 +441,17 @@ func (s *Server) handleSiteOpen(w http.ResponseWriter, r *http.Request, sess ses
 		http.Error(w, "No such site.", http.StatusBadRequest)
 		return
 	}
-	// While a real site exists no other site is opened: the inventory
-	// manager refuses it too.
-	live := s.liveSite(r.Context())
-	if live != nil && live.GetId() != id {
-		s.renderSites(w, r, sess, http.StatusConflict, realSiteText(newSiteCard(live, 0, nil).Name))
-		return
+	// A real site is not opened: it is chosen, and its pages carry it
+	// in their address.
+	if all, _, err := s.sites(r.Context()); err == nil {
+		for _, st := range all {
+			if st.GetId() == id && st.GetReal() {
+				http.Redirect(w, r, pageOf(id, "/live"), http.StatusSeeOther)
+				return
+			}
+		}
 	}
 	switch err := s.openSite(r.Context(), id); {
-	case err == nil && live != nil:
-		http.Redirect(w, r, "/live", http.StatusSeeOther)
 	case err == nil:
 		http.Redirect(w, r, "/replay", http.StatusSeeOther)
 	case status.Code(err) == codes.FailedPrecondition:

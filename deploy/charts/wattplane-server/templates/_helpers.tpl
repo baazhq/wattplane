@@ -103,8 +103,10 @@ evcc/evcc:0.321.1
 {{- end -}}
 
 {{/*
-Where the site controller reads evcc: the chart's own evcc with
-evcc.enabled, else evcc.url, else nothing. Both together fail the install.
+The evcc address the console offers when a real Solar + battery site is
+made: the chart's own evcc with evcc.enabled, else evcc.url, else
+nothing. Each site stores its own address, and the site controller reads
+only those. Both together fail the install.
 */}}
 {{- define "wattplane.evccURL" -}}
 {{- if and .Values.evcc.enabled .Values.evcc.url -}}

@@ -28,6 +28,9 @@ type allSettings struct {
 	// ModelsProblem says why the table of GPU models is not there. Empty
 	// when it is.
 	ModelsProblem string
+	// Site is the real site whose settings these are, said in front of
+	// the line under the heading. Empty on the simulated side.
+	Site string
 }
 
 // settingGroup is the settings whose keys start with the same part, such
