@@ -23,10 +23,8 @@ import (
 	"syscall"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventoryconn"
 	"github.com/baazhq/wattplane/internal/mock"
 )
 
@@ -94,7 +92,7 @@ func run() error {
 	// before a replay's first step, so a replay does not start with a
 	// fleet that draws nothing.
 	if rc != nil && rc.Inventory != "" {
-		conn, err := grpc.NewClient(rc.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
+		conn, err := inventoryconn.Dial(rc.Inventory)
 		if err != nil {
 			return fmt.Errorf("inventory manager at %s: %w", rc.Inventory, err)
 		}

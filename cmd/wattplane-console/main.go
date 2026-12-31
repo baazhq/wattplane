@@ -28,10 +28,10 @@ import (
 
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/console"
+	"github.com/baazhq/wattplane/internal/inventoryconn"
 	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
@@ -69,7 +69,7 @@ func run(args []string) (err error) {
 	}
 
 	// Unencrypted: docs/install.md says so under "What it does not do".
-	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := inventoryconn.Dial(cfg.Inventory)
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
 	}
@@ -79,7 +79,7 @@ func run(args []string) (err error) {
 	// no other call carries it.
 	var budgets console.Budgets
 	if cfg.budgetToken != "" {
-		budgetConn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		budgetConn, err := inventoryconn.Dial(cfg.Inventory,
 			grpc.WithPerRPCCredentials(sitetoken.Credentials(cfg.budgetToken)))
 		if err != nil {
 			return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)

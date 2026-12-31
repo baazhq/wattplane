@@ -43,7 +43,7 @@ const (
 // DefaultRetryMax.
 const (
 	DefaultRetryInterval = time.Second
-	DefaultRetryMax      = 30 * time.Second
+	DefaultRetryMax      = 5 * time.Second
 )
 
 // Config holds what the agent starts with. A zero duration means its

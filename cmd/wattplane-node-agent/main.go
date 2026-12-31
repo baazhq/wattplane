@@ -44,13 +44,13 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/bmc/redfish"
 	"github.com/baazhq/wattplane/internal/gpu"
 	"github.com/baazhq/wattplane/internal/gpu/dcgm"
 	"github.com/baazhq/wattplane/internal/gpu/nvml"
+	"github.com/baazhq/wattplane/internal/inventoryconn"
 	"github.com/baazhq/wattplane/internal/kube"
 	"github.com/baazhq/wattplane/internal/nodeagent"
 	"github.com/baazhq/wattplane/internal/sitetoken"
@@ -137,8 +137,7 @@ func run() error {
 
 	// Unencrypted for now, the site's token too; TLS comes before any
 	// real site.
-	conn, err := grpc.NewClient(cfg.Inventory,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	conn, err := inventoryconn.Dial(cfg.Inventory,
 		grpc.WithPerRPCCredentials(sitetoken.Credentials(cfg.siteToken)))
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)

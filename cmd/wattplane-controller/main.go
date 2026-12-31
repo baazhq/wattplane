@@ -30,15 +30,13 @@ import (
 	"time"
 	_ "time/tzdata" // the time zone database, for site.time_zone: the image has none
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/controller"
 	"github.com/baazhq/wattplane/internal/decision"
 	"github.com/baazhq/wattplane/internal/driver/evcc"
 	"github.com/baazhq/wattplane/internal/driver/sunspec"
 	"github.com/baazhq/wattplane/internal/inventory"
+	"github.com/baazhq/wattplane/internal/inventoryconn"
 	"github.com/baazhq/wattplane/internal/site"
 )
 
@@ -90,7 +88,7 @@ func run() (err error) {
 	}
 
 	// Unencrypted: docs/install.md says so under "What it does not do".
-	conn, err := grpc.NewClient(cfg.Inventory, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := inventoryconn.Dial(cfg.Inventory)
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", cfg.Inventory, err)
 	}

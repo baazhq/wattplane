@@ -119,7 +119,7 @@ evcc:
 | `daemonset.namespace`, `daemonset.name` | none | The DaemonSet the agent's pod belongs to. An agent that stops while that DaemonSet is being deleted is being uninstalled, and puts every GPU back to its default limit first. Left out: it never does. The chart fills both in | `-daemonset-namespace`, `-daemonset-name` | no |
 | `rediscover_interval` | `30s` | How often to look for a change in the node and its GPUs | `-rediscover-interval` | `agent.rediscover_interval` |
 | `register_retry` | `1s` | Wait before the first retry of a registration that did not go through. It doubles each time | `-register-retry` | no |
-| `register_retry_max` | `30s` | Longest wait between retries of a registration | `-register-retry-max` | no |
+| `register_retry_max` | `5s` | Longest wait between retries of a registration | `-register-retry-max` | no |
 | `power_profiles` | built in | YAML file with the power limits of each GPU product | `-power-profiles` | no |
 | `simulate_power` | `false` | Simulate each GPU's draw and energy. Simulated GPUs only | `-simulate-power` | no |
 | `test_report_real_power` | `false` | Test only. With `simulate_power`, the agent says its GPU power is real, so that the pages and checks for real GPUs can be reached on fake ones. The agent reports the switch too (`test_switch`), and the console, a run's line and `make real-check` say so. Never set it on a real server | `-test-report-real-power` | no |
