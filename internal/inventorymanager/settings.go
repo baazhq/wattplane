@@ -8,11 +8,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // the time zone database, for site.time_zone: the image has none
 	"unicode"
 	"unicode/utf8"
 
@@ -74,6 +76,10 @@ const (
 	// What the site follows: a recorded day or its power as it is now.
 	// Stored when the site is made, by SiteService.CreateSite alone.
 	KeySiteSource = "site.source"
+	// Where a real site's power is read, and the clock it keeps. The site
+	// controller's loop of the site reads them.
+	KeySiteEvccURL  = "site.evcc_url"
+	KeySiteTimeZone = "site.time_zone"
 )
 
 // The words of the site.kind setting.
@@ -137,6 +143,9 @@ type settingDef struct {
 	min, max string
 	above    bool
 	choices  []string
+	// check, if set, is asked about a text setting's value after the
+	// checks every text gets.
+	check func(string) error
 }
 
 // settingDefs returns every setting, ordered by key. The defaults of the
@@ -324,6 +333,17 @@ func siteDefs() []settingDef {
 				"It is stored when the site is made and cannot be changed. While a real site exists it stays open, no other site is made or opened and no replay starts.",
 		},
 		{
+			key: KeySiteEvccURL, kind: inventoryv1.SettingKind_SETTING_KIND_TEXT, max: "2000", check: checkEvccURL,
+			desc: "Where a real solar + battery site's power is read: the address of the site's evcc, such as \"http://evcc.example:7070\". " +
+				"The site controller asks it on every tick of the site. With none stored on such a site every read fails and says so, and every GPU of the site goes to its safe limit. " +
+				"A simulated site, a rack, a room and a venue do not use it.",
+		},
+		{
+			key: KeySiteTimeZone, kind: inventoryv1.SettingKind_SETTING_KIND_TEXT, max: "64", check: checkTimeZone,
+			desc: "The time zone a real site keeps its clock in, as a name of the time zone database such as \"Europe/Berlin\". " +
+				"A time of day in the site's settings is a time on that clock. With none stored the site controller's own time zone is used. A simulated site does not use it.",
+		},
+		{
 			key: KeySiteBreakerAmps, kind: inventoryv1.SettingKind_SETTING_KIND_NUMBER, min: "0", above: true,
 			desc: "For a room or a venue: the breaker's rating in amps. The console works site.connection_limit out from it, the voltage, the supply and the share.",
 		},
@@ -460,7 +480,34 @@ func (d *settingDef) parseText(value string) (string, error) {
 	if most, err := strconv.Atoi(d.max); err == nil && utf8.RuneCountInString(value) > most {
 		return "", fmt.Errorf("the value is longer than %d characters", most)
 	}
+	if d.check != nil {
+		if err := d.check(value); err != nil {
+			return "", err
+		}
+	}
 	return value, nil
+}
+
+// checkEvccURL says whether value can be the address of an evcc: an
+// http or https address with a host.
+func checkEvccURL(value string) error {
+	u, err := url.Parse(value)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return fmt.Errorf("%q is not an address such as \"http://evcc.example:7070\"", value)
+	}
+	return nil
+}
+
+// checkTimeZone says whether value names a time zone of the time zone
+// database.
+func checkTimeZone(value string) error {
+	if value == "Local" {
+		return errors.New("\"Local\" is not a time zone of a site: name it, such as \"Europe/Berlin\"")
+	}
+	if _, err := time.LoadLocation(value); err != nil {
+		return fmt.Errorf("%q is not a time zone such as \"Europe/Berlin\" or \"UTC\"", value)
+	}
+	return nil
 }
 
 // _maxWattHours keeps an amount of energy to a size a battery can have.
@@ -678,6 +725,8 @@ func resolve(defs []settingDef, stored map[string]postgres.StoredSetting) (*effe
 			e.controller.SitePlace = place
 		}
 		if v == postgres.SourceLive {
+			e.controller.SiteEvccUrl, _ = value(KeySiteEvccURL)
+			e.controller.SiteTimeZone, _ = value(KeySiteTimeZone)
 			// What a person typed about the real site: laid over what
 			// evcc gives.
 			e.controller.SiteRatedAcMw = ownWatts(KeySiteRatedAC)

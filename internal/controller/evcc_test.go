@@ -84,7 +84,8 @@ func newSolarRun(t *testing.T, file string) (*liveRun, *fakeEvcc) {
 		Evcc:            &evcc.Client{URL: f.srv.URL},
 	})
 	r.makeSite("live")
-	r.set(t, "site.place", "solar_battery", "site.rated_ac", "3000", "site.battery_max_discharge", "3000", "site.battery_reserve", "20")
+	r.set(t, "site.place", "solar_battery", "site.rated_ac", "3000", "site.battery_max_discharge", "3000", "site.battery_reserve", "20",
+		"site.evcc_url", f.srv.URL)
 	// The settings reach the controller with its first tick, which reads
 	// nothing.
 	step(t, r.srv)
@@ -323,18 +324,12 @@ func TestTheWordsOfAnEvccThatGivesNoReading(t *testing.T) {
 	if reading := r.tick(); reading.GetError() != "" {
 		t.Errorf("with 15 s again: %s", reading.GetError())
 	}
-
-	// With no evcc.url the site cannot be read.
-	r.srv = settled(r.unsettled(r.sup, Config{StaleAfter: 15 * time.Second, DecisionOptions: decision.Options{MinRaiseMW: 5_000}}))
-	r.tick()
-	r.tick()
-	r.wantReadError("no evcc.url", "evcc_not_set")
-	if st := r.evccStatus(); st["url_set"] != false || len(st) != 1 {
-		t.Errorf("no evcc.url: /status evcc = %v, want only url_set false", st)
-	}
 }
 
-func TestEvccIsAskedWhateverTheSiteIs(t *testing.T) {
+// The evcc of the config file is what New site offers first: the loop of
+// the simulated side asks it on every tick. No real site is read through
+// it.
+func TestTheConfigFilesEvccIsAskedOnTheSimulatedSideAlone(t *testing.T) {
 	// A controller with an evcc that has nothing, before any site: New
 	// site needs what it has.
 	r := newLiveRun(t)
@@ -348,7 +343,7 @@ func TestEvccIsAskedWhateverTheSiteIs(t *testing.T) {
 	if f.times() != 1 {
 		t.Errorf("evcc was asked %d times on the tick before the first settings, want once", f.times())
 	}
-	if st := r.evccStatus(); st["url_set"] != true || st["ok"] != false || st["word"] != "evcc_no_solar" || st["has_solar"] != false || st["has_battery"] != false {
+	if st := r.evccStatus(); st["url_set"] != true || st["url"] != f.srv.URL || st["ok"] != false || st["word"] != "evcc_no_solar" || st["has_solar"] != false || st["has_battery"] != false {
 		t.Errorf("before a site: /status evcc = %v", st)
 	}
 
@@ -358,21 +353,65 @@ func TestEvccIsAskedWhateverTheSiteIs(t *testing.T) {
 		t.Errorf("a simulated site: error %q, %d reads of the simulator, evcc asked %d times", reading.GetError(), r.sup.reads, f.times())
 	}
 
-	// On a rack an evcc that fails changes nothing.
+	// A rack has no evcc: the loop that turns to it asks none, and the
+	// config file's evcc failing changes nothing.
 	r.makeSite("live")
 	r.set(t, "site.place", "rack", "site.connection_limit", "3000")
 	r.tick()
+	asked := f.times()
 	f.fail(http.StatusInternalServerError)
 	for range 8 {
 		reading = r.tick()
 		wantMeter(t, "on a rack with evcc failing", reading, 0, 3_000_000, 3_000_000)
 	}
 	r.wantLimits(t, "on a rack with evcc failing", 412_000, 475_000)
-	if st := r.evccStatus(); st["ok"] != false || st["word"] != "evcc_unreachable" {
-		t.Errorf("on a rack: /status evcc = %v", st)
+	if got := f.times(); got != asked {
+		t.Errorf("on a rack: the config file's evcc was asked %d more times, want none", got-asked)
+	}
+	if st := r.evccStatus(); st["url_set"] != false || len(st) != 1 {
+		t.Errorf("on a rack: /status evcc = %v, want only url_set false", st)
 	}
 	if r.status()["last_read_error"] != "" {
 		t.Errorf("on a rack: last_read_error = %v", r.status()["last_read_error"])
+	}
+}
+
+// A real solar + battery site is read at the address stored with it, and
+// at no other: with none stored its read fails and says so, whatever the
+// config file's evcc is.
+func TestARealSolarSiteWithNoEvccAddressFailsItsRead(t *testing.T) {
+	r := newLiveRun(t)
+	f := newFakeEvcc(t, "day.json")
+	r.srv = r.unsettled(r.sup, Config{
+		StaleAfter:      15 * time.Second,
+		DecisionOptions: decision.Options{MinRaiseMW: 5_000},
+		Evcc:            &evcc.Client{URL: f.srv.URL},
+	})
+	r.makeSite("live")
+	r.set(t, "site.place", "solar_battery", "site.rated_ac", "3000", "site.battery_max_discharge", "3000", "site.battery_reserve", "20",
+		"site.battery_capacity", "13500")
+	step(t, r.srv)
+	asked := f.times()
+	r.tick()
+	r.tick()
+	r.wantReadError("no address stored", "evcc_not_set")
+	if got := r.readings(t)[0].GetError(); !strings.Contains(got, "site.evcc_url") {
+		t.Errorf("the failed read does not name the setting: %q", got)
+	}
+	if got := f.times(); got != asked {
+		t.Errorf("the config file's evcc was asked %d times for the real site, want never", got-asked)
+	}
+	if st := r.evccStatus(); st["url_set"] != false || len(st) != 1 {
+		t.Errorf("/status evcc = %v, want only url_set false", st)
+	}
+	// The address is stored: the next tick but one reads the site there.
+	r.set(t, "site.evcc_url", f.srv.URL)
+	r.tick()
+	if reading := r.tick(); reading.GetError() != "" {
+		t.Errorf("with the address stored: %s", reading.GetError())
+	}
+	if st := r.evccStatus(); st["url"] != f.srv.URL || st["ok"] != true {
+		t.Errorf("with the address stored: /status evcc = %v", st)
 	}
 }
 
@@ -395,7 +434,8 @@ func TestARealSiteDoesNotGoOnWithTheSimulatorsReading(t *testing.T) {
 	}
 
 	r.makeSite("live")
-	r.set(t, "site.place", "solar_battery", "site.rated_ac", "3000", "site.battery_max_discharge", "3000", "site.battery_reserve", "20")
+	r.set(t, "site.place", "solar_battery", "site.rated_ac", "3000", "site.battery_max_discharge", "3000", "site.battery_reserve", "20",
+		"site.evcc_url", f.srv.URL)
 	// The tick that brings the settings has read the simulator before it
 	// knows: it stores no reading. From the next one the supply is
 	// evcc's, and evcc has no reading: the simulator's last one is a few

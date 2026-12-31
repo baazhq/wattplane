@@ -108,6 +108,12 @@ type Settings struct {
 	SiteBatteryReservePct     *float64
 	SiteBatteryCapacityWh     *float64
 	SiteBatteryMaxDischargeMW *int64
+	// Where a real site's power is read, the address of its evcc
+	// (site.evcc_url), and the time zone it keeps its clock in
+	// (site.time_zone). Empty when none is stored, and on a simulated
+	// site.
+	SiteEvccURL  string
+	SiteTimeZone string
 }
 
 // Budget is what the controller worked out it can hand out on one tick

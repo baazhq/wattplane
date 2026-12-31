@@ -89,6 +89,31 @@ type testSite struct {
 	real *atomic.Int64
 }
 
+// followingStore is the store of the test's one loop: its calls name the
+// site the test's calls are for, as the loop of that site's would.
+type followingStore struct {
+	base *inventory.Client
+	real *atomic.Int64
+}
+
+func (f followingStore) at() *inventory.Client { return f.base.ForSite(f.real.Load()) }
+
+func (f followingStore) RecordSupply(ctx context.Context, at time.Time, supply site.Supply, budget *inventory.Budget, outside *inventory.OutsideBudget, readErr error) (int64, error) {
+	return f.at().RecordSupply(ctx, at, supply, budget, outside, readErr)
+}
+
+func (f followingStore) Snapshot(ctx context.Context) (inventory.ClusterSnapshot, error) {
+	return f.at().Snapshot(ctx)
+}
+
+func (f followingStore) RecordDecisions(ctx context.Context, readingID int64, decisions []inventory.Decision) error {
+	return f.at().RecordDecisions(ctx, readingID, decisions)
+}
+
+func (f followingStore) ReportRunningSettings(ctx context.Context, values map[string]string) error {
+	return f.at().ReportRunningSettings(ctx, values)
+}
+
 func newTestSite(t *testing.T) *testSite {
 	t.Helper()
 
@@ -120,11 +145,10 @@ func newTestSite(t *testing.T) *testSite {
 	t.Cleanup(func() { _ = conn.Close() })
 
 	store := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), []string{"inverter-a:502", "inverter-b:502"})
-	store.FollowRealSite()
 	s := &testSite{
 		real:     realSite,
 		clock:    clk,
-		store:    store,
+		store:    followingStore{base: store, real: realSite},
 		agent:    inventoryv1.NewAgentServiceClient(conn),
 		query:    inventoryv1.NewQueryServiceClient(conn),
 		settings: inventoryv1.NewSettingsServiceClient(conn),

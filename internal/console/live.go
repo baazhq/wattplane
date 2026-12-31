@@ -500,7 +500,7 @@ type controllerSays struct {
 // kept in. up is false when it does not answer: the clock is then the
 // one it last named, or UTC.
 func (s *Server) siteClock(ctx context.Context) (zone *time.Location, st controllerSays, up bool) {
-	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
 	up = err == nil && status == http.StatusOK && json.Unmarshal(body, &st) == nil
 	s.dayMu.Lock()
 	defer s.dayMu.Unlock()

@@ -5,6 +5,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -129,6 +130,11 @@ func (s *Server) addSite(ctx context.Context, source string, changes []*inventor
 	if s.live() != nil {
 		return 0, status.Error(codes.FailedPrecondition, "a replay is going")
 	}
+	if source == _sourceLive {
+		// Read before the site is made: afterwards the status asked for
+		// is the new site's.
+		changes = append(changes, s.chartSettings(ctx, changes)...)
+	}
 	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
 	defer cancel()
 	resp, err := s.inv.CreateSite(cctx, &inventoryv1.CreateSiteRequest{Source: source})
@@ -144,6 +150,37 @@ func (s *Server) addSite(ctx context.Context, source string, changes []*inventor
 	}
 	s.forgetResult()
 	return id, nil
+}
+
+// chartSettings is what a real site gets of the install's own values when
+// it is made, until New site asks for them: the time zone of the site
+// controller's config file as the site's site.time_zone, and for a solar
+// + battery site the config file's evcc address as its site.evcc_url.
+// The site controller names both in its GET /status. A value it does not
+// name is not stored. changes is what the site is made with.
+func (s *Server) chartSettings(ctx context.Context, changes []*inventoryv1.SettingChange) []*inventoryv1.SettingChange {
+	var st struct {
+		Settings struct {
+			SiteTimeZone string `json:"site_time_zone"`
+		} `json:"settings"`
+		Evcc struct {
+			URL string `json:"url"`
+		} `json:"evcc"`
+	}
+	code, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	if err != nil || code != http.StatusOK || json.Unmarshal(body, &st) != nil {
+		return nil
+	}
+	var out []*inventoryv1.SettingChange
+	if zone := st.Settings.SiteTimeZone; zone != "" && zone != "Local" {
+		out = append(out, &inventoryv1.SettingChange{Key: _keySiteTimeZone, Value: zone})
+	}
+	for _, c := range changes {
+		if c.GetKey() == _keySitePlace && c.GetValue() == _placeSolar && st.Evcc.URL != "" {
+			out = append(out, &inventoryv1.SettingChange{Key: _keySiteEvccURL, Value: st.Evcc.URL})
+		}
+	}
+	return out
 }
 
 // forgetResult drops the result kept of the last finished run: the open

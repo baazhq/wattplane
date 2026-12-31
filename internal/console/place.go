@@ -19,11 +19,13 @@ import (
 // the place itself, and for a room or a venue the four inputs its limit
 // is worked out from.
 const (
-	_keySitePlace  = "site.place"
-	_keySiteAmps   = "site.breaker_amps"
-	_keySiteVolts  = "site.voltage"
-	_keySiteSupply = "site.supply"
-	_keySiteShare  = "site.breaker_share"
+	_keySitePlace    = "site.place"
+	_keySiteEvccURL  = "site.evcc_url"
+	_keySiteTimeZone = "site.time_zone"
+	_keySiteAmps     = "site.breaker_amps"
+	_keySiteVolts    = "site.voltage"
+	_keySiteSupply   = "site.supply"
+	_keySiteShare    = "site.breaker_share"
 )
 
 // The values of site.place.

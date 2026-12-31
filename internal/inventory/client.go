@@ -10,7 +10,6 @@ import (
 	"math"
 	"slices"
 	"strconv"
-	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,81 +20,41 @@ import (
 
 var _ Store = (*Client)(nil)
 
-// Client is the Store the site controller runs on: the inventory manager's
-// ControlService, called over gRPC.
-//
-// Its calls are for the simulated side, unless FollowRealSite was called.
+// Client is the Store one loop of the site controller runs on: the
+// inventory manager's ControlService, called over gRPC, for one site.
 type Client struct {
 	control   inventoryv1.ControlServiceClient
 	inverters []string
-
-	// follow is set by FollowRealSite. site is the site of the calls:
-	// zero for the simulated side. running is what the controller last
-	// said it runs with. Snapshot, which opens every tick, sets site; the
-	// lock is for readers on other goroutines.
-	mu      sync.Mutex
-	follow  bool
-	site    int64
-	running map[string]string
+	// site is the real site the calls name, zero for the simulated side.
+	site int64
 }
 
-// NewClient returns a Store that calls control. inverters names the
-// inverters of a supply reading, in the order the controller reads them;
-// one with no name is named by its position.
+// NewClient returns a Store that calls control for the simulated side.
+// inverters names the inverters of a supply reading, in the order the
+// controller reads them; one with no name is named by its position.
 func NewClient(control inventoryv1.ControlServiceClient, inverters []string) *Client {
 	return &Client{control: control, inverters: append([]string(nil), inverters...)}
 }
 
-// FollowRealSite makes the client's calls those of the real site, when the
-// inventory manager has one: every Snapshot asks for the real sites and
-// follows the one made first, and the calls up to the next Snapshot name
-// it. With no real site the calls are for the simulated side.
-//
-// Call it before the first use.
-func (c *Client) FollowRealSite() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.follow = true
+// ForSite returns a Store like c whose calls name the real site id, or
+// the simulated side for zero.
+func (c *Client) ForSite(id int64) *Client {
+	return &Client{control: c.control, inverters: c.inverters, site: id}
 }
 
 // Site returns the id of the real site the calls are for, or zero for the
 // simulated side.
 func (c *Client) Site() int64 {
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	return c.site
 }
 
-// choose finds the site to follow, and tells a site followed for the
-// first time what the controller is running with.
-func (c *Client) choose(ctx context.Context) (int64, error) {
-	c.mu.Lock()
-	follow, before, running := c.follow, c.site, c.running
-	c.mu.Unlock()
-	if !follow {
-		return 0, nil
-	}
+// RealSites returns the ids of the real sites, the one made first first.
+func (c *Client) RealSites(ctx context.Context) ([]int64, error) {
 	resp, err := c.control.ListControlledSites(ctx, &inventoryv1.ListControlledSitesRequest{})
 	if err != nil {
-		return 0, fmt.Errorf("list the real sites: %w", err)
+		return nil, fmt.Errorf("list the real sites: %w", err)
 	}
-	var site int64
-	if ids := resp.GetSiteIds(); len(ids) > 0 {
-		site = ids[0]
-	}
-	if site == before {
-		return site, nil
-	}
-	c.mu.Lock()
-	c.site = site
-	c.mu.Unlock()
-	if running != nil {
-		// The controller reports its values only when they change. A site
-		// it turns to has none of them yet. A failure here is made good
-		// by the controller's next report.
-		_ = c.ReportRunningSettings(ctx, running)
-	}
-	return site, nil
+	return resp.GetSiteIds(), nil
 }
 
 // RecordSupply implements Store.
@@ -189,11 +148,7 @@ func (c *Client) inverterName(i int, own string) string {
 
 // Snapshot implements Store.
 func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
-	siteID, err := c.choose(ctx)
-	if err != nil {
-		return ClusterSnapshot{}, err
-	}
-	resp, err := c.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{SiteId: siteID})
+	resp, err := c.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{SiteId: c.site})
 	if err != nil {
 		return ClusterSnapshot{}, err
 	}
@@ -312,6 +267,8 @@ func settingsOf(s *inventoryv1.ControllerSettings) Settings {
 		out.SiteBatteryReservePct = s.SiteBatteryReservePct
 		out.SiteBatteryCapacityWh = s.SiteBatteryCapacityWh
 		out.SiteBatteryMaxDischargeMW = s.SiteBatteryMaxDischargeMw
+		out.SiteEvccURL = s.GetSiteEvccUrl()
+		out.SiteTimeZone = s.GetSiteTimeZone()
 	}
 	if d := s.GetIdleAfter(); d != nil {
 		v := d.AsDuration()
@@ -368,11 +325,6 @@ func (c *Client) ReportRunningSettings(ctx context.Context, values map[string]st
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		req.Settings = append(req.Settings, &inventoryv1.RunningSetting{Key: key, Value: values[key]})
 	}
-	if _, err := c.control.ReportRunningSettings(ctx, req); err != nil {
-		return err
-	}
-	c.mu.Lock()
-	c.running = maps.Clone(values)
-	c.mu.Unlock()
-	return nil
+	_, err := c.control.ReportRunningSettings(ctx, req)
+	return err
 }

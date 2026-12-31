@@ -166,7 +166,7 @@ fail() {
   for d in evcc-demo evcc-sim; do
     "${KCTL[@]}" -n "${NS}" logs "deployment/${d}" --tail 10 2>/dev/null >&2 || true
   done
-  curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -o '"last_read_error":"[^"]*"\|"evcc":{[^}]*}' >&2 || true
+  curl -fsS "$(status_url)" 2>/dev/null | grep -o '"last_read_error":"[^"]*"\|"evcc":{[^}]*}' >&2 || true
   "${KCTL[@]}" -n "${AGENT_NS}" logs "daemonset/${AGENT_RELEASE}" -c node-agent --tail 10 >&2 || true
   exit 1
 }
@@ -332,12 +332,24 @@ spec:
           configMap: {name: ${name}}
 EOF
 }
+# status_url prints where the site controller's status of the site the
+# check looks at is: GET /status?site=ID for the real site, whose loop is
+# its own, and GET /status for the simulated side when there is no real
+# site, or when STATUS_SIDE is set.
+STATUS_SIDE=""
+status_url() {
+  local id=""
+  if [[ -z "${STATUS_SIDE}" ]]; then
+    id=$(sql "SELECT min(id) FROM sites WHERE real" 2>/dev/null || true)
+  fi
+  echo "http://127.0.0.1:${STATUS_PORT}/status${id:+?site=${id}}"
+}
 # controller_says WHAT PATTERN waits until GET /status of the site
 # controller has PATTERN, and leaves the answer in ${WORK}/status.
 controller_says() {
   local what="$1" pattern="$2"
   for _ in $(seq 1 60); do
-    curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" >"${WORK}/status" 2>/dev/null || true
+    curl -fsS "$(status_url)" >"${WORK}/status" 2>/dev/null || true
     grep -q "${pattern}" "${WORK}/status" && return 0
     sleep 1
   done
@@ -459,7 +471,7 @@ ok "2: \"${REAL_SITE}\" opens on Live, which shows \"Fixed limit\" and \"Rack po
 echo "== Check 3: the site controller follows the fixed limit"
 got=""
 for _ in $(seq 1 30); do
-  curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" >"${WORK}/status" 2>/dev/null || true
+  curl -fsS "$(status_url)" >"${WORK}/status" 2>/dev/null || true
   got=$(grep -o '"source":"[a-z]*"' "${WORK}/status" | head -n 1 || true)
   [[ "${got}" == '"source":"fixed"' ]] && grep -q "\"available_now_mw\":${RACK_MW}[,}]" "${WORK}/status" && break
   sleep 2
@@ -469,7 +481,7 @@ grep -q "\"available_now_mw\":${RACK_MW}[,}]" "${WORK}/status" \
   || fail "GET /status has no supply of ${RACK_MW} mW: $(grep -o '"supply":{[^}]*}' "${WORK}/status" | cut -c1-400)"
 budget=""
 for _ in $(seq 1 30); do
-  budget=$(sql "SELECT budget_mw FROM supply_readings ORDER BY id DESC LIMIT 1")
+  budget=$(sql "SELECT budget_mw FROM supply_readings WHERE site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY id DESC LIMIT 1")
   [[ "${budget}" == "${RACK_MW}" ]] && break
   sleep 2
 done
@@ -505,6 +517,20 @@ started=$(taken run)
 [[ "$(sql "SELECT count(*) FROM replay_runs WHERE site_id = ${made}")" == 1 ]] \
   || fail "the inventory manager did not start a replay on site ${made}: it printed \"${started}\""
 echo "check-live: called directly, the inventory manager starts a replay while \"${REAL_SITE}\" is live: ${started}"
+# The simulated side's loop goes on beside the real site's: with a
+# simulated site open each of the two stores readings of its own.
+side_before=$(sql "SELECT count(*) FROM supply_readings WHERE site_id = 0")
+real_before=$(sql "SELECT count(*) FROM supply_readings WHERE site_id = (SELECT min(id) FROM sites WHERE real)")
+side_more=0 real_more=0
+for _ in $(seq 1 30); do
+  side_more=$(($(sql "SELECT count(*) FROM supply_readings WHERE site_id = 0") - side_before))
+  real_more=$(($(sql "SELECT count(*) FROM supply_readings WHERE site_id = (SELECT min(id) FROM sites WHERE real)") - real_before))
+  ((side_more >= 2 && real_more >= 2)) && break
+  sleep 1
+done
+((side_more >= 2 && real_more >= 2)) \
+  || fail "in 30 s the simulated side stored ${side_more} readings and \"${REAL_SITE}\" ${real_more}, want both loops to go on: $(curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -o '"sites":.*' | cut -c1-400)"
+echo "check-live: side by side, the simulated side's loop stored ${side_more} readings and the loop of \"${REAL_SITE}\" ${real_more}"
 # The real site through all of it: it has the GPU servers and GPUs it
 # had, no GPU has lost the limit wanted for it, the controller still
 # follows it, and no GPU server is on the simulated side.
@@ -514,7 +540,7 @@ read -r servers_after gpus_after limits_after < <(real_site_holds)
 [[ "$(sql "SELECT count(*) FROM nodes WHERE site_id = 0 AND left_at IS NULL")" == 0 ]] || fail "a GPU server is on the simulated side"
 expect_reported "4: every GPU still reports to \"${REAL_SITE}\" after the direct calls" \
   "n.limit_mode = 1 AND n.left_at IS NULL AND n.site_id = (SELECT min(id) FROM sites WHERE real)"
-curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -q '"source":"fixed"' \
+curl -fsS "$(status_url)" 2>/dev/null | grep -q '"source":"fixed"' \
   || fail "after the direct calls the site controller no longer follows the real site's fixed limit"
 # The site the check made is deleted again, and its replay with it: the
 # simulated side is left with the first site, closed.
@@ -586,7 +612,7 @@ code=$(status GET /replay)
 [[ "${code}" == 200 ]] || fail "GET /replay on \"${FIRST_SITE}\": status ${code}, want 200"
 got=""
 for _ in $(seq 1 30); do
-  got=$(curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -o '"source":"[a-z]*"' | head -n 1 || true)
+  got=$(curl -fsS "$(status_url)" 2>/dev/null | grep -o '"source":"[a-z]*"' | head -n 1 || true)
   [[ "${got}" == '"source":"simulator"' ]] && break
   sleep 2
 done
@@ -714,7 +740,7 @@ echo "check-live: the Live page says:"
 text | sed 's/.*Sign out//' | cut -c1-600 | sed 's/^/  /'
 read -r pv soc size < <("${PSQL[@]}" -AtF' ' -c \
   "SELECT r.pv_mw, round(r.min_soc_pct), (SELECT sum(i.capacity_wh) FROM inverter_readings i WHERE i.supply_reading_id = r.id)
-     FROM supply_readings r WHERE r.error IS NULL ORDER BY r.id DESC LIMIT 1")
+     FROM supply_readings r WHERE r.error IS NULL AND r.site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY r.id DESC LIMIT 1")
 [[ "${pv}|${soc}|${size%.*}" == "$((EVCC_PV_W * 1000))|${EVCC_SOC}|$((EVCC_KWH * 1000))" ]] \
   || fail "the newest reading has ${pv} mW of sun, ${soc}% and ${size} Wh, want $((EVCC_PV_W * 1000)), ${EVCC_SOC} and $((EVCC_KWH * 1000))"
 ok "7: \"${SOLAR_SITE}\" is a real solar site: the source is \"evcc\", the reading has evcc's ${EVCC_PV_W} W of sun, ${EVCC_SOC}% and ${EVCC_KWH} kWh, and Live shows them"
@@ -723,8 +749,8 @@ ok "7: \"${SOLAR_SITE}\" is a real solar site: the source is \"evcc\", the readi
 echo "check-live: the site's clock is $(TZ="${SITE_ZONE}" date +%H:%M) (${SITE_ZONE}). The newest stored reading:"
 "${PSQL[@]}" -c "SELECT r.id, r.site_time, r.pv_mw, r.battery_mw, r.min_soc_pct, r.available_now_mw, r.budget_mw, r.budget_rule, round(r.night_need_wh) AS night_need_wh,
     (SELECT sum(i.capacity_wh) FROM inverter_readings i WHERE i.supply_reading_id = r.id) AS capacity_wh
-  FROM supply_readings r WHERE r.error IS NULL ORDER BY r.id DESC LIMIT 1"
-rule=$(sql "SELECT budget_rule FROM supply_readings WHERE error IS NULL ORDER BY id DESC LIMIT 1")
+  FROM supply_readings r WHERE r.error IS NULL AND r.site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY r.id DESC LIMIT 1"
+rule=$(sql "SELECT budget_rule FROM supply_readings WHERE error IS NULL AND site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY id DESC LIMIT 1")
 [[ "${rule}" == night_saving ]] || fail "7: the newest reading has the rule \"${rule}\", want night_saving"
 live_says "7: the night's line" 30 "Saving for the night. Battery at ${EVCC_SOC}%"
 ok "7: the reading's rule is night_saving, and Events on Live says \"Saving for the night. Battery at ${EVCC_SOC}%\""
@@ -770,7 +796,7 @@ stopped=$(date +%s)
 within=$((STALE_AFTER + 30))
 evcc_took="" took=""
 for _ in $(seq 1 "${within}"); do
-  if [[ -z "${evcc_took}" ]] && curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -q '"evcc":{[^}]*"ok":false'; then
+  if [[ -z "${evcc_took}" ]] && curl -fsS "$(status_url)" 2>/dev/null | grep -q '"evcc":{[^}]*"ok":false'; then
     evcc_took=$(($(date +%s) - stopped))
   fi
   if [[ "$(status GET /live)" == 200 ]] && says "evcc has no reading from the inverter. Every GPU is at its safe limit."; then
@@ -816,6 +842,9 @@ else
 fi
 
 echo "== Check 9: the chart's own evcc (evcc.enabled=true)"
+# The chart's evcc is the simulated side's: what New site offers first.
+# The real solar site goes on with the address stored with it.
+STATUS_SIDE=yes
 "${HELM[@]}" -n "${NS}" upgrade "${RELEASE}" deploy/charts/wattplane-server --reuse-values \
   --set evcc.url= --set evcc.enabled=true --set "evcc.link=${EVCC_LINK}" >/dev/null || fail "helm upgrade with evcc.enabled=true"
 "${KCTL[@]}" -n "${NS}" rollout status "deployment/${RELEASE}-evcc" --timeout 4m >/dev/null || fail "chart-managed evcc did not become ready"

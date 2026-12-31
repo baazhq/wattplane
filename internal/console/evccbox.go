@@ -132,7 +132,7 @@ func newEvccBox(says evccSays, up bool, openURL, docsURL, staleAfter string) *ev
 // controllerStatus asks the site controller for its GET /status. up is
 // false when it does not answer.
 func (s *Server) controllerStatus(ctx context.Context) (st controllerSays, up bool) {
-	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
 	up = err == nil && status == http.StatusOK && json.Unmarshal(body, &st) == nil
 	return st, up
 }

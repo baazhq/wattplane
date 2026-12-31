@@ -620,4 +620,12 @@ message ControllerSettings {
   // The most the battery can give at once, in milliwatts
   // (site.battery_max_discharge).
   optional int64 site_battery_max_discharge_mw = 23;
+  // Where a real solar + battery site's power is read: the address of
+  // its evcc (site.evcc_url). Sent on a live site alone. Empty means none
+  // is stored: the site's reads fail and say so.
+  string site_evcc_url = 24;
+  // The time zone a real site keeps its clock in, as a name of the time
+  // zone database (site.time_zone). Sent on a live site alone. Empty
+  // means none is stored: the site controller's own time zone is used.
+  string site_time_zone = 25;
 }

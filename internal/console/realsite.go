@@ -5,6 +5,7 @@ package console
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"time"
 
@@ -257,4 +258,17 @@ func (o *oneSite) EnsureSiteToken(ctx context.Context, in *inventoryv1.EnsureSit
 		return nil, err
 	}
 	return o.Inventory.EnsureSiteToken(ctx, in, opts...)
+}
+
+// controllerStatusURL is where the site controller's status of the site
+// the console follows is asked: its GET /status for the simulated side,
+// and GET /status?site=ID for the real site, whose loop is another one.
+// When the site cannot be told it is the simulated side's.
+func (s *Server) controllerStatusURL(ctx context.Context) string {
+	cctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	if id, err := s.one.real(cctx); err == nil && id != 0 {
+		return s.cfg.ControllerURL + "/status?site=" + strconv.FormatInt(id, 10)
+	}
+	return s.cfg.ControllerURL + "/status"
 }

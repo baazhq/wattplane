@@ -61,7 +61,7 @@ func TestNewSiteAsksSimulatedOrReal(t *testing.T) {
 	if a.status != http.StatusSeeOther || a.location != "/live" {
 		t.Fatalf("Create a real site = %d to %q, want 303 to /live: %s", a.status, a.location, a.body)
 	}
-	if got := tc.inv.storedSettings(); got != "site.connection_limit=3000 site.kind=grid site.name=Lab rack site.place=rack site.source=live" {
+	if got := tc.inv.storedSettings(); got != "site.connection_limit=3000 site.kind=grid site.name=Lab rack site.place=rack site.source=live site.time_zone=Etc/GMT-3" {
 		t.Errorf("stored %q", got)
 	}
 }

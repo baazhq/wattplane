@@ -2721,8 +2721,16 @@ type ControllerSettings struct {
 	// The most the battery can give at once, in milliwatts
 	// (site.battery_max_discharge).
 	SiteBatteryMaxDischargeMw *int64 `protobuf:"varint,23,opt,name=site_battery_max_discharge_mw,json=siteBatteryMaxDischargeMw,proto3,oneof" json:"site_battery_max_discharge_mw,omitempty"`
-	unknownFields             protoimpl.UnknownFields
-	sizeCache                 protoimpl.SizeCache
+	// Where a real solar + battery site's power is read: the address of
+	// its evcc (site.evcc_url). Sent on a live site alone. Empty means none
+	// is stored: the site's reads fail and say so.
+	SiteEvccUrl string `protobuf:"bytes,24,opt,name=site_evcc_url,json=siteEvccUrl,proto3" json:"site_evcc_url,omitempty"`
+	// The time zone a real site keeps its clock in, as a name of the time
+	// zone database (site.time_zone). Sent on a live site alone. Empty
+	// means none is stored: the site controller's own time zone is used.
+	SiteTimeZone  string `protobuf:"bytes,25,opt,name=site_time_zone,json=siteTimeZone,proto3" json:"site_time_zone,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ControllerSettings) Reset() {
@@ -2914,6 +2922,20 @@ func (x *ControllerSettings) GetSiteBatteryMaxDischargeMw() int64 {
 		return *x.SiteBatteryMaxDischargeMw
 	}
 	return 0
+}
+
+func (x *ControllerSettings) GetSiteEvccUrl() string {
+	if x != nil {
+		return x.SiteEvccUrl
+	}
+	return ""
+}
+
+func (x *ControllerSettings) GetSiteTimeZone() string {
+	if x != nil {
+		return x.SiteTimeZone
+	}
+	return ""
 }
 
 var File_wattplane_inventory_v1_types_proto protoreflect.FileDescriptor
@@ -3157,7 +3179,7 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\n" +
 	"limit_mode\x18\x04 \x01(\x0e2!.wattplane.inventory.v1.LimitModeR\tlimitMode\x12\"\n" +
 	"\rsafe_limit_mw\x18\x05 \x01(\x03R\vsafeLimitMw\x12R\n" +
-	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\xbc\v\n" +
+	"\x18base_power_poll_interval\x18\x06 \x01(\v2\x19.google.protobuf.DurationR\x15basePowerPollInterval\"\x86\f\n" +
 	"\x12ControllerSettings\x12>\n" +
 	"\rpoll_interval\x18\x01 \x01(\v2\x19.google.protobuf.DurationR\fpollInterval\x12G\n" +
 	"\x12supply_stale_after\x18\x02 \x01(\v2\x19.google.protobuf.DurationR\x10supplyStaleAfter\x12D\n" +
@@ -3187,7 +3209,9 @@ const file_wattplane_inventory_v1_types_proto_rawDesc = "" +
 	"\x18site_battery_reserve_pct\x18\x15 \x01(\x01H\n" +
 	"R\x15siteBatteryReservePct\x88\x01\x01\x12<\n" +
 	"\x18site_battery_capacity_wh\x18\x16 \x01(\x01H\vR\x15siteBatteryCapacityWh\x88\x01\x01\x12E\n" +
-	"\x1dsite_battery_max_discharge_mw\x18\x17 \x01(\x03H\fR\x19siteBatteryMaxDischargeMw\x88\x01\x01B\f\n" +
+	"\x1dsite_battery_max_discharge_mw\x18\x17 \x01(\x03H\fR\x19siteBatteryMaxDischargeMw\x88\x01\x01\x12\"\n" +
+	"\rsite_evcc_url\x18\x18 \x01(\tR\vsiteEvccUrl\x12$\n" +
+	"\x0esite_time_zone\x18\x19 \x01(\tR\fsiteTimeZoneB\f\n" +
 	"\n" +
 	"_margin_mwB\x0f\n" +
 	"\r_min_raise_mwB\x10\n" +

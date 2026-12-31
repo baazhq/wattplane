@@ -81,6 +81,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"site.breaker_amps":                  "",
 		"site.breaker_share":                 "80",
 		"site.connection_limit":              "",
+		"site.evcc_url":                      "",
 		"site.kind":                          "",
 		"site.name":                          "",
 		"site.other_load_peak":               "0",
@@ -89,6 +90,7 @@ func TestSettingsListEverySettingWithItsDefault(t *testing.T) {
 		"site.rated_ac":                      "",
 		"site.source":                        "",
 		"site.supply":                        "",
+		"site.time_zone":                     "",
 		"site.voltage":                       "",
 	}
 	if len(resp.GetSettings()) != len(want) {

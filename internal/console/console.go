@@ -662,7 +662,7 @@ func (s *Server) markIdle(ctx context.Context, f *fleet, lr *liveRun) {
 			Released  bool      `json:"released"`
 		} `json:"idle_gpus"`
 	}
-	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
 	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.IdleBelowPct == nil {
 		return
 	}
@@ -706,7 +706,7 @@ func (s *Server) idleBelowPct(ctx context.Context) float64 {
 			IdleBelowPct *float64 `json:"idle_below_pct"`
 		} `json:"settings"`
 	}
-	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
 	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.IdleBelowPct == nil {
 		return report.DefaultIdleBelowPct
 	}
@@ -740,7 +740,7 @@ func (s *Server) reserveMargin(ctx context.Context) (pct float64, ok bool) {
 			ReserveMarginPct *float64 `json:"reserve_margin_pct"`
 		} `json:"settings"`
 	}
-	status, body, err := s.get(ctx, s.cfg.ControllerURL+"/status")
+	status, body, err := s.get(ctx, s.controllerStatusURL(ctx))
 	if err != nil || status != http.StatusOK || json.Unmarshal(body, &st) != nil || st.Settings.ReserveMarginPct == nil {
 		return 0, false
 	}

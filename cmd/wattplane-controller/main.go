@@ -5,6 +5,10 @@
 // and per-GPU Decision Loop. Every tick it records the supply in the inventory
 // manager, reads the cluster from it and records its decisions in it.
 //
+// It runs one such loop for the simulated side and one for each real site,
+// in one process. A real site's loop starts within ten seconds of the site
+// being made and stops when the site is deleted, with no restart.
+//
 // The timing and margin flags are what the controller starts with. A value
 // stored in the inventory manager's settings takes its place, with no restart.
 package main
@@ -92,34 +96,51 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	invStore := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), inverterAddrs)
-	// One loop for now: it follows the real site, when there is one.
-	invStore.FollowRealSite()
 
-	srv := controller.New(supplyReader, invStore, controller.Config{
-		PollInterval:      cfg.PollInterval,
-		StaleAfter:        cfg.SupplyStaleAfter,
-		SiteZone:          cfg.Site.location,
-		ReserveMarginPct:  cfg.ReserveMarginPct,
-		NightAllowancePct: cfg.NightAllowancePct,
-		IdleRelease:       cfg.IdleRelease,
-		IdleBelowPct:      cfg.IdleBelowPct,
-		IdleAfter:         cfg.IdleAfter,
+	// What every loop starts with. A value stored in a site's settings
+	// takes its place for that site's loop.
+	loopConfig := func() controller.Config {
+		return controller.Config{
+			PollInterval:      cfg.PollInterval,
+			StaleAfter:        cfg.SupplyStaleAfter,
+			SiteZone:          cfg.Site.location,
+			ReserveMarginPct:  cfg.ReserveMarginPct,
+			NightAllowancePct: cfg.NightAllowancePct,
+			IdleRelease:       cfg.IdleRelease,
+			IdleBelowPct:      cfg.IdleBelowPct,
+			IdleAfter:         cfg.IdleAfter,
 
-		OutsideBudgetRequired: cfg.OutsideBudgetRequired,
-		Evcc:                  &evcc.Client{URL: cfg.Evcc.URL, Timeout: cfg.Evcc.Timeout},
-		InverterTimeout:       cfg.Inverters.Timeout,
-		OnInverterTimeout: func(stored time.Duration) {
-			if stored <= 0 {
-				stored = cfg.Inverters.Timeout
-			}
-			inverterTimeout.Store(int64(stored))
-		},
-		DecisionOptions: decision.Options{
-			MarginMW:      int64(math.Round(cfg.MarginWatts * 1000)),
-			MinRaiseMW:    int64(math.Round(cfg.MinRaiseWatts * 1000)),
-			RaiseCooldown: cfg.RaiseCooldown,
-		},
-	})
+			OutsideBudgetRequired: cfg.OutsideBudgetRequired,
+			DecisionOptions: decision.Options{
+				MarginMW:      int64(math.Round(cfg.MarginWatts * 1000)),
+				MinRaiseMW:    int64(math.Round(cfg.MinRaiseWatts * 1000)),
+				RaiseCooldown: cfg.RaiseCooldown,
+			},
+		}
+	}
+
+	// The loop of the simulated side reads the devices of the config
+	// file, and asks the config file's evcc for what New site shows.
+	sideConfig := loopConfig()
+	sideConfig.Evcc = &evcc.Client{URL: cfg.Evcc.URL, Timeout: cfg.Evcc.Timeout}
+	sideConfig.InverterTimeout = cfg.Inverters.Timeout
+	sideConfig.OnInverterTimeout = func(stored time.Duration) {
+		if stored <= 0 {
+			stored = cfg.Inverters.Timeout
+		}
+		inverterTimeout.Store(int64(stored))
+	}
+	side := controller.New(supplyReader, invStore, sideConfig)
+
+	// The loop of a real site reads none of those devices. Its evcc is
+	// the address stored with the site, asked with the config file's
+	// timeout.
+	srv := controller.NewSupervisor(side, invStore, func(siteID int64) *controller.Server {
+		siteConfig := loopConfig()
+		siteConfig.Evcc = &evcc.Client{Timeout: cfg.Evcc.Timeout}
+		siteConfig.Logger = log.New(log.Writer(), fmt.Sprintf("site %d: ", siteID), log.Flags()|log.Lmsgprefix)
+		return controller.New(noDevices{}, invStore.ForSite(siteID), siteConfig)
+	}, 0, nil)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -160,6 +181,14 @@ func run() (err error) {
 	runErr = errors.Join(runErr, httpSrv.Shutdown(shutCtx))
 	wg.Wait()
 	return runErr
+}
+
+// noDevices is the supply reader of a real site's loop: a real site reads
+// none of the devices of the config file.
+type noDevices struct{}
+
+func (noDevices) ReadAll(context.Context) (site.Supply, error) {
+	return site.Supply{}, fmt.Errorf("%s: the site is not a real site with a known type, and the loop of a real site reads no device of the config file", controller.ErrWordSiteTypeUnknown)
 }
 
 // reconnectingReader wraps sunspec.Dial so the controller recovers automatically

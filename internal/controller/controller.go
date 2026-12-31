@@ -69,10 +69,12 @@ type Config struct {
 	// controller.outside_budget_required setting. A budget in force caps
 	// what the plan hands out either way.
 	OutsideBudgetRequired bool
-	// Evcc is the evcc a real solar site is read through: the evcc.url
-	// and evcc.timeout of the config file. Nil, or one with no URL, means
-	// none is set. With one set the controller asks it on every tick,
-	// whatever the open site is, and keeps the last answer for /status.
+	// Evcc is the evcc of the config file: its evcc.url and evcc.timeout.
+	// Nil, or one with no URL, means none is set. The loop of the
+	// simulated side asks it on every tick and keeps the last answer for
+	// /status: it is what New site offers first. No real site is read
+	// through it: a real site's loop asks the address stored with the
+	// site, site.evcc_url, with this one's timeout and transport.
 	Evcc   *evcc.Client
 	Logger *log.Logger
 	Now    func() time.Time
@@ -97,6 +99,9 @@ type Config struct {
 	siteReservePct     *float64
 	siteCapacityWh     *float64
 	siteMaxDischargeMW *int64
+	// siteEvcc is the evcc of a real site: the stored site.evcc_url. Nil
+	// when none is stored, and on the simulated side.
+	siteEvcc *evcc.Client
 	// settled is set once the first stored settings have arrived. Until
 	// then the controller does not know whether the open site is a real
 	// one, so it reads no supply.
@@ -150,6 +155,10 @@ type Server struct {
 	// failing is true while ticks fail, so that an outage of the inventory
 	// is logged when it starts and ends, not on every tick.
 	failing bool
+	// lastTickAt is when the last tick started and lastTickErr why it
+	// failed, nil when it worked. mu guards them.
+	lastTickAt  time.Time
+	lastTickErr error
 
 	mu sync.RWMutex
 	// cfg is base with the stored settings applied.
@@ -276,8 +285,32 @@ func (s *Server) applySettings(set inventory.Settings) {
 
 	s.mu.Lock()
 	old := s.cfg
+	if cfg.siteSource == SourceLive {
+		// A real site is read at its own address and keeps its own clock.
+		if u := strings.TrimSpace(set.SiteEvccURL); u != "" {
+			cfg.siteEvcc = old.siteEvcc
+			if cfg.siteEvcc == nil || cfg.siteEvcc.URL != u {
+				c := evcc.Client{}
+				if s.base.Evcc != nil {
+					c = *s.base.Evcc
+				}
+				c.URL = u
+				cfg.siteEvcc = &c
+			}
+		}
+		if set.SiteTimeZone != "" {
+			// A name this controller cannot read is treated as not stored.
+			if zone, err := time.LoadLocation(set.SiteTimeZone); err == nil {
+				cfg.SiteZone = zone
+			}
+		}
+	}
 	s.cfg = cfg
 	changed := old.source() != cfg.source() || (cfg.siteSource == SourceLive && old.sitePlace != cfg.sitePlace)
+	if old.evccURL() != cfg.evccURL() {
+		// The last answer is of another address.
+		s.evccAsked, s.evccState, s.evccErr, s.evccAt = false, evcc.State{}, nil, time.Time{}
+	}
 	if changed {
 		// The last good reading is of another source: a real site does
 		// not go on with the simulator's, nor a simulated one with a real
@@ -432,9 +465,30 @@ func (s *Server) readSupply(ctx context.Context, cfg Config) (site.Supply, error
 	return s.supply.ReadAll(ctx)
 }
 
+// evccClient is the evcc the loop asks under c: the stored address of a
+// real site, and the config file's on the simulated side. Nil when none
+// is set.
+func (c Config) evccClient() *evcc.Client {
+	if c.siteSource == SourceLive {
+		return c.siteEvcc
+	}
+	if c.Evcc == nil || strings.TrimSpace(c.Evcc.URL) == "" {
+		return nil
+	}
+	return c.Evcc
+}
+
+// evccURL is the address of evccClient, empty when none is set.
+func (c Config) evccURL() string {
+	if e := c.evccClient(); e != nil {
+		return e.URL
+	}
+	return ""
+}
+
 // evccSet says whether an evcc is set under c.
 func (c Config) evccSet() bool {
-	return c.Evcc != nil && strings.TrimSpace(c.Evcc.URL) != ""
+	return c.evccClient() != nil
 }
 
 // askEvcc asks evcc for its state, once a tick, and keeps the answer.
@@ -443,7 +497,7 @@ func (s *Server) askEvcc(ctx context.Context, cfg Config) {
 	if !cfg.evccSet() {
 		return
 	}
-	state, err := cfg.Evcc.Read(ctx)
+	state, err := cfg.evccClient().Read(ctx)
 	if err == nil {
 		// Stamped by the controller's clock, as every reading is.
 		state.At = cfg.Now()
@@ -470,7 +524,7 @@ func (s *Server) askEvcc(ctx context.Context, cfg Config) {
 // the setting only when it gives none.
 func (s *Server) readEvcc(cfg Config) (site.Supply, error) {
 	if !cfg.evccSet() {
-		return site.Supply{}, fmt.Errorf("%s: a real site with site.place %q is read through evcc, and no evcc.url is set", ErrWordEvccNotSet, cfg.sitePlace)
+		return site.Supply{}, fmt.Errorf("%s: a real site with site.place %q is read through evcc, and no address of its evcc is stored (site.evcc_url)", ErrWordEvccNotSet, cfg.sitePlace)
 	}
 	if cfg.sitePlace != _placeSolarBattery {
 		// An EV charging site is not read yet.
@@ -920,7 +974,11 @@ func classTotals(cluster inventory.ClusterSnapshot) map[inventory.Class]ClassTot
 
 // step runs Step and logs when ticks start and stop failing.
 func (s *Server) step(ctx context.Context) {
+	started := s.base.Now()
 	err := s.Step(ctx)
+	s.mu.Lock()
+	s.lastTickAt, s.lastTickErr = started, err
+	s.mu.Unlock()
 	switch {
 	case ctx.Err() != nil:
 	case err != nil && !s.failing:
@@ -968,6 +1026,63 @@ func (s *Server) handleHealthz(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(s.Status())
+}
+
+// LoopStatus is one loop in the "sites" of GET /status.
+type LoopStatus struct {
+	// SiteID is the real site the loop is for.
+	SiteID int64 `json:"site_id"`
+	// Source is what the site's supply is read from.
+	Source string `json:"source"`
+	// HasSupply is true once a read worked, and Stale while the last good
+	// one is older than controller.supply_stale_after.
+	HasSupply bool `json:"has_supply"`
+	Stale     bool `json:"stale"`
+	// LastReadAt is when the last good reading was taken.
+	LastReadAt *time.Time `json:"last_read_at,omitempty"`
+	// LastReadError is why the last read failed, empty when it worked,
+	// and Word the word it starts with.
+	LastReadError string `json:"last_read_error"`
+	Word          string `json:"word,omitempty"`
+	// LastTickAt is when the loop's last tick started, and LastTickError
+	// why it failed, empty when it worked.
+	LastTickAt    *time.Time `json:"last_tick_at,omitempty"`
+	LastTickError string     `json:"last_tick_error,omitempty"`
+}
+
+// Loop is the loop's line in the "sites" of GET /status.
+func (s *Server) Loop(siteID int64) LoopStatus {
+	cfg := s.config()
+	now := cfg.Now()
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := LoopStatus{
+		SiteID: siteID, Source: cfg.source(), HasSupply: s.hasSupply,
+		Stale: !s.hasSupply || now.Sub(s.lastReadAt) > cfg.StaleAfter,
+	}
+	if s.hasSupply {
+		at := s.lastReadAt.UTC()
+		out.LastReadAt = &at
+	}
+	if s.lastReadErr != nil {
+		out.LastReadError = s.lastReadErr.Error()
+		out.Word, _, _ = strings.Cut(out.LastReadError, ":")
+	}
+	if !s.lastTickAt.IsZero() {
+		at := s.lastTickAt.UTC()
+		out.LastTickAt = &at
+	}
+	if s.lastTickErr != nil {
+		out.LastTickError = s.lastTickErr.Error()
+	}
+	return out
+}
+
+// Status is the loop's GET /status.
+func (s *Server) Status() map[string]any {
 	cfg := s.config()
 	now := cfg.Now()
 
@@ -987,10 +1102,9 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	outside, outsideMissing := s.lastOutside, s.outsideMissing
 	limitMissing := s.limitMissing
 	evccAsked, evccState, evccErr, evccAt := s.evccAsked, s.evccState, s.evccErr, s.evccAt
+	lastTickAt := s.lastTickAt
 	s.mu.RUnlock()
 
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
 	settings := map[string]any{
 		"poll_interval":      cfg.PollInterval.String(),
 		"supply_stale_after": cfg.StaleAfter.String(),
@@ -1038,7 +1152,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	if hasSupply {
 		out["last_read_at"] = lastReadAt.UTC().Format(time.RFC3339Nano)
 	}
-	out["evcc"] = evccStatus(cfg.evccSet(), evccAsked, evccState, evccErr, evccAt)
+	// When the loop's last tick started.
+	if !lastTickAt.IsZero() {
+		out["last_tick_at"] = lastTickAt.UTC().Format(time.RFC3339Nano)
+	}
+	out["evcc"] = evccStatus(cfg.evccURL(), evccAsked, evccState, evccErr, evccAt)
 	// Only while the battery is paced: the budget worked out from the
 	// supply above. It is the site's own: a budget from outside is a cap
 	// on top of it.
@@ -1057,15 +1175,21 @@ func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
 	if limitMissing {
 		out["connection_limit_missing"] = true
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	return out
 }
 
-// evccStatus is the "evcc" of GET /status: whether evcc.url is set,
-// whether the last read worked and its word if not, when it was taken,
-// evcc's interval, and the numbers evcc gave. The load is not among them:
-// it is worked out.
-func evccStatus(set, asked bool, state evcc.State, err error, at time.Time) map[string]any {
+// evccStatus is the "evcc" of GET /status: whether an address of evcc is
+// set and which, whether the last read worked and its word if not, when
+// it was taken, evcc's interval, and the numbers evcc gave. The load is
+// not among them: it is worked out. The address is the config file's
+// evcc.url on the simulated side, and the stored site.evcc_url of a real
+// site.
+func evccStatus(url string, asked bool, state evcc.State, err error, at time.Time) map[string]any {
+	set := url != ""
 	out := map[string]any{"url_set": set}
+	if set {
+		out["url"] = url
+	}
 	if !set || !asked {
 		return out
 	}
