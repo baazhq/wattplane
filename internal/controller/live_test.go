@@ -49,14 +49,27 @@ func newLiveRun(t *testing.T) *liveRun {
 	return r
 }
 
-// makeSite makes a site that follows source, which opens it.
+// makeSite makes a site that follows source. A simulated site is opened.
+// A real site has GPU servers and settings of its own, so the test's two
+// servers move to it as servers do: once the simulated side has not heard
+// from them for inventory.node_stale_after, they register with the real
+// site. The test's calls are the real site's from then on, and the site
+// gets the setting newLiveRun stores.
 func (r *liveRun) makeSite(source string) int64 {
 	r.t.Helper()
 	resp, err := r.sites.CreateSite(context.Background(), &inventoryv1.CreateSiteRequest{Source: source})
 	if err != nil {
 		r.t.Fatalf("make a %q site: %v", source, err)
 	}
-	return resp.GetSite().GetId()
+	id := resp.GetSite().GetId()
+	if source == "live" {
+		r.real.Store(id)
+		r.set(r.t, "controller.raise_cooldown", "0s")
+		r.clock.Advance(6 * time.Second)
+		r.registerNode(r.t, "node-a", "GPU-A", 4, 150_000)
+		r.registerNode(r.t, "node-b", "GPU-B", 2, 300_000)
+	}
+	return id
 }
 
 // tick runs one control tick and returns the newest reading: its own,
@@ -131,7 +144,11 @@ func TestControllerFollowsAFixedLimitOnARealSite(t *testing.T) {
 	}
 	wantMeter(t, "on a real rack", reading, 0, 5_000_000, 5_000_000)
 	wantReading(t, "on a real rack", reading, 5_000_000, "supply", nil)
-	r.wantLimits(t, "on a real rack", 600_000, 600_000)
+	// The GPUs came to the real site with no wanted limit, and 5,000 W
+	// leaves each at the 600 W it enforces: nothing is to be changed.
+	if got := r.wanted(t); len(got) != 0 {
+		t.Errorf("on a real rack with room for every GPU: wanted limits %v, want none", got)
+	}
 	r.wantSource("on a real rack", "fixed")
 	if b, ok := r.status()["supply"].(map[string]any); !ok || b["available_now_mw"] != float64(5_000_000) || b["meter"] != true {
 		t.Errorf("/status supply on a real rack = %v", r.status()["supply"])
@@ -275,4 +292,83 @@ func TestASimulatedSiteStartsOneTickLater(t *testing.T) {
 	if reading := r.tick(); r.sup.reads != 1 || reading.GetAvailableNowMw() != 3_000_000 {
 		t.Fatalf("the second tick: %d reads, reading %v", r.sup.reads, reading)
 	}
+}
+
+// The controller has one loop. It follows the real site, the one made
+// first when there are two, and names it in its calls; with no real site
+// its calls are the simulated side's.
+func TestControllerFollowsTheRealSiteMadeFirst(t *testing.T) {
+	r := newLiveRun(t)
+	ctx := context.Background()
+	readings := func(site int64) int {
+		t.Helper()
+		resp, err := r.query.ListSupplyReadings(ctx, &inventoryv1.ListSupplyReadingsRequest{PageSize: 1000, SiteId: site})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(resp.GetReadings())
+	}
+	running := func(site int64) string {
+		t.Helper()
+		resp, err := r.settings.ListSettings(ctx, &inventoryv1.ListSettingsRequest{SiteId: site})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, st := range resp.GetSettings() {
+			if st.GetKey() == "controller.poll_interval" {
+				return st.GetRunningValue()
+			}
+		}
+		return ""
+	}
+
+	r.tick()
+	if got := readings(0); got != 1 {
+		t.Fatalf("with no real site the simulated side has %d readings, want 1", got)
+	}
+	first := r.makeSite("live")
+	r.set(t, "site.place", "rack", "site.connection_limit", "5000")
+	other, err := r.sites.CreateSite(ctx, &inventoryv1.CreateSiteRequest{Source: "live"})
+	if err != nil {
+		t.Fatalf("a second real site: %v", err)
+	}
+	second := other.GetSite().GetId()
+	r.tick()
+	r.tick()
+	r.tick()
+	if a, b, sim := readings(first), readings(second), readings(0); a != 2 || b != 0 || sim != 1 {
+		t.Errorf("after three ticks: %d readings at the first real site, %d at the second, %d on the simulated side; want 2, 0 and 1", a, b, sim)
+	}
+	r.wantSource("with two real sites", "fixed")
+	if running(first) == "" || running(second) != "" {
+		t.Errorf("the controller's running values: %q at the first real site, %q at the second; want them at the first alone", running(first), running(second))
+	}
+
+	// The first is deleted: the loop turns to the second, which has no
+	// kind of place yet, and tells it what it runs with.
+	if _, err := r.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: first}); err != nil {
+		t.Fatal(err)
+	}
+	r.real.Store(second)
+	r.tick()
+	r.tick()
+	if got := readings(second); got == 0 {
+		t.Error("after the first real site is deleted the second has no reading")
+	}
+	if running(second) == "" {
+		t.Error("the second real site was not told what the controller runs with")
+	}
+
+	// With no real site left the loop is the simulated side's again.
+	if _, err := r.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: second}); err != nil {
+		t.Fatal(err)
+	}
+	r.real.Store(0)
+	before := readings(0)
+	r.tick()
+	r.tick()
+	if got := readings(0); got <= before {
+		t.Errorf("with no real site left the simulated side has %d readings, as before", got)
+	}
+	r.wantSource("with no real site left", "simulator")
 }

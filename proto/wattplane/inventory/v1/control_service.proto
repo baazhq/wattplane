@@ -31,11 +31,25 @@ service ControlService {
   // Setting.running_value, so that a console can show the value in force
   // of a setting whose default is the controller's own config file.
   rpc ReportRunningSettings(ReportRunningSettingsRequest) returns (ReportRunningSettingsResponse);
+
+  // ListControlledSites returns the id of every real site, oldest first:
+  // the sites the site controller plans, each alone. The simulated side
+  // is not among them.
+  rpc ListControlledSites(ListControlledSitesRequest) returns (ListControlledSitesResponse);
+}
+
+message ListControlledSitesRequest {}
+
+message ListControlledSitesResponse {
+  repeated int64 site_ids = 1;
 }
 
 message RecordSupplyReadingRequest {
   // The id field is ignored.
   SupplyReading reading = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
 }
 
 message RecordSupplyReadingResponse {
@@ -43,7 +57,11 @@ message RecordSupplyReadingResponse {
   int64 supply_reading_id = 1;
 }
 
-message GetClusterSnapshotRequest {}
+message GetClusterSnapshotRequest {
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 1;
+}
 
 message GetClusterSnapshotResponse {
   google.protobuf.Timestamp captured_at = 1;
@@ -60,6 +78,9 @@ message GetClusterSnapshotResponse {
 message RecordDecisionsRequest {
   // The id fields are ignored.
   repeated Decision decisions = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
 }
 
 message RecordDecisionsResponse {}
@@ -71,6 +92,9 @@ message ReportRunningSettingsRequest {
   // setting this inventory manager knows is ignored, so that a newer
   // controller can report to an older inventory manager.
   repeated RunningSetting settings = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
 }
 
 message ReportRunningSettingsResponse {}

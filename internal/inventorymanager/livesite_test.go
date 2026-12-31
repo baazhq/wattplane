@@ -7,12 +7,18 @@ import (
 	"context"
 	"testing"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
-func TestARealSiteStaysTheOneOpenSite(t *testing.T) {
+// A real site is made beside the simulated side: it is never the open
+// site, and opening a site, making a site and a replay go on as if it
+// were not there. This was TestARealSiteStaysTheOneOpenSite while an
+// install had one real site at the most.
+func TestARealSiteIsMadeBesideTheSimulatedSide(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()
 	create := func(source string) (*inventoryv1.Site, error) {
@@ -26,6 +32,22 @@ func TestARealSiteStaysTheOneOpenSite(t *testing.T) {
 			t.Fatal(err)
 		}
 		return resp.GetSites()
+	}
+	snapshot := func(site int64) *inventoryv1.ControllerSettings {
+		t.Helper()
+		resp, err := h.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{SiteId: site})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp.GetSettings()
+	}
+	set := func(site int64, pairs ...string) {
+		t.Helper()
+		req := changes(pairs...)
+		req.SiteId = site
+		if _, err := h.sets.UpdateSettings(ctx, req); err != nil {
+			t.Fatalf("site %d: update %v: %v", site, pairs, err)
+		}
 	}
 
 	// A site made with no source stores none, a simulated one stores it,
@@ -50,74 +72,101 @@ func TestARealSiteStaysTheOneOpenSite(t *testing.T) {
 	_, err = h.sets.UpdateSettings(ctx, changes("site.source", ""))
 	wantCode(t, err, codes.InvalidArgument)
 
-	// No real site is made while a replay runs.
+	// A real site is made while a replay runs, and the replay goes on.
 	run := h.createRun(t, testRun())
-	_, err = create("live")
-	wantCode(t, err, codes.FailedPrecondition)
+	live, err := create("live")
+	if err != nil || live.GetOpen() || !live.GetReal() || live.GetSettings()["site.source"] != "live" {
+		t.Fatalf("a real site = %v, %v; want it real, not open, with site.source live", live, err)
+	}
+	if got := h.listRuns(t, inventoryv1.RunOutcome_RUN_OUTCOME_RUNNING); len(got) != 1 || got[0].GetId() != run.GetId() {
+		t.Errorf("the going runs after a real site was made = %v, want the one run", got)
+	}
 	if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{Id: run.GetId(), Outcome: _failed, Failure: "stopped for the test"}); err != nil {
 		t.Fatal(err)
 	}
 
-	// A real site opens when it is made, and the controller is told its
-	// source and its kind of place.
-	live, err := create("live")
-	if err != nil || !live.GetOpen() || live.GetSettings()["site.source"] != "live" {
-		t.Fatalf("a real site = %v, %v; want it open with site.source live", live, err)
-	}
-	h.update(t, "site.name", "Rooftop", "site.place", "rack", "site.connection_limit", "28000")
-	cs := h.snapshot(t).GetSettings()
+	// The controller is told the real site's source and its kind of place
+	// when it asks for that site, and the simulated side's otherwise.
+	set(live.GetId(), "site.name", "Rooftop", "site.place", "rack", "site.connection_limit", "28000")
+	cs := snapshot(live.GetId())
 	if cs.GetSiteSource() != "live" || cs.GetSitePlace() != "rack" || cs.GetConnectionLimitMw() != 28_000_000 {
 		t.Errorf("the controller's settings on a real rack = %v", cs)
 	}
-
-	// While it exists: no site is made, real or simulated, no other site
-	// is opened, and no replay starts. Opening the real site is fine.
-	for _, source := range []string{"", "simulation", "live"} {
-		_, err = create(source)
-		wantCode(t, err, codes.FailedPrecondition)
-	}
-	_, err = h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: plain.GetId()})
-	wantCode(t, err, codes.FailedPrecondition)
-	if _, err := h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: live.GetId()}); err != nil {
-		t.Errorf("opening the real site: %v", err)
-	}
-	_, err = h.runs.CreateRun(ctx, &inventoryv1.CreateRunRequest{Run: testRun()})
-	wantCode(t, err, codes.FailedPrecondition)
-	if got := sites(); len(got) != 3 || !got[2].GetOpen() {
-		t.Fatalf("the sites after the refusals = %v, want three with the real one open", got)
+	if got := h.snapshot(t).GetSettings(); got.GetSiteSource() != "simulation" || got.GetSitePlace() != "" {
+		t.Errorf("the controller's settings of the simulated side beside a real rack = %v", got)
 	}
 
-	// A simulated site that is not open can still be deleted.
+	// While it exists: sites are made, real or simulated, another site is
+	// opened, and a replay starts. Opening the real site changes nothing.
+	second, err := create("live")
+	if err != nil || !second.GetReal() {
+		t.Fatalf("a second real site = %v, %v", second, err)
+	}
+	if _, err := create("simulation"); err != nil {
+		t.Errorf("a simulated site beside a real one: %v", err)
+	}
+	opened, err := h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: plain.GetId()})
+	if err != nil || !opened.GetSite().GetOpen() {
+		t.Errorf("opening the first site beside a real one = %v, %v", opened, err)
+	}
+	if got, err := h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: live.GetId()}); err != nil || got.GetSite().GetOpen() {
+		t.Errorf("opening the real site = %v, %v; want it as it is, not open", got, err)
+	}
+	beside := h.createRun(t, testRun())
+	if _, err := h.runs.UpdateRun(ctx, &inventoryv1.UpdateRunRequest{Id: beside.GetId(), Outcome: _failed, Failure: "stopped for the test"}); err != nil {
+		t.Fatal(err)
+	}
+	got := sites()
+	if len(got) != 5 {
+		t.Fatalf("the sites = %v, want five", got)
+	}
+	for _, st := range got {
+		if st.GetOpen() != (st.GetId() == plain.GetId()) {
+			t.Errorf("site %d open = %t, want the first site alone open", st.GetId(), st.GetOpen())
+		}
+	}
+	if s := snapshot(live.GetId()); s.GetSitePlace() != "rack" {
+		t.Errorf("the real rack's settings after the simulated side changed = %v", s)
+	}
+
+	// A simulated site that is not open can still be deleted, and so can
+	// the second real site.
 	if _, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: sim.GetId()}); err != nil {
 		t.Errorf("deleting a closed simulated site: %v", err)
 	}
-
-	// On real GPUs while limits are being set the real site is not
-	// deleted. Simulated GPUs do not hold it.
-	h.registerMode(t, inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, "real-1", "GPU-real-1")
-	h.update(t, "agent.limit_mode", "autonomous")
-	_, err = h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: live.GetId()})
-	wantCode(t, err, codes.FailedPrecondition)
-	_, err = h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{})
-	wantCode(t, err, codes.FailedPrecondition)
-	if got := sites(); len(got) != 2 {
-		t.Fatalf("the sites after a refused delete = %v, want two", got)
+	if _, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: second.GetId()}); err != nil {
+		t.Errorf("deleting the second real site: %v", err)
 	}
 
-	// After limits stop it is deleted, and the first site opens again.
-	h.update(t, "agent.limit_mode", "recommend")
+	// On its real GPUs while limits are being set the real site is not
+	// deleted. Limits set on the simulated side do not hold it.
+	token := h.token(t, live.GetId(), inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_AGENT)
+	agent := inventoryv1.NewAgentServiceClient(h.dial(t, grpc.WithPerRPCCredentials(sitetoken.Credentials(token))))
+	if _, err := agent.RegisterNode(ctx, registrationOf("c1", "real-1", inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, "GPU-real-1")); err != nil {
+		t.Fatal(err)
+	}
+	set(live.GetId(), "agent.limit_mode", "autonomous")
+	_, err = h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: live.GetId()})
+	wantCode(t, err, codes.FailedPrecondition)
+	if got := sites(); len(got) != 3 {
+		t.Fatalf("the sites after a refused delete = %v, want three", got)
+	}
+
+	// After limits stop it is deleted. The first site is still open.
+	set(live.GetId(), "agent.limit_mode", "recommend")
 	if _, err := h.sites.DeleteSite(ctx, &inventoryv1.DeleteSiteRequest{SiteId: live.GetId()}); err != nil {
 		t.Fatalf("deleting the real site: %v", err)
 	}
-	if _, err := h.sites.OpenSite(ctx, &inventoryv1.OpenSiteRequest{SiteId: plain.GetId()}); err != nil {
-		t.Errorf("opening the first site after the real one is deleted: %v", err)
+	if got := sites(); len(got) != 2 || !got[0].GetOpen() {
+		t.Errorf("the sites after the real one is deleted = %v, want the first site open", got)
 	}
 	if got := h.snapshot(t).GetSettings(); got.GetSiteSource() != "" || got.GetSitePlace() != "" {
 		t.Errorf("the controller's settings after the real site is deleted = %v", got)
 	}
 
-	// A real site is not made on real GPUs while limits are being set; a
-	// simulated one is.
+	// A real site is not made while limits are being set on real GPUs of
+	// the simulated side; a simulated one is.
+	h.registerMode(t, inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, "real-2", "GPU-real-2")
 	h.update(t, "agent.limit_mode", "autonomous")
 	_, err = create("live")
 	wantCode(t, err, codes.FailedPrecondition)

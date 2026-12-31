@@ -2,8 +2,10 @@
 # Checks a real site (docs/console.md, "A real site") on the cluster made
 # by hack/kind-up.sh, the way hack/demo/check-install.sh checks the
 # install: the wattplane-server chart in a namespace of its own, and the
-# agents' chart installed with the command its console shows. The agents
-# start in recommend mode and with the test-only key
+# agents' chart installed with the command its console shows: first with
+# the install's own token, and again with the site's token each time the
+# check has made a real site, since a real site has GPU servers of its
+# own. The agents start in recommend mode and with the test-only key
 # config.test_report_real_power: they then say their GPU power is real,
 # and nothing else about them changes. Never set that key on a real
 # server.
@@ -15,8 +17,10 @@
 #   3  GET /status of the site controller has the source "fixed" and a
 #      budget equal to the rack's power
 #   4  the first site cannot be opened, no site can be made and no replay
-#      starts: the console refuses each, and so does the inventory manager
-#      when it is called directly
+#      starts: the console refuses each. The inventory manager, called
+#      directly while the real site is live, opens the first site, makes
+#      a site and starts a replay, and the real site keeps its GPU
+#      servers and its limits: no GPU server is on the simulated side
 #   5  after "Set limits" every GPU has the limit the plan gives it, and
 #      deleting the site is refused, by the inventory manager too
 #   6  after "Stop setting limits" the site is deleted, and the first
@@ -137,8 +141,13 @@ trap cleanup EXIT
 sql() {
   "${PSQL[@]}" -At -c "$1"
 }
+# stored KEY prints the stored setting of the site the console follows:
+# the real site's own, the one made first, or the simulated side's with
+# no real site.
 stored() {
-  sql "SELECT value FROM settings WHERE key = '$1'"
+  sql "SELECT CASE WHEN EXISTS (SELECT 1 FROM sites WHERE real)
+         THEN (SELECT value FROM site_settings WHERE key = '$1' AND site_id = (SELECT min(id) FROM sites WHERE real))
+         ELSE (SELECT value FROM settings WHERE key = '$1') END"
 }
 show_gpus() {
   "${PSQL[@]}" -c \
@@ -150,6 +159,7 @@ fail() {
   "${KCTL[@]}" -n "${NS}" get pods -o wide >&2 || true
   show_gpus >&2 || true
   "${PSQL[@]}" -c "SELECT key, value FROM settings ORDER BY 1" >&2 || true
+  "${PSQL[@]}" -c "SELECT site_id, key, value FROM site_settings ORDER BY 1, 2" >&2 || true
   for d in inventory-manager controller console; do
     "${KCTL[@]}" -n "${NS}" logs "deployment/${RELEASE}-${d}" --tail 10 >&2 || true
   done
@@ -214,6 +224,62 @@ refused() {
   words=$(go run ./hack/demo/livecalls -inventory "127.0.0.1:${GRPC_PORT}" "$@" 2>"${WORK}/livecalls.err") \
     || fail "the inventory manager did not refuse \"$*\": $(grep -v '^#\|warning\|DEPRECATED' "${WORK}/livecalls.err" | tail -n 3)"
   echo "check-live: the inventory manager refuses \"$*\": ${words}"
+}
+# taken CALL... makes a call straight to the inventory manager, and checks
+# that it is taken. It prints what the call made.
+taken() {
+  go run ./hack/demo/livecalls -inventory "127.0.0.1:${GRPC_PORT}" -taken "$@" 2>"${WORK}/livecalls.err" \
+    || fail "the inventory manager did not take \"$*\": $(grep -v '^#\|warning\|DEPRECATED' "${WORK}/livecalls.err" | tail -n 3)"
+}
+# install_agents puts the node agents on the GPU servers with the command
+# the console shows now, in place of the agents that are there. It leaves
+# the command in ${WORK}/command.
+install_agents() {
+  local code
+  : >"${WORK}/command"
+  for _ in $(seq 1 30); do
+    code=$(status GET /gpus/add)
+    [[ "${code}" == 200 ]] || fail "GET /gpus/add: status ${code}, want 200"
+    install_command >"${WORK}/command"
+    [[ -s "${WORK}/command" ]] && break
+    sleep 2
+  done
+  [[ -s "${WORK}/command" ]] || fail "Add your GPU servers shows no install command"
+  SWAPPED="yes"
+  "${HELM[@]}" -n "${AGENT_NS}" uninstall "${AGENT_RELEASE}" --wait >/dev/null 2>&1 || true
+  "${KCTL[@]}" -n wattplane delete daemonset wattplane-node-agent --wait --ignore-not-found >/dev/null
+  "${KCTL[@]}" -n wattplane wait --for=delete pod -l app=wattplane-node-agent --timeout 2m >/dev/null || true
+  # The command as shown, with what only kind needs, the chart's own
+  # recommend mode said out loud, and the test-only key that makes the
+  # agents say their power is real.
+  eval "$(tr '\n' ' ' <"${WORK}/command" | sed 's/\\ / /g')" \
+    --kube-context "kind-${CLUSTER}" -f deploy/kind/node-agent-values.yaml \
+    --set config.limit_mode=recommend --set config.test_report_real_power=true --wait --timeout 3m >/dev/null \
+    || fail "the install command failed"
+}
+# install_for_real_site NAME installs the agents again with the command
+# the console shows for the real site just made, which carries that
+# site's token, and waits until every GPU server reports to that site. A
+# server that still reports to the simulated side is refused at first,
+# and its agent tries again by itself.
+install_for_real_site() {
+  local name="$1" before
+  before=$(cat "${WORK}/command")
+  install_agents
+  [[ "$(cat "${WORK}/command")" != "${before}" ]] \
+    || fail "the install command for \"${name}\" is the one shown before the site was made: it does not carry the site's token"
+  expect_reported "the agents installed with the command of \"${name}\" report to that site: ${WANT_GPUS} GPUs, real power, recommend mode" \
+    "n.limit_mode = 1 AND NOT n.simulated_power AND n.can_set_limits AND n.left_at IS NULL AND n.site_id = (SELECT min(id) FROM sites WHERE real)"
+  [[ "$(sql "SELECT count(*) FROM nodes WHERE site_id = 0 AND left_at IS NULL")" == 0 ]] \
+    || fail "a GPU server is still on the simulated side after the agents were installed for \"${name}\""
+}
+# real_site_holds prints what the real site has of GPU servers and
+# limits: how many servers, how many GPUs, and for how many of them a
+# limit is wanted.
+real_site_holds() {
+  "${PSQL[@]}" -AtF' ' -c "SELECT count(DISTINCT n.id), count(g.uuid), count(g.desired_limit_mw)
+    FROM nodes n JOIN gpus g ON g.node_id = n.id AND g.removed_at IS NULL
+    WHERE n.left_at IS NULL AND n.site_id = (SELECT min(id) FROM sites WHERE real)"
 }
 # expect_reported WHAT CONDITION waits until every GPU has a fresh sample
 # that meets the SQL CONDITION on gpus g joined with nodes n.
@@ -353,25 +419,7 @@ leads /live /replay
 ok "1: \"${FIRST_SITE}\" is stored as a simulation and opens on Replay; it has no Live page"
 
 # The agents, with the command the console shows.
-for _ in $(seq 1 30); do
-  code=$(status GET /gpus/add)
-  [[ "${code}" == 200 ]] || fail "GET /gpus/add: status ${code}, want 200"
-  install_command >"${WORK}/command"
-  [[ -s "${WORK}/command" ]] && break
-  sleep 2
-done
-[[ -s "${WORK}/command" ]] || fail "Add your GPU servers shows no install command"
-SWAPPED="yes"
-"${HELM[@]}" -n "${AGENT_NS}" uninstall "${AGENT_RELEASE}" --wait >/dev/null 2>&1 || true
-"${KCTL[@]}" -n wattplane delete daemonset wattplane-node-agent --wait --ignore-not-found >/dev/null
-"${KCTL[@]}" -n wattplane wait --for=delete pod -l app=wattplane-node-agent --timeout 2m >/dev/null || true
-# The command as shown, with what only kind needs, the chart's own
-# recommend mode said out loud, and the test-only key that makes the
-# agents say their power is real.
-eval "$(tr '\n' ' ' <"${WORK}/command" | sed 's/\\ / /g')" \
-  --kube-context "kind-${CLUSTER}" -f deploy/kind/node-agent-values.yaml \
-  --set config.limit_mode=recommend --set config.test_report_real_power=true --wait --timeout 3m >/dev/null \
-  || fail "the install command failed"
+install_agents
 expect_reported "${WANT_GPUS} GPUs report real power, in recommend mode, from agents that can set limits" \
   "n.limit_mode = 1 AND NOT n.simulated_power AND n.can_set_limits"
 DEFAULT_W=$(sql "SELECT max(default_limit_mw) / 1000 FROM gpus WHERE removed_at IS NULL")
@@ -384,6 +432,9 @@ code=$(status POST /sites/new --data-urlencode "token=$(token)" --data-urlencode
 [[ "${code}" == 303 && "$(location)" == /live ]] || fail "Create a real site: status ${code} to \"$(location)\", want 303 to /live: $(text | cut -c1-300)"
 [[ "$(stored site.source)|$(stored site.place)|$(stored site.connection_limit)" == "live|rack|$((RACK_KW * 1000))" ]] \
   || fail "the real site is stored as \"$(stored site.source)|$(stored site.place)|$(stored site.connection_limit)\", want \"live|rack|$((RACK_KW * 1000))\""
+# The real site has GPU servers of its own: the agents again, with the
+# command the console shows for it.
+install_for_real_site "${REAL_SITE}"
 code=$(status GET /live)
 [[ "${code}" == 200 ]] || fail "GET /live: status ${code}, want 200"
 says "Fixed limit" && says "Rack power" && says "${RACK_KW} kW" \
@@ -425,26 +476,55 @@ done
 [[ "${budget}" == "${RACK_MW}" ]] || fail "the newest supply reading has a budget of ${budget:-none} mW, want ${RACK_MW}"
 ok "3: GET /status has \"source\":\"fixed\" and ${RACK_MW} mW available, and the newest reading's budget is ${RACK_MW} mW"
 
-echo "== Check 4: the first site stays closed, no site is made and no replay starts"
+echo "== Check 4: the console keeps the first site closed, makes no site and starts no replay; the inventory manager, called directly, does each beside the real site"
 sites_before=$(sql "SELECT count(*) FROM sites")
+holds_before=$(real_site_holds)
+read -r servers gpus limits <<<"${holds_before}"
+[[ "${gpus}" == "${WANT_GPUS}" && "${servers}" -gt 0 ]] || fail "before check 4 the real site has ${servers} GPU servers and ${gpus} GPUs, want ${WANT_GPUS} GPUs"
 code=$(status POST /sites/open --data-urlencode "token=$(form_token)" --data-urlencode "site=${FIRST_ID}")
 [[ "${code}" == 409 ]] && says "${REAL_SITE} is a real site and runs these GPUs." \
   || fail "open \"${FIRST_SITE}\": status ${code}, want 409 with the real site's line: $(text | cut -c1-300)"
-refused open "${FIRST_ID}"
+taken open "${FIRST_ID}" >/dev/null
+[[ "$(sql "SELECT open FROM sites WHERE id = ${FIRST_ID}")" == t ]] || fail "the inventory manager did not open \"${FIRST_SITE}\" beside the real site"
+echo "check-live: called directly, the inventory manager opens \"${FIRST_SITE}\" while \"${REAL_SITE}\" is live"
 leads /sites/new /sites
 code=$(status POST /sites/new --data-urlencode "token=$(form_token)" --data-urlencode "source=simulation" \
   --data-urlencode "name=Another" --data-urlencode "place=rack" --data-urlencode "rack_kw=3")
 [[ "${code}" == 409 ]] || fail "make a site beside the real one: status ${code}, want 409: $(text | cut -c1-300)"
-refused create
+[[ "$(sql "SELECT count(*) FROM sites")" == "${sites_before}" ]] || fail "the console made a site beside the real one"
+made=$(taken create)
+[[ "$(sql "SELECT count(*) FROM sites")" == "$((sites_before + 1))" && "$(sql "SELECT open AND NOT real FROM sites WHERE id = ${made}")" == t ]] \
+  || fail "the inventory manager did not make a simulated site beside the real one: it printed \"${made}\""
+echo "check-live: called directly, the inventory manager makes site ${made} while \"${REAL_SITE}\" is live"
 code=$(status POST /replay/start --data-urlencode "token=$(form_token)" --data-urlencode "speed=288")
 [[ "${code}" == 303 && "$(location)" == /live ]] || fail "Start replay on the real site: status ${code} to \"$(location)\", want 303 to /live"
-refused run
+[[ "$(sql "SELECT count(*) FROM replay_runs")" == 0 ]] || fail "the console stored a replay run beside the real site"
+# No GPU server is on the simulated side, so the replay only has to
+# start: the call stops it again.
+started=$(taken run)
+[[ "$(sql "SELECT count(*) FROM replay_runs WHERE site_id = ${made}")" == 1 ]] \
+  || fail "the inventory manager did not start a replay on site ${made}: it printed \"${started}\""
+echo "check-live: called directly, the inventory manager starts a replay while \"${REAL_SITE}\" is live: ${started}"
+# The real site through all of it: it has the GPU servers and GPUs it
+# had, no GPU has lost the limit wanted for it, the controller still
+# follows it, and no GPU server is on the simulated side.
+read -r servers_after gpus_after limits_after < <(real_site_holds)
+[[ "${servers_after}|${gpus_after}" == "${servers}|${gpus}" ]] && ((limits_after >= limits)) \
+  || fail "the real site had ${servers} GPU servers, ${gpus} GPUs and ${limits} wanted limits, and has ${servers_after}, ${gpus_after} and ${limits_after} after the direct calls"
+[[ "$(sql "SELECT count(*) FROM nodes WHERE site_id = 0 AND left_at IS NULL")" == 0 ]] || fail "a GPU server is on the simulated side"
+expect_reported "4: every GPU still reports to \"${REAL_SITE}\" after the direct calls" \
+  "n.limit_mode = 1 AND n.left_at IS NULL AND n.site_id = (SELECT min(id) FROM sites WHERE real)"
+curl -fsS "http://127.0.0.1:${STATUS_PORT}/status" 2>/dev/null | grep -q '"source":"fixed"' \
+  || fail "after the direct calls the site controller no longer follows the real site's fixed limit"
+# The site the check made is deleted again, and its replay with it: the
+# simulated side is left with the first site, closed.
+taken delete "${made}" >/dev/null
 [[ "$(sql "SELECT count(*) FROM sites")" == "${sites_before}" ]] || fail "a site was made beside the real one"
 [[ "$(sql "SELECT count(*) FROM replay_runs")" == 0 ]] || fail "a replay run is stored on the real site"
 [[ "$(stored site.source)|$(stored site.name)" == "live|${REAL_SITE}" ]] || fail "the open site is \"$(stored site.name)\", want \"${REAL_SITE}\""
 status GET /sites >/dev/null
 says "Closed while ${REAL_SITE} is live" || fail "Sites does not say that \"${FIRST_SITE}\" is closed: $(text | cut -c1-400)"
-ok "4: \"${FIRST_SITE}\" stays closed, no site is made and no replay starts, in the console and in the inventory manager"
+ok "4: in the console \"${FIRST_SITE}\" stays closed, no site is made and no replay starts; called directly, the inventory manager opens \"${FIRST_SITE}\", makes a site and starts a replay, and \"${REAL_SITE}\" keeps its ${servers} GPU servers, ${gpus} GPUs and the limits wanted for them (${limits_after})"
 
 echo "== Check 5: Set limits"
 before=$(sql "SELECT count(*) FROM gpus WHERE removed_at IS NULL AND enforced_limit_mw = default_limit_mw")
@@ -619,6 +699,9 @@ code=$(status POST /sites/new --data-urlencode "token=$(token)" "${fields[@]}")
 want="live|solar_battery|$((SOLAR_KW * 1000))|$((SOLAR_KW * 1000))|10|"
 got="$(stored site.source)|$(stored site.place)|$(stored site.rated_ac)|$(stored site.battery_max_discharge)|$(stored site.battery_reserve)|$(stored site.battery_capacity)"
 [[ "${got}" == "${want}" ]] || fail "the real solar site is stored as \"${got}\", want \"${want}\": evcc gives the battery's size, so none is stored"
+# This real site has GPU servers of its own too: the agents again, with
+# the command the console shows for it.
+install_for_real_site "${SOLAR_SITE}"
 controller_says "7: the source" '"source":"evcc"'
 controller_says "7: a good reading" '"stale":false'
 echo "check-live: GET /status says:"

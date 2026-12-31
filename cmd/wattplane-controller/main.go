@@ -92,6 +92,8 @@ func run() (err error) {
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
 	invStore := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), inverterAddrs)
+	// One loop for now: it follows the real site, when there is one.
+	invStore.FollowRealSite()
 
 	srv := controller.New(supplyReader, invStore, controller.Config{
 		PollInterval:      cfg.PollInterval,

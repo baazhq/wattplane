@@ -254,8 +254,8 @@ func changesJSON(changes []*inventoryv1.SettingChange) ([]byte, error) {
 }
 
 // CreateRun stores run as going since now and returns it as stored. It
-// returns ErrRunGoing while another run is going, and ErrLiveSite while
-// the open site is a real one: a real site has no replays.
+// returns ErrRunGoing while another run is going. A run is of the open
+// simulated site: a real site has no replays, and does not stop one.
 func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.Run) (*inventoryv1.Run, error) {
 	before, err := changesJSON(run.GetSettingsBefore())
 	if err != nil {
@@ -307,19 +307,6 @@ func (s *Store) CreateRun(ctx context.Context, now time.Time, run *inventoryv1.R
 	}
 	var stored *inventoryv1.Run
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
-		// The lock keeps a real site from being made between the look and
-		// the run: making a site waits for it, and then finds the run.
-		if _, err := tx.Exec(ctx, `LOCK TABLE settings IN SHARE MODE`); err != nil {
-			return fmt.Errorf("lock the settings: %w", err)
-		}
-		var live bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM settings WHERE key = $1 AND value = $2)`,
-			_keySiteSource, SourceLive).Scan(&live); err != nil {
-			return fmt.Errorf("look for a real site: %w", err)
-		}
-		if live {
-			return ErrLiveSite
-		}
 		rows, err := tx.Query(ctx, `
 		INSERT INTO replay_runs (trace, title, speed, days, day_scale_pct, rated_ac_w, pv_peak_w,
 			battery_capacity_wh, battery_reserve_pct, started_at, outcome, settings_before, settings_during,

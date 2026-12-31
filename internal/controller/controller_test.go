@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,6 +27,7 @@ import (
 	"github.com/baazhq/wattplane/internal/driver/sunspec"
 	"github.com/baazhq/wattplane/internal/inventory"
 	"github.com/baazhq/wattplane/internal/inventorymanager"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres"
 	"github.com/baazhq/wattplane/internal/inventorymanager/postgres/postgrestest"
 	"github.com/baazhq/wattplane/internal/mock"
 	"github.com/baazhq/wattplane/internal/site"
@@ -80,6 +82,11 @@ type testSite struct {
 	// firm is the GPUs whose agent reports firm work, by UUID. The others
 	// are reported with no class.
 	firm map[string]bool
+	// real is the id of the real site the test's calls are for, or zero
+	// for the simulated side. The test's server checks no token, so it
+	// stands in for the site's token on the agents' and the budget's
+	// calls; the other calls name it.
+	real *atomic.Int64
 }
 
 func newTestSite(t *testing.T) *testSite {
@@ -87,7 +94,10 @@ func newTestSite(t *testing.T) *testSite {
 
 	db := postgrestest.Open(t)
 	clk := &clock{now: _t0}
-	srv := grpc.NewServer()
+	realSite := new(atomic.Int64)
+	srv := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+		return handler(postgres.WithSite(ctx, realSite.Load()), req)
+	}))
 	inventorymanager.New(db, inventorymanager.Config{Now: clk.Now}).Register(srv)
 	lis := bufconn.Listen(1 << 20)
 	done := make(chan struct{})
@@ -109,9 +119,12 @@ func newTestSite(t *testing.T) *testSite {
 	}
 	t.Cleanup(func() { _ = conn.Close() })
 
+	store := inventory.NewClient(inventoryv1.NewControlServiceClient(conn), []string{"inverter-a:502", "inverter-b:502"})
+	store.FollowRealSite()
 	s := &testSite{
+		real:     realSite,
 		clock:    clk,
-		store:    inventory.NewClient(inventoryv1.NewControlServiceClient(conn), []string{"inverter-a:502", "inverter-b:502"}),
+		store:    store,
 		agent:    inventoryv1.NewAgentServiceClient(conn),
 		query:    inventoryv1.NewQueryServiceClient(conn),
 		settings: inventoryv1.NewSettingsServiceClient(conn),
@@ -203,7 +216,7 @@ func (s *testSite) wantLimits(t *testing.T, when string, nodeA, nodeB int64) {
 
 func (s *testSite) decisions(t *testing.T) []*inventoryv1.Decision {
 	t.Helper()
-	resp, err := s.query.ListDecisions(context.Background(), &inventoryv1.ListDecisionsRequest{PageSize: 1000})
+	resp, err := s.query.ListDecisions(context.Background(), &inventoryv1.ListDecisionsRequest{PageSize: 1000, SiteId: s.real.Load()})
 	if err != nil {
 		t.Fatalf("list decisions: %v", err)
 	}
@@ -212,7 +225,7 @@ func (s *testSite) decisions(t *testing.T) []*inventoryv1.Decision {
 
 func (s *testSite) readings(t *testing.T) []*inventoryv1.SupplyReading {
 	t.Helper()
-	resp, err := s.query.ListSupplyReadings(context.Background(), &inventoryv1.ListSupplyReadingsRequest{PageSize: 1000})
+	resp, err := s.query.ListSupplyReadings(context.Background(), &inventoryv1.ListSupplyReadingsRequest{PageSize: 1000, SiteId: s.real.Load()})
 	if err != nil {
 		t.Fatalf("list supply readings: %v", err)
 	}
@@ -221,7 +234,7 @@ func (s *testSite) readings(t *testing.T) []*inventoryv1.SupplyReading {
 
 func (s *testSite) set(t *testing.T, pairs ...string) {
 	t.Helper()
-	req := &inventoryv1.UpdateSettingsRequest{}
+	req := &inventoryv1.UpdateSettingsRequest{SiteId: s.real.Load()}
 	for i := 0; i < len(pairs); i += 2 {
 		req.Changes = append(req.Changes, &inventoryv1.SettingChange{Key: pairs[i], Value: pairs[i+1]})
 	}

@@ -23,7 +23,11 @@ service SettingsService {
   rpc UpdateSettings(UpdateSettingsRequest) returns (UpdateSettingsResponse);
 }
 
-message ListSettingsRequest {}
+message ListSettingsRequest {
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 1;
+}
 
 message ListSettingsResponse {
   repeated Setting settings = 1;
@@ -39,6 +43,9 @@ message SettingChange {
 
 message UpdateSettingsRequest {
   repeated SettingChange changes = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
 }
 
 message UpdateSettingsResponse {

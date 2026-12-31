@@ -25,6 +25,61 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// SiteTokenKind says what a site's token is for. Neither is taken for the
+// other.
+type SiteTokenKind int32
+
+const (
+	SiteTokenKind_SITE_TOKEN_KIND_UNSPECIFIED SiteTokenKind = 0
+	// What the site's node agents send with every AgentService call.
+	SiteTokenKind_SITE_TOKEN_KIND_AGENT SiteTokenKind = 1
+	// What a BudgetService call carries to set or read the site's cap. Only
+	// a real site has one: the simulated side's is in the inventory
+	// manager's configuration.
+	SiteTokenKind_SITE_TOKEN_KIND_CAP SiteTokenKind = 2
+)
+
+// Enum value maps for SiteTokenKind.
+var (
+	SiteTokenKind_name = map[int32]string{
+		0: "SITE_TOKEN_KIND_UNSPECIFIED",
+		1: "SITE_TOKEN_KIND_AGENT",
+		2: "SITE_TOKEN_KIND_CAP",
+	}
+	SiteTokenKind_value = map[string]int32{
+		"SITE_TOKEN_KIND_UNSPECIFIED": 0,
+		"SITE_TOKEN_KIND_AGENT":       1,
+		"SITE_TOKEN_KIND_CAP":         2,
+	}
+)
+
+func (x SiteTokenKind) Enum() *SiteTokenKind {
+	p := new(SiteTokenKind)
+	*p = x
+	return p
+}
+
+func (x SiteTokenKind) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (SiteTokenKind) Descriptor() protoreflect.EnumDescriptor {
+	return file_wattplane_inventory_v1_site_service_proto_enumTypes[0].Descriptor()
+}
+
+func (SiteTokenKind) Type() protoreflect.EnumType {
+	return &file_wattplane_inventory_v1_site_service_proto_enumTypes[0]
+}
+
+func (x SiteTokenKind) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use SiteTokenKind.Descriptor instead.
+func (SiteTokenKind) EnumDescriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_site_service_proto_rawDescGZIP(), []int{0}
+}
+
 // Site is one site.
 type Site struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -37,7 +92,12 @@ type Site struct {
 	Settings  map[string]string      `protobuf:"bytes,3,rep,name=settings,proto3" json:"settings,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	// last_run is the site's newest replay run. Unset when it has none.
-	LastRun       *Run `protobuf:"bytes,5,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
+	LastRun *Run `protobuf:"bytes,5,opt,name=last_run,json=lastRun,proto3" json:"last_run,omitempty"`
+	// real is true for a real site: one whose site.source is "live". It has
+	// GPU servers, settings, tokens and a cap of its own, and is never the
+	// open site. Its settings here are its own whose key starts with
+	// "site.".
+	Real          bool `protobuf:"varint,6,opt,name=real,proto3" json:"real,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -105,6 +165,13 @@ func (x *Site) GetLastRun() *Run {
 		return x.LastRun
 	}
 	return nil
+}
+
+func (x *Site) GetReal() bool {
+	if x != nil {
+		return x.Real
+	}
+	return false
 }
 
 type ListSitesRequest struct {
@@ -434,7 +501,13 @@ type EnsureSiteTokenRequest struct {
 	// nonce is 1 to 64 characters.
 	Nonce string `protobuf:"bytes,1,opt,name=nonce,proto3" json:"nonce,omitempty"`
 	// token_hash is the SHA-256 of the token made from the nonce: 32 bytes.
-	TokenHash     []byte `protobuf:"bytes,2,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`
+	TokenHash []byte `protobuf:"bytes,2,opt,name=token_hash,json=tokenHash,proto3" json:"token_hash,omitempty"`
+	// The site the token is for: the id of a real site. Zero means the
+	// install's own token, which the GPU servers of the simulated side
+	// carry.
+	SiteId int64 `protobuf:"varint,3,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
+	// Which of the site's tokens. Unset means the agents' token.
+	Kind          SiteTokenKind `protobuf:"varint,4,opt,name=kind,proto3,enum=wattplane.inventory.v1.SiteTokenKind" json:"kind,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -481,6 +554,20 @@ func (x *EnsureSiteTokenRequest) GetTokenHash() []byte {
 		return x.TokenHash
 	}
 	return nil
+}
+
+func (x *EnsureSiteTokenRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
+}
+
+func (x *EnsureSiteTokenRequest) GetKind() SiteTokenKind {
+	if x != nil {
+		return x.Kind
+	}
+	return SiteTokenKind_SITE_TOKEN_KIND_UNSPECIFIED
 }
 
 type EnsureSiteTokenResponse struct {
@@ -642,14 +729,15 @@ var File_wattplane_inventory_v1_site_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"\n" +
-	")wattplane/inventory/v1/site_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a(wattplane/inventory/v1/run_service.proto\"\xa2\x02\n" +
+	")wattplane/inventory/v1/site_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a(wattplane/inventory/v1/run_service.proto\"\xb6\x02\n" +
 	"\x04Site\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\x03R\x02id\x12\x12\n" +
 	"\x04open\x18\x02 \x01(\bR\x04open\x12F\n" +
 	"\bsettings\x18\x03 \x03(\v2*.wattplane.inventory.v1.Site.SettingsEntryR\bsettings\x129\n" +
 	"\n" +
 	"created_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x126\n" +
-	"\blast_run\x18\x05 \x01(\v2\x1b.wattplane.inventory.v1.RunR\alastRun\x1a;\n" +
+	"\blast_run\x18\x05 \x01(\v2\x1b.wattplane.inventory.v1.RunR\alastRun\x12\x12\n" +
+	"\x04real\x18\x06 \x01(\bR\x04real\x1a;\n" +
 	"\rSettingsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x12\n" +
@@ -669,11 +757,13 @@ const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"\n" +
 	"token_hash\x18\x02 \x01(\fR\ttokenHash\x129\n" +
 	"\n" +
-	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"M\n" +
+	"created_at\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xa1\x01\n" +
 	"\x16EnsureSiteTokenRequest\x12\x14\n" +
 	"\x05nonce\x18\x01 \x01(\tR\x05nonce\x12\x1d\n" +
 	"\n" +
-	"token_hash\x18\x02 \x01(\fR\ttokenHash\"l\n" +
+	"token_hash\x18\x02 \x01(\fR\ttokenHash\x12\x17\n" +
+	"\asite_id\x18\x03 \x01(\x03R\x06siteId\x129\n" +
+	"\x04kind\x18\x04 \x01(\x0e2%.wattplane.inventory.v1.SiteTokenKindR\x04kind\"l\n" +
 	"\x17EnsureSiteTokenResponse\x127\n" +
 	"\x05token\x18\x01 \x01(\v2!.wattplane.inventory.v1.SiteTokenR\x05token\x12\x18\n" +
 	"\acreated\x18\x02 \x01(\bR\acreated\",\n" +
@@ -681,7 +771,11 @@ const file_wattplane_inventory_v1_site_service_proto_rawDesc = "" +
 	"\asite_id\x18\x01 \x01(\x03R\x06siteId\"b\n" +
 	"\x12DeleteSiteResponse\x12)\n" +
 	"\x10settings_removed\x18\x01 \x01(\x05R\x0fsettingsRemoved\x12!\n" +
-	"\fruns_removed\x18\x02 \x01(\x03R\vrunsRemoved2\x8c\x04\n" +
+	"\fruns_removed\x18\x02 \x01(\x03R\vrunsRemoved*d\n" +
+	"\rSiteTokenKind\x12\x1f\n" +
+	"\x1bSITE_TOKEN_KIND_UNSPECIFIED\x10\x00\x12\x19\n" +
+	"\x15SITE_TOKEN_KIND_AGENT\x10\x01\x12\x17\n" +
+	"\x13SITE_TOKEN_KIND_CAP\x10\x022\x8c\x04\n" +
 	"\vSiteService\x12r\n" +
 	"\x0fEnsureSiteToken\x12..wattplane.inventory.v1.EnsureSiteTokenRequest\x1a/.wattplane.inventory.v1.EnsureSiteTokenResponse\x12`\n" +
 	"\tListSites\x12(.wattplane.inventory.v1.ListSitesRequest\x1a).wattplane.inventory.v1.ListSitesResponse\x12c\n" +
@@ -703,48 +797,51 @@ func file_wattplane_inventory_v1_site_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_site_service_proto_rawDescData
 }
 
+var file_wattplane_inventory_v1_site_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_wattplane_inventory_v1_site_service_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_wattplane_inventory_v1_site_service_proto_goTypes = []any{
-	(*Site)(nil),                    // 0: wattplane.inventory.v1.Site
-	(*ListSitesRequest)(nil),        // 1: wattplane.inventory.v1.ListSitesRequest
-	(*ListSitesResponse)(nil),       // 2: wattplane.inventory.v1.ListSitesResponse
-	(*CreateSiteRequest)(nil),       // 3: wattplane.inventory.v1.CreateSiteRequest
-	(*CreateSiteResponse)(nil),      // 4: wattplane.inventory.v1.CreateSiteResponse
-	(*OpenSiteRequest)(nil),         // 5: wattplane.inventory.v1.OpenSiteRequest
-	(*OpenSiteResponse)(nil),        // 6: wattplane.inventory.v1.OpenSiteResponse
-	(*SiteToken)(nil),               // 7: wattplane.inventory.v1.SiteToken
-	(*EnsureSiteTokenRequest)(nil),  // 8: wattplane.inventory.v1.EnsureSiteTokenRequest
-	(*EnsureSiteTokenResponse)(nil), // 9: wattplane.inventory.v1.EnsureSiteTokenResponse
-	(*DeleteSiteRequest)(nil),       // 10: wattplane.inventory.v1.DeleteSiteRequest
-	(*DeleteSiteResponse)(nil),      // 11: wattplane.inventory.v1.DeleteSiteResponse
-	nil,                             // 12: wattplane.inventory.v1.Site.SettingsEntry
-	(*timestamppb.Timestamp)(nil),   // 13: google.protobuf.Timestamp
-	(*Run)(nil),                     // 14: wattplane.inventory.v1.Run
+	(SiteTokenKind)(0),              // 0: wattplane.inventory.v1.SiteTokenKind
+	(*Site)(nil),                    // 1: wattplane.inventory.v1.Site
+	(*ListSitesRequest)(nil),        // 2: wattplane.inventory.v1.ListSitesRequest
+	(*ListSitesResponse)(nil),       // 3: wattplane.inventory.v1.ListSitesResponse
+	(*CreateSiteRequest)(nil),       // 4: wattplane.inventory.v1.CreateSiteRequest
+	(*CreateSiteResponse)(nil),      // 5: wattplane.inventory.v1.CreateSiteResponse
+	(*OpenSiteRequest)(nil),         // 6: wattplane.inventory.v1.OpenSiteRequest
+	(*OpenSiteResponse)(nil),        // 7: wattplane.inventory.v1.OpenSiteResponse
+	(*SiteToken)(nil),               // 8: wattplane.inventory.v1.SiteToken
+	(*EnsureSiteTokenRequest)(nil),  // 9: wattplane.inventory.v1.EnsureSiteTokenRequest
+	(*EnsureSiteTokenResponse)(nil), // 10: wattplane.inventory.v1.EnsureSiteTokenResponse
+	(*DeleteSiteRequest)(nil),       // 11: wattplane.inventory.v1.DeleteSiteRequest
+	(*DeleteSiteResponse)(nil),      // 12: wattplane.inventory.v1.DeleteSiteResponse
+	nil,                             // 13: wattplane.inventory.v1.Site.SettingsEntry
+	(*timestamppb.Timestamp)(nil),   // 14: google.protobuf.Timestamp
+	(*Run)(nil),                     // 15: wattplane.inventory.v1.Run
 }
 var file_wattplane_inventory_v1_site_service_proto_depIdxs = []int32{
-	12, // 0: wattplane.inventory.v1.Site.settings:type_name -> wattplane.inventory.v1.Site.SettingsEntry
-	13, // 1: wattplane.inventory.v1.Site.created_at:type_name -> google.protobuf.Timestamp
-	14, // 2: wattplane.inventory.v1.Site.last_run:type_name -> wattplane.inventory.v1.Run
-	0,  // 3: wattplane.inventory.v1.ListSitesResponse.sites:type_name -> wattplane.inventory.v1.Site
-	0,  // 4: wattplane.inventory.v1.CreateSiteResponse.site:type_name -> wattplane.inventory.v1.Site
-	0,  // 5: wattplane.inventory.v1.OpenSiteResponse.site:type_name -> wattplane.inventory.v1.Site
-	13, // 6: wattplane.inventory.v1.SiteToken.created_at:type_name -> google.protobuf.Timestamp
-	7,  // 7: wattplane.inventory.v1.EnsureSiteTokenResponse.token:type_name -> wattplane.inventory.v1.SiteToken
-	8,  // 8: wattplane.inventory.v1.SiteService.EnsureSiteToken:input_type -> wattplane.inventory.v1.EnsureSiteTokenRequest
-	1,  // 9: wattplane.inventory.v1.SiteService.ListSites:input_type -> wattplane.inventory.v1.ListSitesRequest
-	3,  // 10: wattplane.inventory.v1.SiteService.CreateSite:input_type -> wattplane.inventory.v1.CreateSiteRequest
-	5,  // 11: wattplane.inventory.v1.SiteService.OpenSite:input_type -> wattplane.inventory.v1.OpenSiteRequest
-	10, // 12: wattplane.inventory.v1.SiteService.DeleteSite:input_type -> wattplane.inventory.v1.DeleteSiteRequest
-	9,  // 13: wattplane.inventory.v1.SiteService.EnsureSiteToken:output_type -> wattplane.inventory.v1.EnsureSiteTokenResponse
-	2,  // 14: wattplane.inventory.v1.SiteService.ListSites:output_type -> wattplane.inventory.v1.ListSitesResponse
-	4,  // 15: wattplane.inventory.v1.SiteService.CreateSite:output_type -> wattplane.inventory.v1.CreateSiteResponse
-	6,  // 16: wattplane.inventory.v1.SiteService.OpenSite:output_type -> wattplane.inventory.v1.OpenSiteResponse
-	11, // 17: wattplane.inventory.v1.SiteService.DeleteSite:output_type -> wattplane.inventory.v1.DeleteSiteResponse
-	13, // [13:18] is the sub-list for method output_type
-	8,  // [8:13] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	13, // 0: wattplane.inventory.v1.Site.settings:type_name -> wattplane.inventory.v1.Site.SettingsEntry
+	14, // 1: wattplane.inventory.v1.Site.created_at:type_name -> google.protobuf.Timestamp
+	15, // 2: wattplane.inventory.v1.Site.last_run:type_name -> wattplane.inventory.v1.Run
+	1,  // 3: wattplane.inventory.v1.ListSitesResponse.sites:type_name -> wattplane.inventory.v1.Site
+	1,  // 4: wattplane.inventory.v1.CreateSiteResponse.site:type_name -> wattplane.inventory.v1.Site
+	1,  // 5: wattplane.inventory.v1.OpenSiteResponse.site:type_name -> wattplane.inventory.v1.Site
+	14, // 6: wattplane.inventory.v1.SiteToken.created_at:type_name -> google.protobuf.Timestamp
+	0,  // 7: wattplane.inventory.v1.EnsureSiteTokenRequest.kind:type_name -> wattplane.inventory.v1.SiteTokenKind
+	8,  // 8: wattplane.inventory.v1.EnsureSiteTokenResponse.token:type_name -> wattplane.inventory.v1.SiteToken
+	9,  // 9: wattplane.inventory.v1.SiteService.EnsureSiteToken:input_type -> wattplane.inventory.v1.EnsureSiteTokenRequest
+	2,  // 10: wattplane.inventory.v1.SiteService.ListSites:input_type -> wattplane.inventory.v1.ListSitesRequest
+	4,  // 11: wattplane.inventory.v1.SiteService.CreateSite:input_type -> wattplane.inventory.v1.CreateSiteRequest
+	6,  // 12: wattplane.inventory.v1.SiteService.OpenSite:input_type -> wattplane.inventory.v1.OpenSiteRequest
+	11, // 13: wattplane.inventory.v1.SiteService.DeleteSite:input_type -> wattplane.inventory.v1.DeleteSiteRequest
+	10, // 14: wattplane.inventory.v1.SiteService.EnsureSiteToken:output_type -> wattplane.inventory.v1.EnsureSiteTokenResponse
+	3,  // 15: wattplane.inventory.v1.SiteService.ListSites:output_type -> wattplane.inventory.v1.ListSitesResponse
+	5,  // 16: wattplane.inventory.v1.SiteService.CreateSite:output_type -> wattplane.inventory.v1.CreateSiteResponse
+	7,  // 17: wattplane.inventory.v1.SiteService.OpenSite:output_type -> wattplane.inventory.v1.OpenSiteResponse
+	12, // 18: wattplane.inventory.v1.SiteService.DeleteSite:output_type -> wattplane.inventory.v1.DeleteSiteResponse
+	14, // [14:19] is the sub-list for method output_type
+	9,  // [9:14] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_wattplane_inventory_v1_site_service_proto_init() }
@@ -758,13 +855,14 @@ func file_wattplane_inventory_v1_site_service_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_site_service_proto_rawDesc), len(file_wattplane_inventory_v1_site_service_proto_rawDesc)),
-			NumEnums:      0,
+			NumEnums:      1,
 			NumMessages:   13,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
 		GoTypes:           file_wattplane_inventory_v1_site_service_proto_goTypes,
 		DependencyIndexes: file_wattplane_inventory_v1_site_service_proto_depIdxs,
+		EnumInfos:         file_wattplane_inventory_v1_site_service_proto_enumTypes,
 		MessageInfos:      file_wattplane_inventory_v1_site_service_proto_msgTypes,
 	}.Build()
 	File_wattplane_inventory_v1_site_service_proto = out.File

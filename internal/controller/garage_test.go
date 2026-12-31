@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,6 +51,7 @@ func TestGarageBusiestDayIsBackUnderItsLimitWithinTenSeconds(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &testSite{
+		real:     new(atomic.Int64),
 		clock:    clk,
 		store:    inventory.NewClient(inventoryv1.NewControlServiceClient(conn), []string{"meter:502"}),
 		agent:    inventoryv1.NewAgentServiceClient(conn),

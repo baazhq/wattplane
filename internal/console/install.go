@@ -36,11 +36,18 @@ func removeCommand() string {
 	return fmt.Sprintf("helm uninstall %s --namespace %s", _installRelease, _installNamespace)
 }
 
-// siteToken returns the site's token, and makes it first when the site
-// has none.
+// siteToken returns the token of the site the console follows, and makes
+// it first when the site has none: the real site's own token, or the
+// install's when there is no real site.
 func (s *Server) siteToken(ctx context.Context) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
+	defer cancel()
+	site, err := s.one.real(ctx)
+	if err != nil {
+		return "", fmt.Errorf("the site's token: %w", err)
+	}
 	s.mu.Lock()
-	token := s.token
+	token := s.tokens[site]
 	s.mu.Unlock()
 	if token != "" {
 		return token, nil
@@ -51,9 +58,7 @@ func (s *Server) siteToken(ctx context.Context) (string, error) {
 		return "", err
 	}
 	made := sitetoken.Make(s.cfg.TokenKey, nonce)
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout)
-	defer cancel()
-	resp, err := s.inv.EnsureSiteToken(ctx, &inventoryv1.EnsureSiteTokenRequest{Nonce: nonce, TokenHash: sitetoken.Hash(made)})
+	resp, err := s.inv.EnsureSiteToken(ctx, &inventoryv1.EnsureSiteTokenRequest{Nonce: nonce, TokenHash: sitetoken.Hash(made), SiteId: site})
 	if err != nil {
 		return "", fmt.Errorf("the site's token: %w", err)
 	}
@@ -65,7 +70,7 @@ func (s *Server) siteToken(ctx context.Context) (string, error) {
 		return "", errTokenKey
 	}
 	s.mu.Lock()
-	s.token = token
+	s.tokens[site] = token
 	s.mu.Unlock()
 	return token, nil
 }

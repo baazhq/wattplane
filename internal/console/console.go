@@ -135,8 +135,11 @@ type Server struct {
 	rows    map[string][]float64
 	saved   map[int64]savedTrace
 	uploads map[string]pendingUpload
-	// token is the site's token once read; mu guards it too.
-	token string
+	// tokens is the token of each site once read, by the id of the real
+	// site, zero for the install's own; mu guards it too.
+	tokens map[int64]string
+	// one is inv: it names the real site in the calls.
+	one *oneSite
 	// resultMu guards result, the last finished run as the Overview shows
 	// it, and comparedAt, when the simulator was last asked for the fixed
 	// limits of a run that has none.
@@ -162,7 +165,6 @@ type Server struct {
 
 // New returns a console on the inventory manager inv.
 func New(inv Inventory, cfg Config) (*Server, error) {
-	var nodes NodeLister = inv
 	switch {
 	case inv == nil:
 		return nil, errors.New("console: no inventory manager")
@@ -197,12 +199,15 @@ func New(inv Inventory, cfg Config) (*Server, error) {
 	cfg.SimulatorURL = strings.TrimRight(cfg.SimulatorURL, "/")
 	cfg.ControllerURL = strings.TrimRight(cfg.ControllerURL, "/")
 
+	one := &oneSite{Inventory: inv}
 	s := &Server{
-		cfg:   cfg,
-		nodes: nodes,
-		inv:   inv,
-		sim:   sim{base: cfg.SimulatorURL, client: cfg.HTTPClient, timeout: cfg.Timeout},
-		rows:  map[string][]float64{}, saved: map[int64]savedTrace{}, uploads: map[string]pendingUpload{},
+		cfg:    cfg,
+		nodes:  one,
+		inv:    one,
+		one:    one,
+		tokens: map[int64]string{},
+		sim:    sim{base: cfg.SimulatorURL, client: cfg.HTTPClient, timeout: cfg.Timeout},
+		rows:   map[string][]float64{}, saved: map[int64]savedTrace{}, uploads: map[string]pendingUpload{},
 		auth:  newAuth(cfg.Email, cfg.PasswordHash, cfg.SessionKey, cfg.Now),
 		pages: map[string]*template.Template{},
 	}

@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -90,10 +91,46 @@ func (s *Store) inTx(ctx context.Context, fn func(pgx.Tx) error) (err error) {
 	return nil
 }
 
-// RegisterNode stores a node and its GPUs, replacing the node's earlier
-// registration. A GPU the node had before and no longer lists is marked
-// removed; a GPU that returns, or arrives from another node, keeps its row.
+// HeldError says a registration was refused because one of its GPUs is on
+// a server that still reports to another site.
+type HeldError struct {
+	// UUID is one GPU of the registration that the other site holds.
+	UUID string
+}
+
+func (e *HeldError) Error() string {
+	return fmt.Sprintf("GPU %s is on a server that still reports to another site: remove the node agent there first", e.UUID)
+}
+
+// RegisterNode stores a node and its GPUs at the site of ctx, replacing
+// the node's earlier registration there. A GPU the node had before and no
+// longer lists is marked removed; a GPU that returns, or arrives from
+// another node of the site, keeps its row.
+//
+// A GPU that is on a server of another site makes the registration fail
+// with a *HeldError: see RegisterNodeFrom, which a caller that knows each
+// site's stale window uses.
 func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventoryv1.NodeInfo, gpus []*inventoryv1.GpuInfo) error {
+	return s.RegisterNodeFrom(ctx, now, node, gpus, nil)
+}
+
+// RegisterNodeFrom is RegisterNode for a server that may have moved from
+// another site. staleAfter says, for a site, how long after its last
+// report a server of that site counts as stale; nil means no server ever
+// does.
+//
+// A GPU of the registration that is on a server of another site is held
+// by that site for as long as the site has heard from that server within
+// its stale window: the registration then fails with a *HeldError and
+// changes nothing. Once the other site has not heard from the server for
+// that long, the registration goes through, and in the same transaction
+// the server and all its GPUs leave the other site: the server's row is
+// marked as left, the wanted limit of each GPU is cleared, and the other
+// site's pending recommendations for them are closed. The other site
+// keeps its past samples, limits and reasons. The simulated side counts
+// as a site here.
+func (s *Store) RegisterNodeFrom(ctx context.Context, now time.Time, node *inventoryv1.NodeInfo, gpus []*inventoryv1.GpuInfo, staleAfter func(siteID int64) time.Duration) error {
+	site := SiteOf(ctx)
 	labels := node.GetLabels()
 	if labels == nil {
 		labels = map[string]string{}
@@ -109,15 +146,24 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 		totalPower, readAt = &mw, &at
 	}
 
+	uuids := make([]string, 0, len(gpus))
+	for _, g := range gpus {
+		uuids = append(uuids, g.GetUuid())
+	}
+
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := leaveOtherSites(ctx, tx, site, now, uuids, staleAfter); err != nil {
+			return err
+		}
+
 		var nodeID int64
 		err := tx.QueryRow(ctx, `
 			INSERT INTO nodes (cluster, name, labels, kernel_version, driver_version, agent_version,
 				base_power_mw, registered_at, last_seen_at, limit_mode,
 				base_power_source, total_power_mw, base_power_read_at,
-				simulated_power, can_set_limits, test_switch)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15)
-			ON CONFLICT (cluster, name) DO UPDATE SET
+				simulated_power, can_set_limits, test_switch, site_id)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			ON CONFLICT (site_id, cluster, name) WHERE left_at IS NULL DO UPDATE SET
 				labels         = EXCLUDED.labels,
 				kernel_version = EXCLUDED.kernel_version,
 				driver_version = EXCLUDED.driver_version,
@@ -136,15 +182,13 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 			node.GetCluster(), node.GetName(), labels, node.GetKernelVersion(), node.GetDriverVersion(),
 			node.GetAgentVersion(), node.GetBasePowerMw(), now, int16(node.GetLimitMode()),
 			int16(node.GetBasePowerSource()), totalPower, readAt,
-			node.GetSimulatedPower(), node.GetCanSetLimits(), node.GetTestSwitch(),
+			node.GetSimulatedPower(), node.GetCanSetLimits(), node.GetTestSwitch(), site,
 		).Scan(&nodeID)
 		if err != nil {
 			return fmt.Errorf("upsert node %s: %w", node.GetName(), err)
 		}
 
-		uuids := make([]string, 0, len(gpus))
 		for _, g := range gpus {
-			uuids = append(uuids, g.GetUuid())
 			_, err := tx.Exec(ctx, `
 				INSERT INTO gpus (uuid, node_id, gpu_index, model, pci_bus_id, memory_bytes,
 					min_limit_mw, max_limit_mw, default_limit_mw, safe_limit_mw,
@@ -162,10 +206,15 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 					safe_limit_mw    = EXCLUDED.safe_limit_mw,
 					slowdown_temp_c  = EXCLUDED.slowdown_temp_c,
 					limit_range_source = EXCLUDED.limit_range_source,
-					removed_at       = NULL`,
+					removed_at       = NULL,
+					-- A limit wanted by another site does not come along.
+					desired_limit_mw = CASE WHEN (SELECT o.site_id FROM nodes o WHERE o.id = gpus.node_id) = $14
+						THEN gpus.desired_limit_mw END,
+					desired_limit_set_at = CASE WHEN (SELECT o.site_id FROM nodes o WHERE o.id = gpus.node_id) = $14
+						THEN gpus.desired_limit_set_at END`,
 				g.GetUuid(), nodeID, g.GetIndex(), g.GetModel(), g.GetPciBusId(), g.GetMemoryBytes(),
 				g.GetMinLimitMw(), g.GetMaxLimitMw(), g.GetDefaultLimitMw(), g.GetSafeLimitMw(),
-				g.GetSlowdownTempC(), now, int16(g.GetLimitRangeSource()),
+				g.GetSlowdownTempC(), now, int16(g.GetLimitRangeSource()), site,
 			)
 			if err != nil {
 				return fmt.Errorf("upsert gpu %s: %w", g.GetUuid(), err)
@@ -181,6 +230,81 @@ func (s *Store) RegisterNode(ctx context.Context, now time.Time, node *inventory
 		}
 		return nil
 	})
+}
+
+// leaveOtherSites looks for the GPUs of a registration at site that are on
+// a server of another site. It returns a *HeldError when such a server
+// reported within its site's stale window. Otherwise every such server
+// leaves its site, with all its GPUs, at now.
+//
+// It first takes a lock on each GPU's UUID, held to the end of the
+// transaction: two registrations that bring the same GPU, each with
+// another site's token, are taken one after the other, so the second sees
+// what the first stored.
+func leaveOtherSites(ctx context.Context, tx pgx.Tx, site int64, now time.Time, uuids []string, staleAfter func(int64) time.Duration) error {
+	if len(uuids) == 0 {
+		return nil
+	}
+	sorted := slices.Clone(uuids)
+	slices.Sort(sorted)
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended(u, 0)) FROM unnest($1::text[]) AS u`, sorted); err != nil {
+		return fmt.Errorf("lock the GPUs of the registration: %w", err)
+	}
+
+	rows, err := tx.Query(ctx, `
+		SELECT n.id, n.site_id, n.last_seen_at, g.uuid
+		FROM gpus g JOIN nodes n ON n.id = g.node_id
+		WHERE g.uuid = ANY($1) AND g.removed_at IS NULL AND n.left_at IS NULL AND n.site_id <> $2
+		ORDER BY n.id, g.uuid
+		FOR UPDATE OF n`, uuids, site)
+	if err != nil {
+		return fmt.Errorf("look for the GPUs at another site: %w", err)
+	}
+	type holder struct {
+		id, site int64
+		seen     time.Time
+		uuid     string
+	}
+	found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (holder, error) {
+		var h holder
+		return h, row.Scan(&h.id, &h.site, &h.seen, &h.uuid)
+	})
+	if err != nil {
+		return fmt.Errorf("look for the GPUs at another site: %w", err)
+	}
+	// One entry for each server, with the first of its GPUs.
+	var holders []holder
+	for _, h := range found {
+		if len(holders) == 0 || holders[len(holders)-1].id != h.id {
+			holders = append(holders, h)
+		}
+	}
+	for _, h := range holders {
+		if staleAfter == nil || now.Sub(h.seen) <= staleAfter(h.site) {
+			return &HeldError{UUID: h.uuid}
+		}
+	}
+	for _, h := range holders {
+		// The other site's pending recommendations for the server's GPUs
+		// are over: the GPUs are no longer its own.
+		if _, err := tx.Exec(ctx, `
+			UPDATE recommendations r SET status = 'superseded', resolved_at = $2
+			FROM gpus g
+			WHERE r.gpu_uuid = g.uuid AND g.node_id = $1 AND r.status = 'pending'`, h.id, now); err != nil {
+			return fmt.Errorf("close the other site's recommendations: %w", err)
+		}
+		// Every GPU of the server leaves with it. A limit the other site
+		// wanted is never handed to this site's agents.
+		if _, err := tx.Exec(ctx, `
+			UPDATE gpus SET removed_at = coalesce(removed_at, $2), desired_limit_mw = NULL, desired_limit_set_at = NULL
+			WHERE node_id = $1`, h.id, now); err != nil {
+			return fmt.Errorf("take the GPUs off the other site's server: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `UPDATE nodes SET left_at = $2 WHERE id = $1`, h.id, now); err != nil {
+			return fmt.Errorf("take the server off the other site: %w", err)
+		}
+	}
+	return nil
 }
 
 // ReportResult is what ReportSamples found.
@@ -207,6 +331,7 @@ type ReportResult struct {
 // node's base power. Nil leaves the base power as it is.
 func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeName string, sampledAt time.Time, samples []*inventoryv1.GpuSample, power *inventoryv1.NodePower, rule RecommendationRule) (ReportResult, error) {
 	var res ReportResult
+	site := SiteOf(ctx)
 
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		// The update locks the node's row, so two reports of one node
@@ -216,8 +341,8 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 			limitMode int16
 		)
 		err := tx.QueryRow(ctx,
-			`UPDATE nodes SET last_seen_at = $3 WHERE cluster = $1 AND name = $2 RETURNING id, limit_mode`,
-			cluster, nodeName, now,
+			`UPDATE nodes SET last_seen_at = $3 WHERE site_id = $4 AND cluster = $1 AND name = $2 AND left_at IS NULL RETURNING id, limit_mode`,
+			cluster, nodeName, now, site,
 		).Scan(&nodeID, &limitMode)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -239,17 +364,17 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 			// The history: one row for every report that carries a BMC
 			// reading, stamped with the clock supply readings are.
 			_, err = tx.Exec(ctx, `
-				INSERT INTO node_power_samples (node_id, read_at, recorded_at, base_power_mw, total_power_mw, source)
-				VALUES ($1, $2, $3, $4, $5, $6)`,
+				INSERT INTO node_power_samples (node_id, read_at, recorded_at, base_power_mw, total_power_mw, source, site_id)
+				VALUES ($1, $2, $3, $4, $5, $6, $7)`,
 				nodeID, power.GetReadAt().AsTime(), now, power.GetBasePowerMw(), power.GetTotalPowerMw(),
-				int16(inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC))
+				int16(inventoryv1.BasePowerSource_BASE_POWER_SOURCE_BMC), site)
 			if err != nil {
 				return fmt.Errorf("store power history of node %s: %w", nodeName, err)
 			}
 		}
 
 		if len(samples) > 0 {
-			unknown, err := storeSamples(ctx, tx, nodeID, sampledAt, now, samples)
+			unknown, err := storeSamples(ctx, tx, site, nodeID, sampledAt, now, samples)
 			if err != nil {
 				return fmt.Errorf("store samples of node %s: %w", nodeName, err)
 			}
@@ -272,7 +397,8 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 		}
 
 		var seen *time.Time
-		if err := tx.QueryRow(ctx, `SELECT controller_seen_at FROM control_state`).Scan(&seen); err != nil {
+		err = tx.QueryRow(ctx, `SELECT controller_seen_at FROM control_state WHERE site_id = $1`, site).Scan(&seen)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read control state: %w", err)
 		}
 		if seen != nil {
@@ -284,7 +410,7 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 		mode := inventoryv1.LimitMode(limitMode)
 		recommend := mode == inventoryv1.LimitMode_LIMIT_MODE_RECOMMEND || mode == inventoryv1.LimitMode_LIMIT_MODE_RESTORE
 		limitsValid := seen != nil && seen.After(rule.LimitsValidSince)
-		if err := syncRecommendations(ctx, tx, nodeID, now, recommend, limitsValid, rule.ToleranceMw); err != nil {
+		if err := syncRecommendations(ctx, tx, site, nodeID, now, recommend, limitsValid, rule.ToleranceMw); err != nil {
 			return fmt.Errorf("update recommendations of node %s: %w", nodeName, err)
 		}
 		return nil
@@ -296,7 +422,7 @@ func (s *Store) ReportSamples(ctx context.Context, now time.Time, cluster, nodeN
 // becomes its GPU's latest sample and a row of the history, gpu_samples,
 // stamped now. It returns the UUIDs that matched no present GPU of the
 // node; those are stored nowhere.
-func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now time.Time, samples []*inventoryv1.GpuSample) ([]string, error) {
+func storeSamples(ctx context.Context, tx pgx.Tx, site, nodeID int64, sampledAt, now time.Time, samples []*inventoryv1.GpuSample) ([]string, error) {
 	n := len(samples)
 	var (
 		uuids    = make([]string, n)
@@ -349,13 +475,13 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 			g.utilization_pct, g.energy_mj, g.workload_class, g.pod_namespace, g.pod_name
 		), history AS (
 		INSERT INTO gpu_samples (gpu_uuid, node_id, sampled_at, recorded_at, power_draw_mw, enforced_limit_mw,
-			desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj, workload_class, pod_namespace, pod_name)
+			desired_limit_mw, gpu_temp_c, utilization_pct, energy_mj, workload_class, pod_namespace, pod_name, site_id)
 		SELECT uuid, $1, $2, $13, power_draw_mw, enforced_limit_mw, desired_limit_mw, gpu_temp_c,
-			utilization_pct, energy_mj, workload_class, pod_namespace, pod_name
+			utilization_pct, energy_mj, workload_class, pod_namespace, pod_name, $15
 		FROM latest
 		)
 		SELECT uuid FROM latest`,
-		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod, now, limitErr)
+		nodeID, sampledAt, uuids, power, enforced, gpuTemp, memTemp, util, energy, class, namespace, pod, now, limitErr, site)
 	if err != nil {
 		return nil, err
 	}
@@ -384,15 +510,16 @@ func storeSamples(ctx context.Context, tx pgx.Tx, nodeID int64, sampledAt, now t
 // turned down renews no limits.
 func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inventoryv1.SupplyReading) (int64, error) {
 	var id int64
+	site := SiteOf(ctx)
 
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		readAt := r.GetReadAt().AsTime()
 
 		if r.GetError() != "" {
 			err := tx.QueryRow(ctx, `
-				INSERT INTO supply_readings (read_at, recorded_at, error, site_time, outside_budget_id, outside_budget_mw)
-				VALUES ($1, $2, $3, $4, (SELECT id FROM outside_budgets WHERE id = $5), $6) RETURNING id`,
-				readAt, now, r.GetError(), timeOrNull(r.GetSiteTime()), r.OutsideBudgetId, r.OutsideBudgetMw).Scan(&id)
+				INSERT INTO supply_readings (read_at, recorded_at, error, site_time, outside_budget_id, outside_budget_mw, site_id)
+				VALUES ($1, $2, $3, $4, (SELECT id FROM outside_budgets WHERE id = $5 AND site_id = $7), $6, $7) RETURNING id`,
+				readAt, now, r.GetError(), timeOrNull(r.GetSiteTime()), r.OutsideBudgetId, r.OutsideBudgetMw, site).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert failed supply reading: %w", err)
 			}
@@ -401,13 +528,13 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 				INSERT INTO supply_readings (read_at, recorded_at, available_now_mw, pv_mw,
 					battery_mw, load_mw, rated_ac_mw, max_discharge_mw, min_soc_pct, max_reserve_pct,
 					site_time, usable_wh, battery_share_mw, budget_mw, budget_rule, night_need_wh,
-					outside_budget_id, outside_budget_mw, other_load_mw, connection_limit_mw)
+					outside_budget_id, outside_budget_mw, other_load_mw, connection_limit_mw, site_id)
 				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, nullif($15, ''), $16,
-					(SELECT id FROM outside_budgets WHERE id = $17), $18, $19, $20) RETURNING id`,
+					(SELECT id FROM outside_budgets WHERE id = $17 AND site_id = $21), $18, $19, $20, $21) RETURNING id`,
 				readAt, now, r.GetAvailableNowMw(), r.GetPvMw(), r.GetBatteryMw(), r.GetLoadMw(),
 				r.GetRatedAcMw(), r.GetMaxDischargeMw(), r.GetMinSocPct(), r.GetMaxReservePct(),
 				timeOrNull(r.GetSiteTime()), r.UsableWh, r.BatteryShareMw, r.BudgetMw, r.GetBudgetRule(),
-				r.NightNeedWh, r.OutsideBudgetId, r.OutsideBudgetMw, r.OtherLoadMw, r.ConnectionLimitMw,
+				r.NightNeedWh, r.OutsideBudgetId, r.OutsideBudgetMw, r.OtherLoadMw, r.ConnectionLimitMw, site,
 			).Scan(&id)
 			if err != nil {
 				return fmt.Errorf("insert supply reading: %w", err)
@@ -433,7 +560,9 @@ func (s *Store) RecordSupplyReading(ctx context.Context, now time.Time, r *inven
 			}
 		}
 
-		if _, err := tx.Exec(ctx, `UPDATE control_state SET controller_seen_at = $1`, now); err != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO control_state (site_id, controller_seen_at) VALUES ($2, $1)
+			ON CONFLICT (site_id) DO UPDATE SET controller_seen_at = EXCLUDED.controller_seen_at`, now, site); err != nil {
 			return fmt.Errorf("update control state: %w", err)
 		}
 		return nil
@@ -450,6 +579,7 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 		return nil
 	}
 
+	site := SiteOf(ctx)
 	return s.inTx(ctx, func(tx pgx.Tx) error {
 		for _, d := range decisions {
 			decidedAt := d.GetDecidedAt().AsTime()
@@ -461,9 +591,9 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 			err := tx.QueryRow(ctx, `
 				UPDATE gpus g SET desired_limit_mw = $2, desired_limit_set_at = $3
 				FROM nodes n
-				WHERE g.uuid = $1 AND n.id = g.node_id
+				WHERE g.uuid = $1 AND n.id = g.node_id AND n.site_id = $4 AND n.left_at IS NULL
 				RETURNING n.cluster, n.name, g.workload_class`,
-				d.GetGpuUuid(), d.GetNewLimitMw(), decidedAt).Scan(&cluster, &nodeName, &class)
+				d.GetGpuUuid(), d.GetNewLimitMw(), decidedAt, site).Scan(&cluster, &nodeName, &class)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return &NotFoundError{Kind: "gpu", Key: d.GetGpuUuid()}
 			}
@@ -482,14 +612,22 @@ func (s *Store) RecordDecisions(ctx context.Context, decisions []*inventoryv1.De
 
 			var readingID *int64
 			if id := d.GetSupplyReadingId(); id != 0 {
+				// A reading of another site is no reading of this one.
+				var own bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM supply_readings WHERE id = $1 AND site_id = $2)`, id, site).Scan(&own); err != nil {
+					return fmt.Errorf("look up supply reading %d: %w", id, err)
+				}
+				if !own {
+					return &NotFoundError{Kind: "supply reading", Key: strconv.FormatInt(id, 10)}
+				}
 				readingID = &id
 			}
 			_, err = tx.Exec(ctx, `
 				INSERT INTO decisions (decided_at, gpu_uuid, cluster, node_name, old_limit_mw,
-					new_limit_mw, reason, available_site_mw, stale, supply_reading_id, workload_class)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+					new_limit_mw, reason, available_site_mw, stale, supply_reading_id, workload_class, site_id)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
 				decidedAt, d.GetGpuUuid(), cluster, nodeName, d.GetOldLimitMw(), d.GetNewLimitMw(),
-				d.GetReason(), d.GetAvailableSiteMw(), d.GetStale(), readingID, class)
+				d.GetReason(), d.GetAvailableSiteMw(), d.GetStale(), readingID, class, site)
 			if err != nil {
 				var pgErr *pgconn.PgError
 				// The GPU exists, or the update above would have found
@@ -521,7 +659,8 @@ func (s *Store) ListNodes(ctx context.Context, includeRemoved bool) ([]*inventor
 			g.desired_limit_mw, g.desired_limit_set_at, g.limit_range_source, g.limit_error
 		FROM nodes n
 		LEFT JOIN gpus g ON g.node_id = n.id AND ($1 OR g.removed_at IS NULL)
-		ORDER BY n.cluster, n.name, g.gpu_index, g.uuid`, includeRemoved)
+		WHERE n.site_id = $2 AND n.left_at IS NULL
+		ORDER BY n.cluster, n.name, g.gpu_index, g.uuid`, includeRemoved, SiteOf(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list nodes: %w", err)
 	}

@@ -20,13 +20,9 @@ import (
 // ErrNoSite is returned for a site that does not exist.
 var ErrNoSite = errors.New("no such site")
 
-// ErrLiveSite says a change was refused because of a real site: one whose
-// site.source is "live". While it exists no other site is made or opened
-// and no replay starts.
-var ErrLiveSite = errors.New("a real site exists")
-
-// ErrLimitsSet says a real site was not made or deleted because limits
-// are being set on real GPUs.
+// ErrLimitsSet says a real site was not made because limits are being set
+// on real GPUs of the simulated side, or not deleted because limits are
+// being set on its own real GPUs.
 var ErrLimitsSet = errors.New("limits are being set on real GPUs")
 
 // The setting that says what a site follows, and its two values. A site
@@ -37,23 +33,18 @@ const (
 	SourceLive       = "live"
 )
 
-// liveSite returns the real site among sites. Nil when there is none.
-func liveSite(sites []*inventoryv1.Site) *inventoryv1.Site {
-	for _, s := range sites {
-		if s.GetSettings()[_keySiteSource] == SourceLive {
-			return s
-		}
-	}
-	return nil
-}
-
-// limitsSet reports whether limits are being set on real GPUs: the stored
-// agent.limit_mode is "autonomous" and a server reports real power.
-func limitsSet(ctx context.Context, q pgx.Tx) (bool, error) {
+// limitsSet reports whether limits are being set on real GPUs of a site:
+// its stored agent.limit_mode is "autonomous" and one of its servers
+// reports real power. site is a real site's id, or SimulatedSide.
+func limitsSet(ctx context.Context, q pgx.Tx, site int64) (bool, error) {
 	var set bool
 	err := q.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM settings WHERE key = 'agent.limit_mode' AND value = 'autonomous')
-			AND EXISTS (SELECT 1 FROM nodes WHERE NOT coalesce(simulated_power, false))`).Scan(&set)
+		SELECT (CASE WHEN $1 = 0
+				THEN EXISTS (SELECT 1 FROM settings WHERE key = 'agent.limit_mode' AND value = 'autonomous')
+				ELSE EXISTS (SELECT 1 FROM site_settings WHERE site_id = $1 AND key = 'agent.limit_mode' AND value = 'autonomous')
+			END)
+			AND EXISTS (SELECT 1 FROM nodes WHERE site_id = $1 AND left_at IS NULL AND NOT coalesce(simulated_power, false))`,
+		site).Scan(&set)
 	if err != nil {
 		return false, fmt.Errorf("look for limits being set: %w", err)
 	}
@@ -143,7 +134,12 @@ func park(ctx context.Context, tx pgx.Tx) error {
 
 // readSites returns every site, oldest first, each with its newest run.
 func readSites(ctx context.Context, q querier) ([]*inventoryv1.Site, error) {
-	rows, err := q.Query(ctx, `SELECT id, open, settings, created_at FROM sites ORDER BY id`)
+	rows, err := q.Query(ctx, `
+		SELECT s.id, s.open, CASE WHEN s.real THEN coalesce((
+				SELECT jsonb_object_agg(st.key, st.value) FROM site_settings st
+				WHERE st.site_id = s.id AND st.key LIKE 'site.%'), '{}')
+			ELSE s.settings END, s.created_at, s.real
+		FROM sites s ORDER BY s.id`)
 	if err != nil {
 		return nil, fmt.Errorf("read sites: %w", err)
 	}
@@ -153,7 +149,7 @@ func readSites(ctx context.Context, q querier) ([]*inventoryv1.Site, error) {
 			raw     []byte
 			created time.Time
 		)
-		if err := row.Scan(&s.Id, &s.Open, &raw, &created); err != nil {
+		if err := row.Scan(&s.Id, &s.Open, &raw, &created, &s.Real); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(raw, &s.Settings); err != nil {
@@ -212,35 +208,25 @@ func site(sites []*inventoryv1.Site, id int64) *inventoryv1.Site {
 	return nil
 }
 
-// CreateSite adds a site, at now, and opens it. Its one setting is
-// site.source when source is SourceSimulation or SourceLive; with an
-// empty source it has none. It returns the site and the stored settings
-// after it. It changes nothing and returns ErrRunGoing while a run is
-// going, ErrLiveSite while a real site exists, and ErrLimitsSet for a
-// real site while limits are being set on real GPUs.
+// CreateSite adds a site, at now. A simulated site is opened, and its one
+// setting is site.source when source is SourceSimulation; with an empty
+// source it has none. A real site (SourceLive) is made beside every other
+// site and opens nothing: the open site and a going run are the simulated
+// side's and stay as they are. It returns the site and the stored
+// settings of the simulated side after it. It changes nothing and returns
+// ErrRunGoing for a simulated site while a run is going, and ErrLimitsSet
+// for a real site while limits are being set on real GPUs of the
+// simulated side.
 func (s *Store) CreateSite(ctx context.Context, now time.Time, source string) (created *inventoryv1.Site, after map[string]StoredSetting, err error) {
+	if source == SourceLive {
+		return s.createRealSite(ctx, now)
+	}
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
 		if err := lockSites(ctx, tx); err != nil {
 			return err
 		}
 		if err := adoptSite(ctx, tx, now); err != nil {
 			return err
-		}
-		sites, err := readSites(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if liveSite(sites) != nil {
-			return ErrLiveSite
-		}
-		if source == SourceLive {
-			set, err := limitsSet(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if set {
-				return ErrLimitsSet
-			}
 		}
 		if err := park(ctx, tx); err != nil {
 			return err
@@ -254,7 +240,8 @@ func (s *Store) CreateSite(ctx context.Context, now time.Time, source string) (c
 				return fmt.Errorf("store the site's source: %w", err)
 			}
 		}
-		if sites, err = readSites(ctx, tx); err != nil {
+		sites, err := readSites(ctx, tx)
+		if err != nil {
 			return err
 		}
 		created = site(sites, id)
@@ -264,13 +251,59 @@ func (s *Store) CreateSite(ctx context.Context, now time.Time, source string) (c
 	return created, after, err
 }
 
-// OpenSite makes the site the open one, at now. It returns the site and
-// the stored settings after it. It returns ErrNoSite for a site that does
-// not exist and, changing nothing, ErrRunGoing while a run is going and
-// ErrLiveSite for another site than the real one while a real site
-// exists.
+// createRealSite adds a real site, at now, with site.source as its one
+// setting.
+func (s *Store) createRealSite(ctx context.Context, now time.Time) (created *inventoryv1.Site, after map[string]StoredSetting, err error) {
+	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		set, err := limitsSet(ctx, tx, SimulatedSide)
+		if err != nil {
+			return err
+		}
+		if set {
+			return ErrLimitsSet
+		}
+		var id int64
+		if err := tx.QueryRow(ctx, `INSERT INTO sites (open, real, created_at) VALUES (false, true, $1) RETURNING id`, now).Scan(&id); err != nil {
+			return fmt.Errorf("add the site: %w", err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO site_settings (site_id, key, value, updated_at) VALUES ($1, $2, $3, $4)`, id, _keySiteSource, SourceLive, now); err != nil {
+			return fmt.Errorf("store the site's source: %w", err)
+		}
+		sites, err := readSites(ctx, tx)
+		if err != nil {
+			return err
+		}
+		created = site(sites, id)
+		after, err = readSettings(ctx, tx)
+		return err
+	})
+	return created, after, err
+}
+
+// OpenSite makes the simulated site the open one, at now. It returns the
+// site and the stored settings of the simulated side after it. A real
+// site is never the open one: for a real site it changes nothing and
+// returns the site. It returns ErrNoSite for a site that does not exist
+// and, changing nothing, ErrRunGoing for a simulated site while a run is
+// going.
 func (s *Store) OpenSite(ctx context.Context, now time.Time, id int64) (opened *inventoryv1.Site, after map[string]StoredSetting, err error) {
 	err = s.inTx(ctx, func(tx pgx.Tx) error {
+		var real bool
+		err := tx.QueryRow(ctx, `SELECT real FROM sites WHERE id = $1`, id).Scan(&real)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("look up site %d: %w", id, err)
+		}
+		if real {
+			sites, err := readSites(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if opened = site(sites, id); opened == nil {
+				return ErrNoSite
+			}
+			after, err = readSettings(ctx, tx)
+			return err
+		}
 		if err := lockSites(ctx, tx); err != nil {
 			return err
 		}
@@ -282,11 +315,8 @@ func (s *Store) OpenSite(ctx context.Context, now time.Time, id int64) (opened *
 			return err
 		}
 		target := site(sites, id)
-		if target == nil {
+		if target == nil || target.Real {
 			return ErrNoSite
-		}
-		if live := liveSite(sites); live != nil && live.Id != target.Id {
-			return ErrLiveSite
 		}
 		if !target.Open {
 			if err := park(ctx, tx); err != nil {
@@ -307,4 +337,17 @@ func (s *Store) OpenSite(ctx context.Context, now time.Time, id int64) (opened *
 		return err
 	})
 	return opened, after, err
+}
+
+// RealSites returns the ids of the real sites, oldest first.
+func (s *Store) RealSites(ctx context.Context) ([]int64, error) {
+	rows, err := s.pool.Query(ctx, `SELECT id FROM sites WHERE real ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("list the real sites: %w", err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return nil, fmt.Errorf("list the real sites: %w", err)
+	}
+	return ids, nil
 }

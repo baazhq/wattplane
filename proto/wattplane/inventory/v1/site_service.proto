@@ -72,6 +72,11 @@ message Site {
   google.protobuf.Timestamp created_at = 4;
   // last_run is the site's newest replay run. Unset when it has none.
   Run last_run = 5;
+  // real is true for a real site: one whose site.source is "live". It has
+  // GPU servers, settings, tokens and a cap of its own, and is never the
+  // open site. Its settings here are its own whose key starts with
+  // "site.".
+  bool real = 6;
 }
 
 message ListSitesRequest {}
@@ -113,6 +118,24 @@ message EnsureSiteTokenRequest {
   string nonce = 1;
   // token_hash is the SHA-256 of the token made from the nonce: 32 bytes.
   bytes token_hash = 2;
+  // The site the token is for: the id of a real site. Zero means the
+  // install's own token, which the GPU servers of the simulated side
+  // carry.
+  int64 site_id = 3;
+  // Which of the site's tokens. Unset means the agents' token.
+  SiteTokenKind kind = 4;
+}
+
+// SiteTokenKind says what a site's token is for. Neither is taken for the
+// other.
+enum SiteTokenKind {
+  SITE_TOKEN_KIND_UNSPECIFIED = 0;
+  // What the site's node agents send with every AgentService call.
+  SITE_TOKEN_KIND_AGENT = 1;
+  // What a BudgetService call carries to set or read the site's cap. Only
+  // a real site has one: the simulated side's is in the inventory
+  // manager's configuration.
+  SITE_TOKEN_KIND_CAP = 2;
 }
 
 message EnsureSiteTokenResponse {

@@ -26,6 +26,7 @@ const (
 	ControlService_GetClusterSnapshot_FullMethodName    = "/wattplane.inventory.v1.ControlService/GetClusterSnapshot"
 	ControlService_RecordDecisions_FullMethodName       = "/wattplane.inventory.v1.ControlService/RecordDecisions"
 	ControlService_ReportRunningSettings_FullMethodName = "/wattplane.inventory.v1.ControlService/ReportRunningSettings"
+	ControlService_ListControlledSites_FullMethodName   = "/wattplane.inventory.v1.ControlService/ListControlledSites"
 )
 
 // ControlServiceClient is the client API for ControlService service.
@@ -50,6 +51,10 @@ type ControlServiceClient interface {
 	// Setting.running_value, so that a console can show the value in force
 	// of a setting whose default is the controller's own config file.
 	ReportRunningSettings(ctx context.Context, in *ReportRunningSettingsRequest, opts ...grpc.CallOption) (*ReportRunningSettingsResponse, error)
+	// ListControlledSites returns the id of every real site, oldest first:
+	// the sites the site controller plans, each alone. The simulated side
+	// is not among them.
+	ListControlledSites(ctx context.Context, in *ListControlledSitesRequest, opts ...grpc.CallOption) (*ListControlledSitesResponse, error)
 }
 
 type controlServiceClient struct {
@@ -100,6 +105,16 @@ func (c *controlServiceClient) ReportRunningSettings(ctx context.Context, in *Re
 	return out, nil
 }
 
+func (c *controlServiceClient) ListControlledSites(ctx context.Context, in *ListControlledSitesRequest, opts ...grpc.CallOption) (*ListControlledSitesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListControlledSitesResponse)
+	err := c.cc.Invoke(ctx, ControlService_ListControlledSites_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ControlServiceServer is the server API for ControlService service.
 // All implementations must embed UnimplementedControlServiceServer
 // for forward compatibility.
@@ -122,6 +137,10 @@ type ControlServiceServer interface {
 	// Setting.running_value, so that a console can show the value in force
 	// of a setting whose default is the controller's own config file.
 	ReportRunningSettings(context.Context, *ReportRunningSettingsRequest) (*ReportRunningSettingsResponse, error)
+	// ListControlledSites returns the id of every real site, oldest first:
+	// the sites the site controller plans, each alone. The simulated side
+	// is not among them.
+	ListControlledSites(context.Context, *ListControlledSitesRequest) (*ListControlledSitesResponse, error)
 	mustEmbedUnimplementedControlServiceServer()
 }
 
@@ -143,6 +162,9 @@ func (UnimplementedControlServiceServer) RecordDecisions(context.Context, *Recor
 }
 func (UnimplementedControlServiceServer) ReportRunningSettings(context.Context, *ReportRunningSettingsRequest) (*ReportRunningSettingsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportRunningSettings not implemented")
+}
+func (UnimplementedControlServiceServer) ListControlledSites(context.Context, *ListControlledSitesRequest) (*ListControlledSitesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListControlledSites not implemented")
 }
 func (UnimplementedControlServiceServer) mustEmbedUnimplementedControlServiceServer() {}
 func (UnimplementedControlServiceServer) testEmbeddedByValue()                        {}
@@ -237,6 +259,24 @@ func _ControlService_ReportRunningSettings_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ControlService_ListControlledSites_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListControlledSitesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ControlServiceServer).ListControlledSites(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ControlService_ListControlledSites_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ControlServiceServer).ListControlledSites(ctx, req.(*ListControlledSitesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ControlService_ServiceDesc is the grpc.ServiceDesc for ControlService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -259,6 +299,10 @@ var ControlService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportRunningSettings",
 			Handler:    _ControlService_ReportRunningSettings_Handler,
+		},
+		{
+			MethodName: "ListControlledSites",
+			Handler:    _ControlService_ListControlledSites_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

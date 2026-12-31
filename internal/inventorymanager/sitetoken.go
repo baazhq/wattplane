@@ -33,9 +33,24 @@ func (s *Server) EnsureSiteToken(ctx context.Context, req *inventoryv1.EnsureSit
 	case len(req.GetTokenHash()) != sitetoken.HashLen:
 		return nil, invalid("token_hash: %d bytes, want the %d of a SHA-256", len(req.GetTokenHash()), sitetoken.HashLen)
 	}
-	t, created, err := s.store.EnsureSiteToken(ctx, s.cfg.Now(), nonce, req.GetTokenHash())
+	kind := postgres.TokenAgent
+	switch req.GetKind() {
+	case inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_UNSPECIFIED, inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_AGENT:
+	case inventoryv1.SiteTokenKind_SITE_TOKEN_KIND_CAP:
+		if req.GetSiteId() == postgres.SimulatedSide {
+			return nil, invalid("kind: only a real site has a cap token of its own; without a real site the cap token is the one in the inventory manager's configuration")
+		}
+		kind = postgres.TokenCap
+	default:
+		return nil, invalid("kind: %d is not a kind of token", req.GetKind())
+	}
+	ctx, err := s.forSite(ctx, req.GetSiteId())
 	if err != nil {
-		return nil, toStatus(ctx, err)
+		return nil, err
+	}
+	t, created, err := s.store.EnsureSiteToken(ctx, s.cfg.Now(), kind, nonce, req.GetTokenHash())
+	if err != nil {
+		return nil, siteStatus(ctx, err, "")
 	}
 	return &inventoryv1.EnsureSiteTokenResponse{Token: t, Created: created}, nil
 }
@@ -58,7 +73,7 @@ func (s *Server) CreateSite(ctx context.Context, req *inventoryv1.CreateSiteRequ
 		return nil, invalid("source: %q is neither %q nor %q", source, postgres.SourceSimulation, postgres.SourceLive)
 	}
 	// The lock is held across the write so that no call caches the old
-	// settings after the open site changes.
+	// settings of the simulated side after the open site changes.
 	s.cache.mu.Lock()
 	defer s.cache.mu.Unlock()
 
@@ -66,7 +81,7 @@ func (s *Server) CreateSite(ctx context.Context, req *inventoryv1.CreateSiteRequ
 	if err != nil {
 		return nil, siteStatus(ctx, err, "a site is added")
 	}
-	s.setCurrent(stored)
+	s.setCurrent(postgres.SimulatedSide, stored)
 	return &inventoryv1.CreateSiteResponse{Site: site}, nil
 }
 
@@ -79,7 +94,7 @@ func (s *Server) OpenSite(ctx context.Context, req *inventoryv1.OpenSiteRequest)
 	if err != nil {
 		return nil, siteStatus(ctx, err, "another site is opened")
 	}
-	s.setCurrent(stored)
+	s.setCurrent(postgres.SimulatedSide, stored)
 	return &inventoryv1.OpenSiteResponse{Site: site}, nil
 }
 
@@ -94,7 +109,10 @@ func (s *Server) DeleteSite(ctx context.Context, req *inventoryv1.DeleteSiteRequ
 	if err != nil {
 		return nil, siteStatus(ctx, err, "the site is deleted")
 	}
-	s.setCurrent(stored)
+	s.setCurrent(postgres.SimulatedSide, stored)
+	// A real site that is gone has no settings: the next call that names
+	// it finds that out.
+	delete(s.cache.sites, req.GetSiteId())
 	return &inventoryv1.DeleteSiteResponse{SettingsRemoved: int32(settings), RunsRemoved: runs}, nil
 }
 
@@ -104,8 +122,6 @@ func siteStatus(ctx context.Context, err error, before string) error {
 	switch {
 	case errors.Is(err, postgres.ErrRunGoing):
 		return status.Errorf(codes.FailedPrecondition, "a replay run is going: stop it before %s", before)
-	case errors.Is(err, postgres.ErrLiveSite):
-		return status.Errorf(codes.FailedPrecondition, "a real site exists: delete it before %s", before)
 	case errors.Is(err, postgres.ErrLimitsSet):
 		return status.Errorf(codes.FailedPrecondition, "limits are being set on real GPUs: stop setting limits before %s", before)
 	case errors.Is(err, postgres.ErrNoSite):
@@ -114,42 +130,50 @@ func siteStatus(ctx context.Context, err error, before string) error {
 	return toStatus(ctx, err)
 }
 
-// Interceptor returns what checks the site token of every AgentService
-// call: a call without a token, or with one that is neither the site's
-// nor Config.AgentToken, fails with UNAUTHENTICATED. A BudgetService call
-// must carry Config.BudgetToken, and no other token is taken for it. Calls
-// to the other services pass unchecked.
+// Interceptor returns what checks the token of every AgentService and
+// BudgetService call, and finds the call's site from it.
+//
+// An AgentService call must carry the agents' token of a real site, and is
+// then a call of that site, or Config.AgentToken, and is then a call of
+// the simulated side. A BudgetService call must carry the cap token of a
+// real site or Config.BudgetToken, in the same way. A call without a
+// token, with one the inventory manager does not know, or with a token of
+// the other kind fails with UNAUTHENTICATED: an agents' token never sets a
+// cap, and a cap token never registers a server. Calls to the other
+// services pass unchecked and name their site in the request.
 func (s *Server) Interceptor() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-		if strings.HasPrefix(info.FullMethod, _agentMethods) {
-			if err := s.checkToken(ctx); err != nil {
-				return nil, err
-			}
+		var err error
+		switch {
+		case strings.HasPrefix(info.FullMethod, _agentMethods):
+			ctx, err = s.checkToken(ctx)
+		case strings.HasPrefix(info.FullMethod, _budgetMethods):
+			ctx, err = s.checkBudgetToken(ctx)
 		}
-		if strings.HasPrefix(info.FullMethod, _budgetMethods) {
-			if err := s.checkBudgetToken(ctx); err != nil {
-				return nil, err
-			}
+		if err != nil {
+			return nil, err
 		}
 		return handler(ctx, req)
 	}
 }
 
-func (s *Server) checkToken(ctx context.Context) error {
+// checkToken checks the token of an AgentService call and returns ctx with
+// the token's site.
+func (s *Server) checkToken(ctx context.Context) (context.Context, error) {
 	token, err := sitetoken.FromContext(ctx)
 	if err != nil {
-		return status.Error(codes.Unauthenticated, "no site token: the agent needs the site's token, from the console's install command")
+		return nil, status.Error(codes.Unauthenticated, "no site token: the agent needs the site's token, from the console's install command")
 	}
 	hash := sitetoken.Hash(token)
 	if s.agentTokenHash != nil && subtle.ConstantTimeCompare(hash, s.agentTokenHash) == 1 {
-		return nil
+		return postgres.WithSite(ctx, postgres.SimulatedSide), nil
 	}
-	known, err := s.store.SiteTokenKnown(ctx, hash)
+	site, kind, known, err := s.store.TokenSite(ctx, hash)
 	if err != nil {
-		return toStatus(ctx, err)
+		return nil, toStatus(ctx, err)
 	}
-	if !known {
-		return status.Error(codes.Unauthenticated, "the site token is not this site's: use the token of the console's install command")
+	if !known || kind != postgres.TokenAgent {
+		return nil, status.Error(codes.Unauthenticated, "the site token is not this site's: use the token of the console's install command")
 	}
-	return nil
+	return postgres.WithSite(ctx, site), nil
 }

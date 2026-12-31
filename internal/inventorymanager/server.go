@@ -4,8 +4,14 @@
 // Package inventorymanager implements the inventory manager's gRPC API: the
 // AgentService, BudgetService, ControlService, QueryService,
 // RecommendationService, RunService, SettingsService and SiteService of
-// wattplane.inventory.v1. Every AgentService call must carry the site's
-// token, and every BudgetService call the budget token: see Interceptor.
+// wattplane.inventory.v1.
+//
+// Every row that belongs to a site says which. An AgentService call must
+// carry a site's token and a BudgetService call a site's cap token, and
+// the site is found from the token: see Interceptor. A call of the other
+// services names its site in the request; with none named it means the
+// simulated side: the install's own token, the stored settings and the
+// open simulated site.
 //
 // The server checks each request, applies the settings that depend on time
 // (node staleness, how long limits stay valid) and leaves the SQL to the
@@ -166,7 +172,17 @@ func (s *Server) RegisterNode(ctx context.Context, req *inventoryv1.RegisterNode
 	if err != nil {
 		return nil, err
 	}
-	if err := s.store.RegisterNode(ctx, s.cfg.Now(), req.GetNode(), req.GetGpus()); err != nil {
+	// A GPU that another site holds stays that site's for as long as the
+	// site has heard from the GPU's server within its own stale window.
+	staleAfter := func(site int64) time.Duration {
+		if other, err := s.settings(postgres.WithSite(ctx, site)); err == nil {
+			return other.staleAfter
+		}
+		// A site whose settings cannot be read keeps its servers for the
+		// longer of the two windows known here.
+		return max(set.staleAfter, s.cfg.StaleAfter)
+	}
+	if err := s.store.RegisterNodeFrom(ctx, s.cfg.Now(), req.GetNode(), req.GetGpus(), staleAfter); err != nil {
 		return nil, toStatus(ctx, err)
 	}
 	return &inventoryv1.RegisterNodeResponse{
@@ -239,6 +255,10 @@ func limitsValidFor(window time.Duration, now, controllerSeenAt time.Time) time.
 
 // RecordSupplyReading implements ControlService.
 func (s *Server) RecordSupplyReading(ctx context.Context, req *inventoryv1.RecordSupplyReadingRequest) (*inventoryv1.RecordSupplyReadingResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	if err := validateSupplyReading(req.GetReading()); err != nil {
 		return nil, err
 	}
@@ -257,7 +277,11 @@ func (s *Server) RecordSupplyReading(ctx context.Context, req *inventoryv1.Recor
 }
 
 // GetClusterSnapshot implements ControlService.
-func (s *Server) GetClusterSnapshot(ctx context.Context, _ *inventoryv1.GetClusterSnapshotRequest) (*inventoryv1.GetClusterSnapshotResponse, error) {
+func (s *Server) GetClusterSnapshot(ctx context.Context, req *inventoryv1.GetClusterSnapshotRequest) (*inventoryv1.GetClusterSnapshotResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	set, err := s.settings(ctx)
 	if err != nil {
 		return nil, err
@@ -279,8 +303,21 @@ func (s *Server) GetClusterSnapshot(ctx context.Context, _ *inventoryv1.GetClust
 	}, nil
 }
 
+// ListControlledSites implements ControlService.
+func (s *Server) ListControlledSites(ctx context.Context, _ *inventoryv1.ListControlledSitesRequest) (*inventoryv1.ListControlledSitesResponse, error) {
+	ids, err := s.store.RealSites(ctx)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	return &inventoryv1.ListControlledSitesResponse{SiteIds: ids}, nil
+}
+
 // RecordDecisions implements ControlService.
 func (s *Server) RecordDecisions(ctx context.Context, req *inventoryv1.RecordDecisionsRequest) (*inventoryv1.RecordDecisionsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	if err := validateDecisions(req.GetDecisions()); err != nil {
 		return nil, err
 	}
@@ -300,6 +337,10 @@ func (s *Server) RecordDecisions(ctx context.Context, req *inventoryv1.RecordDec
 
 // ListNodes implements QueryService.
 func (s *Server) ListNodes(ctx context.Context, req *inventoryv1.ListNodesRequest) (*inventoryv1.ListNodesResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	nodes, err := s.listNodes(ctx, s.cfg.Now(), req.GetIncludeRemovedGpus())
 	if err != nil {
 		return nil, err
@@ -328,6 +369,10 @@ func (s *Server) listNodes(ctx context.Context, now time.Time, includeRemoved bo
 
 // ListSupplyReadings implements QueryService.
 func (s *Server) ListSupplyReadings(ctx context.Context, req *inventoryv1.ListSupplyReadingsRequest) (*inventoryv1.ListSupplyReadingsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err
@@ -352,6 +397,10 @@ func (s *Server) ListSupplyReadings(ctx context.Context, req *inventoryv1.ListSu
 
 // ListDecisions implements QueryService.
 func (s *Server) ListDecisions(ctx context.Context, req *inventoryv1.ListDecisionsRequest) (*inventoryv1.ListDecisionsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err
@@ -379,6 +428,10 @@ func (s *Server) ListDecisions(ctx context.Context, req *inventoryv1.ListDecisio
 
 // ListSamples implements QueryService.
 func (s *Server) ListSamples(ctx context.Context, req *inventoryv1.ListSamplesRequest) (*inventoryv1.ListSamplesResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err
@@ -406,6 +459,10 @@ func (s *Server) ListSamples(ctx context.Context, req *inventoryv1.ListSamplesRe
 
 // ListNodePower implements QueryService.
 func (s *Server) ListNodePower(ctx context.Context, req *inventoryv1.ListNodePowerRequest) (*inventoryv1.ListNodePowerResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err
@@ -447,8 +504,9 @@ func toStatus(ctx context.Context, err error) error {
 	if errors.Is(err, postgres.ErrRunGoing) {
 		return status.Error(codes.FailedPrecondition, err.Error())
 	}
-	if errors.Is(err, postgres.ErrLiveSite) {
-		return status.Error(codes.FailedPrecondition, "the open site is a real site: a real site has no replays")
+	var held *postgres.HeldError
+	if errors.As(err, &held) {
+		return status.Errorf(codes.FailedPrecondition, "the server still reports to another site: GPU %s is on a server that site has heard from lately. Remove the node agent that carries the other site's token; this agent tries again by itself", held.UUID)
 	}
 	// A call the client gave up on fails in the store with a context
 	// error; report it as that, not as a fault of the inventory manager.
@@ -460,6 +518,10 @@ func toStatus(ctx context.Context, err error) error {
 
 // ListRecommendations implements RecommendationService.
 func (s *Server) ListRecommendations(ctx context.Context, req *inventoryv1.ListRecommendationsRequest) (*inventoryv1.ListRecommendationsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	page, err := pageOf(req.GetStartTime(), req.GetEndTime(), req.GetPageSize(), req.GetPageToken())
 	if err != nil {
 		return nil, err

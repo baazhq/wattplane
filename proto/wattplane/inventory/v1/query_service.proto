@@ -42,6 +42,9 @@ message ListOutsideBudgetsRequest {
   google.protobuf.Timestamp start_time = 1;
   // Only budgets received before this time. Unset means no upper bound.
   google.protobuf.Timestamp end_time = 2;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 3;
 }
 
 message ListOutsideBudgetsResponse {
@@ -52,6 +55,9 @@ message ListOutsideBudgetsResponse {
 message ListNodesRequest {
   // Also return GPUs that are marked removed.
   bool include_removed_gpus = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
 }
 
 message ListNodesResponse {
@@ -70,6 +76,9 @@ message ListSupplyReadingsRequest {
   string page_token = 4;
   // Leave out each reading's per-inverter detail.
   bool omit_inverters = 5;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 6;
 }
 
 message ListSupplyReadingsResponse {
@@ -95,6 +104,9 @@ message ListDecisionsRequest {
   string page_token = 6;
   // Only decisions for this cluster. Empty means every cluster.
   string cluster = 7;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 8;
 }
 
 message ListDecisionsResponse {
@@ -120,6 +132,9 @@ message ListSamplesRequest {
   string page_token = 6;
   // Only samples from this cluster. Empty means every cluster.
   string cluster = 7;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 8;
 }
 
 message ListSamplesResponse {
@@ -143,6 +158,9 @@ message ListNodePowerRequest {
   string page_token = 5;
   // Only readings from this cluster. Empty means every cluster.
   string cluster = 6;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 7;
 }
 
 message ListNodePowerResponse {

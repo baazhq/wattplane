@@ -45,7 +45,10 @@ type ListRecommendationsRequest struct {
 	// most allowed is 1000.
 	PageSize int32 `protobuf:"varint,7,opt,name=page_size,json=pageSize,proto3" json:"page_size,omitempty"`
 	// The next_page_token of an earlier response, to get the page after it.
-	PageToken     string `protobuf:"bytes,8,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	PageToken string `protobuf:"bytes,8,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,9,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +137,13 @@ func (x *ListRecommendationsRequest) GetPageToken() string {
 		return x.PageToken
 	}
 	return ""
+}
+
+func (x *ListRecommendationsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ListRecommendationsResponse struct {
@@ -283,7 +293,7 @@ var File_wattplane_inventory_v1_recommendation_service_proto protoreflect.FileDe
 
 const file_wattplane_inventory_v1_recommendation_service_proto_rawDesc = "" +
 	"\n" +
-	"3wattplane/inventory/v1/recommendation_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\xe6\x02\n" +
+	"3wattplane/inventory/v1/recommendation_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\xff\x02\n" +
 	"\x1aListRecommendationsRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
@@ -294,7 +304,8 @@ const file_wattplane_inventory_v1_recommendation_service_proto_rawDesc = "" +
 	"\bgpu_uuid\x18\x06 \x01(\tR\agpuUuid\x12\x1b\n" +
 	"\tpage_size\x18\a \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
-	"page_token\x18\b \x01(\tR\tpageToken\"\x97\x01\n" +
+	"page_token\x18\b \x01(\tR\tpageToken\x12\x17\n" +
+	"\asite_id\x18\t \x01(\x03R\x06siteId\"\x97\x01\n" +
 	"\x1bListRecommendationsResponse\x12P\n" +
 	"\x0frecommendations\x18\x01 \x03(\v2&.wattplane.inventory.v1.RecommendationR\x0frecommendations\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\".\n" +

@@ -17,6 +17,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
+	"github.com/baazhq/wattplane/internal/inventorymanager/postgres"
 	"github.com/baazhq/wattplane/internal/sitetoken"
 )
 
@@ -31,21 +32,30 @@ const (
 // _budgetMethods starts the full name of every BudgetService method.
 var _budgetMethods = "/" + inventoryv1.BudgetService_ServiceDesc.ServiceName + "/"
 
-// checkBudgetToken checks the token of a BudgetService call: it must be
-// Config.BudgetToken. The site's token and Config.AgentToken are not
-// taken: a GPU server must not be able to set the site's budget.
-func (s *Server) checkBudgetToken(ctx context.Context) error {
-	if s.budgetTokenHash == nil {
-		return status.Error(codes.Unauthenticated, "the inventory manager has no budget token, so it takes no budget: set one in its configuration")
-	}
+// checkBudgetToken checks the token of a BudgetService call and returns
+// ctx with the token's site: the cap token of a real site, or
+// Config.BudgetToken for the simulated side. An agents' token is not
+// taken: a GPU server must not be able to set a site's budget.
+func (s *Server) checkBudgetToken(ctx context.Context) (context.Context, error) {
 	token, err := sitetoken.FromContext(ctx)
 	if err != nil {
-		return status.Error(codes.Unauthenticated, "no budget token: a call that sets or reads the budget from outside needs the inventory manager's budget token")
+		return nil, status.Error(codes.Unauthenticated, "no budget token: a call that sets or reads the budget from outside needs the inventory manager's budget token")
 	}
-	if subtle.ConstantTimeCompare(sitetoken.Hash(token), s.budgetTokenHash) != 1 {
-		return status.Error(codes.Unauthenticated, "the token is not the inventory manager's budget token")
+	hash := sitetoken.Hash(token)
+	if s.budgetTokenHash != nil && subtle.ConstantTimeCompare(hash, s.budgetTokenHash) == 1 {
+		return postgres.WithSite(ctx, postgres.SimulatedSide), nil
 	}
-	return nil
+	site, kind, known, err := s.store.TokenSite(ctx, hash)
+	if err != nil {
+		return nil, toStatus(ctx, err)
+	}
+	if known && kind == postgres.TokenCap {
+		return postgres.WithSite(ctx, site), nil
+	}
+	if s.budgetTokenHash == nil && !known {
+		return nil, status.Error(codes.Unauthenticated, "the inventory manager has no budget token, so it takes no budget: set one in its configuration")
+	}
+	return nil, status.Error(codes.Unauthenticated, "the token is not the inventory manager's budget token")
 }
 
 // SetBudget implements BudgetService.
@@ -194,6 +204,10 @@ func (s *Server) GetBudgetStatus(ctx context.Context, _ *inventoryv1.GetBudgetSt
 
 // ListOutsideBudgets implements QueryService.
 func (s *Server) ListOutsideBudgets(ctx context.Context, req *inventoryv1.ListOutsideBudgetsRequest) (*inventoryv1.ListOutsideBudgetsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	if err := checkTime("start_time", req.GetStartTime()); err != nil {
 		return nil, err
 	}

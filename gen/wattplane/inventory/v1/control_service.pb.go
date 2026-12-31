@@ -25,17 +25,100 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type ListControlledSitesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListControlledSitesRequest) Reset() {
+	*x = ListControlledSitesRequest{}
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListControlledSitesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListControlledSitesRequest) ProtoMessage() {}
+
+func (x *ListControlledSitesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListControlledSitesRequest.ProtoReflect.Descriptor instead.
+func (*ListControlledSitesRequest) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{0}
+}
+
+type ListControlledSitesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SiteIds       []int64                `protobuf:"varint,1,rep,packed,name=site_ids,json=siteIds,proto3" json:"site_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListControlledSitesResponse) Reset() {
+	*x = ListControlledSitesResponse{}
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListControlledSitesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListControlledSitesResponse) ProtoMessage() {}
+
+func (x *ListControlledSitesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListControlledSitesResponse.ProtoReflect.Descriptor instead.
+func (*ListControlledSitesResponse) Descriptor() ([]byte, []int) {
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *ListControlledSitesResponse) GetSiteIds() []int64 {
+	if x != nil {
+		return x.SiteIds
+	}
+	return nil
+}
+
 type RecordSupplyReadingRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id field is ignored.
-	Reading       *SupplyReading `protobuf:"bytes,1,opt,name=reading,proto3" json:"reading,omitempty"`
+	Reading *SupplyReading `protobuf:"bytes,1,opt,name=reading,proto3" json:"reading,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,2,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecordSupplyReadingRequest) Reset() {
 	*x = RecordSupplyReadingRequest{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -47,7 +130,7 @@ func (x *RecordSupplyReadingRequest) String() string {
 func (*RecordSupplyReadingRequest) ProtoMessage() {}
 
 func (x *RecordSupplyReadingRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[0]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -60,7 +143,7 @@ func (x *RecordSupplyReadingRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordSupplyReadingRequest.ProtoReflect.Descriptor instead.
 func (*RecordSupplyReadingRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{0}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *RecordSupplyReadingRequest) GetReading() *SupplyReading {
@@ -68,6 +151,13 @@ func (x *RecordSupplyReadingRequest) GetReading() *SupplyReading {
 		return x.Reading
 	}
 	return nil
+}
+
+func (x *RecordSupplyReadingRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type RecordSupplyReadingResponse struct {
@@ -80,7 +170,7 @@ type RecordSupplyReadingResponse struct {
 
 func (x *RecordSupplyReadingResponse) Reset() {
 	*x = RecordSupplyReadingResponse{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -92,7 +182,7 @@ func (x *RecordSupplyReadingResponse) String() string {
 func (*RecordSupplyReadingResponse) ProtoMessage() {}
 
 func (x *RecordSupplyReadingResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[1]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -105,7 +195,7 @@ func (x *RecordSupplyReadingResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordSupplyReadingResponse.ProtoReflect.Descriptor instead.
 func (*RecordSupplyReadingResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{1}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *RecordSupplyReadingResponse) GetSupplyReadingId() int64 {
@@ -116,14 +206,17 @@ func (x *RecordSupplyReadingResponse) GetSupplyReadingId() int64 {
 }
 
 type GetClusterSnapshotRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *GetClusterSnapshotRequest) Reset() {
 	*x = GetClusterSnapshotRequest{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -135,7 +228,7 @@ func (x *GetClusterSnapshotRequest) String() string {
 func (*GetClusterSnapshotRequest) ProtoMessage() {}
 
 func (x *GetClusterSnapshotRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[2]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -148,7 +241,14 @@ func (x *GetClusterSnapshotRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterSnapshotRequest.ProtoReflect.Descriptor instead.
 func (*GetClusterSnapshotRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{2}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *GetClusterSnapshotRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type GetClusterSnapshotResponse struct {
@@ -168,7 +268,7 @@ type GetClusterSnapshotResponse struct {
 
 func (x *GetClusterSnapshotResponse) Reset() {
 	*x = GetClusterSnapshotResponse{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -180,7 +280,7 @@ func (x *GetClusterSnapshotResponse) String() string {
 func (*GetClusterSnapshotResponse) ProtoMessage() {}
 
 func (x *GetClusterSnapshotResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[3]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -193,7 +293,7 @@ func (x *GetClusterSnapshotResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetClusterSnapshotResponse.ProtoReflect.Descriptor instead.
 func (*GetClusterSnapshotResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{3}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *GetClusterSnapshotResponse) GetCapturedAt() *timestamppb.Timestamp {
@@ -227,14 +327,17 @@ func (x *GetClusterSnapshotResponse) GetOutsideBudget() *OutsideBudget {
 type RecordDecisionsRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The id fields are ignored.
-	Decisions     []*Decision `protobuf:"bytes,1,rep,name=decisions,proto3" json:"decisions,omitempty"`
+	Decisions []*Decision `protobuf:"bytes,1,rep,name=decisions,proto3" json:"decisions,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,2,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *RecordDecisionsRequest) Reset() {
 	*x = RecordDecisionsRequest{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -246,7 +349,7 @@ func (x *RecordDecisionsRequest) String() string {
 func (*RecordDecisionsRequest) ProtoMessage() {}
 
 func (x *RecordDecisionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[4]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -259,7 +362,7 @@ func (x *RecordDecisionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordDecisionsRequest.ProtoReflect.Descriptor instead.
 func (*RecordDecisionsRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{4}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *RecordDecisionsRequest) GetDecisions() []*Decision {
@@ -267,6 +370,13 @@ func (x *RecordDecisionsRequest) GetDecisions() []*Decision {
 		return x.Decisions
 	}
 	return nil
+}
+
+func (x *RecordDecisionsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type RecordDecisionsResponse struct {
@@ -277,7 +387,7 @@ type RecordDecisionsResponse struct {
 
 func (x *RecordDecisionsResponse) Reset() {
 	*x = RecordDecisionsResponse{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -289,7 +399,7 @@ func (x *RecordDecisionsResponse) String() string {
 func (*RecordDecisionsResponse) ProtoMessage() {}
 
 func (x *RecordDecisionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[5]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -302,7 +412,7 @@ func (x *RecordDecisionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RecordDecisionsResponse.ProtoReflect.Descriptor instead.
 func (*RecordDecisionsResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{5}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{7}
 }
 
 type ReportRunningSettingsRequest struct {
@@ -312,14 +422,17 @@ type ReportRunningSettingsRequest struct {
 	// value, has no running value afterwards. A key that is not a controller
 	// setting this inventory manager knows is ignored, so that a newer
 	// controller can report to an older inventory manager.
-	Settings      []*RunningSetting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
+	Settings []*RunningSetting `protobuf:"bytes,1,rep,name=settings,proto3" json:"settings,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,2,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ReportRunningSettingsRequest) Reset() {
 	*x = ReportRunningSettingsRequest{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -331,7 +444,7 @@ func (x *ReportRunningSettingsRequest) String() string {
 func (*ReportRunningSettingsRequest) ProtoMessage() {}
 
 func (x *ReportRunningSettingsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[6]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -344,7 +457,7 @@ func (x *ReportRunningSettingsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRunningSettingsRequest.ProtoReflect.Descriptor instead.
 func (*ReportRunningSettingsRequest) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{6}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ReportRunningSettingsRequest) GetSettings() []*RunningSetting {
@@ -352,6 +465,13 @@ func (x *ReportRunningSettingsRequest) GetSettings() []*RunningSetting {
 		return x.Settings
 	}
 	return nil
+}
+
+func (x *ReportRunningSettingsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ReportRunningSettingsResponse struct {
@@ -362,7 +482,7 @@ type ReportRunningSettingsResponse struct {
 
 func (x *ReportRunningSettingsResponse) Reset() {
 	*x = ReportRunningSettingsResponse{}
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -374,7 +494,7 @@ func (x *ReportRunningSettingsResponse) String() string {
 func (*ReportRunningSettingsResponse) ProtoMessage() {}
 
 func (x *ReportRunningSettingsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[7]
+	mi := &file_wattplane_inventory_v1_control_service_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -387,36 +507,44 @@ func (x *ReportRunningSettingsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRunningSettingsResponse.ProtoReflect.Descriptor instead.
 func (*ReportRunningSettingsResponse) Descriptor() ([]byte, []int) {
-	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{7}
+	return file_wattplane_inventory_v1_control_service_proto_rawDescGZIP(), []int{9}
 }
 
 var File_wattplane_inventory_v1_control_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_control_service_proto_rawDesc = "" +
 	"\n" +
-	",wattplane/inventory/v1/control_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"]\n" +
+	",wattplane/inventory/v1/control_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\x1c\n" +
+	"\x1aListControlledSitesRequest\"8\n" +
+	"\x1bListControlledSitesResponse\x12\x19\n" +
+	"\bsite_ids\x18\x01 \x03(\x03R\asiteIds\"v\n" +
 	"\x1aRecordSupplyReadingRequest\x12?\n" +
-	"\areading\x18\x01 \x01(\v2%.wattplane.inventory.v1.SupplyReadingR\areading\"I\n" +
+	"\areading\x18\x01 \x01(\v2%.wattplane.inventory.v1.SupplyReadingR\areading\x12\x17\n" +
+	"\asite_id\x18\x02 \x01(\x03R\x06siteId\"I\n" +
 	"\x1bRecordSupplyReadingResponse\x12*\n" +
-	"\x11supply_reading_id\x18\x01 \x01(\x03R\x0fsupplyReadingId\"\x1b\n" +
-	"\x19GetClusterSnapshotRequest\"\xa3\x02\n" +
+	"\x11supply_reading_id\x18\x01 \x01(\x03R\x0fsupplyReadingId\"4\n" +
+	"\x19GetClusterSnapshotRequest\x12\x17\n" +
+	"\asite_id\x18\x01 \x01(\x03R\x06siteId\"\xa3\x02\n" +
 	"\x1aGetClusterSnapshotResponse\x12;\n" +
 	"\vcaptured_at\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
 	"capturedAt\x122\n" +
 	"\x05nodes\x18\x02 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\x12F\n" +
 	"\bsettings\x18\x03 \x01(\v2*.wattplane.inventory.v1.ControllerSettingsR\bsettings\x12L\n" +
-	"\x0eoutside_budget\x18\x04 \x01(\v2%.wattplane.inventory.v1.OutsideBudgetR\routsideBudget\"X\n" +
+	"\x0eoutside_budget\x18\x04 \x01(\v2%.wattplane.inventory.v1.OutsideBudgetR\routsideBudget\"q\n" +
 	"\x16RecordDecisionsRequest\x12>\n" +
-	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\"\x19\n" +
-	"\x17RecordDecisionsResponse\"b\n" +
+	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\x12\x17\n" +
+	"\asite_id\x18\x02 \x01(\x03R\x06siteId\"\x19\n" +
+	"\x17RecordDecisionsResponse\"{\n" +
 	"\x1cReportRunningSettingsRequest\x12B\n" +
-	"\bsettings\x18\x01 \x03(\v2&.wattplane.inventory.v1.RunningSettingR\bsettings\"\x1f\n" +
-	"\x1dReportRunningSettingsResponse2\x88\x04\n" +
+	"\bsettings\x18\x01 \x03(\v2&.wattplane.inventory.v1.RunningSettingR\bsettings\x12\x17\n" +
+	"\asite_id\x18\x02 \x01(\x03R\x06siteId\"\x1f\n" +
+	"\x1dReportRunningSettingsResponse2\x88\x05\n" +
 	"\x0eControlService\x12~\n" +
 	"\x13RecordSupplyReading\x122.wattplane.inventory.v1.RecordSupplyReadingRequest\x1a3.wattplane.inventory.v1.RecordSupplyReadingResponse\x12{\n" +
 	"\x12GetClusterSnapshot\x121.wattplane.inventory.v1.GetClusterSnapshotRequest\x1a2.wattplane.inventory.v1.GetClusterSnapshotResponse\x12r\n" +
 	"\x0fRecordDecisions\x12..wattplane.inventory.v1.RecordDecisionsRequest\x1a/.wattplane.inventory.v1.RecordDecisionsResponse\x12\x84\x01\n" +
-	"\x15ReportRunningSettings\x124.wattplane.inventory.v1.ReportRunningSettingsRequest\x1a5.wattplane.inventory.v1.ReportRunningSettingsResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
+	"\x15ReportRunningSettings\x124.wattplane.inventory.v1.ReportRunningSettingsRequest\x1a5.wattplane.inventory.v1.ReportRunningSettingsResponse\x12~\n" +
+	"\x13ListControlledSites\x122.wattplane.inventory.v1.ListControlledSitesRequest\x1a3.wattplane.inventory.v1.ListControlledSitesResponseBDZBgithub.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1b\x06proto3"
 
 var (
 	file_wattplane_inventory_v1_control_service_proto_rawDescOnce sync.Once
@@ -430,42 +558,46 @@ func file_wattplane_inventory_v1_control_service_proto_rawDescGZIP() []byte {
 	return file_wattplane_inventory_v1_control_service_proto_rawDescData
 }
 
-var file_wattplane_inventory_v1_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_wattplane_inventory_v1_control_service_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_wattplane_inventory_v1_control_service_proto_goTypes = []any{
-	(*RecordSupplyReadingRequest)(nil),    // 0: wattplane.inventory.v1.RecordSupplyReadingRequest
-	(*RecordSupplyReadingResponse)(nil),   // 1: wattplane.inventory.v1.RecordSupplyReadingResponse
-	(*GetClusterSnapshotRequest)(nil),     // 2: wattplane.inventory.v1.GetClusterSnapshotRequest
-	(*GetClusterSnapshotResponse)(nil),    // 3: wattplane.inventory.v1.GetClusterSnapshotResponse
-	(*RecordDecisionsRequest)(nil),        // 4: wattplane.inventory.v1.RecordDecisionsRequest
-	(*RecordDecisionsResponse)(nil),       // 5: wattplane.inventory.v1.RecordDecisionsResponse
-	(*ReportRunningSettingsRequest)(nil),  // 6: wattplane.inventory.v1.ReportRunningSettingsRequest
-	(*ReportRunningSettingsResponse)(nil), // 7: wattplane.inventory.v1.ReportRunningSettingsResponse
-	(*SupplyReading)(nil),                 // 8: wattplane.inventory.v1.SupplyReading
-	(*timestamppb.Timestamp)(nil),         // 9: google.protobuf.Timestamp
-	(*Node)(nil),                          // 10: wattplane.inventory.v1.Node
-	(*ControllerSettings)(nil),            // 11: wattplane.inventory.v1.ControllerSettings
-	(*OutsideBudget)(nil),                 // 12: wattplane.inventory.v1.OutsideBudget
-	(*Decision)(nil),                      // 13: wattplane.inventory.v1.Decision
-	(*RunningSetting)(nil),                // 14: wattplane.inventory.v1.RunningSetting
+	(*ListControlledSitesRequest)(nil),    // 0: wattplane.inventory.v1.ListControlledSitesRequest
+	(*ListControlledSitesResponse)(nil),   // 1: wattplane.inventory.v1.ListControlledSitesResponse
+	(*RecordSupplyReadingRequest)(nil),    // 2: wattplane.inventory.v1.RecordSupplyReadingRequest
+	(*RecordSupplyReadingResponse)(nil),   // 3: wattplane.inventory.v1.RecordSupplyReadingResponse
+	(*GetClusterSnapshotRequest)(nil),     // 4: wattplane.inventory.v1.GetClusterSnapshotRequest
+	(*GetClusterSnapshotResponse)(nil),    // 5: wattplane.inventory.v1.GetClusterSnapshotResponse
+	(*RecordDecisionsRequest)(nil),        // 6: wattplane.inventory.v1.RecordDecisionsRequest
+	(*RecordDecisionsResponse)(nil),       // 7: wattplane.inventory.v1.RecordDecisionsResponse
+	(*ReportRunningSettingsRequest)(nil),  // 8: wattplane.inventory.v1.ReportRunningSettingsRequest
+	(*ReportRunningSettingsResponse)(nil), // 9: wattplane.inventory.v1.ReportRunningSettingsResponse
+	(*SupplyReading)(nil),                 // 10: wattplane.inventory.v1.SupplyReading
+	(*timestamppb.Timestamp)(nil),         // 11: google.protobuf.Timestamp
+	(*Node)(nil),                          // 12: wattplane.inventory.v1.Node
+	(*ControllerSettings)(nil),            // 13: wattplane.inventory.v1.ControllerSettings
+	(*OutsideBudget)(nil),                 // 14: wattplane.inventory.v1.OutsideBudget
+	(*Decision)(nil),                      // 15: wattplane.inventory.v1.Decision
+	(*RunningSetting)(nil),                // 16: wattplane.inventory.v1.RunningSetting
 }
 var file_wattplane_inventory_v1_control_service_proto_depIdxs = []int32{
-	8,  // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
-	9,  // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
-	10, // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
-	11, // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
-	12, // 4: wattplane.inventory.v1.GetClusterSnapshotResponse.outside_budget:type_name -> wattplane.inventory.v1.OutsideBudget
-	13, // 5: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
-	14, // 6: wattplane.inventory.v1.ReportRunningSettingsRequest.settings:type_name -> wattplane.inventory.v1.RunningSetting
-	0,  // 7: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
-	2,  // 8: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
-	4,  // 9: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
-	6,  // 10: wattplane.inventory.v1.ControlService.ReportRunningSettings:input_type -> wattplane.inventory.v1.ReportRunningSettingsRequest
-	1,  // 11: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
-	3,  // 12: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
-	5,  // 13: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
-	7,  // 14: wattplane.inventory.v1.ControlService.ReportRunningSettings:output_type -> wattplane.inventory.v1.ReportRunningSettingsResponse
-	11, // [11:15] is the sub-list for method output_type
-	7,  // [7:11] is the sub-list for method input_type
+	10, // 0: wattplane.inventory.v1.RecordSupplyReadingRequest.reading:type_name -> wattplane.inventory.v1.SupplyReading
+	11, // 1: wattplane.inventory.v1.GetClusterSnapshotResponse.captured_at:type_name -> google.protobuf.Timestamp
+	12, // 2: wattplane.inventory.v1.GetClusterSnapshotResponse.nodes:type_name -> wattplane.inventory.v1.Node
+	13, // 3: wattplane.inventory.v1.GetClusterSnapshotResponse.settings:type_name -> wattplane.inventory.v1.ControllerSettings
+	14, // 4: wattplane.inventory.v1.GetClusterSnapshotResponse.outside_budget:type_name -> wattplane.inventory.v1.OutsideBudget
+	15, // 5: wattplane.inventory.v1.RecordDecisionsRequest.decisions:type_name -> wattplane.inventory.v1.Decision
+	16, // 6: wattplane.inventory.v1.ReportRunningSettingsRequest.settings:type_name -> wattplane.inventory.v1.RunningSetting
+	2,  // 7: wattplane.inventory.v1.ControlService.RecordSupplyReading:input_type -> wattplane.inventory.v1.RecordSupplyReadingRequest
+	4,  // 8: wattplane.inventory.v1.ControlService.GetClusterSnapshot:input_type -> wattplane.inventory.v1.GetClusterSnapshotRequest
+	6,  // 9: wattplane.inventory.v1.ControlService.RecordDecisions:input_type -> wattplane.inventory.v1.RecordDecisionsRequest
+	8,  // 10: wattplane.inventory.v1.ControlService.ReportRunningSettings:input_type -> wattplane.inventory.v1.ReportRunningSettingsRequest
+	0,  // 11: wattplane.inventory.v1.ControlService.ListControlledSites:input_type -> wattplane.inventory.v1.ListControlledSitesRequest
+	3,  // 12: wattplane.inventory.v1.ControlService.RecordSupplyReading:output_type -> wattplane.inventory.v1.RecordSupplyReadingResponse
+	5,  // 13: wattplane.inventory.v1.ControlService.GetClusterSnapshot:output_type -> wattplane.inventory.v1.GetClusterSnapshotResponse
+	7,  // 14: wattplane.inventory.v1.ControlService.RecordDecisions:output_type -> wattplane.inventory.v1.RecordDecisionsResponse
+	9,  // 15: wattplane.inventory.v1.ControlService.ReportRunningSettings:output_type -> wattplane.inventory.v1.ReportRunningSettingsResponse
+	1,  // 16: wattplane.inventory.v1.ControlService.ListControlledSites:output_type -> wattplane.inventory.v1.ListControlledSitesResponse
+	12, // [12:17] is the sub-list for method output_type
+	7,  // [7:12] is the sub-list for method input_type
 	7,  // [7:7] is the sub-list for extension type_name
 	7,  // [7:7] is the sub-list for extension extendee
 	0,  // [0:7] is the sub-list for field type_name
@@ -483,7 +615,7 @@ func file_wattplane_inventory_v1_control_service_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wattplane_inventory_v1_control_service_proto_rawDesc), len(file_wattplane_inventory_v1_control_service_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

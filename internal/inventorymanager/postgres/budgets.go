@@ -46,9 +46,9 @@ func scanBudget(row pgx.Row) (*inventoryv1.OutsideBudget, error) {
 // one received is.
 func (s *Store) SetOutsideBudget(ctx context.Context, now time.Time, budgetMw int64, until time.Time, source string) (*inventoryv1.OutsideBudget, error) {
 	b, err := scanBudget(s.pool.QueryRow(ctx, `
-		INSERT INTO outside_budgets (received_at, budget_mw, valid_until, source)
-		VALUES ($1, $2, $3, $4) RETURNING `+_budgetColumns,
-		now, budgetMw, until, source))
+		INSERT INTO outside_budgets (received_at, budget_mw, valid_until, source, site_id)
+		VALUES ($1, $2, $3, $4, $5) RETURNING `+_budgetColumns,
+		now, budgetMw, until, source, SiteOf(ctx)))
 	if err != nil {
 		return nil, fmt.Errorf("insert outside budget: %w", err)
 	}
@@ -59,7 +59,7 @@ func (s *Store) SetOutsideBudget(ctx context.Context, now time.Time, budgetMw in
 // last one received, unless it has ended or was cleared. Nil if none is.
 func (s *Store) OutsideBudgetInForce(ctx context.Context, now time.Time) (*inventoryv1.OutsideBudget, error) {
 	b, err := scanBudget(s.pool.QueryRow(ctx, `
-		SELECT `+_budgetColumns+` FROM outside_budgets ORDER BY id DESC LIMIT 1`))
+		SELECT `+_budgetColumns+` FROM outside_budgets WHERE site_id = $1 ORDER BY id DESC LIMIT 1`, SiteOf(ctx)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -77,8 +77,8 @@ func (s *Store) OutsideBudgetInForce(ctx context.Context, now time.Time) (*inven
 func (s *Store) ClearOutsideBudget(ctx context.Context, now time.Time) (*inventoryv1.OutsideBudget, error) {
 	b, err := scanBudget(s.pool.QueryRow(ctx, `
 		UPDATE outside_budgets SET cleared_at = $1
-		WHERE id = (SELECT max(id) FROM outside_budgets) AND cleared_at IS NULL AND valid_until > $1
-		RETURNING `+_budgetColumns, now))
+		WHERE id = (SELECT max(id) FROM outside_budgets WHERE site_id = $2) AND cleared_at IS NULL AND valid_until > $1
+		RETURNING `+_budgetColumns, now, SiteOf(ctx)))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -113,11 +113,11 @@ func (s *Store) ListOutsideBudgets(ctx context.Context, from, to time.Time) ([]*
 	rows, err := s.pool.Query(ctx, `
 		SELECT * FROM (
 			SELECT `+_budgetColumns+`, lead(received_at) OVER (ORDER BY id) AS replaced_at
-			FROM outside_budgets
+			FROM outside_budgets WHERE site_id = $4
 		) b
 		WHERE ($1::timestamptz IS NULL OR least(valid_until, cleared_at, replaced_at) >= $1)
 			AND ($2::timestamptz IS NULL OR received_at < $2)
-		ORDER BY id DESC LIMIT $3`, start, end, _maxBudgetsListed)
+		ORDER BY id DESC LIMIT $3`, start, end, _maxBudgetsListed, SiteOf(ctx))
 	if err != nil {
 		return nil, fmt.Errorf("list outside budgets: %w", err)
 	}

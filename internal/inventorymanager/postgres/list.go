@@ -78,6 +78,7 @@ func (c *conditions) where() string {
 // each reading's inverters unless omitInverters is set.
 func (s *Store) ListSupplyReadings(ctx context.Context, page Page, omitInverters bool) ([]*inventoryv1.SupplyReading, error) {
 	var cond conditions
+	cond.add("site_id = ?", SiteOf(ctx))
 	cond.addPage("read_at", page)
 	cond.args = append(cond.args, page.Limit)
 
@@ -189,6 +190,7 @@ type DecisionFilter struct {
 // ListDecisions returns one page of decisions, newest first.
 func (s *Store) ListDecisions(ctx context.Context, page Page, filter DecisionFilter) ([]*inventoryv1.Decision, error) {
 	var cond conditions
+	cond.add("site_id = ?", SiteOf(ctx))
 	if filter.Cluster != "" {
 		cond.add("cluster = ?", filter.Cluster)
 	}
@@ -243,6 +245,7 @@ type SampleFilter struct {
 // by the time each was stored.
 func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter) ([]*inventoryv1.GpuSampleRecord, error) {
 	var cond conditions
+	cond.add("site_id = ?", SiteOf(ctx))
 	if filter.Cluster != "" {
 		cond.add("cluster = ?", filter.Cluster)
 	}
@@ -311,6 +314,7 @@ func (s *Store) ListSamples(ctx context.Context, page Page, filter SampleFilter)
 // newest first by the time each was stored.
 func (s *Store) ListNodePower(ctx context.Context, page Page, filter SampleFilter) ([]*inventoryv1.NodePowerRecord, error) {
 	var cond conditions
+	cond.add("site_id = ?", SiteOf(ctx))
 	if filter.Cluster != "" {
 		cond.add("cluster = ?", filter.Cluster)
 	}

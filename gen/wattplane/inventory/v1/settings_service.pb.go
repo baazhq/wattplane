@@ -25,7 +25,10 @@ const (
 )
 
 type ListSettingsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,1,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -58,6 +61,13 @@ func (x *ListSettingsRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use ListSettingsRequest.ProtoReflect.Descriptor instead.
 func (*ListSettingsRequest) Descriptor() ([]byte, []int) {
 	return file_wattplane_inventory_v1_settings_service_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *ListSettingsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ListSettingsResponse struct {
@@ -160,8 +170,11 @@ func (x *SettingChange) GetValue() string {
 }
 
 type UpdateSettingsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Changes       []*SettingChange       `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	state   protoimpl.MessageState `protogen:"open.v1"`
+	Changes []*SettingChange       `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,2,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -201,6 +214,13 @@ func (x *UpdateSettingsRequest) GetChanges() []*SettingChange {
 		return x.Changes
 	}
 	return nil
+}
+
+func (x *UpdateSettingsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type UpdateSettingsResponse struct {
@@ -252,15 +272,17 @@ var File_wattplane_inventory_v1_settings_service_proto protoreflect.FileDescript
 
 const file_wattplane_inventory_v1_settings_service_proto_rawDesc = "" +
 	"\n" +
-	"-wattplane/inventory/v1/settings_service.proto\x12\x16wattplane.inventory.v1\x1a\"wattplane/inventory/v1/types.proto\"\x15\n" +
-	"\x13ListSettingsRequest\"S\n" +
+	"-wattplane/inventory/v1/settings_service.proto\x12\x16wattplane.inventory.v1\x1a\"wattplane/inventory/v1/types.proto\".\n" +
+	"\x13ListSettingsRequest\x12\x17\n" +
+	"\asite_id\x18\x01 \x01(\x03R\x06siteId\"S\n" +
 	"\x14ListSettingsResponse\x12;\n" +
 	"\bsettings\x18\x01 \x03(\v2\x1f.wattplane.inventory.v1.SettingR\bsettings\"7\n" +
 	"\rSettingChange\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"X\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"q\n" +
 	"\x15UpdateSettingsRequest\x12?\n" +
-	"\achanges\x18\x01 \x03(\v2%.wattplane.inventory.v1.SettingChangeR\achanges\"U\n" +
+	"\achanges\x18\x01 \x03(\v2%.wattplane.inventory.v1.SettingChangeR\achanges\x12\x17\n" +
+	"\asite_id\x18\x02 \x01(\x03R\x06siteId\"U\n" +
 	"\x16UpdateSettingsResponse\x12;\n" +
 	"\bsettings\x18\x01 \x03(\v2\x1f.wattplane.inventory.v1.SettingR\bsettings2\xed\x01\n" +
 	"\x0fSettingsService\x12i\n" +

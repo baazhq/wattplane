@@ -16,6 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -732,37 +734,49 @@ func (c Config) Check() error {
 	return err
 }
 
-// settingsCache holds the settings in force, read from the database at
-// most once every _settingsMaxAge.
+// settingsCache holds the settings in force of the simulated side and of
+// each real site, each read from the database at most once every
+// _settingsMaxAge.
 type settingsCache struct {
-	mu       sync.Mutex
+	mu    sync.Mutex
+	sites map[int64]*cachedSettings
+}
+
+type cachedSettings struct {
 	current  *effective
 	loadedAt time.Time
 }
 
-// settings returns the settings in force.
+// settings returns the settings in force for the site of ctx. It fails
+// with NOT_FOUND for a site that is not a real site.
 func (s *Server) settings(ctx context.Context) (*effective, error) {
 	s.cache.mu.Lock()
 	defer s.cache.mu.Unlock()
 
-	if s.cache.current != nil && time.Since(s.cache.loadedAt) < _settingsMaxAge {
-		return s.cache.current, nil
+	site := postgres.SiteOf(ctx)
+	c := s.cache.sites[site]
+	if c != nil && time.Since(c.loadedAt) < _settingsMaxAge {
+		return c.current, nil
 	}
 	stored, err := s.store.Settings(ctx)
+	if errors.Is(err, postgres.ErrNoSite) {
+		delete(s.cache.sites, site)
+		return nil, status.Errorf(codes.NotFound, "site %d is not a real site", site)
+	}
 	if err != nil {
-		if s.cache.current != nil {
+		if c != nil {
 			// Old settings are better than none: agents keep their limits.
-			return s.cache.current, nil
+			return c.current, nil
 		}
 		return nil, toStatus(ctx, err)
 	}
-	s.setCurrent(stored)
-	return s.cache.current, nil
+	s.setCurrent(site, stored)
+	return s.cache.sites[site].current, nil
 }
 
-// setCurrent puts the settings in force in the cache. The caller holds the
-// cache's lock.
-func (s *Server) setCurrent(stored map[string]postgres.StoredSetting) {
+// setCurrent puts a site's settings in force in the cache. The caller
+// holds the cache's lock.
+func (s *Server) setCurrent(site int64, stored map[string]postgres.StoredSetting) {
 	e, err := resolve(s.defs, stored)
 	if err != nil {
 		// Stored values that do not fit together cannot come from
@@ -770,12 +784,35 @@ func (s *Server) setCurrent(stored map[string]postgres.StoredSetting) {
 		// against. The flags alone were checked at start (Config.Check).
 		e, _ = resolve(s.defs, nil)
 	}
-	s.cache.current = e
-	s.cache.loadedAt = time.Now()
+	if s.cache.sites == nil {
+		s.cache.sites = make(map[int64]*cachedSettings)
+	}
+	s.cache.sites[site] = &cachedSettings{current: e, loadedAt: time.Now()}
+}
+
+// forSite returns ctx for a call that names a site: zero is the simulated
+// side, anything else must be the id of a real site, or the call fails
+// with NOT_FOUND.
+func (s *Server) forSite(ctx context.Context, site int64) (context.Context, error) {
+	if site == postgres.SimulatedSide {
+		return postgres.WithSite(ctx, site), nil
+	}
+	if site < 0 {
+		return nil, invalid("site_id: %d is below zero", site)
+	}
+	ctx = postgres.WithSite(ctx, site)
+	if _, err := s.settings(ctx); err != nil {
+		return nil, err
+	}
+	return ctx, nil
 }
 
 // ListSettings implements SettingsService.
-func (s *Server) ListSettings(ctx context.Context, _ *inventoryv1.ListSettingsRequest) (*inventoryv1.ListSettingsResponse, error) {
+func (s *Server) ListSettings(ctx context.Context, req *inventoryv1.ListSettingsRequest) (*inventoryv1.ListSettingsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	stored, err := s.store.Settings(ctx)
 	if err != nil {
 		return nil, toStatus(ctx, err)
@@ -796,6 +833,10 @@ const _maxRunningValue = 64
 
 // ReportRunningSettings implements ControlService.
 func (s *Server) ReportRunningSettings(ctx context.Context, req *inventoryv1.ReportRunningSettingsRequest) (*inventoryv1.ReportRunningSettingsResponse, error) {
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
+	}
 	values := make(map[string]string)
 	seen := make(map[string]struct{}, len(req.GetSettings()))
 	for _, rs := range req.GetSettings() {
@@ -835,6 +876,10 @@ func (s *Server) ReportRunningSettings(ctx context.Context, req *inventoryv1.Rep
 func (s *Server) UpdateSettings(ctx context.Context, req *inventoryv1.UpdateSettingsRequest) (*inventoryv1.UpdateSettingsResponse, error) {
 	if len(req.GetChanges()) == 0 {
 		return nil, invalid("changes: at least one is required")
+	}
+	ctx, err := s.forSite(ctx, req.GetSiteId())
+	if err != nil {
+		return nil, err
 	}
 
 	set := make(map[string]string)
@@ -881,7 +926,7 @@ func (s *Server) UpdateSettings(ctx context.Context, req *inventoryv1.UpdateSett
 	if err != nil {
 		return nil, toStatus(ctx, err)
 	}
-	s.setCurrent(stored)
+	s.setCurrent(postgres.SiteOf(ctx), stored)
 	// The running values are not part of the change: without them the
 	// answer is still every setting as stored.
 	running, err := s.store.RunningSettings(ctx)

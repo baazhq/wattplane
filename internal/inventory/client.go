@@ -5,10 +5,12 @@ package inventory
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"math"
 	"slices"
 	"strconv"
+	"sync"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -21,9 +23,20 @@ var _ Store = (*Client)(nil)
 
 // Client is the Store the site controller runs on: the inventory manager's
 // ControlService, called over gRPC.
+//
+// Its calls are for the simulated side, unless FollowRealSite was called.
 type Client struct {
 	control   inventoryv1.ControlServiceClient
 	inverters []string
+
+	// follow is set by FollowRealSite. site is the site of the calls:
+	// zero for the simulated side. running is what the controller last
+	// said it runs with. Snapshot, which opens every tick, sets site; the
+	// lock is for readers on other goroutines.
+	mu      sync.Mutex
+	follow  bool
+	site    int64
+	running map[string]string
 }
 
 // NewClient returns a Store that calls control. inverters names the
@@ -31,6 +44,58 @@ type Client struct {
 // one with no name is named by its position.
 func NewClient(control inventoryv1.ControlServiceClient, inverters []string) *Client {
 	return &Client{control: control, inverters: append([]string(nil), inverters...)}
+}
+
+// FollowRealSite makes the client's calls those of the real site, when the
+// inventory manager has one: every Snapshot asks for the real sites and
+// follows the one made first, and the calls up to the next Snapshot name
+// it. With no real site the calls are for the simulated side.
+//
+// Call it before the first use.
+func (c *Client) FollowRealSite() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.follow = true
+}
+
+// Site returns the id of the real site the calls are for, or zero for the
+// simulated side.
+func (c *Client) Site() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.site
+}
+
+// choose finds the site to follow, and tells a site followed for the
+// first time what the controller is running with.
+func (c *Client) choose(ctx context.Context) (int64, error) {
+	c.mu.Lock()
+	follow, before, running := c.follow, c.site, c.running
+	c.mu.Unlock()
+	if !follow {
+		return 0, nil
+	}
+	resp, err := c.control.ListControlledSites(ctx, &inventoryv1.ListControlledSitesRequest{})
+	if err != nil {
+		return 0, fmt.Errorf("list the real sites: %w", err)
+	}
+	var site int64
+	if ids := resp.GetSiteIds(); len(ids) > 0 {
+		site = ids[0]
+	}
+	if site == before {
+		return site, nil
+	}
+	c.mu.Lock()
+	c.site = site
+	c.mu.Unlock()
+	if running != nil {
+		// The controller reports its values only when they change. A site
+		// it turns to has none of them yet. A failure here is made good
+		// by the controller's next report.
+		_ = c.ReportRunningSettings(ctx, running)
+	}
+	return site, nil
 }
 
 // RecordSupply implements Store.
@@ -104,7 +169,7 @@ func (c *Client) RecordSupply(ctx context.Context, at time.Time, supply site.Sup
 		}
 	}
 
-	resp, err := c.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: reading})
+	resp, err := c.control.RecordSupplyReading(ctx, &inventoryv1.RecordSupplyReadingRequest{Reading: reading, SiteId: c.Site()})
 	if err != nil {
 		return 0, err
 	}
@@ -124,7 +189,11 @@ func (c *Client) inverterName(i int, own string) string {
 
 // Snapshot implements Store.
 func (c *Client) Snapshot(ctx context.Context) (ClusterSnapshot, error) {
-	resp, err := c.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{})
+	siteID, err := c.choose(ctx)
+	if err != nil {
+		return ClusterSnapshot{}, err
+	}
+	resp, err := c.control.GetClusterSnapshot(ctx, &inventoryv1.GetClusterSnapshotRequest{SiteId: siteID})
 	if err != nil {
 		return ClusterSnapshot{}, err
 	}
@@ -256,7 +325,7 @@ func (c *Client) RecordDecisions(ctx context.Context, readingID int64, decisions
 	if len(decisions) == 0 {
 		return nil
 	}
-	req := &inventoryv1.RecordDecisionsRequest{Decisions: make([]*inventoryv1.Decision, len(decisions))}
+	req := &inventoryv1.RecordDecisionsRequest{Decisions: make([]*inventoryv1.Decision, len(decisions)), SiteId: c.Site()}
 	for i, d := range decisions {
 		req.Decisions[i] = &inventoryv1.Decision{
 			DecidedAt:       timestamppb.New(d.Time),
@@ -295,10 +364,15 @@ func finite(v float64) float64 {
 
 // ReportRunningSettings implements RunningSettingsReporter.
 func (c *Client) ReportRunningSettings(ctx context.Context, values map[string]string) error {
-	req := &inventoryv1.ReportRunningSettingsRequest{}
+	req := &inventoryv1.ReportRunningSettingsRequest{SiteId: c.Site()}
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		req.Settings = append(req.Settings, &inventoryv1.RunningSetting{Key: key, Value: values[key]})
 	}
-	_, err := c.control.ReportRunningSettings(ctx, req)
-	return err
+	if _, err := c.control.ReportRunningSettings(ctx, req); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.running = maps.Clone(values)
+	c.mu.Unlock()
+	return nil
 }

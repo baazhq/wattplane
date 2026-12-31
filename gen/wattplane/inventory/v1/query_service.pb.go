@@ -31,7 +31,10 @@ type ListOutsideBudgetsRequest struct {
 	// lower bound.
 	StartTime *timestamppb.Timestamp `protobuf:"bytes,1,opt,name=start_time,json=startTime,proto3" json:"start_time,omitempty"`
 	// Only budgets received before this time. Unset means no upper bound.
-	EndTime       *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	EndTime *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=end_time,json=endTime,proto3" json:"end_time,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,3,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -78,6 +81,13 @@ func (x *ListOutsideBudgetsRequest) GetEndTime() *timestamppb.Timestamp {
 		return x.EndTime
 	}
 	return nil
+}
+
+func (x *ListOutsideBudgetsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ListOutsideBudgetsResponse struct {
@@ -129,8 +139,11 @@ type ListNodesRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Also return GPUs that are marked removed.
 	IncludeRemovedGpus bool `protobuf:"varint,1,opt,name=include_removed_gpus,json=includeRemovedGpus,proto3" json:"include_removed_gpus,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,2,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ListNodesRequest) Reset() {
@@ -168,6 +181,13 @@ func (x *ListNodesRequest) GetIncludeRemovedGpus() bool {
 		return x.IncludeRemovedGpus
 	}
 	return false
+}
+
+func (x *ListNodesRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ListNodesResponse struct {
@@ -227,6 +247,9 @@ type ListSupplyReadingsRequest struct {
 	PageToken string `protobuf:"bytes,4,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Leave out each reading's per-inverter detail.
 	OmitInverters bool `protobuf:"varint,5,opt,name=omit_inverters,json=omitInverters,proto3" json:"omit_inverters,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,6,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -294,6 +317,13 @@ func (x *ListSupplyReadingsRequest) GetOmitInverters() bool {
 		return x.OmitInverters
 	}
 	return false
+}
+
+func (x *ListSupplyReadingsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
 }
 
 type ListSupplyReadingsResponse struct {
@@ -366,7 +396,10 @@ type ListDecisionsRequest struct {
 	// The next_page_token of an earlier response, to get the page after it.
 	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Only decisions for this cluster. Empty means every cluster.
-	Cluster       string `protobuf:"bytes,7,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Cluster string `protobuf:"bytes,7,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,8,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -450,6 +483,13 @@ func (x *ListDecisionsRequest) GetCluster() string {
 	return ""
 }
 
+func (x *ListDecisionsRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
+}
+
 type ListDecisionsResponse struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`
 	Decisions []*Decision            `protobuf:"bytes,1,rep,name=decisions,proto3" json:"decisions,omitempty"`
@@ -520,7 +560,10 @@ type ListSamplesRequest struct {
 	// The next_page_token of an earlier response, to get the page after it.
 	PageToken string `protobuf:"bytes,6,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Only samples from this cluster. Empty means every cluster.
-	Cluster       string `protobuf:"bytes,7,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Cluster string `protobuf:"bytes,7,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,8,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -604,6 +647,13 @@ func (x *ListSamplesRequest) GetCluster() string {
 	return ""
 }
 
+func (x *ListSamplesRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
+}
+
 type ListSamplesResponse struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Samples []*GpuSampleRecord     `protobuf:"bytes,1,rep,name=samples,proto3" json:"samples,omitempty"`
@@ -672,7 +722,10 @@ type ListNodePowerRequest struct {
 	// The next_page_token of an earlier response, to get the page after it.
 	PageToken string `protobuf:"bytes,5,opt,name=page_token,json=pageToken,proto3" json:"page_token,omitempty"`
 	// Only readings from this cluster. Empty means every cluster.
-	Cluster       string `protobuf:"bytes,6,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	Cluster string `protobuf:"bytes,6,opt,name=cluster,proto3" json:"cluster,omitempty"`
+	// The site the call is for: the id of a real site. Zero means the
+	// simulated side.
+	SiteId        int64 `protobuf:"varint,7,opt,name=site_id,json=siteId,proto3" json:"site_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -749,6 +802,13 @@ func (x *ListNodePowerRequest) GetCluster() string {
 	return ""
 }
 
+func (x *ListNodePowerRequest) GetSiteId() int64 {
+	if x != nil {
+		return x.SiteId
+	}
+	return 0
+}
+
 type ListNodePowerResponse struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	Readings []*NodePowerRecord     `protobuf:"bytes,1,rep,name=readings,proto3" json:"readings,omitempty"`
@@ -806,17 +866,19 @@ var File_wattplane_inventory_v1_query_service_proto protoreflect.FileDescriptor
 
 const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\n" +
-	"*wattplane/inventory/v1/query_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\x8d\x01\n" +
+	"*wattplane/inventory/v1/query_service.proto\x12\x16wattplane.inventory.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\"wattplane/inventory/v1/types.proto\"\xa6\x01\n" +
 	"\x19ListOutsideBudgetsRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
-	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\"]\n" +
+	"\bend_time\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\aendTime\x12\x17\n" +
+	"\asite_id\x18\x03 \x01(\x03R\x06siteId\"]\n" +
 	"\x1aListOutsideBudgetsResponse\x12?\n" +
-	"\abudgets\x18\x01 \x03(\v2%.wattplane.inventory.v1.OutsideBudgetR\abudgets\"D\n" +
+	"\abudgets\x18\x01 \x03(\v2%.wattplane.inventory.v1.OutsideBudgetR\abudgets\"]\n" +
 	"\x10ListNodesRequest\x120\n" +
-	"\x14include_removed_gpus\x18\x01 \x01(\bR\x12includeRemovedGpus\"G\n" +
+	"\x14include_removed_gpus\x18\x01 \x01(\bR\x12includeRemovedGpus\x12\x17\n" +
+	"\asite_id\x18\x02 \x01(\x03R\x06siteId\"G\n" +
 	"\x11ListNodesResponse\x122\n" +
-	"\x05nodes\x18\x01 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\"\xf0\x01\n" +
+	"\x05nodes\x18\x01 \x03(\v2\x1c.wattplane.inventory.v1.NodeR\x05nodes\"\x89\x02\n" +
 	"\x19ListSupplyReadingsRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
@@ -824,10 +886,11 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\tpage_size\x18\x03 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x04 \x01(\tR\tpageToken\x12%\n" +
-	"\x0eomit_inverters\x18\x05 \x01(\bR\romitInverters\"\x87\x01\n" +
+	"\x0eomit_inverters\x18\x05 \x01(\bR\romitInverters\x12\x17\n" +
+	"\asite_id\x18\x06 \x01(\x03R\x06siteId\"\x87\x01\n" +
 	"\x1aListSupplyReadingsResponse\x12A\n" +
 	"\breadings\x18\x01 \x03(\v2%.wattplane.inventory.v1.SupplyReadingR\breadings\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x96\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xaf\x02\n" +
 	"\x14ListDecisionsRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
@@ -837,10 +900,11 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\tpage_size\x18\x05 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x06 \x01(\tR\tpageToken\x12\x18\n" +
-	"\acluster\x18\a \x01(\tR\acluster\"\x7f\n" +
+	"\acluster\x18\a \x01(\tR\acluster\x12\x17\n" +
+	"\asite_id\x18\b \x01(\x03R\x06siteId\"\x7f\n" +
 	"\x15ListDecisionsResponse\x12>\n" +
 	"\tdecisions\x18\x01 \x03(\v2 .wattplane.inventory.v1.DecisionR\tdecisions\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x94\x02\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xad\x02\n" +
 	"\x12ListSamplesRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
@@ -850,10 +914,11 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\tpage_size\x18\x05 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x06 \x01(\tR\tpageToken\x12\x18\n" +
-	"\acluster\x18\a \x01(\tR\acluster\"\x80\x01\n" +
+	"\acluster\x18\a \x01(\tR\acluster\x12\x17\n" +
+	"\asite_id\x18\b \x01(\x03R\x06siteId\"\x80\x01\n" +
 	"\x13ListSamplesResponse\x12A\n" +
 	"\asamples\x18\x01 \x03(\v2'.wattplane.inventory.v1.GpuSampleRecordR\asamples\x12&\n" +
-	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\xfb\x01\n" +
+	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken\"\x94\x02\n" +
 	"\x14ListNodePowerRequest\x129\n" +
 	"\n" +
 	"start_time\x18\x01 \x01(\v2\x1a.google.protobuf.TimestampR\tstartTime\x125\n" +
@@ -862,7 +927,8 @@ const file_wattplane_inventory_v1_query_service_proto_rawDesc = "" +
 	"\tpage_size\x18\x04 \x01(\x05R\bpageSize\x12\x1d\n" +
 	"\n" +
 	"page_token\x18\x05 \x01(\tR\tpageToken\x12\x18\n" +
-	"\acluster\x18\x06 \x01(\tR\acluster\"\x84\x01\n" +
+	"\acluster\x18\x06 \x01(\tR\acluster\x12\x17\n" +
+	"\asite_id\x18\a \x01(\x03R\x06siteId\"\x84\x01\n" +
 	"\x15ListNodePowerResponse\x12C\n" +
 	"\breadings\x18\x01 \x03(\v2'.wattplane.inventory.v1.NodePowerRecordR\breadings\x12&\n" +
 	"\x0fnext_page_token\x18\x02 \x01(\tR\rnextPageToken2\xae\x05\n" +

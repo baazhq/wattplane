@@ -67,7 +67,7 @@ type RecommendationRule struct {
 //
 // recommend says whether the node is in recommend mode, limitsValid whether
 // limits are in force.
-func syncRecommendations(ctx context.Context, tx pgx.Tx, nodeID int64, now time.Time, recommend, limitsValid bool, toleranceMw int64) error {
+func syncRecommendations(ctx context.Context, tx pgx.Tx, site, nodeID int64, now time.Time, recommend, limitsValid bool, toleranceMw int64) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE recommendations r SET status = 'applied', resolved_at = $2
 		FROM gpus g
@@ -101,24 +101,24 @@ func syncRecommendations(ctx context.Context, tx pgx.Tx, nodeID int64, now time.
 	// RecordDecisions writes both together.
 	_, err = tx.Exec(ctx, `
 		INSERT INTO recommendations (created_at, gpu_uuid, cluster, node_name,
-			current_limit_mw, recommended_limit_mw, reason, decision_id)
+			current_limit_mw, recommended_limit_mw, reason, decision_id, site_id)
 		SELECT $2, g.uuid, n.cluster, n.name, g.enforced_limit_mw, g.desired_limit_mw,
-			coalesce(d.reason, ''), d.id
+			coalesce(d.reason, ''), d.id, $4
 		FROM gpus g
 		JOIN nodes n ON n.id = g.node_id
 		LEFT JOIN LATERAL (
 			SELECT id, reason FROM decisions
-			WHERE gpu_uuid = g.uuid ORDER BY decided_at DESC, id DESC LIMIT 1
+			WHERE gpu_uuid = g.uuid AND site_id = $4 ORDER BY decided_at DESC, id DESC LIMIT 1
 		) d ON true
 		LEFT JOIN LATERAL (
 			SELECT status, recommended_limit_mw FROM recommendations
-			WHERE gpu_uuid = g.uuid ORDER BY created_at DESC, id DESC LIMIT 1
+			WHERE gpu_uuid = g.uuid AND site_id = $4 ORDER BY created_at DESC, id DESC LIMIT 1
 		) last ON true
 		WHERE g.node_id = $1 AND g.removed_at IS NULL
 			AND abs(g.enforced_limit_mw - g.desired_limit_mw) > $3
 			AND NOT coalesce(last.status IN ('pending', 'dismissed')
 				AND last.recommended_limit_mw = g.desired_limit_mw, false)`,
-		nodeID, now, toleranceMw)
+		nodeID, now, toleranceMw, site)
 	if err != nil {
 		return fmt.Errorf("open new: %w", err)
 	}
@@ -161,6 +161,7 @@ func scanRecommendation(row pgx.CollectableRow) (*inventoryv1.Recommendation, er
 // ListRecommendations returns one page of recommendations, newest first.
 func (s *Store) ListRecommendations(ctx context.Context, page Page, filter RecommendationFilter) ([]*inventoryv1.Recommendation, error) {
 	var cond conditions
+	cond.add("site_id = ?", SiteOf(ctx))
 	if len(filter.Statuses) > 0 {
 		names := make([]string, 0, len(filter.Statuses))
 		for _, st := range filter.Statuses {
