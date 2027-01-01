@@ -5,6 +5,10 @@
 </p>
 
 <p align="center">
+  <b lang="pa">ਵਾਟਪਲੇਨ</b>
+</p>
+
+<p align="center">
   <b>More work from every kWh.</b><br>
   WattPlane decides how much power your GPUs get, and which GPUs get it, wherever they run.
 </p>
