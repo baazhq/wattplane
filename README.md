@@ -58,6 +58,10 @@ GPUs can go where the power already is: a site with solar panels and a battery, 
 
 One WattPlane looks after all your sites. It runs once, on a management node, which is the cluster you install its server on. At a site, the only part of WattPlane is a node agent on each GPU server. Every site has its own power source, its own limit and its own settings, and WattPlane keeps each site's GPUs inside what that site can give at that moment. If a site loses its link to WattPlane, its GPUs drop to a safe limit by themselves, and the other sites carry on.
 
+<p align="center">
+  <img src="docs/img/sites.png" alt="The Sites page of the console: three real sites, each with its own GPUs and the power they draw now, beside a simulated site" width="880">
+</p>
+
 ## What it does
 
 ### It follows the site
