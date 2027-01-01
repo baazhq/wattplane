@@ -10,7 +10,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-3366FF" alt="License: AGPL-3.0"></a>
-  <a href="https://github.com/baazhq/wattplane/releases"><img src="https://img.shields.io/github/v/release/baazhq/wattplane?color=3366FF" alt="Latest release"></a>
+  <a href="https://github.com/baazhq/wattplane/releases"><img src="https://img.shields.io/github/v/release/baazhq/wattplane?include_prereleases&color=3366FF" alt="Latest release"></a>
   <a href="go.mod"><img src="https://img.shields.io/github/go-mod/go-version/baazhq/wattplane?color=3366FF" alt="Go version"></a>
 </p>
 
@@ -187,7 +187,7 @@ If you can add battery or firm power cheaply and quickly, do that first. WattPla
 
 WattPlane is built by [BaaZ](https://baaz.dev). We are GPU infrastructure engineers, and our work is distributed GPU compute at energy sites: bring-up, networking, scheduling and operations. If you want GPUs running at your site with WattPlane fitted to it, talk to us at [baaz.dev](https://baaz.dev).
 
-To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md).
+To send a change, see [CONTRIBUTING.md](CONTRIBUTING.md). To report a security problem, see [SECURITY.md](SECURITY.md). The maintainers are named in [MAINTAINERS.md](MAINTAINERS.md).
 
 ## License
 

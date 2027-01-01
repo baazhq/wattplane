@@ -23,6 +23,10 @@ sources:
 maintainers:
   - name: BaaZ
     url: https://baaz.dev
+  - name: AdheipSingh
+    url: https://github.com/AdheipSingh
+  - name: gurjotkaur20
+    url: https://github.com/gurjotkaur20
 type: application
 # make chart packages this version. See docs/install.md.
 version: 0.1.0

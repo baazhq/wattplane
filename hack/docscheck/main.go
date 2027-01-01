@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
 
-// Command docscheck is make docs-check. It reads the README, the four
+// Command docscheck is make docs-check. It reads the README, the five
 // files beside it, the example's README and every page of docs/, and fails
 // when:
 //
@@ -55,7 +55,7 @@ var _budgets = map[string]int{
 
 // _top are the files read beside the pages of docs/.
 var _top = []string{
-	"README.md", "CONTRIBUTING.md", "SECURITY.md", "LICENSING.md", "THIRD_PARTY.md",
+	"README.md", "CONTRIBUTING.md", "MAINTAINERS.md", "SECURITY.md", "LICENSING.md", "THIRD_PARTY.md",
 	"examples/ems/README.md",
 }
 
