@@ -341,8 +341,9 @@ func TestOpenEvccLeadsToTheLinkOfTheInstall(t *testing.T) {
 }
 
 // realSolarSite is a console whose open site is a real one of solar and
-// batteries, on real GPUs that take limits, at a time of day that leaves
-// the tests two hours before the site's midnight.
+// batteries, on real GPUs that take limits, at 06:00 on the site's clock:
+// the chart of Live is drawn by the time of day, so a test that started at
+// the real one would read other numbers off the page from run to run.
 func realSolarSite(t *testing.T) (*testConsole, *browser) {
 	t.Helper()
 	tc, _ := newReplayConsole(t)
@@ -350,11 +351,10 @@ func realSolarSite(t *testing.T) (*testConsole, *browser) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The 06:00 of the next day: the clock only goes forward, since the
+	// browsers' cookie jars go by the real one.
 	local := tc.clock.Now().In(zone)
-	midnight := time.Date(local.Year(), local.Month(), local.Day()+1, 0, 0, 0, 0, zone)
-	if left := midnight.Sub(local); left < 2*time.Hour {
-		tc.clock.Advance(left + time.Minute)
-	}
+	tc.clock.Advance(time.Date(local.Year(), local.Month(), local.Day()+1, 6, 0, 0, 0, zone).Sub(local))
 	site := tc.realSite()
 	tc.nodes.set(realNodes(inventoryv1.LimitMode_LIMIT_MODE_AUTONOMOUS, 400, 400), nil)
 	tc.inv.mu.Lock()

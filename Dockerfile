@@ -6,7 +6,7 @@
 # machine's own processor and cross-compiles, so no emulator is needed:
 # linux/amd64 and linux/arm64 are the two it knows. Needs BuildKit, which
 # is what "docker build" and "docker buildx build" use.
-FROM --platform=$BUILDPLATFORM golang:1.24 AS build
+FROM --platform=$BUILDPLATFORM golang:1.24-bookworm AS build
 ARG TARGETARCH
 WORKDIR /src
 # The node agent is built with cgo, so it needs the C compiler of the
@@ -39,7 +39,7 @@ FROM gcr.io/distroless/base-debian12:nonroot
 ARG SOURCE=https://github.com/baazhq/wattplane
 LABEL org.opencontainers.image.title="WattPlane" \
       org.opencontainers.image.description="Power management for NVIDIA GPUs on Kubernetes, built for distributed compute at energy sites" \
-      org.opencontainers.image.url="https://baaz.dev/wattplane" \
+      org.opencontainers.image.url="https://github.com/baazhq/wattplane" \
       org.opencontainers.image.documentation="https://github.com/baazhq/wattplane/blob/main/docs/README.md" \
       org.opencontainers.image.vendor="BaaZ" \
       org.opencontainers.image.licenses="AGPL-3.0-only" \

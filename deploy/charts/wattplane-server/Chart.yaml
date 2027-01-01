@@ -17,7 +17,7 @@ keywords:
   - battery-storage
   - ev-charging
   - distributed-compute
-home: https://baaz.dev/wattplane
+home: https://github.com/baazhq/wattplane
 sources:
   - https://github.com/baazhq/wattplane
 maintainers:

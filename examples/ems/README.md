@@ -33,7 +33,7 @@ EMS_INTERVAL_SECONDS=10 python ems_bridge.py
 Every round prints one line:
 
 ```
-cap 20,000 W | compute draws 19,950 W | limited to 20,000 W | lowest it can go 14,400 W | met
+cap 20,000 W | compute draws 17,040 W | limited to 20,000 W | lowest it can go 14,400 W | met
 ```
 
 Change the number while it runs, and watch the limits follow on the console's GPUs page:

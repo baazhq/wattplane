@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://baaz.dev/wattplane"><img src="docs/img/logo.svg" alt="WattPlane" width="250" align="absmiddle"></a>
+  <a href="https://baaz.dev"><img src="docs/img/logo.svg" alt="WattPlane" width="250" align="absmiddle"></a>
   (<span lang="pa">ਵਾਟਪਲੇਨ</span>)
 </h1>
 
@@ -21,7 +21,7 @@
   &nbsp;&nbsp;&nbsp;&nbsp;
   <a href="docs/README.md"><b>Docs</b></a>
   &nbsp;&nbsp;&nbsp;&nbsp;
-  <a href="https://baaz.dev/wattplane"><b>Website</b></a>
+  <a href="https://baaz.dev"><b>Website</b></a>
 </p>
 
 <p align="center">
