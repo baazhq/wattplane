@@ -1,0 +1,34 @@
+apiVersion: v2
+name: wattplane-server
+description: >-
+  WattPlane is power management for NVIDIA GPUs on Kubernetes, built for
+  distributed compute at energy sites. This chart is WattPlane for one
+  installation: Postgres, the inventory manager, the site controller, the
+  simulator and the web console. The node agents on the GPU servers are the
+  wattplane-node-agent chart, installed with the console's command.
+keywords:
+  - gpu
+  - nvidia
+  - kubernetes
+  - power-management
+  - power-capping
+  - energy-management
+  - solar
+  - battery-storage
+  - ev-charging
+  - distributed-compute
+home: https://github.com/baazhq/wattplane
+sources:
+  - https://github.com/baazhq/wattplane
+maintainers:
+  - name: BaaZ
+    url: https://baaz.dev
+type: application
+# make chart packages this version. See docs/install.md.
+version: 0.1.0
+# The image tag every program runs unless image.tag says otherwise. The
+# wattplane-node-agent chart carries the same one: make publish tags the image with it.
+appVersion: "0.1.0"
+annotations:
+  licenses: AGPL-3.0-only
+  artifacthub.io/license: AGPL-3.0-only

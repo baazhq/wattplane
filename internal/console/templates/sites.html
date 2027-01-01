@@ -1,0 +1,93 @@
+{{define "content"}}{{if and .Sites .Sites.Start}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Get started</h1>
+      <div data-get-started style="display: flex; flex-wrap: wrap; gap: 16px">
+        <div data-start="simulation" style="flex: 1 1 380px; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--soft); color: var(--label)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px"><rect x="5" y="5" width="14" height="10" rx="1.5"></rect><path d="M3 19h18"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600">Simulation</h2><div style="font-size: 13.5px; line-height: 1.45; color: var(--text-2)">Simulated GPUs on a laptop. Nothing real is touched.</div></div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 8px">
+            <div style="font-size: 12.5px; color: var(--muted)">From the repository</div>
+            <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text)">make kind-up
+make console</pre>
+          </div>
+          <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--link); font-weight: 500">Quick start<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>
+        </div>
+        <div data-start="real" style="flex: 1 1 380px; min-width: 0; box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; gap: 16px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 10px; background: var(--accent-tint); color: var(--accent)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px"><rect x="5" y="5" width="14" height="14" rx="2"></rect><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"></path></svg></span>
+            <div style="display: flex; flex-direction: column; gap: 3px"><h2 style="margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600">Real GPUs</h2><div style="font-size: 13.5px; line-height: 1.45; color: var(--text-2)">Your own GPU servers. Starts in Recommend only.</div></div>
+          </div>
+          <div style="flex: 1 1 auto"></div>
+          <a href="/gpus/add" style="align-self: flex-start; display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--button); color: var(--button-text)">Add your GPU servers</a>
+        </div>
+      </div>
+      <p style="margin: 0; font-size: 13px; color: var(--muted)">No GPU server is connected yet.</p>
+{{else}}      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Sites</h1>
+        {{if not (and .Sites .Sites.Empty)}}<a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">New site</a>{{end}}
+      </div>
+      {{with .Sites}}{{with .Strip}}{{if .Mixed}}<div role="alert" data-mixed style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.Mixed}}</div>
+      {{else}}<div data-strip style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 10px 16px; min-height: 58px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+        <div style="flex: 1 1 320px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px">{{if .Live}}<span data-mode="live" style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--good-tint); color: var(--good)"><span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--good)"></span>{{.Tag}}</span>{{else}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.Tag}}</span>{{end}}<span data-strip-text style="flex: 1 1 280px; min-width: 0; font-size: 14px; line-height: 1.5">{{.Text}}</span></div>
+        {{if .Docs}}<a href="{{$.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; min-height: 36px; color: var(--link); font-weight: 500; white-space: nowrap">Install on real GPUs<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>{{else if .Button}}<a href="{{.URL}}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; {{if .Primary}}background: var(--button); color: var(--button-text){{else}}border: 1px solid var(--line-strong); color: var(--text){{end}}">{{.Button}}</a>{{end}}
+      </div>
+      {{end}}{{end}}{{end}}      {{with .Sites}}{{with .Problem}}<div role="alert" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>
+      {{end}}{{with .Replaying}}<div data-replay-closes role="status" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5">A replay is running on {{.}}. Every site shares the same GPUs, and the replay sets their limits from {{.}}'s numbers, so the other sites stay closed until it ends. <a href="/replay/run" style="color: inherit; font-weight: 600">See the replay</a> to watch it or stop it.</div>
+      {{end}}{{if .Empty}}<div data-no-site style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 12px">
+        <h2 style="margin: 0; font-size: 17px; line-height: 1.2; font-weight: 600">No site yet.</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 1.5; color: var(--text-2)">A site is one place where your GPUs get their power: a rack, a room, a venue, a charging site or a solar site.</p>
+        <a href="/sites/new" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New site</a>
+      </div>
+      {{else}}{{if .Reals}}<section aria-labelledby="s-real" data-real-sites style="display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 20px"><h2 id="s-real" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Real sites</h2><span data-real-totals style="font-size: 13px; color: var(--text-2)">{{.RealTotals}}</span></div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px">
+        {{range .Reals}}<article data-site="{{.ID}}" data-real-site data-state="{{.State}}" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 8px; {{if .Solar}}background: var(--warn-tint); color: var(--sun){{else}}background: var(--accent-tint); color: var(--accent){{end}}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px">{{if .Solar}}<circle cx="12" cy="12" r="3.5"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"></path>{{else}}<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"></path>{{end}}</svg></span>
+            <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 17px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere">{{.Name}}</span><span style="font-size: 13px; color: var(--text-2)">{{.Type}}</span></span>
+            <a href="{{.URL}}" aria-label="{{.Button}}: {{.Name}}" style="flex: none; display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">{{.Button}}</a>
+          </div>
+          <dl style="margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 32px">
+            {{range .Figures}}<div style="display: flex; flex-direction: column; gap: 4px"><dt style="font-size: 12.5px; color: var(--muted)">{{.Label}}</dt><dd style="margin: 0; font-size: 18px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums">{{.Value}}</dd>{{if .Note}}<dd style="margin: 0; font-size: 12.5px; color: var(--muted)">{{.Note}}</dd>{{end}}</div>
+            {{end}}
+          </dl>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 24px">
+            <span data-limits style="font-size: 13px; color: var(--text-2)">{{.Limits}}</span>
+            <span data-state-text style="display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; white-space: nowrap; {{if eq .State "live"}}background: var(--good-tint); color: var(--good){{else if or (eq .State "no-reading") (eq .State "down")}}background: var(--bad-tint); color: var(--bad){{else}}background: var(--soft); color: var(--label){{end}}">{{if eq .State "live"}}<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--good)"></span>{{else if or (eq .State "no-reading") (eq .State "down")}}<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--bad)"></span>{{end}}{{.StateText}}</span>
+          </div>
+        </article>
+        {{end}}
+        </div>
+      </section>
+      {{end}}{{if or .Cards (not .Reals)}}{{if .Reals}}<section aria-labelledby="s-sim" data-simulated-sites style="display: flex; flex-direction: column; gap: 12px; padding-top: 8px">
+        <h2 id="s-sim" style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Simulated sites</h2>
+      {{end}}<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(min(420px, 100%), 1fr)); gap: 16px">
+        {{range .Cards}}<article data-site="{{.ID}}"{{if .Live}} data-real-site{{end}} style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: {{if .Closed}}var(--bg){{else}}var(--card){{end}}; box-shadow: var(--shadow); padding: 16px; display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; align-items: center; gap: 14px">
+            <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: 8px; {{if .Solar}}background: var(--warn-tint); color: var(--sun){{else}}background: var(--accent-tint); color: var(--accent){{end}}"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px">{{if .Solar}}<circle cx="12" cy="12" r="3.5"></circle><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M5.6 18.4l1.8-1.8M16.6 7.4l1.8-1.8"></path>{{else}}<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"></path>{{end}}</svg></span>
+            <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 17px; line-height: 1.2; font-weight: 600; overflow-wrap: anywhere">{{.Name}}</span><span style="font-size: 13px; color: var(--text-2)">{{.Type}}</span></span>
+            {{if .Closed}}<span data-closed style="flex: none; display: inline-flex; align-items: center; min-height: 36px; font-size: 13px; color: var(--muted)">{{.Closed}}</span>
+            {{else}}<form method="post" action="/sites/open" style="margin: 0; flex: none">
+              <input type="hidden" name="token" value="{{$.Shell.Token}}">
+              <input type="hidden" name="site" value="{{.ID}}">
+              <button type="submit" aria-label="Open {{.Name}}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Open</button>
+            </form>{{end}}
+          </div>
+          <dl style="margin: 0; padding: 12px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 32px">
+            {{range .Figures}}<div style="display: flex; flex-direction: column; gap: 6px"><dt style="font-size: 12.5px; color: var(--muted)">{{.Label}}</dt><dd style="margin: 0; font-size: 18px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums">{{.Value}}</dd></div>
+            {{end}}
+          </dl>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; min-height: 24px">
+            <span style="font-size: 13px; color: var(--label)">{{.Last}}</span>
+            {{if .Tag}}<span style="display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 600; {{if eq .TagKind "good"}}background: var(--good-tint); color: var(--good){{else if eq .TagKind "bad"}}background: var(--bad-tint); color: var(--bad){{else}}background: var(--soft); color: var(--label){{end}}">{{if .Live}}<span aria-hidden="true" style="width: 6px; height: 6px; border-radius: 50%; background: var(--good)"></span>{{end}}{{.Tag}}</span>{{end}}
+          </div>
+        </article>
+        {{end}}
+      </div>
+      {{if .Reals}}<p data-simulated-foot style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{if .SimTag}}<span data-mode style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.SimTag}}</span>{{end}}<span>{{.SimText}}</span></p>
+      </section>
+      {{end}}{{end}}{{end}}
+      {{end}}
+{{end}}{{end}}
+
+{{define "scripts"}}{{end}}

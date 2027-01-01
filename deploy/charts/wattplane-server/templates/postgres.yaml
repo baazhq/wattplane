@@ -1,0 +1,87 @@
+{{- if .Values.postgres.enabled }}
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "postgres" -}}
+# The chart's own Postgres: one pod and one volume. Set postgres.enabled to
+# false to use a database that exists.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $full }}-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  serviceName: {{ $full }}-postgres
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image | quote }}
+          env:
+            - {name: POSTGRES_USER, value: wattplane}
+            - {name: POSTGRES_DB, value: wattplane}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wattplane.databaseSecret" . }}
+                  key: password
+            # A directory under the volume: the volume's own root may hold
+            # a lost+found, which Postgres refuses.
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          ports:
+            - {name: postgres, containerPort: 5432}
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, wattplane, -d, wattplane]
+            periodSeconds: 5
+          {{- with .Values.postgres.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      {{- if not .Values.postgres.persistence.enabled }}
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- end }}
+  {{- if .Values.postgres.persistence.enabled }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.postgres.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgres.persistence.size | quote }}
+  {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-postgres
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: postgres, port: 5432}
+{{- end }}

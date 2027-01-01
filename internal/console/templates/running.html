@@ -1,0 +1,82 @@
+{{define "content"}}      <div id="running" data-src="/replay/run/live" data-after="/replay/run" style="display: contents">
+      <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 32px">
+        <div data-live="title" style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+{{template "title" .Run}}
+        </div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px">
+          <div data-live="head" style="width: 240px; display: flex; flex-direction: column; gap: 8px">
+{{template "head" .Run}}
+          </div>
+          <form method="post" action="/replay/stop" style="margin: 0">
+            <input type="hidden" name="token" value="{{.Shell.Token}}">
+            <button type="submit" style="display: inline-flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" style="width: 12px; height: 12px"><rect x="6" y="6" width="12" height="12" rx="1.5"></rect></svg>Stop</button>
+          </form>
+        </div>
+      </div>
+      <div data-live="body" style="display: contents">
+{{template "body" .Run}}
+      </div>
+      </div>
+{{end}}
+
+{{define "scripts"}}<script src="/static/running.js"></script><script src="/static/plot.js"></script>{{end}}
+
+{{define "live"}}<div data-live="title">{{template "title" .Run}}</div><div data-live="head">{{template "head" .Run}}</div><div data-live="body">{{template "body" .Run}}</div>{{end}}
+
+{{define "title"}}          <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Title}}</h1>
+          {{if .Sub}}<div data-run-day style="font-size: 14px; color: var(--text-2)">{{.Sub}}</div>{{end}}
+{{end}}
+
+{{define "head"}}            <div style="display: flex; justify-content: space-between; gap: 12px; font-size: 13px"><span style="font-weight: 500">{{if .Ending}}{{.Ending}}{{else if .SiteTime}}{{.SiteTime}} at the site{{else}}{{.Left}}{{end}}</span><span style="color: var(--text-2); font-variant-numeric: tabular-nums">{{.Percent}}%</span></div>
+            <div role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{.Percent}}" aria-label="Replay progress" style="height: 6px; border-radius: 3px; background: var(--soft)"><div style="width: {{.Progress}}%; height: 100%; border-radius: 3px; background: var(--accent)"></div></div>
+{{end}}
+
+{{define "body"}}      <div data-figures style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); overflow: hidden">
+        {{range .Tiles}}<div style="box-sizing: border-box; margin: 0 -1px -1px 0; padding: 14px 16px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px">
+          <div style="font-size: 13px; color: var(--text-2)">{{.Label}}</div>
+          <div style="font-size: 30px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums">{{.Value}}</div>
+          <div style="font-size: 13px; color: var(--text-2)">{{.Note}}</div>
+        </div>
+        {{end}}
+      </div>
+      {{if .Fixed}}<p data-fixed role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 13.5px; line-height: 1.5">{{.Fixed}}</p>
+      {{end}}{{if .Budget}}<p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--good-line); background: var(--good-tint); font-size: 13.5px; line-height: 1.5">{{.Budget}}</p>
+      {{end}}<div style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
+          {{template "legend" .Legend}}
+        </div>
+        {{template "plot" .Chart.Plot}}
+      </div>
+      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <div style="flex: 5 1 480px; min-width: 0; box-sizing: border-box; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 10px">
+          <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 24px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPUs</h2>
+            {{if .FleetProblem}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad)"></span>{{.FleetProblem}}</div>
+            {{else}}<div style="font-size: 13px; color: var(--text-2)">Firm work keeps power first</div>
+            {{end}}
+          </div>
+          <table style="width: 100%; border-collapse: collapse; font-size: 13.5px">
+            <thead class="visually-hidden"><tr><th scope="col">GPU</th><th scope="col">Class</th><th scope="col">Share of full power</th><th scope="col">Limit now</th></tr></thead>
+            <tbody>
+              {{range .GPUs}}<tr>
+                <th scope="row" style="width: 30%; text-align: left; padding: 6px 12px 6px 0; font-weight: 400; overflow-wrap: anywhere">{{.Name}}</th>
+                <td style="width: 14%; padding: 6px 12px 6px 0; color: var(--text-2)">{{if .Firm}}Firm{{else}}Flexible{{end}}</td>
+                <td style="padding: 6px 0"><span style="display: block; height: 6px; border-radius: 3px; background: var(--soft)"><span style="display: block; width: {{.Share}}%; height: 100%; border-radius: 3px; background: {{if .Firm}}var(--accent){{else}}#8A9BC4{{end}}"></span></span></td>
+                <td style="width: 64px; text-align: right; padding: 6px 0 6px 12px; font-variant-numeric: tabular-nums; white-space: nowrap">{{.Limit}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+        <div style="flex: 4 1 360px; min-width: 0; box-sizing: border-box; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 4px">
+          <h2 style="margin: 0 0 6px; font-size: 16px; line-height: 1.2; font-weight: 600">Events</h2>
+          {{range .Moments}}<div data-event style="display: flex; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); font-size: 13.5px; line-height: 1.45">
+            <div style="flex: none; min-width: 38px; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 12.5px; color: var(--text-2); white-space: nowrap">{{if .Day}}{{.Day}} {{end}}{{.Time}}</div>
+            <div>{{.Title}}</div>
+          </div>
+          {{else}}<div style="padding: 6px 0 14px; font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Nothing yet.</div>
+          {{end}}
+        </div>
+      </div>
+{{end}}

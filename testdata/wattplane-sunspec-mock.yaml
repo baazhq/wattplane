@@ -1,0 +1,844 @@
+# wattplane: SunSpec mock data. Generated from the official SunSpec model JSON. Site numbers are invented.
+schema: 1
+about: Fake numbers for a SunSpec mock inverter. Layout from the official SunSpec model definitions; site values invented.
+pretends_to_be: 'A 10 kW hybrid inverter with a battery, laid out the way Fronius GEN24 Plus exposes SunSpec in its int+SF mode: models 1, 103,
+  120, 124 and 160, with model 160 inputs 1-2 = PV strings, 3 = battery charge, 4 = battery discharge. Manufacturer string is ''wattplane'', not
+  a real brand. No grid meter (off-grid site).'
+how_to_serve:
+  protocol: Modbus TCP
+  port: 502
+  unit_id: 1
+  function_codes: [3]
+  addresses: wire addresses, zero-based, decimal. Holding registers. 'SunS' marker at 40000.
+  word_order: '32-bit values: high word first'
+  strings: ASCII, 2 characters per register, zero padded
+  not_implemented:
+    int16: 32768
+    sunssf: 32768
+    pad: 32768
+    uint16: 65535
+    enum16: 65535
+    bitfield16: 65535
+    count: 65535
+    acc16: 0
+    int32: 2147483648
+    uint32: 4294967295
+    acc32: 0
+    enum32: 4294967295
+    bitfield32: 4294967295
+how_to_read_a_value: value = raw x 10^sf, where sf is the raw value of the point named in sf_point (signed 16-bit).
+conventions: {battery_w: '+ = discharging, - = charging', load_w: 'pv_w + battery_w (no grid, losses ignored)', model_103_W: AC output = the node's
+    draw, model_103_DCW: net DC into the AC stage; not PV. Read PV from model 160 inputs 1-2., expected.available_now_w: 'min(inverter rating,
+    pv_w + max discharge if above reserve). A simple rule for tests, not a policy.', expected.hours_at_this_load: usable energy above reserve
+    / battery discharge power}
+site:
+  inverter: {rated_ac_w: 10000, phases: 3, note: 10 kW three-phase hybrid inverter}
+  battery: {capacity_wh: 10240, rating_ah: 25, nominal_v: 409.6, max_charge_w: 10000, max_discharge_w: 10000, reserve_pct: 10.0, note: 'Sized
+      like a BYD Battery-Box Premium HVS 10.2 (10.24 kWh, 25 A, 409.6 V nominal, datasheet V1.4). Charge and discharge limits here are the inverter''s,
+      invented.'}
+  pv: {strings: 2, peak_w: 10000, note: 'two strings, invented'}
+  gpu_node: {min_w: 600, max_w: 2400, note: 'Invented: one node with two GPUs. About 600 W with the GPUs at their lowest limit, about 2,400 W
+      flat out. The node is the only load.'}
+layout:
+- {model: 1, name: common, id_addr: 40002, length: 66, first_point_addr: 40004, last_addr: 40069}
+- {model: 103, name: inverter_three_phase, id_addr: 40070, length: 50, first_point_addr: 40072, last_addr: 40121}
+- {model: 120, name: nameplate, id_addr: 40122, length: 26, first_point_addr: 40124, last_addr: 40149}
+- {model: 124, name: storage_basic, id_addr: 40150, length: 24, first_point_addr: 40152, last_addr: 40175}
+- {model: 160, name: mppt, id_addr: 40176, length: 88, first_point_addr: 40178, last_addr: 40265}
+- model: end
+  id_addr: 40266
+  length: 0
+  words: [65535, 0]
+static_points:
+- {model: 1, point: Mn, addr: 40004, type: string, size: 16, value: wattplane}
+- {model: 1, point: Md, addr: 40020, type: string, size: 16, value: sim-hybrid-10k}
+- {model: 1, point: Opt, addr: 40036, type: string, size: 8, value: ''}
+- {model: 1, point: Vr, addr: 40044, type: string, size: 8, value: 0.1.0}
+- {model: 1, point: SN, addr: 40052, type: string, size: 16, value: SIM0001}
+- {model: 1, point: DA, addr: 40068, type: uint16, size: 1, raw: 1, value: 1}
+- {model: 103, point: A_SF, addr: 40076, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 103, point: V_SF, addr: 40083, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 103, point: W_SF, addr: 40085, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 103, point: Hz_SF, addr: 40087, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 103, point: VA_SF, addr: 40089, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 103, point: VAr_SF, addr: 40091, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 103, point: PF_SF, addr: 40093, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 103, point: WH_SF, addr: 40096, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 103, point: DCA_SF, addr: 40098, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 103, point: DCV_SF, addr: 40100, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 103, point: DCW_SF, addr: 40102, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: WRtg_SF, addr: 40126, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: VARtg_SF, addr: 40128, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: ARtg_SF, addr: 40135, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 120, point: WHRtg_SF, addr: 40142, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: AhrRtg_SF, addr: 40144, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: MaxChaRte_SF, addr: 40146, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 120, point: MaxDisChaRte_SF, addr: 40148, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 124, point: WChaMax_SF, addr: 40168, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 124, point: MinRsvPct_SF, addr: 40171, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 124, point: ChaState_SF, addr: 40172, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 124, point: StorAval_SF, addr: 40173, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 124, point: InBatV_SF, addr: 40174, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 124, point: InOutWRte_SF, addr: 40175, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 160, point: DCA_SF, addr: 40178, type: sunssf, size: 1, raw: -2, value: -2}
+- {model: 160, point: DCV_SF, addr: 40179, type: sunssf, size: 1, raw: -1, value: -1}
+- {model: 160, point: DCW_SF, addr: 40180, type: sunssf, size: 1, raw: 0, value: 0}
+- {model: 160, point: DCWH_SF, addr: 40181, type: sunssf, size: 1, raw: 0, value: 0}
+scenarios:
+- id: night_discharge
+  note: No sun. The battery carries the node.
+  site: {pv_w: 0, battery_w: 1800, soc_pct: 62.0}
+  expected: {load_w: 1800, usable_wh_above_reserve: 5325, available_now_w: 10000, hours_at_this_load: 2.96}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 783, value: 7.83}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 1800, value: 1800}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 1800, value: 1800}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 1800, value: 1800}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 620, value: 62.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 1300, value: 13.0}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4086, value: 408.6}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 3, value: 3}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 441, value: 4.41}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 4086, value: 408.6}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1800, value: 1800}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 783, 261, 261, 261, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 1800, 0, 5000, 65534, 1800,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 1800, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 620, 1300, 4086, 3,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 0, 0, 0, 62, 36768, 65535, 65535, 32768, 2, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 2304, 65535, 65535, 32768,
+      2, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536, 17481, 21315,
+      18497, 21063, 17664, 0, 441, 4086, 1800, 28, 64992, 65535, 65535, 32768, 4, 0, 0, 65535, 0]
+- id: morning_charging
+  note: Sun covers the node; the rest charges the battery.
+  site: {pv_w: 3200, battery_w: -1400, soc_pct: 45.0}
+  expected: {load_w: 1800, usable_wh_above_reserve: 3584, available_now_w: 10000, hours_at_this_load: null}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 783, value: 7.83}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 261, value: 2.61}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 1800, value: 1800}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 1800, value: 1800}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 1800, value: 1800}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 450, value: 45.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 875, value: 8.75}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4035, value: 403.5}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 267, value: 2.67}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1600, value: 1600}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 267, value: 2.67}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1600, value: 1600}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 347, value: 3.47}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 4035, value: 403.5}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1400, value: 1400}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 783, 261, 261, 261, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 1800, 0, 5000, 65534, 1800,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 1800, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 450, 875, 4035, 4,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 267, 6000, 1600, 62, 36768, 65535, 65535, 32768, 4, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 267, 6000, 1600, 61, 2304, 65535,
+      65535, 32768, 4, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 347, 4035, 1400, 32, 2848, 65535, 65535, 32768, 4, 0, 0, 4, 16961,
+      21536, 17481, 21315, 18497, 21063, 17664, 0, 0, 0, 0, 28, 64992, 65535, 65535, 32768, 2, 0, 0, 65535, 0]
+- id: midday_surplus
+  note: Strong sun. 6 kW going into the battery is power the node could use.
+  site: {pv_w: 8400, battery_w: -6000, soc_pct: 71.5}
+  expected: {load_w: 2400, usable_wh_above_reserve: 6298, available_now_w: 10000, hours_at_this_load: null}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 1044, value: 10.44}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 2400, value: 2400}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 715, value: 71.5}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 1538, value: 15.38}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4114, value: 411.4}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 700, value: 7.0}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 4200, value: 4200}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 700, value: 7.0}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 4200, value: 4200}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 1458, value: 14.58}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 4114, value: 411.4}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 6000, value: 6000}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 1044, 348, 348, 348, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 2400, 0, 5000, 65534, 2400,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 2400, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 715, 1538, 4114, 4,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 700, 6000, 4200, 62, 36768, 65535, 65535, 32768, 4, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 700, 6000, 4200, 61, 2304, 65535,
+      65535, 32768, 4, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 1458, 4114, 6000, 32, 2848, 65535, 65535, 32768, 4, 0, 0, 4, 16961,
+      21536, 17481, 21315, 18497, 21063, 17664, 0, 0, 0, 0, 28, 64992, 65535, 65535, 32768, 2, 0, 0, 65535, 0]
+- id: battery_full_curtailed
+  note: Battery full. The inverter holds solar down to the load, so about 6 kW of spare sun does not appear in any register. The adapter finds
+    it only by raising the GPU limit and watching whether the battery starts to discharge.
+  site: {pv_w: 2400, battery_w: 0, soc_pct: 100.0, hidden_pv_w: 8400}
+  expected: {load_w: 2400, usable_wh_above_reserve: 9216, available_now_w: 10000, hours_at_this_load: null}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 1044, value: 10.44}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 2400, value: 2400}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 5, value: 5}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 1000, value: 100.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 2250, value: 22.5}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4200, value: 420.0}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 5, value: 5}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 200, value: 2.0}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1200, value: 1200}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 200, value: 2.0}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1200, value: 1200}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 1044, 348, 348, 348, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 2400, 0, 5000, 65534, 2400,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 2400, 0, 32768, 32768, 32768, 32768, 32768, 5, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 1000, 2250, 4200, 5,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 200, 6000, 1200, 62, 36768, 65535, 65535, 32768, 4, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 200, 6000, 1200, 61, 2304, 65535,
+      65535, 32768, 4, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536,
+      17481, 21315, 18497, 21063, 17664, 0, 0, 0, 0, 28, 64992, 65535, 65535, 32768, 2, 0, 0, 65535, 0]
+- id: cloud_dip
+  note: A cloud. The battery covers the gap within a second.
+  site: {pv_w: 900, battery_w: 1500, soc_pct: 80.0}
+  expected: {load_w: 2400, usable_wh_above_reserve: 7168, available_now_w: 10000, hours_at_this_load: 4.78}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 1044, value: 10.44}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 2400, value: 2400}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 800, value: 80.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 1750, value: 17.5}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4140, value: 414.0}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 3, value: 3}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 75, value: 0.75}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 450, value: 450}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 75, value: 0.75}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 450, value: 450}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 362, value: 3.62}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 4140, value: 414.0}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 1500, value: 1500}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 1044, 348, 348, 348, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 2400, 0, 5000, 65534, 2400,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 2400, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 800, 1750, 4140, 3,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 75, 6000, 450, 62, 36768, 65535, 65535, 32768, 4, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 75, 6000, 450, 61, 2304, 65535,
+      65535, 32768, 4, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536,
+      17481, 21315, 18497, 21063, 17664, 0, 362, 4140, 1500, 28, 64992, 65535, 65535, 32768, 4, 0, 0, 65535, 0]
+- id: evening
+  note: Sun almost gone; the battery carries most of the node.
+  site: {pv_w: 300, battery_w: 2100, soc_pct: 55.0}
+  expected: {load_w: 2400, usable_wh_above_reserve: 4608, available_now_w: 10000, hours_at_this_load: 2.19}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 1044, value: 10.44}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 348, value: 3.48}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 2400, value: 2400}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 2400, value: 2400}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 550, value: 55.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 1125, value: 11.25}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 4065, value: 406.5}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 3, value: 3}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 25, value: 0.25}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 150, value: 150}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 25, value: 0.25}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 6000, value: 600.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 150, value: 150}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 517, value: 5.17}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 4065, value: 406.5}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 2100, value: 2100}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 1044, 348, 348, 348, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 2400, 0, 5000, 65534, 2400,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 2400, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 550, 1125, 4065, 3,
+      10000, 10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0,
+      0, 0, 0, 0, 0, 25, 6000, 150, 62, 36768, 65535, 65535, 32768, 4, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 25, 6000, 150, 61, 2304, 65535,
+      65535, 32768, 4, 0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536,
+      17481, 21315, 18497, 21063, 17664, 0, 517, 4065, 2100, 28, 64992, 65535, 65535, 32768, 4, 0, 0, 65535, 0]
+- id: near_reserve
+  note: Night, 3 points above reserve. The node should be at its floor or shutting down.
+  site: {pv_w: 0, battery_w: 700, soc_pct: 13.0}
+  expected: {load_w: 700, usable_wh_above_reserve: 307, available_now_w: 10000, hours_at_this_load: 0.44}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 303, value: 3.03}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 101, value: 1.01}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 101, value: 1.01}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 101, value: 1.01}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 700, value: 700}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 5000, value: 50.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 700, value: 700}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 100, value: 1.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 700, value: 700}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 130, value: 13.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 75, value: 0.75}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 3939, value: 393.9}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 3, value: 3}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 178, value: 1.78}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 3939, value: 393.9}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 700, value: 700}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 303, 101, 101, 101, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 700, 0, 5000, 65534, 700,
+      0, 0, 0, 100, 65534, 188, 24910, 0, 65535, 65534, 65535, 65535, 700, 0, 32768, 32768, 32768, 32768, 32768, 4, 65535, 0, 0, 0, 0, 65535,
+      65535, 65535, 65535, 65535, 65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768,
+      32768, 32768, 32768, 32768, 10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 130, 75, 3939, 3, 10000,
+      10000, 0, 0, 0, 0, 0, 32768, 32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 62, 36768, 65535, 65535, 32768, 2, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 2304, 65535, 65535, 32768, 2,
+      0, 0, 3, 16961, 21536, 17224, 16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536, 17481, 21315, 18497,
+      21063, 17664, 0, 178, 3939, 700, 28, 64992, 65535, 65535, 32768, 4, 0, 0, 65535, 0]
+- id: at_reserve
+  note: 'Battery at reserve. With no grid the inverter stops its output: the node has lost power. The adapter must act before this.'
+  site: {pv_w: 0, battery_w: 0, soc_pct: 10.0}
+  expected: {load_w: 0, usable_wh_above_reserve: 0, available_now_w: 0, hours_at_this_load: null}
+  points:
+  - {model: 103, point: A, addr: 40072, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 0, value: 0.0}
+  - {model: 103, point: AphA, addr: 40073, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 0, value: 0.0}
+  - {model: 103, point: AphB, addr: 40074, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 0, value: 0.0}
+  - {model: 103, point: AphC, addr: 40075, type: uint16, size: 1, sf_point: A_SF, units: A, raw: 0, value: 0.0}
+  - {model: 103, point: PPVphAB, addr: 40077, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphBC, addr: 40078, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PPVphCA, addr: 40079, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 4000, value: 400.0}
+  - {model: 103, point: PhVphA, addr: 40080, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphB, addr: 40081, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: PhVphC, addr: 40082, type: uint16, size: 1, sf_point: V_SF, units: V, raw: 2300, value: 230.0}
+  - {model: 103, point: W, addr: 40084, type: int16, size: 1, sf_point: W_SF, units: W, raw: 0, value: 0}
+  - {model: 103, point: Hz, addr: 40086, type: uint16, size: 1, sf_point: Hz_SF, units: Hz, raw: 0, value: 0.0}
+  - {model: 103, point: VA, addr: 40088, type: int16, size: 1, sf_point: VA_SF, units: VA, raw: 0, value: 0}
+  - {model: 103, point: VAr, addr: 40090, type: int16, size: 1, sf_point: VAr_SF, units: var, raw: 0, value: 0}
+  - {model: 103, point: PF, addr: 40092, type: int16, size: 1, sf_point: PF_SF, units: Pct, raw: 0, value: 0.0}
+  - {model: 103, point: WH, addr: 40094, type: acc32, size: 2, sf_point: WH_SF, units: Wh, raw: 12345678, value: 12345678}
+  - {model: 103, point: DCW, addr: 40101, type: int16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 103, point: St, addr: 40108, type: enum16, size: 1, raw: 8, value: 8}
+  - {model: 103, point: Evt1, addr: 40110, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 103, point: Evt2, addr: 40112, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 120, point: DERTyp, addr: 40124, type: enum16, size: 1, raw: 82, value: 82}
+  - {model: 120, point: WRtg, addr: 40125, type: uint16, size: 1, sf_point: WRtg_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: VARtg, addr: 40127, type: uint16, size: 1, sf_point: VARtg_SF, units: VA, raw: 10000, value: 10000}
+  - {model: 120, point: ARtg, addr: 40134, type: uint16, size: 1, sf_point: ARtg_SF, units: A, raw: 150, value: 15.0}
+  - {model: 120, point: WHRtg, addr: 40141, type: uint16, size: 1, sf_point: WHRtg_SF, units: Wh, raw: 10240, value: 10240}
+  - {model: 120, point: AhrRtg, addr: 40143, type: uint16, size: 1, sf_point: AhrRtg_SF, units: AH, raw: 25, value: 25}
+  - {model: 120, point: MaxChaRte, addr: 40145, type: uint16, size: 1, sf_point: MaxChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 120, point: MaxDisChaRte, addr: 40147, type: uint16, size: 1, sf_point: MaxDisChaRte_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: WChaMax, addr: 40152, type: uint16, size: 1, sf_point: WChaMax_SF, units: W, raw: 10000, value: 10000}
+  - {model: 124, point: StorCtl_Mod, addr: 40155, type: bitfield16, size: 1, raw: 0, value: 0}
+  - {model: 124, point: MinRsvPct, addr: 40157, type: uint16, size: 1, sf_point: MinRsvPct_SF, units: '% WChaMax', raw: 100, value: 10.0}
+  - {model: 124, point: ChaState, addr: 40158, type: uint16, size: 1, sf_point: ChaState_SF, units: '% AhrRtg', raw: 100, value: 10.0}
+  - {model: 124, point: StorAval, addr: 40159, type: uint16, size: 1, sf_point: StorAval_SF, units: AH, raw: 0, value: 0.0}
+  - {model: 124, point: InBatV, addr: 40160, type: uint16, size: 1, sf_point: InBatV_SF, units: V, raw: 3930, value: 393.0}
+  - {model: 124, point: ChaSt, addr: 40161, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 124, point: OutWRte, addr: 40162, type: int16, size: 1, sf_point: InOutWRte_SF, units: '% WDisChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InWRte, addr: 40163, type: int16, size: 1, sf_point: InOutWRte_SF, units: ' % WChaMax', raw: 10000, value: 100.0}
+  - {model: 124, point: InOutWRte_WinTms, addr: 40164, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RvrtTms, addr: 40165, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: InOutWRte_RmpTms, addr: 40166, type: uint16, size: 1, units: Secs, raw: 0, value: 0}
+  - {model: 124, point: ChaGriSet, addr: 40167, type: enum16, size: 1, raw: 0, value: 0}
+  - {model: 160, point: Evt, addr: 40182, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, point: N, addr: 40184, type: count, size: 1, raw: 4, value: 4}
+  - {model: 160, point: TmsPer, addr: 40185, type: uint16, size: 1, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: ID, addr: 40186, type: uint16, size: 1, raw: 1, value: 1}
+  - {model: 160, instance: 1, point: IDStr, addr: 40187, type: string, size: 8, value: PV 1}
+  - {model: 160, instance: 1, point: DCA, addr: 40195, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCV, addr: 40196, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 1, point: DCW, addr: 40197, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 1, point: DCWH, addr: 40198, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4100000, value: 4100000}
+  - {model: 160, instance: 1, point: DCSt, addr: 40203, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 1, point: DCEvt, addr: 40204, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: ID, addr: 40206, type: uint16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: IDStr, addr: 40207, type: string, size: 8, value: PV 2}
+  - {model: 160, instance: 2, point: DCA, addr: 40215, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCV, addr: 40216, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 2, point: DCW, addr: 40217, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 2, point: DCWH, addr: 40218, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 4000000, value: 4000000}
+  - {model: 160, instance: 2, point: DCSt, addr: 40223, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 2, point: DCEvt, addr: 40224, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: ID, addr: 40226, type: uint16, size: 1, raw: 3, value: 3}
+  - {model: 160, instance: 3, point: IDStr, addr: 40227, type: string, size: 8, value: BAT CHARGE}
+  - {model: 160, instance: 3, point: DCA, addr: 40235, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCV, addr: 40236, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 3, point: DCW, addr: 40237, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 3, point: DCWH, addr: 40238, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 2100000, value: 2100000}
+  - {model: 160, instance: 3, point: DCSt, addr: 40243, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 3, point: DCEvt, addr: 40244, type: bitfield32, size: 2, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: ID, addr: 40246, type: uint16, size: 1, raw: 4, value: 4}
+  - {model: 160, instance: 4, point: IDStr, addr: 40247, type: string, size: 8, value: BAT DISCHARGE}
+  - {model: 160, instance: 4, point: DCA, addr: 40255, type: uint16, size: 1, sf_point: DCA_SF, units: A, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCV, addr: 40256, type: uint16, size: 1, sf_point: DCV_SF, units: V, raw: 0, value: 0.0}
+  - {model: 160, instance: 4, point: DCW, addr: 40257, type: uint16, size: 1, sf_point: DCW_SF, units: W, raw: 0, value: 0}
+  - {model: 160, instance: 4, point: DCWH, addr: 40258, type: acc32, size: 2, sf_point: DCWH_SF, units: Wh, raw: 1900000, value: 1900000}
+  - {model: 160, instance: 4, point: DCSt, addr: 40263, type: enum16, size: 1, raw: 2, value: 2}
+  - {model: 160, instance: 4, point: DCEvt, addr: 40264, type: bitfield32, size: 2, raw: 0, value: 0}
+  registers:
+    start: 40000
+    count: 268
+    words: [21365, 28243, 1, 66, 30561, 29812, 28780, 24942, 25856, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29545, 27949, 26745, 25202, 26980, 11569,
+      12395, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12334, 12590, 12288, 0, 0, 0, 0, 0, 21321, 19760, 12336, 12544, 0, 0, 0, 0, 0,
+      0, 0, 0, 0, 0, 0, 0, 1, 32768, 103, 50, 0, 0, 0, 0, 65534, 4000, 4000, 4000, 2300, 2300, 2300, 65535, 0, 0, 0, 65534, 0, 0, 0, 0, 0, 65534,
+      188, 24910, 0, 65535, 65534, 65535, 65535, 0, 0, 32768, 32768, 32768, 32768, 32768, 8, 65535, 0, 0, 0, 0, 65535, 65535, 65535, 65535, 65535,
+      65535, 65535, 65535, 120, 26, 82, 10000, 0, 10000, 0, 32768, 32768, 32768, 32768, 32768, 150, 65535, 32768, 32768, 32768, 32768, 32768,
+      10240, 0, 25, 0, 10000, 0, 10000, 0, 32768, 124, 24, 10000, 65535, 65535, 0, 65535, 100, 100, 0, 3930, 2, 10000, 10000, 0, 0, 0, 0, 0, 32768,
+      32768, 65535, 65535, 65534, 65535, 65534, 160, 88, 65534, 65535, 0, 0, 0, 0, 4, 0, 1, 20566, 8241, 0, 0, 0, 0, 0, 0, 0, 0, 0, 62, 36768,
+      65535, 65535, 32768, 2, 0, 0, 2, 20566, 8242, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 2304, 65535, 65535, 32768, 2, 0, 0, 3, 16961, 21536, 17224,
+      16722, 18245, 0, 0, 0, 0, 0, 0, 32, 2848, 65535, 65535, 32768, 2, 0, 0, 4, 16961, 21536, 17481, 21315, 18497, 21063, 17664, 0, 0, 0, 0,
+      28, 64992, 65535, 65535, 32768, 2, 0, 0, 65535, 0]
+caveats:
+- All site numbers are invented.
+- 'Real devices differ: unit IDs, base address (40000 or 0), float models (111-113) instead of int+SF, and which models appear.'
+- Not checked against a real inverter. Checked by reading it with pysunspec2, SunSpec's own client library.

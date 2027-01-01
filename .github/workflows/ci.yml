@@ -1,0 +1,94 @@
+# Runs on every pull request and on every push to main: make test, make
+# lint and make docs-check. It starts a Postgres of its own, so that the
+# tests that need one run, and fails if one of them was skipped.
+#
+# It reads the repository and nothing else, and uses no secret, so it is
+# safe on a pull request from a fork. The checks on a kind cluster are the
+# workflow "kind", which is started by hand.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The version make lint is run with. CONTRIBUTING.md asks for v2.
+  GOLANGCI_LINT_VERSION: 2.14.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # No password: the database lives for this job only and listens
+          # on the job's own machine.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      WATTPLANE_TEST_DATABASE_URL: postgres://postgres@localhost:5432/postgres?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: make docs-check
+        run: make docs-check
+
+      - name: make test
+        run: |
+          # -v lists every test, so that the next step can see a skipped
+          # one. The log is kept in a file: only its results are shown.
+          status=0
+          make test GOTESTFLAGS=-v > test.log 2>&1 || status=$?
+          grep -E '^(ok|FAIL|---|\?) ' test.log || true
+          if [ "${status}" -ne 0 ]; then
+            echo "::error::make test failed"
+            grep -v -E '^(=== |--- PASS|    --- PASS|PASS$)' test.log
+            exit "${status}"
+          fi
+
+      - name: No test skipped for want of Postgres
+        run: |
+          run=$(grep -c -E '^\s*--- (PASS|FAIL)' test.log || true)
+          skipped=$(grep -c -E '^\s*--- SKIP' test.log || true)
+          echo "tests run: ${run}, skipped: ${skipped}"
+          {
+            echo "### make test"
+            echo "Tests run: ${run}. Skipped: ${skipped}."
+            echo '```'
+            grep -E -A1 '^\s*--- SKIP' test.log | grep -v '^--$' || true
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if grep -q 'skipping test that needs Postgres' test.log; then
+            echo "::error::a test that needs Postgres was skipped: WATTPLANE_TEST_DATABASE_URL did not reach it"
+            exit 1
+          fi
+
+      - name: Install golangci-lint
+        run: |
+          curl -fsSL "https://github.com/golangci/golangci-lint/releases/download/v${GOLANGCI_LINT_VERSION}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64.tar.gz" \
+            | tar -xz -C "${RUNNER_TEMP}"
+          echo "${RUNNER_TEMP}/golangci-lint-${GOLANGCI_LINT_VERSION}-linux-amd64" >> "${GITHUB_PATH}"
+
+      - name: make lint
+        run: make lint

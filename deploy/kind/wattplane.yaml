@@ -1,0 +1,813 @@
+# wattplane on a local kind cluster: Postgres, the inventory manager, the
+# mock inverter, the site controller and the node agent with a mock BMC. The
+# node agent needs NVIDIA's nvml-mock on its node first; see
+# hack/kind-up.sh. Development only: the database password is in this file
+# and the database keeps nothing across a restart.
+#
+# Only power is simulated here: the supply, by the mock inverter, and each
+# server's own draw, by DMTF's Redfish mockup server. The GPUs, their labels
+# and their metrics come from the GPU operator, and limits are set through
+# NVML, as on a real site.
+#
+# Every object carries the label wattplane.baaz.dev/component, so one
+# component can be applied by itself, in this order: postgres (with the
+# namespace), inventory-manager, node-agent, simulator, controller.
+#
+#   kubectl apply -f deploy/kind/wattplane.yaml -l wattplane.baaz.dev/component=postgres
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wattplane
+  labels: {wattplane.baaz.dev/component: postgres}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  labels: {wattplane.baaz.dev/component: postgres}
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          env:
+            - {name: POSTGRES_USER, value: wattplane}
+            - {name: POSTGRES_PASSWORD, value: wattplane}
+            - {name: POSTGRES_DB, value: wattplane}
+          ports:
+            - containerPort: 5432
+          readinessProbe:
+            exec:
+              command: [pg_isready, -U, wattplane, -d, wattplane]
+            periodSeconds: 2
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  labels: {wattplane.baaz.dev/component: postgres}
+  namespace: wattplane
+spec:
+  selector: {app: postgres}
+  ports:
+    - port: 5432
+---
+# Each program reads one YAML file, named by -config, from a ConfigMap of its
+# own. docs/configuration.md describes every key. Nothing secret is in
+# them: the database URL, with its password, is in a Secret.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-database
+  labels: {wattplane.baaz.dev/component: postgres}
+  namespace: wattplane
+stringData:
+  url: postgres://wattplane:wattplane@postgres.wattplane:5432/wattplane?sslmode=disable
+---
+# A token the inventory manager takes from agents besides the site's own:
+# on this cluster the agents start before anybody creates a site in the
+# console. Development only. A real cluster's agents carry the token of the
+# console's install command, and its inventory manager has no such token.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-kind-agent-token
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+stringData:
+  token: kind-only-agent-token
+---
+# The token a call must carry to set or read the budget from outside
+# (BudgetService): what a site system hands WattPlane a power budget with.
+# Development only: a real site keeps its own token in this Secret. It is
+# never the agents' token.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-budget-token
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+stringData:
+  token: kind-only-budget-token
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+data:
+  inventory-manager.yaml: |
+    listen: ":9090"
+    database:
+      url_file: /etc/wattplane/secrets/database/url
+      migrate: true
+    # What the settings of the same meaning start with.
+    report_interval: 2s
+    node_stale_after: 5s
+    limits_valid_for: 15s
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-inventory-manager}
+  template:
+    metadata:
+      labels: {app: wattplane-inventory-manager}
+    spec:
+      containers:
+        - name: inventory-manager
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-inventory-manager]
+          args: [-config=/etc/wattplane/config/inventory-manager.yaml]
+          env:
+            - name: WATTPLANE_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-kind-agent-token, key: token}
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-budget-token, key: token}
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            grpc:
+              port: 9090
+            periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+            - name: database
+              mountPath: /etc/wattplane/secrets/database
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-inventory-manager
+        - name: database
+          secret:
+            secretName: wattplane-database
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-inventory-manager
+  labels: {wattplane.baaz.dev/component: inventory-manager}
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-inventory-manager}
+  ports:
+    - port: 9090
+---
+# The simulated power supply: a mock hybrid inverter that serves SunSpec
+# registers over Modbus TCP. Switch its scenario with
+#   kubectl -n wattplane exec deploy/wattplane-sim -- wattplane-ctl scenario at_reserve
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
+  namespace: wattplane
+data:
+  sim.yaml: |
+    # The scenarios, a file in the image.
+    data: /etc/wattplane/sunspec-mock.yaml
+    # Strong sun: more power than the GPUs can use.
+    scenario: midday_surplus
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    # The days of sun it can replay, files in the image.
+    trace_dir: /etc/wattplane/traces
+    # The site of a replay started with POST /replay. With no trace here
+    # the simulator starts on the scenarios.
+    replay:
+      # What a replay started over HTTP uses when the request names none:
+      # 24 hours of site time in 10 minutes, from 14:00 on the trace's clock.
+      speed: 144
+      start: "14:00"
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
+  # The same inverter replaying one day of sun at a solar and battery site,
+  # in place of the scenarios. The deployment starts on sim.yaml;
+  # hack/demo/check-replay.sh shows how to switch it to this file.
+  replay.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
+    replay:
+      # A made-up day, a file in the image.
+      trace: /etc/wattplane/traces/sample-day.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
+  # The same site replaying a recorded day of sun, 7 September 2019, for the
+  # demo. With it, set controller.battery_until=07:30: the quarter hour after
+  # this day's sun first carries the fleet's full draw of 3,300 W.
+  demo-day.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
+    replay:
+      # A recorded day, a file in the image: see docs/datasets.md.
+      trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
+  # The same day replayed for several days with weaker sun on the second and
+  # third, for make demo-days (hack/demo/check-days.sh).
+  demo-days.yaml: |
+    # The scenarios served again when a replay is stopped over HTTP.
+    data: /etc/wattplane/sunspec-mock.yaml
+    scenario: midday_surplus
+    listen: ":5020"
+    unit: 1
+    http_listen: ":8020"
+    trace_dir: /etc/wattplane/traces
+    replay:
+      # A recorded day, a file in the image: see docs/datasets.md.
+      trace: /etc/wattplane/traces/aemo-solar-2019-09-07.csv
+      # 24 hours of site time in 10 minutes.
+      speed: 144
+      # Time of day on the trace's clock. By early afternoon the battery is
+      # full whatever the GPUs drew, so every run starts from the same state.
+      start: "14:00"
+      # At midnight the trace starts again; the site time keeps counting up.
+      loop: true
+      # The sun of each day of the run, in percent of the recorded day: a
+      # sunny day, an average one, a dull one, then sunny again. The 54 and
+      # 45 are example levels.
+      day_scale_pct: [100, 54, 45, 100]
+      # Where the load is read from: what the nodes and GPUs draw.
+      inventory: wattplane-inventory-manager.wattplane:9090
+      # Chosen numbers, sized for this cluster's GPUs. The two
+      # efficiencies and the own use are chosen values too.
+      site:
+        rated_ac_w: 5000
+        pv_peak_w: 10000
+        # Of the power the inverter takes in for the load, 95% reaches it.
+        inverter_efficiency_pct: 95
+        # What the inverter draws for itself, day and night.
+        own_use_w: 60
+        battery:
+          capacity_wh: 32000
+          reserve_pct: 10
+          max_charge_w: 6000
+          max_discharge_w: 5000
+          start_soc_pct: 100
+          restart_margin_pct: 5
+          # Of the energy that goes into the battery, 96% comes out again.
+          round_trip_efficiency_pct: 96
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-sim}
+  template:
+    metadata:
+      labels: {app: wattplane-sim}
+    spec:
+      containers:
+        - name: sim
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-sim]
+          args: [-config=/etc/wattplane/config/sim.yaml]
+          ports:
+            - containerPort: 5020
+            - containerPort: 8020
+          # Ready when it answers Modbus, with scenarios or a replay.
+          readinessProbe:
+            tcpSocket:
+              port: 5020
+            periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-sim
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-sim
+  labels: {wattplane.baaz.dev/component: simulator}
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-sim}
+  ports:
+    - {name: modbus, port: 5020}
+    - {name: http, port: 8020}
+---
+# The site controller: reads the inverter, and every tick records the supply
+# in the inventory manager, reads the cluster from it and records its
+# decisions in it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-controller
+  labels: {wattplane.baaz.dev/component: controller}
+  namespace: wattplane
+data:
+  controller.yaml: |
+    inventory: wattplane-inventory-manager.wattplane:9090
+    listen: ":8080"
+    inverters:
+      addresses:
+        - wattplane-sim.wattplane:5020
+      unit: 1
+      timeout: 3s
+    # The site's clock: UTC+10 all year, the clock of the day the mock
+    # inverter replays.
+    site:
+      time_zone: Australia/Brisbane
+    # What the controller.* settings of the same meaning start with.
+    poll_interval: 2s
+    supply_stale_after: 15s
+    margin_watts: 0
+    min_raise_watts: 5
+    raise_cooldown: 2s
+    # Points of charge above the reserve that the plan leaves in the battery
+    # when it paces it: what the controller.reserve_margin setting starts
+    # with. A chosen value, like the simulator's losses.
+    reserve_margin_pct: 10
+    # Extra energy counted for the night, in percent, when
+    # controller.ready_by is stored: what the controller.night_allowance
+    # setting starts with. A chosen value too.
+    night_allowance_pct: 10
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-controller
+  labels: {wattplane.baaz.dev/component: controller}
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-controller}
+  template:
+    metadata:
+      labels: {app: wattplane-controller}
+    spec:
+      containers:
+        - name: controller
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-controller]
+          args: [-config=/etc/wattplane/config/controller.yaml]
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-controller
+---
+# The console asks the site controller's /healthz whether it is running.
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-controller
+  labels: {wattplane.baaz.dev/component: controller}
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-controller}
+  ports:
+    - {name: http, port: 8080}
+---
+# The web console: sign-in, the overview and the GPUs of the site. make
+# console forwards a port to it. See docs/console.md.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-console
+  labels: {wattplane.baaz.dev/component: console}
+  namespace: wattplane
+data:
+  console.yaml: |
+    listen: ":8090"
+    inventory: wattplane-inventory-manager.wattplane:9090
+    simulator_url: http://wattplane-sim.wattplane:8020
+    controller_url: http://wattplane-controller.wattplane:8080
+    # Where the "Docs" links lead. There is no docs site yet.
+    docs_url: https://github.com/baazhq/wattplane/blob/main/docs/
+    seed_demo_sites: true
+    # The grid connection and the charger peak of "Apartment garage", in
+    # watts.
+    demo_garage_limit_w: 5000
+    demo_garage_peak_w: 3500
+    # The install command of "Add your GPU servers": the node agent's chart
+    # and where the agents reach the inventory manager. Nothing is
+    # published, so the chart is the one in the repository, run from its
+    # root. On this cluster the node agents come with the manifest;
+    # hack/demo/check-agent-chart.sh runs the command in their place.
+    agent_chart: ./deploy/charts/wattplane-node-agent
+    agent_inventory: wattplane-inventory-manager.wattplane:9090
+    timeout: 3s
+---
+# The console's one account, for this development cluster only: the email
+# below with the password "wattplane-dev". The hash is what
+# "wattplane-console -hash-password" prints for it. The session key signs
+# the cookies, and the token key makes the site's token. A real site makes
+# its own four values, and keeps its token key.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: wattplane-console
+  labels: {wattplane.baaz.dev/component: console}
+  namespace: wattplane
+type: Opaque
+stringData:
+  email: admin@example.com
+  password-hash: $2a$10$foA0.XgRSdgcl6f0esM0U.Vva4xQAGxQRtLyTrZu9cOgmQ6BRYdRi
+  session-key: kind-only-session-key-0123456789abcdef
+  token-key: kind-only-token-key-0123456789abcdefgh
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wattplane-console
+  labels: {wattplane.baaz.dev/component: console}
+  namespace: wattplane
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: wattplane-console}
+  template:
+    metadata:
+      labels: {app: wattplane-console}
+    spec:
+      containers:
+        - name: console
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-console]
+          args: [-config=/etc/wattplane/config/console.yaml]
+          env:
+            - name: WATTPLANE_CONSOLE_EMAIL
+              valueFrom:
+                secretKeyRef: {name: wattplane-console, key: email}
+            - name: WATTPLANE_CONSOLE_PASSWORD_HASH
+              valueFrom:
+                secretKeyRef: {name: wattplane-console, key: password-hash}
+            - name: WATTPLANE_CONSOLE_SESSION_KEY
+              valueFrom:
+                secretKeyRef: {name: wattplane-console, key: session-key}
+            - name: WATTPLANE_CONSOLE_TOKEN_KEY
+              valueFrom:
+                secretKeyRef: {name: wattplane-console, key: token-key}
+            # With the budget token a replay can apply a budget from
+            # outside, as any system outside WattPlane would.
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-budget-token, key: token}
+          ports:
+            - containerPort: 8090
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8090
+            periodSeconds: 2
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-console
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wattplane-console
+  labels: {wattplane.baaz.dev/component: console}
+  namespace: wattplane
+spec:
+  selector: {app: wattplane-console}
+  ports:
+    - {name: http, port: 8090}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+  namespace: wattplane
+---
+# The agent reads its own Node: labels and kernel version. It reads the
+# labels of the pods that use its node's GPUs, in any namespace, for the
+# class of their work (wattplane.baaz.dev/class).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: wattplane-node-agent
+subjects:
+  - kind: ServiceAccount
+    name: wattplane-node-agent
+    namespace: wattplane
+---
+# The agent finds the DCGM exporter pod on its node.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+  namespace: gpu-operator
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+  namespace: gpu-operator
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wattplane-node-agent
+subjects:
+  - kind: ServiceAccount
+    name: wattplane-node-agent
+    namespace: wattplane
+---
+# Everything the node agent is told, in one file. docs/configuration.md
+# describes each key.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+  namespace: wattplane
+data:
+  node-agent.yaml: |
+    inventory: wattplane-inventory-manager.wattplane:9090
+    cluster: kind
+    # node_name is not set: it is $NODE_NAME, which the DaemonSet fills in
+    # with the name of the node each pod runs on.
+
+    # Set each wanted limit on its GPU, through NVML.
+    limit_mode: autonomous
+    rediscover_interval: 30s
+
+    # The fake GPU operator's exporter reports no power.
+    simulate_power: true
+
+    dcgm:
+      namespace: gpu-operator
+      selector: app=nvidia-dcgm-exporter
+      port: 9400
+
+    # On this cluster NVML is NVIDIA's nvml-mock, on the node's disk.
+    nvml:
+      enabled: true
+      library: /var/lib/nvml-mock/driver/usr/lib64/libnvidia-ml.so.1
+      # nvml-mock and the fake GPU operator give the same GPU different
+      # UUIDs. Real nodes never need this.
+      by_index: true
+
+    # The power of everything on the node that is not a GPU, read from the
+    # server's BMC over Redfish. Here the BMC is DMTF's Redfish mockup
+    # server, one beside each agent.
+    base_power:
+      source: redfish
+      # Reported until the BMC gives its first reading. Watts.
+      static_watts: 200
+      # The BMC: its address, and its account if it has one. The mockup
+      # server asks for none. For a real BMC, leave username and password
+      # out of this file and give the pod $WATTPLANE_REDFISH_USERNAME and
+      # $WATTPLANE_REDFISH_PASSWORD from a Secret.
+      redfish:
+        address: http://127.0.0.1:8000
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: wattplane-node-agent
+  labels: {wattplane.baaz.dev/component: node-agent}
+  namespace: wattplane
+spec:
+  selector:
+    matchLabels: {app: wattplane-node-agent}
+  template:
+    metadata:
+      labels: {app: wattplane-node-agent}
+      annotations:
+        kubectl.kubernetes.io/default-container: node-agent
+    spec:
+      serviceAccountName: wattplane-node-agent
+      # The GPU operator, real or fake, puts this label on every node it
+      # runs a DCGM exporter on.
+      nodeSelector:
+        nvidia.com/gpu.deploy.dcgm-exporter: "true"
+      containers:
+        # The node's BMC: DMTF's Redfish mockup server with the mockup it
+        # ships, public-rackmount1. Its one chassis reports 374 W, so the
+        # hook below sets the fleet's base power, BMC_BASE_W, each time the
+        # container starts. The container comes first: the agent starts
+        # only when the hook has ended. A PATCH changes a reading until the
+        # container restarts:
+        #   curl -X PATCH -H 'Content-Type: application/json' \
+        #     -d '{"PowerWatts": {"Reading": 300}}' \
+        #     http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics
+        - name: redfish-mock
+          image: dmtf/redfish-mockup-server:1.3.0
+          ports:
+            - name: redfish
+              containerPort: 8000
+          env:
+            # The fleet's base power, from the ConfigMap hack/kind-up.sh
+            # makes of the fleet's file.
+            - name: BMC_BASE_W
+              valueFrom:
+                configMapKeyRef: {name: wattplane-fleet, key: NODE_BASE_W}
+          readinessProbe:
+            httpGet:
+              path: /redfish/v1
+              port: redfish
+            periodSeconds: 2
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - sh
+                  - -c
+                  - |
+                    i=0
+                    while [ "$i" -lt 240 ]; do
+                      curl -fsS -o /dev/null -X PATCH \
+                        -H 'Content-Type: application/json' \
+                        -d "{\"PowerWatts\": {\"Reading\": ${BMC_BASE_W}}}" \
+                        http://127.0.0.1:8000/redfish/v1/Chassis/1U/EnvironmentMetrics \
+                        2>/dev/null && exit 0
+                      i=$((i + 1))
+                      sleep 0.5
+                    done
+                    echo "the mock BMC did not take its base power" >&2
+                    exit 1
+        - name: node-agent
+          image: wattplane:dev
+          imagePullPolicy: Never
+          command: [/usr/local/bin/wattplane-node-agent]
+          args:
+            - -config=/etc/wattplane/config/node-agent.yaml
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            # The inventory manager's token for this cluster's agents.
+            - name: WATTPLANE_SITE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: wattplane-kind-agent-token, key: token}
+            # Where nvml-mock keeps the GPUs' description and the limits
+            # set on them, shared by every process on the node.
+            - name: MOCK_NVML_CONFIG
+              value: /var/lib/nvml-mock/driver/config/config.yaml
+            - name: MOCK_NVML_OVERRIDES
+              value: /var/lib/nvml-mock/driver/config/overrides.yaml
+          # Setting a power limit needs root, here as on a real node.
+          securityContext:
+            runAsUser: 0
+            runAsNonRoot: false
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+            - name: nvml-mock
+              mountPath: /var/lib/nvml-mock
+      volumes:
+        - name: config
+          configMap:
+            name: wattplane-node-agent
+        - name: nvml-mock
+          hostPath:
+            path: /var/lib/nvml-mock
+            type: Directory

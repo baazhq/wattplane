@@ -1,0 +1,337 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/settings_service.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// RunService keeps the replays the console starts: one run for each. The
+// console writes a run when it starts a replay and again when the replay
+// ends; the inventory manager only stores them.
+service RunService {
+  // CreateRun stores a new run, which is going from then on. It fails with
+  // FAILED_PRECONDITION while another run is going. A run is of the open
+  // site, which is a simulated one: a real site has no replays, and a run
+  // changes nothing of a real site.
+  rpc CreateRun(CreateRunRequest) returns (CreateRunResponse);
+
+  // UpdateRun stores what has become known of a run: its site times, how
+  // it ended, its numbers and the fixed limits it is compared with. A run
+  // that has ended cannot be set going again.
+  rpc UpdateRun(UpdateRunRequest) returns (UpdateRunResponse);
+
+  // ListRuns returns runs, newest first.
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse);
+
+  // SaveTrace stores a day of sun that a person brought, as the content of
+  // a trace file, and gives it an id.
+  rpc SaveTrace(SaveTraceRequest) returns (SaveTraceResponse);
+
+  // ListTraces returns the saved traces, oldest first, without their
+  // content.
+  rpc ListTraces(ListTracesRequest) returns (ListTracesResponse);
+
+  // GetTrace returns one saved trace with its content. It fails with
+  // NOT_FOUND for an id that is not stored.
+  rpc GetTrace(GetTraceRequest) returns (GetTraceResponse);
+}
+
+// RunOutcome is how a run stands.
+enum RunOutcome {
+  RUN_OUTCOME_UNSPECIFIED = 0;
+  // The replay is going.
+  RUN_OUTCOME_RUNNING = 1;
+  // The replay covered every site hour of its days.
+  RUN_OUTCOME_FINISHED = 2;
+  // A person stopped the replay.
+  RUN_OUTCOME_STOPPED = 3;
+  // The replay could not go on, for the reason in failure.
+  RUN_OUTCOME_FAILED = 4;
+}
+
+// RunSite is the sizes of the site a run replayed.
+message RunSite {
+  // The inverter's rating and the solar panels' peak, in watts. All four
+  // sizes of a solar site are zero for a run on a grid connection.
+  double rated_ac_w = 1;
+  double pv_peak_w = 2;
+  // The battery's capacity in watt-hours and its reserve in percent.
+  double battery_capacity_wh = 3;
+  double battery_reserve_pct = 4;
+  // What powers the site: "solar_battery" or "grid". Empty means
+  // "solar_battery".
+  string kind = 5;
+  // The most a grid connection may carry, in watts. Zero for a solar
+  // site, and for a grid site that had no limit stored.
+  double connection_limit_w = 6;
+  // What everything else on a grid connection draws at its peak, in
+  // watts.
+  double other_load_peak_w = 7;
+  // Where the GPUs are, as the site was set up: "rack", "room", "venue",
+  // "shared" or "solar_battery". Only the console's wording goes by it.
+  // Empty for a run stored before places were: the place is then the one
+  // that matches the kind.
+  string place = 8;
+}
+
+// RunGridNumbers is what a run on a grid connection came to.
+message RunGridNumbers {
+  // The good readings that had a connection limit, and those of them
+  // where the other load, the nodes' base power and the limits the GPUs
+  // enforced were together above it.
+  int64 limit_readings = 1;
+  int64 over_limit_readings = 2;
+  // The longest stretch of readings over the limit, in seconds of site
+  // time.
+  double longest_over_seconds = 3;
+  // The energy the connection had left once the other load was taken off
+  // its limit, what the GPUs and the nodes' base power drew of it, and
+  // what the other load drew, in watt-hours.
+  double spare_energy_wh = 4;
+  double compute_energy_wh = 5;
+  double other_energy_wh = 6;
+  // The stretches of readings over the limit: how many there were, and
+  // the longest of them and all of them together in seconds on the wall
+  // clock. A replay runs faster than a day, but how fast the site came
+  // back under its limit is the same on a real site.
+  int64 overshoots = 7;
+  double longest_over_wall_seconds = 8;
+  double over_wall_seconds = 9;
+}
+
+// RunNumbers is what a run came to, worked out when it ended.
+message RunNumbers {
+  // The good supply readings of the run.
+  int64 readings = 1;
+  // The site time during which the site was dark, in seconds.
+  double dark_seconds = 2;
+  // The energy the GPUs drew, in watt-hours, and the parts of it that
+  // went to firm work and to flexible work.
+  double gpu_energy_wh = 3;
+  double firm_energy_wh = 4;
+  double flexible_energy_wh = 5;
+  // The lowest charge of the run, and the site time it was read at.
+  double lowest_charge_pct = 6;
+  google.protobuf.Timestamp lowest_charge_at = 7;
+  // The readings that had a budget, and those of them where the fleet's
+  // limits were above it.
+  int64 budget_readings = 8;
+  int64 over_budget_readings = 9;
+  // The numbers of a run on a grid connection. Unset for a solar site,
+  // whose dark time and lowest charge a grid run leaves at zero.
+  RunGridNumbers grid = 10;
+}
+
+// RunFleet is the fleet a run was replayed on, as the comparison with fixed
+// limits takes it: every GPU alike.
+message RunFleet {
+  // The number of GPUs.
+  int32 gpus = 1;
+  // What the servers draw without their GPUs, all together, in watts.
+  double base_w = 2;
+  // A GPU's lowest and highest limit, in watts.
+  double gpu_min_w = 3;
+  double gpu_max_w = 4;
+  // The points of charge above the reserve that the controller's plan
+  // left in the batteries.
+  double reserve_margin_pct = 5;
+  // Whether the GPUs were simulated or real when the run started. The run
+  // keeps it: its result never takes it from the servers connected later.
+  // Unspecified for a run stored without it.
+  RunGpuMode gpu_mode = 6;
+  // Each GPU model of the fleet with its count, ordered by model. Empty
+  // for a run stored without them.
+  repeated RunGpuModel gpu_models = 7;
+}
+
+// RunGpuMode says what kind of GPUs a run was replayed on.
+enum RunGpuMode {
+  RUN_GPU_MODE_UNSPECIFIED = 0;
+  // Every server reported simulated GPU power.
+  RUN_GPU_MODE_SIMULATION = 1;
+  // Every server reported real GPUs.
+  RUN_GPU_MODE_REAL = 2;
+  // Every server reported real GPUs, and at least one of them did so by
+  // its test switch: its GPUs are simulated.
+  RUN_GPU_MODE_REAL_TEST_SWITCH = 3;
+}
+
+// RunGpuModel is one GPU model of a run's fleet.
+message RunGpuModel {
+  // The model as the agents report it, such as "NVIDIA L40S".
+  string model = 1;
+  // How many GPUs of it the fleet had.
+  int32 count = 2;
+}
+
+// RunHold is what one fixed limit on every GPU gives for a run's days, by
+// the simulator's model of the site. Nothing of it was run on the GPUs.
+message RunHold {
+  // False when the best fixed limit was asked for and no limit of the
+  // GPUs' range keeps the site up. reason then says so and the numbers
+  // are zero.
+  bool found = 1;
+  string reason = 2;
+  // The limit held on every GPU, in watts.
+  double limit_w = 3;
+  // The site hours played.
+  int32 hours = 4;
+  // The site time the site was dark, in seconds.
+  double dark_seconds = 5;
+  // The energy the GPUs drew, in watt-hours.
+  double gpu_energy_wh = 6;
+  // The lowest charge, in percent.
+  double lowest_charge_pct = 7;
+}
+
+// RunBudget is the budget from outside that a run applies on each of its
+// days: the console sets it when the replayed day reaches from and lets it
+// end at to.
+message RunBudget {
+  // The times of day the budget is in force between, on the trace's
+  // clock, in seconds since midnight. to_seconds is after from_seconds.
+  int32 from_seconds = 1;
+  int32 to_seconds = 2;
+  // What all of compute may draw between them, in milliwatts.
+  int64 budget_mw = 3;
+}
+
+// Run is one replay started from the console.
+message Run {
+  // Assigned by the inventory manager. Zero in CreateRun.
+  int64 id = 1;
+  // The trace's file name, and the name it is shown by.
+  string trace = 2;
+  string title = 3;
+  // Site seconds per real second.
+  double speed = 4;
+  // The site days the run replays, and each day's share of the trace's
+  // sun, in percent. With no shares every day plays as recorded.
+  int32 days = 5;
+  repeated double day_scale_pct = 6;
+  RunSite site = 7;
+  // The real start, and the real end once the run has ended. Both are set
+  // by the inventory manager.
+  google.protobuf.Timestamp started_at = 8;
+  google.protobuf.Timestamp ended_at = 9;
+  // The site time of the run's first and latest supply reading. Unset
+  // before the first reading.
+  google.protobuf.Timestamp first_site_time = 10;
+  google.protobuf.Timestamp last_site_time = 11;
+  RunOutcome outcome = 12;
+  // Why the run failed. Empty unless outcome is RUN_OUTCOME_FAILED.
+  string failure = 13;
+  // The settings the run changed, with the values that were stored before
+  // it: what to store again when it ends. An empty value means none was
+  // stored.
+  repeated SettingChange settings_before = 14;
+  // The settings as the run stored them.
+  repeated SettingChange settings_during = 15;
+  // Unset until the run has ended.
+  RunNumbers numbers = 16;
+  // The fleet the run was replayed on. Unset for a run stored without one.
+  RunFleet fleet = 17;
+  // The same days with every GPU held at its highest limit, and at the
+  // best fixed limit: the highest one that keeps the site up. Unset until
+  // the console has asked the simulator, after the run has finished.
+  RunHold full_power = 18;
+  RunHold best_fixed = 19;
+  // The budget from outside the run applies on each of its days. Unset for
+  // a run with none.
+  RunBudget outside_budget = 20;
+  // site_id is the site that was open when the run started. Set by the
+  // inventory manager. Zero for a run stored before sites were kept, until
+  // ListSites gives it to the first site.
+  int64 site_id = 21;
+}
+
+message CreateRunRequest {
+  // The run to store. Its id, times, outcome, failure, numbers and holds
+  // are ignored.
+  Run run = 1;
+}
+
+message CreateRunResponse {
+  Run run = 1;
+}
+
+message UpdateRunRequest {
+  // The run's id.
+  int64 id = 1;
+  // The site times to store. An unset one leaves what is stored.
+  google.protobuf.Timestamp first_site_time = 2;
+  google.protobuf.Timestamp last_site_time = 3;
+  // How the run stands now. RUN_OUTCOME_UNSPECIFIED leaves what is
+  // stored. Any outcome but RUN_OUTCOME_RUNNING ends the run.
+  RunOutcome outcome = 4;
+  string failure = 5;
+  // The run's numbers. Unset leaves what is stored.
+  RunNumbers numbers = 6;
+  // The two fixed limits to compare the run with. An unset one leaves
+  // what is stored.
+  RunHold full_power = 7;
+  RunHold best_fixed = 8;
+}
+
+message UpdateRunResponse {
+  Run run = 1;
+}
+
+message ListRunsRequest {
+  // Only runs that stand like this. Empty means every run.
+  repeated RunOutcome outcomes = 1;
+  // The most runs to return. Zero means the default of 20; the most
+  // allowed is 100.
+  int32 page_size = 2;
+  // Only runs of this site. Zero means the runs of every site.
+  int64 site_id = 3;
+}
+
+message ListRunsResponse {
+  repeated Run runs = 1;
+}
+
+// SavedTrace is a day of sun a person brought, kept as a trace file: "#"
+// lines, then "t_seconds,pv_fraction" rows. The simulator replays it from
+// its content.
+message SavedTrace {
+  // Set by the inventory manager.
+  int64 id = 1;
+  // The name it is shown by, such as the name of the file it came from.
+  string name = 2;
+  // The trace file. Left out by ListTraces.
+  string content = 3;
+  // When it was saved. Set by the inventory manager.
+  google.protobuf.Timestamp saved_at = 4;
+  // The length of content in bytes.
+  int64 size_bytes = 5;
+}
+
+message SaveTraceRequest {
+  // name and content are required. content is at most 3 MiB.
+  SavedTrace trace = 1;
+}
+
+message SaveTraceResponse {
+  // The trace as stored, without its content.
+  SavedTrace trace = 1;
+}
+
+message ListTracesRequest {}
+
+message ListTracesResponse {
+  repeated SavedTrace traces = 1;
+}
+
+message GetTraceRequest {
+  int64 id = 1;
+}
+
+message GetTraceResponse {
+  SavedTrace trace = 1;
+}

@@ -1,0 +1,7 @@
+bin/
+out/
+# Programs built at the top of the repo, as "go build ./cmd/..." leaves them.
+/wattplane-*
+# What the EMS example makes when it is run as its README says.
+examples/ems/wattplane/
+examples/ems/allowed.txt

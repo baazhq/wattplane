@@ -1,0 +1,185 @@
+# Seven pods whose use of their GPU changes over the day, for the runs that
+# show idle GPUs (make demo-usage). They take the place of the eight
+# all-busy pods of demo-workloads.yaml, in the same namespace: apply one set
+# or the other, never both, with hack/demo/usage.sh mixed and
+# hack/demo/usage.sh busy, which remove the other set first.
+#
+#   pod            class     use over a day of site time
+#   llm-server-1   firm      100% from 08:00 to 22:00, 0% at night
+#   llm-server-2   firm      100% from 08:00 to 22:00, 0% at night
+#   embeddings     firm      100% all day
+#   reserved       firm      0% all day: a GPU held and never used
+#   finetune-1     flexible  100% all day
+#   finetune-2     flexible  100% all day
+#   notebook       flexible  100% from 10:00 to 12:00, 0% otherwise
+#
+# The eighth GPU has no pod.
+#
+# This file is the set for 8 GPUs. hack/demo/usage.sh mixed applies one copy
+# of it for every 8 GPUs of the cluster's fleet, and finds each pod's span
+# of use in its label wattplane.baaz.dev/demo-use.
+#
+# The containers do no work. The annotation is the fake GPU operator's
+# (github.com/run-ai/fake-gpu-operator): its exporter reports that
+# utilization for the GPU of a running pod. The values here are what each
+# pod starts with. hack/demo/usage.sh run changes them as the site's time
+# passes: the operator takes a changed annotation of a running pod, so no
+# pod is restarted.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+# 100% from 08:00 to 22:00 at the site, 0% at night.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: llm-server-1
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0800-2200"
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# As llm-server-1.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: llm-server-2
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0800-2200"
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# 100% all day.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: embeddings
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# 0% all day: a GPU held and never used.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: reserved
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: firm
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "never"
+  annotations:
+    run.ai/simulated-gpu-utilization: "0"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# 100% all day.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finetune-1
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# 100% all day.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: finetune-2
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "0000-2400"
+  annotations:
+    run.ai/simulated-gpu-utilization: "100"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1
+---
+# 100% from 10:00 to 12:00 at the site, 0% otherwise.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: notebook
+  namespace: demo
+  labels:
+    wattplane.baaz.dev/class: flexible
+    wattplane.baaz.dev/demo-set: mixed
+    wattplane.baaz.dev/demo-use: "1000-1200"
+  annotations:
+    run.ai/simulated-gpu-utilization: "0"
+spec:
+  terminationGracePeriodSeconds: 1
+  containers:
+    - name: work
+      image: busybox:1.37
+      command: ["sleep", "infinity"]
+      resources:
+        limits:
+          nvidia.com/gpu: 1

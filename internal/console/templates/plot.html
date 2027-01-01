@@ -1,0 +1,42 @@
+{{define "plot"}}<div data-chart style="overflow-x: auto">
+            <div style="min-width: 520px; box-sizing: border-box; padding-top: 8px; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px 10px">
+              <div aria-hidden="true" style="position: relative; height: {{.Height}}px; font-size: 11.5px; color: var(--muted)">
+                {{range .YLabels}}<span style="position: absolute; right: 0; top: {{.At}}%; transform: translateY(-50%); white-space: nowrap">{{.Text}}</span>
+                {{end}}
+              </div>
+              <div data-plot{{if .Readout}} data-readout="{{.Readout}}" tabindex="0" aria-label="Readings. Use the arrow keys."{{end}} style="position: relative; height: {{.Height}}px">
+                {{range .Bands}}{{if .Cap}}<div data-budget-band aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: var(--good-tint); border-left: 1px solid var(--good-line); border-right: 1px solid var(--good-line)"></div>
+                {{else}}<div data-band aria-hidden="true" style="position: absolute; left: {{.Left}}%; width: {{.Width}}%; top: 0; bottom: 0; background: var(--soft)"></div>
+                {{end}}{{end}}{{range .YLabels}}<div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: {{.At}}%; border-top: 1px solid var(--line-soft)"></div>
+                {{end}}<svg viewBox="0 0 1000 240" preserveAspectRatio="none" role="img" aria-label="{{.Description}}" style="position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; overflow: visible">
+                  {{range .Series}}{{if .Area}}<path data-area d="{{.Area}}" fill="{{.Colour}}" fill-opacity="0.12"></path>
+                  {{end}}{{end}}{{if .Over}}<path data-over d="{{.Over}}" fill="#D13F37" fill-opacity="{{if .OverSoft}}0.14{{else}}0.8{{end}}"></path>
+                  {{end}}{{range .Series}}{{if .Dotted}}<path data-later d="{{.Line}}" fill="none" stroke="{{.Colour}}" stroke-width="1.5" stroke-dasharray="2 5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+                  {{else if .Line}}<path d="{{.Line}}" fill="none" stroke="{{.Colour}}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"></path>
+                  {{end}}{{end}}{{range .Limits}}<line data-limit x1="0" y1="{{.Y}}" x2="1000" y2="{{.Y}}" stroke="#475467" stroke-width="1.5" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"></line>
+                  {{end}}{{range .Caps}}<line data-budget-line x1="{{.X1}}" y1="{{.Y}}" x2="{{.X2}}" y2="{{.Y}}" stroke="#0B7A4B" stroke-width="1.5" stroke-dasharray="2 5" stroke-linecap="round" vector-effect="non-scaling-stroke"></line>
+                  {{end}}
+                </svg>
+                {{range .Bands}}{{if .Name}}<div style="position: absolute; left: calc({{.Left}}% + 8px); top: 8px; font-size: 11.5px; color: var(--muted)">{{.Name}}</div>
+                {{end}}{{end}}{{range .Limits}}<div data-limit-name style="position: absolute; {{if .Left}}left{{else}}right{{end}}: 0; top: {{.At}}%; transform: translateY({{if .Below}}6px{{else}}-22px{{end}}); padding: 0 2px; font-size: 11.5px; line-height: 16px; color: var(--text-2); white-space: nowrap">{{.Label}}</div>
+                {{end}}{{range .Markers}}<div data-marker aria-hidden="true" style="position: absolute; left: {{.Left}}%; top: {{.Top}}%; width: 9px; height: 9px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: {{.Colour}}; border: 2px solid var(--card)"></div>
+                {{if .Label}}<div style="position: absolute; left: {{.Left}}%; top: {{.Top}}%; transform: translate(-50%, -26px); font-size: 11.5px; line-height: 16px; font-weight: 500; color: var(--text); white-space: nowrap">{{.Label}}</div>
+                {{end}}{{end}}{{with .Now}}<div data-now aria-hidden="true" style="position: absolute; left: {{.Left}}%; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--text-2)"></div>
+                {{range .Dots}}<div aria-hidden="true" style="position: absolute; left: {{.Left}}%; top: {{.Top}}%; width: 9px; height: 9px; margin: -6.5px 0 0 -6.5px; border-radius: 50%; background: {{.Colour}}; border: 2px solid var(--card)"></div>
+                {{end}}{{if .LabelRight}}<div style="position: absolute; left: calc({{.Left}}% + 8px); top: -6px; font-size: 11.5px; font-weight: 500; color: var(--text)">{{.Label}}</div>
+                {{else}}<div style="position: absolute; right: calc({{.Left}}% * -1 + 100% + 8px); top: -6px; font-size: 11.5px; font-weight: 500; color: var(--text)">{{.Label}}</div>
+                {{end}}{{end}}{{if .Readout}}<div data-cursor aria-hidden="true" hidden style="position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid var(--text-2)"></div>
+                <div data-dots aria-hidden="true"></div>
+                <div data-tip role="status" hidden style="position: absolute; z-index: 1; box-sizing: border-box; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); box-shadow: 0 4px 12px rgba(16,24,40,0.10); display: flex; flex-direction: column; gap: 5px; font-size: 12.5px; white-space: nowrap; pointer-events: none"></div>
+                {{end}}
+              </div>
+              <div aria-hidden="true"></div>
+              {{if .Spread}}<div style="display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted)">{{range .Axis}}<span>{{.Text}}</span>{{end}}</div>
+              {{else}}<div style="position: relative; height: 16px; font-size: 11.5px; color: var(--muted)">{{range .Axis}}<span style="position: absolute; left: {{.At}}%">{{.Text}}</span>{{end}}</div>
+              {{end}}
+            </div>
+          </div>{{end}}
+{{define "legend"}}<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 18px; font-size: 13px; color: var(--text-2)">
+              {{range .}}<div style="display: flex; align-items: center; gap: 8px">{{if eq .Kind "dotted"}}<span aria-hidden="true" style="width: 16px; height: 0; border-top: 2px dotted {{.Colour}}"></span>{{else if eq .Kind "dashed"}}<span aria-hidden="true" style="width: 16px; height: 0; border-top: 2px dashed {{.Colour}}"></span>{{else if eq .Kind "cap"}}<span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 2px; background: var(--good-tint); border: 1px solid var(--good-line)"></span>{{else}}<span aria-hidden="true" style="width: 10px; height: 10px; border-radius: 2px; background: {{.Colour}}"></span>{{end}}{{.Name}}</div>
+              {{end}}
+            </div>{{end}}

@@ -1,0 +1,17 @@
+{{define "content"}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">New site</h1>
+      {{with .Site}}<form method="post" action="/sites/new" novalidate style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); max-width: 860px; padding: 16px; display: flex; flex-direction: column; gap: 16px">
+        <input type="hidden" name="token" value="{{$.Shell.Token}}">
+        {{with .Problem}}<div role="alert" style="font-size: 13.5px; line-height: 1.5; color: var(--bad)">{{.}}</div>
+        {{end}}{{template "site-sources" .}}
+        <div style="padding-top: 22px; border-top: 1px solid var(--line)">{{template "site-types" .}}</div>
+        <div style="padding-top: 22px; border-top: 1px solid var(--line)">{{template "site-numbers" .}}</div>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 20px; border-top: 1px solid var(--line)">
+          <button type="submit" class="create" data-create style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Create site</button>
+          {{with $.CancelURL}}<a href="{{.}}" style="display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 36px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-family: inherit; font-size: 14px; font-weight: 600; cursor: pointer">Cancel</a>{{end}}
+          <span data-next-servers data-place-fields="rack room venue solar_battery" data-source-fields="live"{{if not .Live}} hidden{{end}} style="font-size: 13px; color: var(--text-2)">Next you add this site&#39;s GPU servers.</span>
+        </div>
+      </form>
+      {{end}}
+{{end}}
+
+{{define "scripts"}}<script src="/static/site.js"></script>{{end}}

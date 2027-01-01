@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (C) 2026 Adheip Singh Sadhrao and Sadhrao Software Consulting
+
+syntax = "proto3";
+
+package wattplane.inventory.v1;
+
+import "google/protobuf/timestamp.proto";
+import "wattplane/inventory/v1/types.proto";
+
+option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inventoryv1";
+
+// ControlService is what the site controller calls, once per tick of its
+// control loop: record the supply, read the cluster, record its decisions.
+service ControlService {
+  // RecordSupplyReading stores one tick's supply reading, or the error if
+  // the read failed. Each call also renews the limits handed to agents.
+  rpc RecordSupplyReading(RecordSupplyReadingRequest) returns (RecordSupplyReadingResponse);
+
+  // GetClusterSnapshot returns every node and GPU that is not removed.
+  rpc GetClusterSnapshot(GetClusterSnapshotRequest) returns (GetClusterSnapshotResponse);
+
+  // RecordDecisions stores limit changes and sets each GPU's wanted limit.
+  // All of the decisions are stored, or none.
+  rpc RecordDecisions(RecordDecisionsRequest) returns (RecordDecisionsResponse);
+
+  // ReportRunningSettings tells the inventory manager the value of every
+  // controller setting the site controller is running with. The controller
+  // calls it when it starts and whenever one of the values changes, not on
+  // every tick. ListSettings hands the values out as
+  // Setting.running_value, so that a console can show the value in force
+  // of a setting whose default is the controller's own config file.
+  rpc ReportRunningSettings(ReportRunningSettingsRequest) returns (ReportRunningSettingsResponse);
+
+  // ListControlledSites returns the id of every real site, oldest first:
+  // the sites the site controller plans, each alone. The simulated side
+  // is not among them.
+  rpc ListControlledSites(ListControlledSitesRequest) returns (ListControlledSitesResponse);
+}
+
+message ListControlledSitesRequest {}
+
+message ListControlledSitesResponse {
+  repeated int64 site_ids = 1;
+}
+
+message RecordSupplyReadingRequest {
+  // The id field is ignored.
+  SupplyReading reading = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
+}
+
+message RecordSupplyReadingResponse {
+  // The id given to the reading, to pass to RecordDecisions.
+  int64 supply_reading_id = 1;
+}
+
+message GetClusterSnapshotRequest {
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 1;
+}
+
+message GetClusterSnapshotResponse {
+  google.protobuf.Timestamp captured_at = 1;
+  repeated Node nodes = 2;
+  // The settings in force. A change made in the settings reaches the
+  // controller here, on its next tick, with no restart.
+  ControllerSettings settings = 3;
+  // The budget from outside in force at captured_at. Unset if none is. A
+  // budget set through BudgetService reaches the controller here, on its
+  // next tick.
+  OutsideBudget outside_budget = 4;
+}
+
+message RecordDecisionsRequest {
+  // The id fields are ignored.
+  repeated Decision decisions = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
+}
+
+message RecordDecisionsResponse {}
+
+message ReportRunningSettingsRequest {
+  // Every controller setting, each key once. The report takes the place of
+  // the one before: a controller setting that is left out, or has an empty
+  // value, has no running value afterwards. A key that is not a controller
+  // setting this inventory manager knows is ignored, so that a newer
+  // controller can report to an older inventory manager.
+  repeated RunningSetting settings = 1;
+  // The site the call is for: the id of a real site. Zero means the
+  // simulated side.
+  int64 site_id = 2;
+}
+
+message ReportRunningSettingsResponse {}

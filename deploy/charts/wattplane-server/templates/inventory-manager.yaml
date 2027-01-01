@@ -1,0 +1,104 @@
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "inventory-manager" -}}
+# The inventory manager's config file. docs/configuration.md describes each
+# key. Nothing secret is in it: the database's URL is in a Secret.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-inventory-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+data:
+  inventory-manager.yaml: |
+    listen: ":9090"
+    database:
+      url_file: /etc/wattplane/secrets/database/url
+      migrate: true
+    {{- with .Values.inventoryManager.config }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-inventory-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        # A changed config file or database restarts it.
+        checksum/config: {{ toJson (list .Values.inventoryManager.config .Values.database .Values.postgres.password .Values.budget) | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: inventory-manager
+          image: {{ include "wattplane.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/wattplane-inventory-manager]
+          args: [-config=/etc/wattplane/config/inventory-manager.yaml]
+          env:
+            # The only agents' token is the site's own, which the console
+            # makes: there is no WATTPLANE_AGENT_TOKEN here.
+            - name: WATTPLANE_BUDGET_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "wattplane.budgetSecret" . }}
+                  key: token
+          ports:
+            - {name: grpc, containerPort: 9090}
+          readinessProbe:
+            grpc:
+              port: 9090
+            periodSeconds: 5
+          {{- with .Values.inventoryManager.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+            - name: database
+              mountPath: /etc/wattplane/secrets/database
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-inventory-manager
+        - name: database
+          secret:
+            secretName: {{ include "wattplane.databaseSecret" . }}
+---
+# Where the agents, the site controller, the simulator and the console
+# reach the inventory manager. Not encrypted yet: keep it on the cluster's
+# own network.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-inventory-manager
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+  {{- with .Values.inventoryManager.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.inventoryManager.service.type }}
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: grpc, port: {{ .Values.inventoryManager.service.port }}, targetPort: grpc}

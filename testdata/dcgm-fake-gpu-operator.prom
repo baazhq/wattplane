@@ -1,0 +1,17 @@
+# What the fake GPU operator's exporter serves for a node with two GPUs, one
+# of them used by a pod at 80% utilization. It reports no power.
+# HELP DCGM_FI_DEV_FB_FREE GPU Framebuffer Free
+# TYPE DCGM_FI_DEV_FB_FREE gauge
+DCGM_FI_DEV_FB_FREE{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-8a1b6f0e-52d3-5c7a-9d1e-0c5b7f3a2e11",container="",device="nvidia0",gpu="0",modelName="NVIDIA-L40S",namespace="",pod=""} 46068
+DCGM_FI_DEV_FB_FREE{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-c3d9e2a7-1b44-5e0f-8a6c-7e2d9b4f6a05",container="main",device="nvidia1",gpu="1",modelName="NVIDIA-L40S",namespace="default",pod="train-0"} 23034
+# HELP DCGM_FI_DEV_FB_USED GPU Framebuffer Used
+# TYPE DCGM_FI_DEV_FB_USED gauge
+DCGM_FI_DEV_FB_USED{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-8a1b6f0e-52d3-5c7a-9d1e-0c5b7f3a2e11",container="",device="nvidia0",gpu="0",modelName="NVIDIA-L40S",namespace="",pod=""} 0
+DCGM_FI_DEV_FB_USED{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-c3d9e2a7-1b44-5e0f-8a6c-7e2d9b4f6a05",container="main",device="nvidia1",gpu="1",modelName="NVIDIA-L40S",namespace="default",pod="train-0"} 23034
+# HELP DCGM_FI_DEV_GPU_UTIL GPU Utilization
+# TYPE DCGM_FI_DEV_GPU_UTIL gauge
+DCGM_FI_DEV_GPU_UTIL{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-8a1b6f0e-52d3-5c7a-9d1e-0c5b7f3a2e11",container="",device="nvidia0",gpu="0",modelName="NVIDIA-L40S",namespace="",pod=""} 0
+DCGM_FI_DEV_GPU_UTIL{Hostname="nvidia-dcgm-exporter-4f1c2a",UUID="GPU-c3d9e2a7-1b44-5e0f-8a6c-7e2d9b4f6a05",container="main",device="nvidia1",gpu="1",modelName="NVIDIA-L40S",namespace="default",pod="train-0"} 80
+# HELP go_goroutines Number of goroutines that currently exist.
+# TYPE go_goroutines gauge
+go_goroutines 14

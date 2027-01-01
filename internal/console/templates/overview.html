@@ -1,0 +1,146 @@
+{{define "content"}}{{if and .BudgetNow .Result}}      <p data-budget role="status" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--good-line); background: var(--good-tint); font-size: 14px; line-height: 1.5">{{.BudgetNow}}</p>
+{{end}}{{if .Result}}{{with .Result}}      <div data-verdict="{{.Verdict}}" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); overflow: hidden">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 14px 16px; padding: 16px; border-bottom: 1px solid var(--line-soft); background: {{if eq .Verdict "plain"}}var(--soft){{else if eq .Verdict "good"}}var(--good-tint){{else}}var(--bad-tint){{end}}">
+          <span aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; flex: none; border-radius: 50%; background: {{if eq .Verdict "plain"}}var(--muted){{else if eq .Verdict "good"}}var(--good){{else}}var(--bad){{end}}; color: #FFFFFF"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" style="width: 20px; height: 20px">{{if eq .Verdict "good"}}<path d="M6 12.5l4 4 8-9"></path>{{else}}<path d="M12 6.5v7M12 17.5h.01"></path>{{end}}</svg></span>
+          <div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+            <h1 style="margin: 0; font-size: 28px; line-height: 1.15; font-weight: 600; letter-spacing: -0.02em">{{.Headline}}</h1>
+            {{if .Line}}<p style="margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--label)">{{.Line}}</p>{{end}}
+          </div>
+          <span data-run-day style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 500; color: var(--label); white-space: nowrap">{{.Day}}</span>
+          {{if .FixedCap}}<span data-run-fixed style="display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; background: var(--soft); font-size: 12.5px; font-weight: 500; color: var(--label); white-space: nowrap">{{.FixedCap}}</span>{{end}}
+          {{if $.CanCompare}}<a href="/results/compare" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 500">Compare</a>
+          {{end}}<a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 14px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600">New replay</a>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); overflow: hidden">
+          {{range .Figures}}<div data-card="{{.Key}}" data-exact="{{.Exact}}"{{if .At}} data-at-utc="{{.At}}"{{end}} style="box-sizing: border-box; margin: 0 -1px -1px 0; padding: 14px 16px; border-right: 1px solid var(--line-soft); border-bottom: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 10px">
+            <div style="font-size: 13px; color: var(--text-2)">{{.Label}}</div>
+            <div style="font-size: 30px; line-height: 1; font-weight: 600; letter-spacing: -0.03em; font-variant-numeric: tabular-nums">{{.Value}}</div>
+            <div style="font-size: 13px; color: var(--text-2)">{{.Note}}</div>
+          </div>
+          {{end}}
+        </div>
+      </div>
+      {{if .Grid}}<div id="grid-chart" style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
+          {{template "legend" .Grid.Legend}}
+        </div>
+        {{template "plot" .Grid.Plot}}
+      </div>
+      {{if .Grid.Spells}}<div data-overshoots style="box-sizing: border-box; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+        <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Overshoots</h2>
+        <div style="overflow-x: auto"><table class="ends-card" style="width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+          <thead><tr>
+            <th scope="col" style="width: 16%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">Time</th>
+            <th scope="col" style="width: 30%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">Charger load</th>
+            <th scope="col" style="width: 27%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">Over the limit by</th>
+            <th scope="col" style="text-align: left; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">Back under in</th>
+          </tr></thead>
+          <tbody>{{range .Grid.Spells}}<tr data-overshoot>
+            <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{.Time}}</td>
+            <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{.Load}}</td>
+            <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{.Over}}</td>
+            <td style="padding: 8px 0; border-bottom: 1px solid var(--line-soft)">{{.Back}}</td>
+          </tr>
+          {{end}}</tbody>
+        </table></div>
+        <p data-overshoots-note style="margin: 0 0 8px; font-size: 13px; line-height: 1.5; color: var(--text-2)">Counted on the limits the GPUs enforce, not on what they drew. The chart shows what they drew.</p>
+      </div>
+      {{end}}{{else}}<div id="result-charts" style="box-sizing: border-box; padding: 14px 16px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 12px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.ChartTitle}}</h2>
+            <div role="group" aria-label="What the chart shows" style="display: flex; padding: 3px; border-radius: 9px; background: var(--soft)">
+              {{range $i, $c := .Charts}}<button type="button" data-chart="{{$c.Key}}" aria-pressed="{{if $i}}false{{else}}true{{end}}" class="tab">{{$c.Name}}</button>
+              {{end}}
+            </div>
+          </div>
+          {{if .Legend}}{{template "legend" .Legend}}{{end}}
+          {{range $i, $c := .Charts}}<div data-panel="{{$c.Key}}"{{if $i}} hidden{{end}}>
+            {{template "plot" $c.Plot}}
+          </div>
+          {{end}}
+        </div>
+      {{if .Ways}}<div data-ways style="box-sizing: border-box; padding: 14px 16px 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+        <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">{{.WaysTitle}}</h2>
+        <div style="overflow-x: auto"><table class="ends-card" style="width: 100%; min-width: 520px; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums">
+          <thead><tr>
+            <th scope="col" style="width: 40%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">GPU power set by</th>
+            <th scope="col" style="width: 30%; text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">GPU energy</th>
+            <th scope="col" style="text-align: left; padding: 0 0 10px 0; font-size: 12.5px; font-weight: 500; color: var(--text-2); border-bottom: 1px solid var(--line)">Downtime</th>
+          </tr></thead>
+          <tbody>{{range .Ways}}<tr data-way>
+            <th scope="row" style="text-align: left; padding: 8px 12px 8px 0; font-weight: {{if .Strong}}600{{else}}400{{end}}; border-bottom: 1px solid var(--line-soft)">{{.Name}}</th>
+            <td style="padding: 8px 12px 8px 0; {{if .Strong}}font-weight: 600; {{end}}border-bottom: 1px solid var(--line-soft)">{{.Energy}}</td>
+            <td style="padding: 8px 0; {{if .Strong}}font-weight: 600; {{end}}{{if .Bad}}color: var(--bad); {{end}}border-bottom: 1px solid var(--line-soft)">{{.Down}}</td>
+          </tr>
+          {{end}}</tbody>
+        </table></div>
+      </div>
+      {{else if .FixedCap}}<p data-no-compare style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); font-size: 14px; line-height: 1.5; color: var(--label)">{{.NoCompare}}</p>
+      {{end}}{{end}}{{with .Budget}}<div style="display: grid">{{template "budget-card" .}}</div>
+      {{end}}{{if .Workloads}}<div style="box-sizing: border-box; padding: 14px 16px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+        <div style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 24px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Workloads</h2>
+          <div style="display: flex; align-items: baseline; gap: 10px"><span style="font-size: 13px; color: var(--muted)">Idle GPU-hours</span><span data-idle-gpu-hours style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums">{{.IdleGPUHours}}</span></div>
+        </div>
+        <p style="margin: 0; max-width: 92ch; font-size: 13px; line-height: 1.5; color: var(--muted)">{{.IdleNote}}</p>
+        <div style="overflow-x: auto">
+          <table class="ends-card" style="width: 100%; min-width: 640px; border-collapse: collapse; font-size: 14px">
+            <thead>
+              <tr>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Work</th>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Class</th>
+                <th scope="col" style="text-align: left; padding: 0 12px 10px 0; width: 34%; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Energy</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Share</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Held a GPU</th>
+                <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line)">Idle</th>
+              </tr>
+            </thead>
+            <tbody>
+              {{range .Workloads}}<tr>
+                <th scope="row" style="text-align: left; padding: 8px 12px 8px 0; font-weight: 500; border-bottom: 1px solid var(--line-soft)">{{if .Class}}<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; color: var(--label)">{{.Name}}</span>{{else}}<span style="color: var(--muted)">{{.Name}}</span>{{end}}</th>
+                <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{if .Firm}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--accent-tint); color: var(--link)">Firm</span>{{else if .Class}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">Flexible</span>{{else}}<span style="color: var(--muted)">–</span>{{end}}</td>
+                <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)"><div style="display: flex; align-items: center; gap: 12px"><div aria-hidden="true" style="flex: 1 1 auto; height: 8px; border-radius: 4px; background: var(--soft)"><div style="width: {{.Bar}}%; height: 8px; border-radius: 4px; background: var(--accent)"></div></div><span style="flex: none; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap">{{.Energy}}</span></div></td>
+                <td style="text-align: right; padding: 8px 0 8px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{.Share}}</td>
+                <td style="text-align: right; padding: 8px 0 8px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{.Held}}</td>
+                <td style="text-align: right; padding: 8px 0 8px 12px; font-variant-numeric: tabular-nums; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{.Idle}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+        </div>
+      </div>
+      {{end}}{{if or .RunTag .RunLine}}<p data-run-line style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 13px; line-height: 1.5; color: var(--text-2)">{{with .RunTag}}<span data-run-tag style="font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">{{.}}</span>{{end}}<span>{{.RunLine}}</span></p>
+      {{end}}{{if .Foot}}<p style="margin: 0; font-size: 12.5px; line-height: 1.55; color: var(--muted)">{{.Foot}}{{if .SourceURL}} <a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer" style="color: var(--link); white-space: nowrap">Source <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="width: 12px; height: 12px; margin-left: 3px; vertical-align: -1px"><path d="M14 5h5v5M19 5l-8 8M11 6H6.5A1.5 1.5 0 0 0 5 7.5v10A1.5 1.5 0 0 0 6.5 19h10a1.5 1.5 0 0 0 1.5-1.5V13"></path></svg></a>{{end}}</p>{{end}}
+      {{if and .Grid $.NumbersURL}}<p data-numbers style="margin: 0; font-size: 13px; line-height: 1.5"><a href="{{$.NumbersURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 6px; color: var(--link); font-weight: 500">How these numbers are worked out<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a></p>
+      {{end}}
+{{end}}{{else}}{{if .Problem}}      <p role="alert" style="margin: 0; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--bad-line); background: var(--bad-tint); color: var(--bad); font-size: 14px; line-height: 1.5">{{.Problem}}</p>
+{{end}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">Results</h1>
+      </div>
+      <div style="box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; padding: 40px 24px 44px">
+        <div aria-hidden="true" style="display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; border-radius: 50%; background: var(--accent-tint)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="#2B56D6" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 24px; height: 24px"><circle cx="12" cy="12" r="9"></circle><path d="M10 8.5l6 3.5-6 3.5z"></path></svg>
+        </div>
+        <h2 style="margin: 0; font-size: 19px; line-height: 1.25; font-weight: 600; letter-spacing: -0.01em">No replay yet</h2>
+        <a href="/replay" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 0 16px; border-radius: 8px; background: var(--button); color: var(--button-text); font-size: 14px; font-weight: 600; margin-top: 8px">Replay a day</a>
+      </div>
+{{end}}{{end}}
+
+{{define "budget-card"}}<div data-card="budget" style="grid-column: 1 / -1; box-sizing: border-box; padding: 18px 20px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-wrap: wrap; gap: 10px 32px">
+          <div style="flex: 1 1 230px; min-width: 0; display: flex; flex-direction: column; gap: 12px">
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+              <div style="font-size: 13px; color: var(--text-2)">External cap</div>
+              {{template "tag" .}}
+            </div>
+            <div style="font-size: 32px; line-height: 1; font-weight: 600; letter-spacing: -0.03em">{{.Value}}</div>
+            <div style="font-size: 13px; line-height: 1.45; color: var(--muted)">{{.Note}}</div>
+          </div>
+          <div style="flex: 3 1 420px; min-width: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr)); gap: 0 32px; align-content: start; font-size: 13.5px">
+            {{range .Rows}}<div style="display: flex; flex-direction: column; gap: 4px; padding: 9px 0; border-top: 1px solid var(--line-soft)"><span style="font-size: 12.5px; color: var(--muted)">{{.Label}}</span><span style="font-weight: 500">{{.Value}}</span></div>
+            {{end}}
+          </div>
+        </div>{{end}}
+
+{{define "scripts"}}{{if .Result}}<script src="/static/result.js"></script><script src="/static/plot.js"></script>{{end}}{{end}}
+{{define "tag"}}{{if .Tag}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; {{if eq .TagKind "good"}}background: var(--good-tint); color: var(--good){{else if eq .TagKind "bad"}}background: var(--bad-tint); color: var(--bad){{else if eq .TagKind "blue"}}background: var(--accent-tint); color: var(--link){{else}}background: var(--soft); color: var(--label){{end}}">{{.Tag}}</span>{{end}}{{end}}

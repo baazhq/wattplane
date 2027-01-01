@@ -1,0 +1,87 @@
+{{define "content"}}      <div style="display: flex; flex-direction: column; gap: 8px">
+        <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">GPUs</h1>
+      </div>
+      <div id="live" data-src="/gpus/live" style="display: contents">
+{{template "live" .}}
+      </div>
+{{end}}
+
+{{define "scripts"}}<script src="/static/live.js"></script>{{end}}
+
+{{define "live"}}      <div style="display: flex; flex-wrap: wrap; gap: 16px">
+        <div style="flex: 1 1 180px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 12px 14px; gap: 6px"><div style="font-size: 13px; color: var(--muted)">Servers</div><div style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{len .Fleet.Servers}}</div><div style="font-size: 13px; line-height: 1.4; color: var(--text-2)">{{.Fleet.ReportingText}}</div></div>
+        <div style="flex: 1 1 180px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 12px 14px; gap: 6px"><div style="font-size: 13px; color: var(--muted)">GPUs</div><div style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Fleet.GPUs}}</div><div style="font-size: 13px; line-height: 1.4; color: var(--text-2)">{{.Fleet.KindText}}</div></div>
+        <div style="flex: 1 1 180px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 12px 14px; gap: 6px"><div style="font-size: 13px; color: var(--muted)">Firm</div><div style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Fleet.Firm}}</div><div style="font-size: 13px; line-height: 1.4; color: var(--text-2)">Keep their power first</div></div>
+        <div style="flex: 1 1 180px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 12px 14px; gap: 6px"><div style="font-size: 13px; color: var(--muted)">Flexible</div><div style="font-size: 24px; line-height: 1.1; font-weight: 600; letter-spacing: -0.02em">{{.Fleet.Flexible}}</div><div style="font-size: 13px; line-height: 1.4; color: var(--text-2)">Slow down first</div></div>
+      </div>
+      {{with .Fleet.Limits}}<div data-limits="{{if .Setting}}setting{{else}}recommend{{end}}" style="box-sizing: border-box; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); padding: 10px 16px; min-height: 58px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px">
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px"><span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; {{if .Setting}}background: var(--accent-tint); color: var(--link){{else}}background: var(--soft); color: var(--label){{end}}">{{.Tag}}</span><span>{{.Text}}</span></div>
+        {{if .Button}}<a href="{{.URL}}" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; font-size: 14px; font-weight: 600; white-space: nowrap; {{if .Primary}}background: var(--button); color: var(--button-text){{else}}border: 1px solid var(--line-strong); color: var(--text){{end}}">{{.Button}}</a>{{end}}
+      </div>
+      {{end}}      <div style="display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start">
+        <div style="flex: 2 1 760px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; padding: 14px 16px 8px; gap: 6px">
+          <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px">
+            <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">GPUs on this site</h2>
+            {{if .Fleet.Error}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad)"></span>{{.Fleet.Error}}</div>
+            {{else if .Fleet.Wants}}<div role="status" data-wants style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: {{if eq .Fleet.WantsText "WattPlane wants no change."}}var(--good){{else}}var(--warn){{end}}"></span>{{.Fleet.WantsText}}</div>
+            {{else if .Fleet.AtRest}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--good)"></span>No replay running. Every GPU is at full power.</div>
+            {{else}}<div role="status" style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-2)"><span aria-hidden="true" style="width: 8px; height: 8px; border-radius: 50%; background: var(--warn)"></span>{{.Fleet.BelowFullText}}</div>
+            {{end}}
+          </div>
+          <div style="overflow-x: auto">
+            <table class="ends-card" style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px">
+              <thead>
+                <tr>
+                  <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">GPU</th>
+                  <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">Work running</th>
+                  <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">Class</th>
+                  <th scope="col" style="text-align: right; padding: 0 12px 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">Use now</th>
+                  <th scope="col" style="text-align: left; padding: 0 12px 10px 0; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">State</th>
+                  <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">Limit now</th>
+                  <th scope="col" style="text-align: right; padding: 0 0 10px 12px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 1px solid var(--line); padding-top: 12px">{{if .Fleet.Wants}}Wants{{else}}Lowest in the last replay{{end}}</th>
+                </tr>
+              </thead>
+              {{range $i, $s := .Fleet.Servers}}
+                <tbody>
+                  <tr><th colspan="7" scope="rowgroup" {{if $i}}style="text-align: left; padding: 14px 0 6px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line)"{{else}}style="text-align: left; padding: 12px 0 6px; font-size: 13.5px; font-weight: 600; border-bottom: 1px solid var(--line)"{{end}}>{{$s.Name}}<span style="margin-left: 10px; font-weight: 400; color: var(--muted)">{{$s.Kind}}{{if not $s.Reporting}}, not reporting{{end}}</span></th></tr>
+                  {{range $s.GPUs}}
+                  <tr>
+                    <th scope="row" style="text-align: left; padding: 8px 12px 8px 0; font-weight: 500; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">GPU {{.Index}}</th>
+                    <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{if .Work}}<span style="font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13px; color: var(--label)">{{.Work}}</span>{{else}}<span style="color: var(--muted)">No work</span>{{end}}</td>
+                    <td style="padding: 8px 12px 8px 0; border-bottom: 1px solid var(--line-soft)">{{if .Firm}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--accent-tint); color: var(--link)">Firm</span>{{else}}<span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">Flexible</span>{{end}}</td>
+                    <td style="text-align: right; padding: 8px 12px; white-space: nowrap; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line-soft)">{{if .Use}}{{.Use}}{{else}}<span style="color: var(--muted)">–</span>{{end}}</td>
+                    <td style="padding: 8px 12px 8px 0; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{if not .State}}<span style="color: var(--muted)">–</span>{{else if .Idle}}<span style="color: var(--text-2)">{{.State}}</span>{{else}}{{.State}}{{end}}</td>
+                    <td style="text-align: right; padding: 8px 0 8px 12px; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{if .Released}}<span style="margin-right: 8px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--warn-tint); color: var(--warn)">Released</span>{{end}}{{if .LimitRefused}}<span title="{{.LimitRefused}}" style="margin-right: 8px; font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--warn-tint); color: var(--warn)">Limit refused</span>{{end}}{{if .Limit}}{{.Limit}}{{else}}<span style="color: var(--muted)">–</span>{{end}}</td>
+                    <td style="text-align: right; padding: 8px 0 8px 12px; white-space: nowrap; border-bottom: 1px solid var(--line-soft)">{{if $.Fleet.Wants}}{{if not .Wants}}<span style="color: var(--muted)">–</span>{{else if .WantsDiffers}}<strong data-wants-differs style="font-weight: 600">{{.Wants}}</strong>{{else}}<span style="color: var(--muted)">{{.Wants}}</span>{{end}}{{else}}{{if .Lowest}}{{.Lowest}}{{else}}<span style="color: var(--muted)">–</span>{{end}}{{end}}</td>
+                  </tr>
+                  {{end}}
+                </tbody>
+              {{else}}
+                <tbody>
+                  <tr><td colspan="7" style="padding: 12px 0 10px; color: var(--text-2)">No server is reporting yet.</td></tr>
+                </tbody>
+              {{end}}
+            </table>
+          </div>
+        </div>
+        <div style="flex: 1 1 300px; min-width: 0; box-sizing: border-box; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px">
+          <h2 style="margin: 0; font-size: 16px; line-height: 1.2; font-weight: 600">Firm and flexible</h2>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div><span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--accent-tint); color: var(--link)">Firm</span></div>
+            <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Keeps its power first. For work that must keep answering, such as a model serving users.</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <div><span style="font-size: 12px; font-weight: 600; padding: 3px 8px; border-radius: 999px; white-space: nowrap; background: var(--soft); color: var(--label)">Flexible</span></div>
+            <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Slows down first. For work that can wait, such as notebooks or training.</div>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line)">
+            <div style="font-weight: 600">Set the class with a label on the pod</div>
+            <pre style="margin: 0; padding: 12px 14px; border-radius: 10px; background: var(--command); border: 1px solid var(--line-soft); overflow-x: auto; font-family: 'Geist Mono', ui-monospace, monospace; font-size: 13.5px; line-height: 1.7; color: var(--command-text); font-size: 13px; padding: 14px 16px">metadata:
+  labels:
+    wattplane.baaz.dev/class: firm</pre>
+            <div style="font-size: 13.5px; line-height: 1.5; color: var(--text-2)">Work without the label counts as flexible. A changed label is picked up within 30 seconds.</div>
+            <a href="{{.DocsURL}}" target="_blank" rel="noopener" style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; font-size: 13.5px; color: var(--link)">Read more in the docs<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="width: 14px; height: 14px; flex: none"><path d="M14 5h5v5M19 5l-8 8"></path><path d="M11 7H7a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2v-4"></path></svg></a>
+          </div>
+        </div>
+      </div>
+{{end}}

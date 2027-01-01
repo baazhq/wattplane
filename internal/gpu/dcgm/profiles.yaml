@@ -1,0 +1,49 @@
+# Power figures of each GPU product, in milliwatts. Neither the GPU
+# operator's node labels nor the DCGM exporter says which power limits a GPU
+# accepts, so they are configured here, by product name as the DCGM exporter
+# reports it (its modelName label). They are round figures near each
+# product's published power, not measurements.
+#
+# min/max:  the range of power limits the GPU accepts
+# default:  the limit after a reboot
+# safe:     the limit when wattplane cannot see the supply
+# idle:     the draw at 0% utilization; used only when power is simulated
+#
+# "default" is used for a product that is not listed.
+profiles:
+  default:
+    min_limit_mw: 100000
+    max_limit_mw: 300000
+    default_limit_mw: 300000
+    safe_limit_mw: 100000
+    idle_mw: 30000
+  Tesla-K80:
+    min_limit_mw: 75000
+    max_limit_mw: 150000
+    default_limit_mw: 150000
+    safe_limit_mw: 75000
+    idle_mw: 25000
+  Tesla-T4:
+    min_limit_mw: 60000
+    max_limit_mw: 70000
+    default_limit_mw: 70000
+    safe_limit_mw: 60000
+    idle_mw: 10000
+  NVIDIA-A100-SXM4-80GB:
+    min_limit_mw: 100000
+    max_limit_mw: 400000
+    default_limit_mw: 400000
+    safe_limit_mw: 100000
+    idle_mw: 50000
+  NVIDIA-L40S:
+    min_limit_mw: 100000
+    max_limit_mw: 350000
+    default_limit_mw: 350000
+    safe_limit_mw: 100000
+    idle_mw: 35000
+  NVIDIA-H100-80GB-HBM3:
+    min_limit_mw: 200000
+    max_limit_mw: 700000
+    default_limit_mw: 700000
+    safe_limit_mw: 200000
+    idle_mw: 70000

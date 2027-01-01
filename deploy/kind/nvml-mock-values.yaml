@@ -1,0 +1,24 @@
+# Helm values for NVIDIA's nvml-mock (github.com/NVIDIA/k8s-test-infra),
+# which puts a mock libnvidia-ml.so.1 under /var/lib/nvml-mock/driver on each
+# worker. The node agent sets and reads back GPU power limits through it,
+# with the same NVML calls it makes on a real node.
+#
+# The GPUs here match the fake GPU operator's pool in
+# fake-gpu-operator-values.yaml. The two values below are the l40s fleet's:
+# hack/kind-up.sh sets them from the fleet's file, deploy/kind/fleets/.
+gpu:
+  profile: l40s
+  count: 4
+nodeSelector:
+  run.ai/simulated-gpu-node-pool: default
+
+# wattplane needs the library and nothing else, so everything that changes
+# the node beyond /var/lib/nvml-mock is off: no change to containerd, no
+# injection into other pods, no kernel modules.
+nri:
+  enabled: false
+nodeAgent:
+  containerRuntime:
+    enabled: false
+  rdmaModules:
+    load: false

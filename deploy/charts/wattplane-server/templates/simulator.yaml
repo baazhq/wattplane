@@ -1,0 +1,80 @@
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "simulator" -}}
+{{- /* The values' config with what only the chart knows put in. */ -}}
+{{- $fixed := dict "data" "/etc/wattplane/sunspec-mock.yaml" "listen" ":5020" "unit" 1 "http_listen" ":8020" "trace_dir" "/etc/wattplane/traces" "replay" (dict "inventory" (include "wattplane.inventory" .)) -}}
+{{- $config := mergeOverwrite (deepCopy .Values.simulator.config) $fixed -}}
+# The simulator: a mock inverter or meter that replays a recorded day. It
+# is the power supply of every replay, on real GPUs too.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-sim
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+data:
+  sim.yaml: |
+    {{- toYaml $config | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-sim
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson $config | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: sim
+          image: {{ include "wattplane.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/wattplane-sim]
+          args: [-config=/etc/wattplane/config/sim.yaml]
+          ports:
+            - {name: modbus, containerPort: 5020}
+            - {name: http, containerPort: 8020}
+          readinessProbe:
+            tcpSocket:
+              port: modbus
+            periodSeconds: 5
+          {{- with .Values.simulator.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-sim
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-sim
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: modbus, port: 5020, targetPort: modbus}
+    - {name: http, port: 8020, targetPort: http}

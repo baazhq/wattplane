@@ -1,0 +1,22 @@
+{{define "content"}}{{with .SetLimits}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Title}}</h1>
+      <div data-set-limits style="box-sizing: border-box; max-width: 760px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
+        {{with .Problem}}<div role="alert" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>
+        {{end}}{{if .None}}<p data-none style="margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2)">{{.None}}</p>
+        <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <a href="/gpus" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">Back to GPUs</a>
+        </div>
+        {{else}}<p style="margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text-2)">{{.Intro}}</p>
+        <dl style="margin: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line)">
+          {{range $i, $row := .Rows}}<div style="display: flex; flex-wrap: wrap; gap: 4px 24px; padding: 12px 0{{if lt $i 4}}; border-bottom: 1px solid var(--line){{end}}"><dt style="flex: 0 0 180px; color: var(--muted)">{{$row.Label}}</dt><dd style="margin: 0; flex: 1 1 240px; min-width: 0; font-weight: 500">{{$row.Value}}</dd></div>
+          {{end}}
+        </dl>
+        <form method="post" action="/gpus/set-limits" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <input type="hidden" name="token" value="{{$.Shell.Token}}">
+          <button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer">Set limits</button>
+          <a href="/gpus" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">Keep Recommend only</a>
+        </form>
+        {{end}}
+      </div>
+{{end}}{{end}}
+
+{{define "scripts"}}{{end}}

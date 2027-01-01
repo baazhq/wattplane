@@ -1,0 +1,82 @@
+{{- $full := include "wattplane.fullname" . -}}
+{{- $ctx := dict "root" . "component" "controller" -}}
+{{- /* The simulator unless the values name other inverters or meters. */ -}}
+{{- $addresses := .Values.controller.inverters.addresses | default (list (printf "%s-sim.%s:5020" $full .Release.Namespace)) -}}
+{{- $inverters := dict "addresses" $addresses "unit" .Values.controller.inverters.unit "timeout" .Values.controller.inverters.timeout -}}
+{{- $fixed := dict "inventory" (include "wattplane.inventory" .) "listen" ":8080" "inverters" $inverters -}}
+{{- $config := mergeOverwrite (deepCopy .Values.controller.config) $fixed -}}
+# The site controller: reads the supply, and every tick records it in the
+# inventory manager, reads the cluster from it and records its decisions.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $full }}-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+data:
+  controller.yaml: |
+    {{- toYaml $config | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $full }}-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "wattplane.selectorLabels" $ctx | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "wattplane.selectorLabels" $ctx | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson $config | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "wattplane.podSpec" . | nindent 6 }}
+      containers:
+        - name: controller
+          image: {{ include "wattplane.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [/usr/local/bin/wattplane-controller]
+          args: [-config=/etc/wattplane/config/controller.yaml]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          {{- with .Values.controller.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/wattplane/config
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $full }}-controller
+---
+# The console asks the site controller's /healthz whether it is running.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $full }}-controller
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "wattplane.labels" $ctx | nindent 4 }}
+spec:
+  selector:
+    {{- include "wattplane.selectorLabels" $ctx | nindent 4 }}
+  ports:
+    - {name: http, port: 8080, targetPort: http}

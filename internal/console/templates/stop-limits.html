@@ -1,0 +1,22 @@
+{{define "content"}}{{with .StopLimits}}      <h1 style="margin: 0; font-size: 26px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em">{{.Title}}</h1>
+      <div data-stop-limits style="box-sizing: border-box; max-width: 760px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 16px">
+        {{with .Problem}}<div role="alert" style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>
+        {{end}}<div role="group" aria-label="What happens to the limits" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px">
+          {{range .Choices}}<a href="/gpus/stop-limits?choice={{.Value}}" data-choice="{{.Value}}"{{if .Picked}} aria-current="true"{{end}} style="display: flex; align-items: center; gap: 14px; min-height: 68px; box-sizing: border-box; padding: 12px 14px; border-radius: 10px; color: var(--text); {{if .Picked}}border: 1px solid var(--accent); background: var(--accent-tint){{else}}border: 1px solid var(--line){{end}}">
+            <span style="flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px"><span style="font-size: 15px; font-weight: 600">{{.Name}}</span><span style="font-size: 13px; color: var(--text-2)">{{.Line}}</span></span>
+            <span aria-hidden="true" style="box-sizing: border-box; width: 16px; height: 16px; flex: none; border-radius: 50%; {{if .Picked}}border: 5px solid var(--accent); background: var(--card){{else}}border: 1.5px solid var(--muted){{end}}"></span>
+          </a>
+          {{end}}
+        </div>
+        {{with .Warning}}<div data-warning style="display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--warn-tint); font-size: 13.5px; line-height: 1.5"><span style="display: flex; margin-top: 2px; color: var(--warn)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width: 16px; height: 16px; flex: none"><path d="M12 4l9 16H3z"></path><path d="M12 10v4M12 17.2v.3"></path></svg></span><span>{{.}}</span></div>
+        {{end}}{{with .Running}}<div role="alert" data-running style="padding: 12px 14px; border-radius: 8px; border: 1px solid var(--warn-line); background: var(--warn-tint); font-size: 14px; line-height: 1.5; color: var(--warn)">{{.}}</div>
+        {{end}}<form method="post" action="/gpus/stop-limits" style="margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line)">
+          <input type="hidden" name="token" value="{{$.Shell.Token}}">
+          <input type="hidden" name="choice" value="{{.Picked}}">
+          {{if not .Running}}<button type="submit" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 0; background: var(--button); color: var(--button-text); font-family: inherit; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer">Stop setting limits</button>
+          {{end}}<a href="/gpus" style="display: inline-flex; align-items: center; justify-content: center; min-height: 36px; box-sizing: border-box; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap">Cancel</a>
+        </form>
+      </div>
+{{end}}{{end}}
+
+{{define "scripts"}}{{end}}
