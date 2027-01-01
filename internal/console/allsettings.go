@@ -31,6 +31,9 @@ type allSettings struct {
 	// Site is the real site whose settings these are, said in front of
 	// the line under the heading. Empty on the simulated side.
 	Site string
+	// SiteFlag is what names that site to wattplane-ctl, such as
+	// "--site 3". Empty for the simulated side, which needs none.
+	SiteFlag string
 }
 
 // settingGroup is the settings whose keys start with the same part, such

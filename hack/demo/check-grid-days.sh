@@ -94,6 +94,7 @@ stored() {
 }
 # restore stops what runs and puts the settings back as they were.
 restore() {
+  RESTORED=1
   "${CTL[@]}" budget clear >/dev/null 2>&1 || true
   post /replay/stop '{}' >/dev/null 2>&1 || true
   "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= \
@@ -106,7 +107,20 @@ restore() {
 cleanup() {
   rm -rf "${WORK}"
 }
-trap cleanup EXIT
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  cleanup
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "demo-grid-days: FAILED: $1" >&2
   state >&2 || true
@@ -148,7 +162,7 @@ site_seconds() {
 # limits the GPUs enforce, in watts.
 LIMITED_SQL="(SELECT coalesce(sum(base_power_mw), 0) FROM nodes) + (SELECT coalesce(sum(enforced_limit_mw), 0) FROM gpus WHERE removed_at IS NULL)"
 limited_w() {
-  sql "SELECT (${LIMITED_SQL}) / 1000"
+  sql "SELECT ((${LIMITED_SQL}) / 1000)::bigint"
 }
 # The newest good reading, when it is a meter's.
 LAST_METER="FROM supply_readings WHERE error IS NULL ORDER BY id DESC LIMIT 1"
@@ -212,6 +226,7 @@ echo "demo-grid-days: the day is ${TRACE}"
 # What is stored of the site now, as KEY=VALUE words for wattplane-ctl set.
 BEFORE="site.kind=$(stored site.kind) site.place=$(stored site.place) site.connection_limit=$(stored site.connection_limit) site.other_load_peak=$(stored site.other_load_peak)"
 
+ARMED=1
 echo "== The workloads: every GPU busy"
 hack/demo/usage.sh busy || fail "the all-busy workloads did not start"
 
@@ -230,8 +245,8 @@ wait_for 120 "the GPUs do not report the all-busy pods: ${WANT_GPUS} GPUs, firm 
 
 # What the fleet draws at full power and at its lowest: from the fleet.
 read -r FULL_W LOWEST_W LOW_GPU_W < <(sql "SELECT
-  ((SELECT sum(base_power_mw) FROM nodes) + sum(max_limit_mw)) / 1000,
-  ((SELECT sum(base_power_mw) FROM nodes) + sum(min_limit_mw)) / 1000,
+  (((SELECT sum(base_power_mw) FROM nodes) + sum(max_limit_mw)) / 1000)::bigint,
+  (((SELECT sum(base_power_mw) FROM nodes) + sum(min_limit_mw)) / 1000)::bigint,
   min(min_limit_mw) / 1000
   FROM gpus WHERE removed_at IS NULL")
 echo "demo-grid-days: the fleet draws ${FULL_W} W at full power and ${LOWEST_W} W at its lowest; the connection leaves from $((LIMIT_W - PEAK_W)) W to ${LIMIT_W} W"
@@ -241,18 +256,27 @@ echo "demo-grid-days: the fleet draws ${FULL_W} W at full power and ${LOWEST_W} 
 mkdir -p "${OUT}"
 
 echo
-echo "== The run: ${TRACE} scaled to ${PEAK_W} W on a connection of ${LIMIT_W} W, ${HOURS} site hours from ${START}"
+# A recorded day is a share of its recording's peak at each reading, and a
+# typical day stays well under that peak. The check needs the day itself
+# to reach PEAK_W, so that the other load cuts into what the fleet draws:
+# the peak the simulator scales by is raised until the day's highest
+# reading is PEAK_W.
+SCALE_W="${PEAK_W}"
+if [[ -r "testdata/traces/${TRACE}" ]]; then
+  SCALE_W=$(awk -F, -v peak="${PEAK_W}" '!/^#/ && $2 + 0 > top { top = $2 + 0 } END { if (top > 0 && top < 1) printf "%d", peak / top; else print peak }' "testdata/traces/${TRACE}")
+fi
+echo "== The run: ${TRACE} with its highest reading at ${PEAK_W} W (a peak of ${SCALE_W} W) on a connection of ${LIMIT_W} W, ${HOURS} site hours from ${START}"
 "${CTL[@]}" budget clear >/dev/null || fail "wattplane-ctl budget clear failed"
 # The GPUs start at their lowest limit: on the solar site that the
 # simulator plays between replays they are at their highest.
-"${CTL[@]}" set site.kind=grid site.place=shared "site.connection_limit=${LIMIT_W}" "site.other_load_peak=${PEAK_W}" \
+"${CTL[@]}" set site.kind=grid site.place=shared "site.connection_limit=${LIMIT_W}" "site.other_load_peak=${SCALE_W}" \
   controller.battery_until= controller.ready_by= "controller.hold_limit=${LOW_GPU_W}" \
   controller.outside_budget_required=off >/dev/null || fail "could not store the grid site's settings"
 wait_for 60 "with controller.hold_limit=${LOW_GPU_W}, the GPUs did not go to their lowest limit" \
   "SELECT count(*) = ${WANT_GPUS} AND bool_and(enforced_limit_mw = min_limit_mw) FROM gpus WHERE removed_at IS NULL"
 
 started=$(sql "SELECT now()")
-answer=$(post /replay "{\"kind\": \"grid\", \"trace\": \"${TRACE}\", \"speed\": ${SPEED}, \"start\": \"${START}\", \"site\": {\"connection_limit_w\": ${LIMIT_W}, \"other_load_peak_w\": ${PEAK_W}}}") \
+answer=$(post /replay "{\"kind\": \"grid\", \"trace\": \"${TRACE}\", \"speed\": ${SPEED}, \"start\": \"${START}\", \"site\": {\"connection_limit_w\": ${LIMIT_W}, \"other_load_peak_w\": ${SCALE_W}}}") \
   || fail "POST /replay of ${TRACE} on a grid connection failed"
 grep -q '"running": *true' <<<"${answer}" || fail "POST /replay did not answer with a running replay: ${answer}"
 since=$(first_meter_reading "${started}")

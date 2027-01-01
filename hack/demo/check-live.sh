@@ -832,7 +832,15 @@ echo "check-live: the site's clock is $(TZ="${SITE_ZONE}" date +%H:%M) (${SITE_Z
 "${PSQL[@]}" -c "SELECT r.id, r.site_time, r.pv_mw, r.battery_mw, r.min_soc_pct, r.available_now_mw, r.budget_mw, r.budget_rule, round(r.night_need_wh) AS night_need_wh,
     (SELECT sum(i.capacity_wh) FROM inverter_readings i WHERE i.supply_reading_id = r.id) AS capacity_wh
   FROM supply_readings r WHERE r.error IS NULL AND r.site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY r.id DESC LIMIT 1"
-rule=$(sql "SELECT budget_rule FROM supply_readings WHERE error IS NULL AND site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY id DESC LIMIT 1")
+# The night's need counts the servers that report: a reading taken while
+# the site's servers were still coming over counts fewer. So the rule is
+# waited for.
+rule=""
+for _ in $(seq 1 60); do
+  rule=$(sql "SELECT budget_rule FROM supply_readings WHERE error IS NULL AND site_id = (SELECT min(id) FROM sites WHERE real) ORDER BY id DESC LIMIT 1")
+  [[ "${rule}" == night_saving ]] && break
+  sleep 1
+done
 [[ "${rule}" == night_saving ]] || fail "7: the newest reading has the rule \"${rule}\", want night_saving"
 live_says "7: the night's line" 30 "Saving for the night. Battery at ${EVCC_SOC}%"
 ok "7: the reading's rule is night_saving, and Events on Live says \"Saving for the night. Battery at ${EVCC_SOC}%\""

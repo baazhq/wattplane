@@ -20,9 +20,9 @@ The password must be at least 8 characters.
 
 Inside a simulated site the menu has Replay, Results, GPUs and Site. Inside a real site it has Live in place of Replay and Results. At its foot are Settings, Docs, Source code and Sign out, and one line that says whether the site controller answers: "Controller connected" or "Controller not responding".
 
-The box at the top names the open site. Pressing it lists the other sites and "All sites". Under the name is a tag that says what the site and the GPUs are:
+The box at the top names the site in use. Pressing it lists the other sites, real sites first, and "All sites". A real site is in use while its pages are open: the address of each of its pages carries the site, such as `/sites/3/live`, so two tabs can show two sites, a reload keeps the site, and choosing a site stores nothing. Under the name is a tag that says what the site and the GPUs are:
 
-| The open site | The GPU servers report | The tag |
+| The site in use | Its GPU servers report | The tag |
 |---|---|---|
 | Simulated | Simulated power | "Simulation" |
 | Simulated | Real power | "Simulated site, real GPUs" |
@@ -39,13 +39,15 @@ An install with no site and no GPU server opens here. "Simulation" shows the two
 
 A site is a name, a type and its numbers, with its own replays. A card has the site's name and type, three numbers, its last replay with its result, and "Open". "New site" makes another.
 
-All sites share the same GPU servers, so one site is open at a time and one replay runs at a time. While a replay runs the other sites stay closed, and a box above the cards names the site it runs on, with a link to the running replay. A strip under the title says what the GPUs are, such as "The 32 GPUs here are simulated. Nothing real is touched."
+"Real sites" come first, then "Simulated sites". A real site's card shows "Limit now", "GPU power" and "GPUs", whether limits are set or only recommended, and "Live". It says "Waiting for servers", with the button "Add GPU servers", until a server reports, "Starting" until the site's loop has answered once, and what is missing when a reading is. Any number of real sites run at once, each on its own GPU servers ([live.md](live.md#many-real-sites)).
 
-While a real site exists it is the open one: its card comes first with the tag "Live", every other card says "Closed while NAME is live", and there is no "New site" ([live.md](live.md#one-real-site-an-install)).
+The simulated sites share the GPU servers that belong to no real site, so one of them is open at a time and one replay runs at a time. While a replay runs the other simulated sites stay closed, and a box above the cards names the site it runs on, with a link to the running replay. A strip under the title says what the GPUs are, such as "The 32 GPUs here are simulated. Nothing real is touched."
+
+A replay and the real sites do not touch each other: a replay starts while real sites are live, and changes no limit of theirs.
 
 ## New site
 
-**Simulated or real** is the first choice, and it never changes afterwards. "Simulated site" replays a recorded day and reads nothing real. "Real site" follows the site's power as it is now. While limits are being set on real GPUs, "Real site" is switched off and says "Stop setting limits first."
+**Simulated or real** is the first choice, and it never changes afterwards. "Simulated site" replays a recorded day and reads nothing real. "Real site" follows the site's power as it is now. A real site is made beside the sites that exist, and asks for its "Time zone", the site's own clock.
 
 **Site type**, in two groups:
 
@@ -61,22 +63,23 @@ A room and a venue show the breaker's sum as it is typed, such as "16 A × 230 V
 
 Each number must be above 0, the reserve from 0 to 50, and the name from 1 to 60 characters. A charger peak above its grid connection is refused.
 
-**One check line** under the fields compares the numbers with your GPUs as you type, such as "32 GPUs and their servers draw 14.4 to 30.4 kW. At charger peak, 16 kW is left for them." It turns into a warning when the site goes over at charger peak, when the limit never holds the GPUs back, or when a kW field holds 1,000 or more. It turns into an error, and the form is refused, when the place's limit is below what the GPUs and servers draw at their lowest.
+**One check line** under the fields of a simulated site compares the numbers with your GPUs as you type, such as "32 GPUs and their servers draw 14.4 to 30.4 kW. At charger peak, 16 kW is left for them." It turns into a warning when the site goes over at charger peak, when the limit never holds the GPUs back, or when a kW field holds 1,000 or more. It turns into an error, and the form is refused, when the place's limit is below what the GPUs and servers draw at their lowest. A new real site has no servers yet, so New site has no such line for it: its Site page has it once servers report.
 
 **A real Solar + battery site** has other fields, because evcc reads the moving numbers ([evcc.md](evcc.md)):
 
 | Field | What it is |
 |---|---|
-| Inverter (kW) | The most the site can deliver at one time. Refused below what the GPUs draw at their lowest |
-| Battery power (kW) | The most the battery gives at one time. Refused below the same |
+| Inverter (kW) | The most the site can deliver at one time |
+| Battery power (kW) | The most the battery gives at one time |
 | Reserve (%) | The share of the battery never used. It must be typed |
 | Battery must last until | The time from which the sun alone carries the GPUs at full power, as HH:MM, such as 07:30. It can be left empty |
 | Battery ready by | The time by which the battery should hold the night's energy, as HH:MM. At least an hour after the first. It can be left empty |
 | Battery (kWh) | The total the battery can store. Asked only when evcc gives no size for the battery |
+| evcc address | Where this site's evcc answers, such as `http://192.168.1.20:7070`. It must be typed. "Check" reads it once |
 
-Beside them the box "Inverter and battery" says what WattPlane reads from evcc: "Connected" with "Solar now", "Battery now" and "Battery size"; "Not found yet" when evcc has no inverter or no battery; "Not working" when evcc could not start a device; "Not answering"; or "Not connected" when the install has no address for evcc. "Create site" works only while the box says "Connected".
+Beside them the box "Inverter and battery" says what WattPlane reads from evcc: "Connected" with "Solar now", "Battery now" and "Battery size"; "Not found yet" when evcc has no inverter or no battery; "Not working" when evcc could not start a device; "Not answering"; or "Not checked yet" before an address is checked. "Create site" makes the site whatever the box says: the site reads nothing until its evcc answers.
 
-"Create site" opens Replay on a simulated site and Live on a real one.
+"Create site" opens Replay on a simulated site, and on a real one the site's "Add GPU servers".
 
 ## Replay
 
@@ -175,11 +178,13 @@ Each replay has a card with its verdict, its options and its graph. The two grap
 
 Live is the page of a real site. It reloads every 2 seconds and shows the limit, "GPU power", "Overshoots" today, the chart "Power today", up to eight GPUs with their limits, and the day's newest events. In Recommend only it shows "WattPlane wants" in place of the overshoots, because nothing is set. A real Solar + battery site shows "Solar", "Battery", "GPU power" and "Lowest battery".
 
+Live shows one site: its own servers, limit and events, and nothing of another site. While an [external cap](external-cap.md) is in force for the site, Live has the figure "External cap" with its end and who sent it, a dashed line on the chart, and "External cap" top right. Until a new site's loop has answered once, Live says "Starting".
+
 [live.md](live.md#what-live-says-when-a-number-is-missing) has the table of what Live says when a number is missing.
 
 ## GPUs
 
-Every server and GPU that reports. For each GPU: the pod on it, firm or flexible, how much of the GPU is in use, "Working" or "Idle for 35 min", the limit it enforces now, and the lowest limit of the last replay. A GPU with no pod reads "No work" and counts as flexible. A server that stopped reporting stays in the table, marked "not reporting". The tag "Released" marks an idle GPU whose power was reclaimed, and "Limit refused" one whose driver refused the last limit.
+Every server and GPU of the site in use that reports. For each GPU: the pod on it, firm or flexible, how much of the GPU is in use, "Working" or "Idle for 35 min", the limit it enforces now, and the lowest limit of the last replay. A GPU with no pod reads "No work" and counts as flexible. A server that stopped reporting stays in the table, marked "not reporting". The tag "Released" marks an idle GPU whose power was reclaimed, and "Limit refused" one whose driver refused the last limit.
 
 On real GPUs a bar above the table says what WattPlane does:
 
@@ -193,22 +198,24 @@ In Recommend only the table has the column "Wants": the limit WattPlane would se
 
 ## Add your GPU servers
 
-"Add servers" on GPUs opens this page. It shows the command that installs the node agents, with the site's token in it, and lists each server found with its GPUs, their limit range, "Reporting" or "Not reporting", and its mode. On real GPUs it says "Starts in Recommend only. It reads your GPUs and sets nothing.", and shows the command that removes the agents. [install.md](install.md#add-your-gpu-servers) has the rest.
+"Add servers" on GPUs opens this page, and so does "Create site" of a real site. It shows the command that installs the node agents, with the site's token in it, and lists each server found with its GPUs, their limit range, "Reporting" or "Not reporting", and its mode. On real GPUs it says "Starts in Recommend only. It reads your GPUs and sets nothing.", and shows the command that removes the agents. For a real site it says whose token it is, and has two choices: "A cluster of its own", and "A cluster shared with other sites", which adds the command that labels the site's servers and installs under a name and a node selector of the site's own. [install.md](install.md#several-real-sites) has the rest.
 
 ## Set limits
 
-The page before any limit reaches a real GPU. It names the servers, the GPUs, their limit range, the safe limit every GPU falls to if WattPlane stops, and how to undo. "Set limits" turns it on, and the agents follow within a few seconds. "Keep Recommend only" changes nothing.
+The page before any limit reaches a real GPU. It names the servers, the GPUs, their limit range, the safe limit every GPU falls to if WattPlane stops, and how to undo. On a real site it names the site, as in "Set limits on Lab rack's 8 GPUs", and no other site changes. "Set limits" turns it on, and the agents follow within a few seconds. "Keep Recommend only" changes nothing.
 
 ## Stop setting limits
 
-Two choices. "Leave limits as they are": each GPU keeps the limit it has now. "Back to default limits": each GPU returns to its default, and the page warns when the GPUs at their defaults can draw more than the site gives. Either way WattPlane ends in Recommend only.
+Two choices. "Leave limits as they are": each GPU keeps the limit it has now. "Back to default limits": each GPU returns to its default, and the page warns when the GPUs at their defaults can draw more than the site gives. Either way the site ends in Recommend only. On a real site the page names the site, and only its GPUs are put back.
 
 ## Site
 
-The open site's name and numbers, its type as a tag, "Save" and "Delete site". On a simulated site a change is used from the next replay, and on a real site from the next reading. A real site also has the switch "Reclaim power from idle GPUs".
+The name and numbers of the site in use, its type as a tag, "Save" and "Delete site". On a simulated site a change is used from the next replay, and on a real site from the next reading. A real site also has its "Time zone", the switch "Reclaim power from idle GPUs", and the part "External cap": the cap in force with its end and who sent it, or "None in force", the site's cap token with "Show" and "Copy", and the command that sends a cap ([external-cap.md](external-cap.md#the-token)). A real Solar + battery site has its "evcc address" with "Check": a site with none stored gets it here, and its next reading is good.
 
 "Delete site" opens a page that says what goes and what stays. The site, its numbers and its replays are deleted. The other sites, the GPU servers, the site's token, uploaded data and every other setting stay. It cannot be undone. A site is not deleted while a replay runs on it, or while limits are being set on real GPUs.
 
+A real site's page says other things. The site, its settings, its two tokens and its history go: every reading, limit and event. Every other site stays as it is. The GPU servers themselves leave WattPlane with the site, and are added to another site with that site's command. It is not deleted while limits are being set on its GPUs.
+
 ## Settings
 
-Every setting, read-only: its description, the value in force, where that value comes from, and the range it allows. Settings are changed with `wattplane-ctl` or in a program's config file ([settings.md](settings.md)). Under the list, "GPU power limits" has one row for each GPU model: how many, and its lowest, highest and safe limit.
+Every setting, read-only: its description, the value in force, where that value comes from, and the range it allows. Settings are changed with `wattplane-ctl` or in a program's config file ([settings.md](settings.md)). For a real site the page says whose settings they are, such as "Lab rack's settings.", and names the command with the site's id: `wattplane-ctl --site 3`. Under the list, "GPU power limits" has one row for each GPU model: how many, and its lowest, highest and safe limit.

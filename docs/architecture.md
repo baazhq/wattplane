@@ -49,23 +49,25 @@ flowchart TB
 | Service | Runs as | What it does |
 |---|---|---|
 | `wattplane-inventory-manager` | Deployment | Keeps everything that is stored: servers, GPUs, readings, decisions, settings, sites and replays. It is the only service that talks to Postgres |
-| `wattplane-controller`, the site controller | Deployment, one for a site | Reads the site's power, reads every server and GPU from the inventory manager, and decides a limit for each GPU on every tick |
-| `wattplane-node-agent` | DaemonSet, one on each GPU server | Finds the server's GPUs, reports their readings and the work on them, reads the server's power from its BMC, and sets the limits through NVML ([install.md](install.md#add-your-gpu-servers)) |
+| `wattplane-controller`, the site controller | Deployment, one for the install | Runs one loop for each real site and one for the simulated side. A loop reads its site's power, reads that site's servers and GPUs from the inventory manager, and decides a limit for each GPU on every tick. A loop that fails or loses its reading stops no other |
+| `wattplane-node-agent` | DaemonSet, one on each GPU server, at the site | Finds the server's GPUs, reports their readings and the work on them, reads the server's power from its BMC, and sets the limits through NVML ([install.md](install.md#add-your-gpu-servers)) |
 | `wattplane-console` | Deployment | The web console ([console.md](console.md)). It reads and stores through the inventory manager, asks the controller how it is, and starts replays on the simulator |
 | `wattplane-sim` | Deployment | The power side of every simulated site ([simulator.md](simulator.md)). No real site reads it |
 | Postgres | StatefulSet | The database. The inventory manager makes its tables and brings them up to date when it starts |
 
-Two programs are for a terminal. `wattplane-ctl` lists and changes settings, sets an external cap, lists the GPUs and exports a replay. `wattplane-query` reads a SunSpec device ([simulator.md](simulator.md#wattplane-query)).
+Two programs are for a terminal. `wattplane-ctl` lists the sites, lists and changes settings, sets an external cap, lists the GPUs and exports a replay. With `--site` and a real site's id it is about that site, and with none about the simulated side. `wattplane-query` reads a SunSpec device ([simulator.md](simulator.md#wattplane-query)).
 
-**evcc** is a separate, open-source program, not part of WattPlane. On a real Solar + battery site the site controller sends it one request, `GET /api/state`, and reads the solar power, the battery's power and the battery's charge from the answer. It sends nothing else and changes nothing in evcc. WattPlane holds no code of evcc ([evcc.md](evcc.md)).
+**One WattPlane, many real sites.** The inventory manager, the site controller, the console and Postgres run once, on a management node. Only the node agents run at a site, and each reaches the inventory manager over the network. A real site has its own GPU servers, power source, limit, cap and settings, and nothing done to one site changes another ([live.md](live.md#many-real-sites)). An agent's token names its site, so the agents' chart is installed once for each site, with that site's token.
+
+**evcc** is a separate, open-source program, not part of WattPlane. Each real Solar + battery site has an evcc of its own, at the address stored with the site. The site controller sends it one request, `GET /api/state`, and reads the solar power, the battery's power and the battery's charge from the answer. It sends nothing else and changes nothing in evcc. WattPlane holds no code of evcc ([evcc.md](evcc.md)).
 
 ## How the services talk
 
 - **gRPC between the services.** The messages are defined once, in the `.proto` files of `proto/`. Those files are under the Apache-2.0 licence, so that other software can call the API ([LICENSING.md](../LICENSING.md)).
-- **No TLS between the agents and the server.** The agents' calls carry the site's token, and the calls that set an external cap carry a token of their own, but the connection is not encrypted ([install.md](install.md#what-it-does-not-do)).
+- **No TLS between the agents and the server.** The agents' calls carry their site's token, and the calls that set an external cap carry the site's cap token, but the connection is not encrypted ([install.md](install.md#what-it-does-not-do)).
 - **Read only towards the site's power.** WattPlane never writes to an inverter, a battery, a meter or evcc.
 - **Only the inventory manager talks to Postgres.** No other service has the database's password.
-- **HTTP where a person or a browser is on the other end:** the console, the controller's `/healthz` and `/status`, and the simulator's control routes.
+- **HTTP where a person or a browser is on the other end:** the console, the controller's `/healthz`, `/status` and `/evcc/check`, and the simulator's control routes.
 
 ## The API
 
@@ -73,14 +75,14 @@ The inventory manager's API is eight gRPC services, split by who calls them.
 
 | Service | Caller | What it is for |
 |---|---|---|
-| `AgentService` | Node agent | Registers a server with its GPUs, and reports their readings. The answer to a report carries the limits wanted for that server's GPUs. Every call carries the site's token |
-| `ControlService` | Site controller | Stores each reading of the site's power, hands out every server and GPU for the decision, and stores the decisions |
+| `AgentService` | Node agent | Registers a server with its GPUs, and reports their readings. The answer to a report carries the limits wanted for that server's GPUs. Every call carries a site's token, and the token says which site the server belongs to |
+| `ControlService` | Site controller | Lists the real sites. For one site at a time it stores each reading of the site's power, hands out the site's servers and GPUs for the decision, and stores the decisions |
 | `QueryService` | Console, tools | Lists servers and GPUs, and the history of readings, decisions and external caps |
 | `RecommendationService` | Console | Lists the limits recommended while the agents only recommend, and dismisses one |
 | `SettingsService` | Console, `wattplane-ctl` | Lists every setting with its value, default and range, and stores changes ([settings.md](settings.md)) |
 | `RunService` | Console | Keeps each replay with its numbers, and the days a person uploaded |
-| `SiteService` | Console | Keeps the sites and the site's token: makes, opens and deletes a site |
-| `BudgetService` | An energy management system, `wattplane-ctl`, console | Sets, ends and reports an external cap ([external-cap.md](external-cap.md)). Every call carries the budget token |
+| `SiteService` | Console, `wattplane-ctl` | Keeps the sites and each site's two tokens, the agents' and the cap's: makes, opens and deletes a site |
+| `BudgetService` | An energy management system, `wattplane-ctl`, console | Sets, ends and reports an external cap ([external-cap.md](external-cap.md)). Every call carries a cap token, and the token says which site the cap is for |
 
 ## The tables
 
@@ -94,9 +96,11 @@ The schema is in the migrations, `internal/inventorymanager/postgres/migrations/
 | `decisions` | A change of one GPU's limit, with its reason and the reading that caused it | Yes, on change only |
 | `recommendations` | A limit recommended for one GPU while the agents only recommend | Yes, on change only |
 | `gpu_samples`, `node_power_samples` | The history of GPU readings and of server power, which a replay's report is made from | Yes |
-| `settings`, `sites`, `site_tokens` | A stored setting, a site with its numbers, and the site's token | No |
+| `settings`, `site_settings`, `sites`, `site_tokens` | A stored setting of the simulated side, a setting of one site, a site, and a site's token for its agents or for its cap | No |
 | `replay_runs`, `saved_traces` | A replay with its numbers, and a day a person uploaded | With each replay and upload |
 | `outside_budgets` | An external cap that was set, with its end | With each cap |
+
+Every row that belongs to a real site carries its `site_id`: its servers, readings, decisions, recommendations and caps. 0 is the simulated side.
 
 ## The data flow
 

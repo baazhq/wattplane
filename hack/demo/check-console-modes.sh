@@ -102,7 +102,7 @@ cleanup() {
   if "${HELM[@]}" -n wattplane status "${RELEASE}" >/dev/null 2>&1; then
     "${HELM[@]}" -n wattplane uninstall "${RELEASE}" --wait --timeout 5m >/dev/null 2>&1 || true
   fi
-  settings agent.limit_mode= 2>/dev/null || true
+  settings agent.limit_mode= controller.margin= gpu.safe_limit= 2>/dev/null || true
   scenario midday_surplus 2>/dev/null || true
   if [[ -n "${HAD_MANIFEST_AGENTS}" ]]; then
     "${KCTL[@]}" apply -f deploy/kind/wattplane.yaml -l "${AGENT_LABEL}" >/dev/null || true

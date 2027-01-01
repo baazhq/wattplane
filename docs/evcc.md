@@ -4,13 +4,17 @@ This page says how a real Solar + battery site is read through evcc. It is for a
 
 [evcc](https://evcc.io) is a separate open-source program that reads inverters, batteries and chargers of many makers and answers with one state for the site. A real "Solar + battery" site ([live.md](live.md)) takes every moving number from it: the solar power, the battery's power and its charge.
 
-WattPlane only reads evcc: one `GET /api/state` on every tick of the site controller. It writes nothing to evcc, and nothing of evcc is part of WattPlane ([third-party.md](../THIRD_PARTY.md#programs-wattplane-talks-to)). The inverter and the battery are added in evcc by a person, never in WattPlane.
+**One evcc for each site.** An evcc reads one site's devices, so every real Solar + battery site has an evcc of its own. Its address is stored with the site as `site.evcc_url`: it is typed in "evcc address" on New site, and can be changed on the site's Site page. "Check" beside the field reads the address once and stores nothing.
+
+WattPlane only reads evcc: one `GET /api/state` on every tick of the site, at the site's address. It writes nothing to evcc, and nothing of evcc is part of WattPlane ([third-party.md](../THIRD_PARTY.md#programs-wattplane-talks-to)). The inverter and the battery are added in evcc by a person, never in WattPlane.
 
 WattPlane is checked against evcc 0.321.1. The chart runs that release, and it is raised only after `make demo-live` passes on a newer one, its stopped-inverter step included: the rule for a stopped inverter rests on how this release behaves.
 
 ## Point WattPlane at an evcc that runs
 
-Give the chart the address where evcc answers, as the site controller reaches it:
+Type the address where the site's evcc answers, as the site controller reaches it, into "evcc address" on New site. Nothing else is needed.
+
+The chart can give New site an address to offer, so that it need not be typed:
 
 ```sh
 helm upgrade wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
@@ -19,7 +23,7 @@ helm upgrade wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
   --set evcc.link=http://192.168.1.20:7070
 ```
 
-`evcc.url` becomes the site controller's `evcc.url` ([configuration.md](configuration.md#site-controller)). `evcc.link` is the address a person's browser opens for evcc's own pages: it becomes the console's `evcc_link` and the button "Open evcc". The two differ when the cluster reaches evcc by another address than a browser does. `GET /api/state` needs no sign-in in evcc.
+`evcc.url` becomes the console's `evcc_url`, the address New site offers ([configuration.md](configuration.md#console)). A site keeps the address it was made with: a change of `evcc.url` changes no site. `evcc.link` is the address a person's browser opens for evcc's own pages: it becomes the console's `evcc_link` and the button "Open evcc". The two differ when the cluster reaches evcc by another address than a browser does. `GET /api/state` needs no sign-in in evcc.
 
 ## Or let the chart run evcc
 
@@ -29,7 +33,7 @@ helm upgrade wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
   --set evcc.enabled=true
 ```
 
-The chart then runs evcc itself: a Deployment of the image `evcc/evcc:0.321.1`, as evcc publishes it, a volume claim of 1 GiB for `/root/.evcc`, where evcc keeps its database, and the Service `<release>-evcc` on port 7070. The site controller reads that Service. WattPlane builds and pushes no evcc image.
+The chart then runs evcc itself: a Deployment of the image `evcc/evcc:0.321.1`, as evcc publishes it, a volume claim of 1 GiB for `/root/.evcc`, where evcc keeps its database, and the Service `<release>-evcc` on port 7070. New site offers that Service's address. It serves one site: a second real Solar + battery site needs an evcc of its own. WattPlane builds and pushes no evcc image.
 
 To open evcc's own pages, forward its port:
 
@@ -39,9 +43,9 @@ kubectl -n wattplane port-forward service/wattplane-evcc 7070:7070
 
 and open `http://localhost:7070`. Set `evcc.link` to an address your browser reaches, so that "Open evcc" leads there.
 
-`evcc.url` together with `evcc.enabled` fails the install: an install reads one evcc.
+`evcc.url` together with `evcc.enabled` fails the install: New site offers one address.
 
-evcc in the cluster reaches an inverter over the network only. With a USB data cable, evcc's own docs say to install evcc on a Linux machine directly. WattPlane then takes that machine's address as `evcc.url`.
+evcc in the cluster reaches an inverter over the network only. With a USB data cable, evcc's own docs say to install evcc on a Linux machine directly. That machine's address is then the site's "evcc address".
 
 ## Add the inverter and the battery
 
@@ -49,7 +53,7 @@ Add them in evcc, in its own pages or in its `evcc.yaml` file, as evcc's docs de
 
 The chart's own evcc starts with a file that holds the interval and nothing else, so the devices are added in evcc's pages and kept on its volume.
 
-On New site, the box "Inverter and battery" says what WattPlane reads of evcc: "Not found yet" until evcc has both, then "Connected" with "Solar now", "Battery now" and, when evcc knows it, "Battery size". When evcc gives no size for the battery, New site asks for it.
+On New site, the box "Inverter and battery" says what WattPlane reads of evcc: "Not answering" when nothing answers at the address, "Not found yet" until evcc has both, then "Connected" with "Solar now", "Battery now" and, when evcc knows it, "Battery size". When evcc gives no size for the battery, New site asks for it. The site can be made whatever the box says: it reads nothing, and its GPUs stay at their safe limit once limits are set, until evcc answers.
 
 Connect the inverter over the local network or a cable. The stopped inverter was tested on such a connection only, not on one that goes through the maker's cloud.
 

@@ -82,7 +82,6 @@ PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d
 CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
 SIM=/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy
 WORK=$(mktemp -d)
-trap 'rm -rf "${WORK}"' EXIT
 
 state() {
   "${KCTL[@]}" get --raw "${SIM}/state"
@@ -101,11 +100,26 @@ sql() {
 }
 # restore leaves the cluster as make kind-check left it.
 restore() {
+  RESTORED=1
   "${CTL[@]}" budget clear >/dev/null 2>&1 || true
   post /replay/stop '{}' >/dev/null 2>&1 || true
   "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= \
     controller.outside_budget_required= >/dev/null || true
 }
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  rm -rf "${WORK}"
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "demo-budget: FAILED: $1" >&2
   state >&2 || true
@@ -192,6 +206,7 @@ grep -q "${TRACE}" <<<"${traces}" \
 [[ "$(state | sed -n 's/^ *"running": \([a-z]*\),\{0,1\}$/\1/p')" == false ]] \
   || fail "a replay is running. Stop it before make demo-budget"
 
+ARMED=1
 echo "== The workloads: every GPU busy"
 hack/demo/usage.sh busy || fail "the all-busy workloads did not start"
 

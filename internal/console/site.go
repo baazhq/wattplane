@@ -1284,6 +1284,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request, sess ses
 	p.All = s.allSettings(p.settings, f, fleetErr, !real && s.live() != nil)
 	if real {
 		p.All.Site = p.Shell.Site
+		p.All.SiteFlag = "--site " + strconv.FormatInt(siteIn(r.Context()), 10)
 	}
 	s.render(w, r, http.StatusOK, s.pages["settings"], "layout", p)
 }

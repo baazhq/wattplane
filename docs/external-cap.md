@@ -35,7 +35,16 @@ wattplane-ctl budget clear
 
 ### The token
 
-Every call carries the budget token, as `authorization: Bearer <token>`. It is the inventory manager's `$WATTPLANE_BUDGET_TOKEN`, from a Secret ([configuration.md](configuration.md#inventory-manager)). It is never the agents' token: the inventory manager does not start if the two are the same. With no budget token it takes no cap at all. `wattplane-ctl budget` reads the token from its own `$WATTPLANE_BUDGET_TOKEN`.
+Every call carries a token, as `authorization: Bearer <token>`, and the token names the site the cap is for:
+
+| The cap is for | Its token |
+|---|---|
+| One real site | That site's cap token, shown under "External cap" on its Site page in the console. Each real site has its own, and a cap sent with it holds for that site alone |
+| The simulated side | The inventory manager's `$WATTPLANE_BUDGET_TOKEN`, from a Secret ([configuration.md](configuration.md#inventory-manager)). With none set the simulated side takes no cap |
+
+A cap token is never an agents' token, and neither is taken for the other: a GPU server cannot set a cap. A token that is no site's is refused. There is no one cap for several sites: an energy management system sends each site its own.
+
+`wattplane-ctl budget` reads the token from its own `$WATTPLANE_BUDGET_TOKEN`, so it needs no `--site`. The site's Live page shows a cap in force as the figure "External cap", a line on the chart and the word top right, and its Site page shows who sent it and until when.
 
 ## Connect your EMS
 

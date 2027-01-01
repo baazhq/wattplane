@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -40,7 +39,7 @@ func budget(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 		return errors.New("usage: " + _budgetUsage)
 	}
 	// Unencrypted, the token too: docs/install.md says so under "What it does not do".
-	opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
+	opts := dialOptions()
 	// With no token the call is made without one, and the inventory
 	// manager refuses it: it says what is missing.
 	token := strings.TrimSpace(os.Getenv(_budgetTokenEnv))

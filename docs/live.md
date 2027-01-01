@@ -6,14 +6,20 @@ A real site follows the place's power as it is now. A simulated site replays a r
 
 On a real site every number is read or typed. A person types what nothing can read: a limit, an inverter's size. WattPlane works none of them out and makes none up. When a number is missing or too old, every GPU goes to its safe limit and the Live page names what is missing.
 
-## One real site an install
+## Many real sites
 
-An install has one real site, and it stays the open one. What follows from that:
+One WattPlane runs any number of real sites. WattPlane itself runs once, on a management node. Only the node agents run at a site. What each real site has of its own:
 
-- While a real site exists no other site is opened, none is made and no replay starts. The Sites page shows the real site first with the tag "Live", and every other card says "Closed while NAME is live".
-- The inventory manager keeps these rules itself, so they hold for every caller, not only for the console ([settings.md](settings.md#a-real-site)).
-- To replay recorded days again, delete the real site. While limits are being set on real GPUs it cannot be deleted: stop setting limits first.
-- A real site never follows the simulator, not for one tick. The site controller reads nothing until it knows which site is open.
+- **Its GPU servers.** A server belongs to the site whose token its agent carries. Each site's "Add GPU servers" page gives the command with that site's token ([install.md](install.md#several-real-sites)).
+- **Its power source, limit and settings.** One site's settings change nothing at another.
+- **Its cap.** An [external cap](external-cap.md) is sent with a site's own cap token and holds for that site alone.
+- **Its loop.** The site controller runs one loop for each real site. A site that loses its reading drops to its safe limit alone, and the others run on.
+
+The simulated sites stay as they were, beside the real ones: they share the GPU servers that belong to no real site, and one replay runs at a time. A replay changes no limit of a real site, and a real site changes none of a replay.
+
+The inventory manager keeps these rules itself, so they hold for every caller, not only for the console ([settings.md](settings.md#a-real-site)). A real site never follows the simulator, not for one tick.
+
+A site is deleted on its own Site page. While limits are being set on its GPUs it cannot be deleted: stop setting limits first. Its GPU servers then leave WattPlane with it, and are added to another site with that site's command.
 
 ## The site types
 
@@ -33,12 +39,13 @@ An [external cap](external-cap.md) works on the four types that can be real site
 
 ## The steps in the console
 
-1. Install WattPlane and add your GPU servers ([install.md](install.md)). The agents start in Recommend only: they read the GPUs and set no limit.
+1. Install WattPlane ([install.md](install.md)).
 2. For a Solar + battery site, connect evcc first ([evcc.md](evcc.md)). A rack, a room and a venue need no evcc and no device.
-3. Open "Sites", then "New site". Under "Simulated or real" choose "Real site". While limits are being set on real GPUs this choice is switched off and says "Stop setting limits first."
-4. Choose the site type and type its numbers. A rack asks for "Rack power". A room and a venue ask for the breaker. Solar + battery asks for "Inverter", "Battery power", "Reserve", and the two times "Battery must last until" and "Battery ready by"; the box "Inverter and battery" beside them must say "Connected" before "Create site" works.
-5. "Create site" opens Live. The site starts in "Recommend only": Live and the GPUs page show what WattPlane wants, and nothing is set on a GPU.
-6. When the numbers look right, press "Set limits" on the GPUs page. From then on WattPlane sets the limit of every GPU. "Stop setting limits" puts every GPU back.
+3. Open "Sites", then "New site". Under "Simulated or real" choose "Real site".
+4. Choose the site type and type its numbers. A rack asks for "Rack power". A room and a venue ask for the breaker. Solar + battery asks for "Inverter", "Battery power", "Reserve", the two times "Battery must last until" and "Battery ready by", and the "evcc address" of this site's evcc. "Check" reads that address once, and the box "Inverter and battery" says what answered. The site can be made whatever the box says: it reads nothing until evcc answers. Every real site asks for its "Time zone", the site's own clock.
+5. "Create site" opens the site's "Add GPU servers". Run its command where the site's servers are. The agents start in Recommend only: they read the GPUs and set no limit.
+6. Live then shows the site. Until the site's loop has answered once it says "Starting". The site starts in "Recommend only": Live and the GPUs page show what WattPlane wants, and nothing is set on a GPU.
+7. When the numbers look right, press "Set limits" on the site's GPUs page. From then on WattPlane sets the limit of every GPU of this site, and of no other. "Stop setting limits" puts them back.
 
 [console.md](console.md#new-site) has every page of a real site and its words.
 
@@ -50,7 +57,7 @@ On a Solar + battery site a red bar stands above the title once the last good re
 
 | The bar says | What it means | What to do |
 |---|---|---|
-| "evcc is not connected." | The install has no address for evcc | Set the chart's `evcc.url` or `evcc.enabled`: [evcc.md](evcc.md) |
+| "evcc is not connected." | The site has no evcc address stored | Type it on the site's Site page and press "Check": [evcc.md](evcc.md) |
 | "No reading from evcc for 20 s." | evcc does not answer. The time counts up | See that evcc runs and that the site controller reaches its address |
 | "evcc has no reading from the inverter." | evcc answers, with no solar power and no battery power: the inverter has stopped answering evcc | Look at the inverter and its connection. "Open evcc" shows evcc's own log |
 | "evcc could not start a device." | A device added in evcc does not start | "Open evcc" shows which |
@@ -69,4 +76,8 @@ With "Battery ready by" set, the plan wants the night's energy in the battery by
 
 ## Checked on kind
 
-`make demo-live` makes a real rack and a real Solar + battery site on the local cluster, on either simulated fleet, with evcc started by the check ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)). It has not run on real GPUs or on a real inverter.
+`make demo-live` makes a real rack and a real Solar + battery site on the local cluster, on either simulated fleet, with evcc started by the check ([CONTRIBUTING.md](../CONTRIBUTING.md#checks)).
+
+`make demo-sites` runs three real sites at once beside the simulated side: a Solar + battery site read through evcc, a rack, and a venue with an external cap, each with a GPU server of its own. It stops the solar site's evcc, caps the venue, deletes the rack and replays a day on the simulated side, and checks each time that no other site's limit changes. It needs four GPU servers: the h100 fleet has them, and the l40s fleet with `make kind-up FLEET=l40s SERVERS=4`.
+
+Neither has run on real GPUs or on a real inverter.

@@ -48,9 +48,9 @@ limits_valid_for: 15s
 | `node_stale_after` | `5s` | How long after its last report a node counts as stale | `-stale-after` | `inventory.node_stale_after` |
 | `limits_valid_for` | `15s` | How long limits stay in force after the site controller's last tick | `-limits-valid-for` | `inventory.limits_valid_for` |
 
-Every `AgentService` call must carry the site's token, which the console makes ([console.md](console.md#add-your-gpu-servers)). `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
+Every `AgentService` call must carry a site's token, which the console makes for each site ([console.md](console.md#add-your-gpu-servers)). The token says which site the server belongs to. `$WATTPLANE_AGENT_TOKEN`, from a Secret, is one more token the inventory manager takes for the simulated side, for a cluster whose agents start before anybody creates a site, such as the kind cluster. It has no key in the file. Leave it unset on a real site.
 
-Every `BudgetService` call must carry the budget token: `$WATTPLANE_BUDGET_TOKEN`, from a Secret, with no key in the file. With it an energy management system sets an [external cap](external-cap.md#the-token), which the API calls a budget. It must not be the same as `$WATTPLANE_AGENT_TOKEN`: the inventory manager does not start if it is. Without it the inventory manager takes no external cap.
+Every `BudgetService` call must carry a cap token. A real site's is made by the console and shown on its Site page. The simulated side's is `$WATTPLANE_BUDGET_TOKEN`, from a Secret, with no key in the file. With its token an energy management system sets an [external cap](external-cap.md#the-token), which the API calls a budget, for that site alone. It must not be the same as `$WATTPLANE_AGENT_TOKEN`: the inventory manager does not start if it is. Without it the simulated side takes no external cap.
 
 ## Site controller
 
@@ -85,11 +85,11 @@ evcc:
 | Key | Default | What it does | Flag | Also a setting |
 |---|---|---|---|---|
 | `inventory` | `localhost:9090` | Address of the inventory manager | `-inventory` | no |
-| `listen` | `:8080` | HTTP listen address for `/healthz` and `/status` | `-listen` | no |
+| `listen` | `:8080` | HTTP listen address for `/healthz`, `/status` and `/evcc/check` | `-listen` | no |
 | `inverters.addresses` | `[localhost:5020]` | Modbus TCP addresses of the simulator, which a simulated site is read from over SunSpec. At least one | `-addrs`, comma-separated | no |
 | `inverters.unit` | `1` | Modbus unit ID, 0 to 247 | `-unit` | no |
 | `inverters.timeout` | `3s` | How long to wait for one request to the simulator | `-timeout` | `controller.inverter_timeout` |
-| `site.time_zone` | `UTC` | The time zone the site keeps its clock in, as an IANA name such as `Australia/Brisbane`. An offset such as `+10:00` is not accepted. The program carries its own copy of the time zone database | `-site-time-zone` | no |
+| `site.time_zone` | `UTC` | The time zone the simulated side keeps its clock in, and a real site with no `site.time_zone` stored ([settings.md](settings.md)), as an IANA name such as `Australia/Brisbane`. An offset such as `+10:00` is not accepted. The program carries its own copy of the time zone database | `-site-time-zone` | no |
 | `poll_interval` | `2s` | How often to read the site's power and decide limits | `-poll-interval` | `controller.poll_interval` |
 | `supply_stale_after` | `15s` | How long after the last good reading the supply counts as stale | `-stale-after` | `controller.supply_stale_after` |
 | `margin_watts` | `0` | Watts held back from the supply before it is shared among the GPUs | `-margin-w` | `controller.margin` |
@@ -101,8 +101,7 @@ evcc:
 | `idle_below_pct` | `5` | A GPU whose use is below this, in percent from 0 to 100, is idle | `-idle-below-pct` | `controller.idle_below` |
 | `idle_after` | `5m` | How long a GPU must stay idle before it gives up its power | `-idle-after` | `controller.idle_after` |
 | `outside_budget_required` | `false` | `true`: with no [external cap](external-cap.md#a-cap-that-is-required) in force, every GPU goes to its safe limit until one arrives | `-outside-budget-required` | `controller.outside_budget_required` (`on` or `off`) |
-| `evcc.url` | none | Address of evcc, such as `http://evcc.energy:7070`, for [a real solar site](settings.md#a-real-solar-site). The controller asks its `GET /api/state`. With none a real solar site has no reading. The chart sets it from its `evcc` block: `evcc.url`, or its own evcc's Service with `evcc.enabled` ([install.md](install.md#values-of-the-server-chart), [evcc.md](evcc.md)) | `-evcc-url` | no |
-| `evcc.timeout` | `3s` | How long to wait for evcc's answer | `-evcc-timeout` | no |
+| `evcc.timeout` | `3s` | How long to wait for the answer of a site's evcc. The address is not in this file: each real Solar + battery site is read at its own stored `site.evcc_url` ([settings.md](settings.md#a-real-solar-site)). A file that still has the older key `evcc.url` is refused at start | `-evcc-timeout` | no |
 
 ## Node agent
 
@@ -234,6 +233,7 @@ timeout: 3s
 | `agent_chart` | none | Address of the node agent's Helm chart in the install command that "Add your GPU servers" shows, such as `oci://registry-1.docker.io/baazhq/wattplane-node-agent`, or a path to the chart. With none, the pages say so | `-agent-chart` | no |
 | `agent_inventory` | `inventory` | The inventory manager's `host:port` as the agents reach it, in the install command | `-agent-inventory` | no |
 | `timeout` | `3s` | Longest wait for an answer from another program | `-timeout` | no |
+| `evcc_url` | none | The evcc address New site offers for a real Solar + battery site. The chart sets it from its `evcc` block: `evcc.url`, or its own evcc's Service with `evcc.enabled` ([evcc.md](evcc.md)) | `-evcc-url` | no |
 | `evcc_link` | none | Where "Open evcc" leads on New site and on Live: evcc's own pages, as a browser reaches them. With none the button is left out. The chart's `evcc.link` | `-evcc-link` | no |
 | `sign_in.email` | `$WATTPLANE_CONSOLE_EMAIL` | The sign-in email of the one account. In a cluster, leave it out and use the environment variable, from a Secret | none | no |
 | `sign_in.password_hash` | `$WATTPLANE_CONSOLE_PASSWORD_HASH` | The bcrypt hash of the account's password, as `wattplane-console -hash-password` prints it. In a cluster, leave it out and use the environment variable, from a Secret | none | no |

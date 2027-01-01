@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
 	"github.com/baazhq/wattplane/internal/report"
@@ -71,8 +70,7 @@ func export(ctx context.Context, out io.Writer, inventoryAddr string, args []str
 		}
 	}
 
-	// Unencrypted: docs/install.md says so under "What it does not do".
-	conn, err := grpc.NewClient(inventoryAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(inventoryAddr, dialOptions()...)
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", inventoryAddr, err)
 	}

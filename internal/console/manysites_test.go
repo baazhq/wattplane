@@ -82,7 +82,8 @@ func TestEachRealSiteHasItsOwnPages(t *testing.T) {
 
 	// Settings and Stop setting limits name the site.
 	says(t, b.get(onHall+"/settings").body, "data-settings-of", "Expo hall's settings.")
-	saysNot(t, b.get("/settings").body, "data-settings-of")
+	says(t, b.get(onHall+"/settings").body, "wattplane-ctl --site "+strconv.FormatInt(hall, 10)+"</span>")
+	saysNot(t, b.get("/settings").body, "data-settings-of", "--site")
 
 	// Add GPU servers: the site's own command with its own token, and
 	// its own servers below it.

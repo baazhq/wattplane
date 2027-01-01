@@ -94,11 +94,25 @@ night() {
     ORDER BY date_trunc('hour', r.site_time), r.id"
 }
 restore() {
+  RESTORED=1
   settings controller.battery_until= || true
   sim_config sim.yaml || true
   "${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- \
     /usr/local/bin/wattplane-ctl scenario midday_surplus >/dev/null || true
 }
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  exit "${status}"
+}
+trap on_exit EXIT
 since=""
 fail() {
   echo "check-pacing: FAILED: $1" >&2
@@ -110,6 +124,7 @@ fail() {
   exit 1
 }
 
+ARMED=1
 echo "== The battery paced until ${UNTIL}: replay of the real day from 14:00"
 settings "controller.battery_until=${UNTIL}"
 sim_config "${DAY}"

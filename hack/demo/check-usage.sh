@@ -75,7 +75,6 @@ PSQL=("${KCTL[@]}" -n wattplane exec deployment/postgres -- psql -U wattplane -d
 CTL=("${KCTL[@]}" -n wattplane exec deployment/wattplane-inventory-manager -- /usr/local/bin/wattplane-ctl)
 SIM=/api/v1/namespaces/wattplane/services/wattplane-sim:8020/proxy
 WORK=$(mktemp -d)
-trap 'rm -rf "${WORK}"' EXIT
 USAGE_PID=""
 
 state() {
@@ -88,6 +87,7 @@ post() {
 }
 # restore leaves the cluster as make kind-check left it.
 restore() {
+  RESTORED=1
   if [[ -n "${USAGE_PID}" ]]; then
     kill "${USAGE_PID}" 2>/dev/null || true
     wait "${USAGE_PID}" 2>/dev/null || true
@@ -98,6 +98,20 @@ restore() {
     controller.idle_release= controller.idle_after= >/dev/null || true
   hack/demo/usage.sh busy || true
 }
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  rm -rf "${WORK}"
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "demo-usage: FAILED: $1" >&2
   state >&2 || true
@@ -235,6 +249,7 @@ POLL_S="${POLL_S:-2}"
 IDLE_AFTER="$(awk -v m="${IDLE_SITE_MINUTES}" -v s="${SPEED}" -v p="${POLL_S}" \
   'BEGIN { a = m * 60 / s; if (a < 2 * p) a = 2 * p; printf "%.1fs", a }')"
 
+ARMED=1
 echo "== The workloads: seven mixed pods, one GPU with none, their use following the site's day"
 hack/demo/usage.sh mixed || fail "the mixed workloads did not start"
 hack/demo/usage.sh run >"${WORK}/usage.log" 2>&1 &

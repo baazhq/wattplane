@@ -5,7 +5,7 @@ REGISTRY ?= baazhq
 # runs it.
 PLATFORMS ?= linux/amd64,linux/arm64
 
-.PHONY: build test lint docs-check fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-realsites console-words console-modes demo demo-live demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
+.PHONY: build test lint docs-check fmt proto proto-lint sim query controller inventory-manager chart publish kind-up kind-bare kind-check kind-down real-check console console-replay console-upload console-regions console-sites console-realsites console-words console-modes demo demo-live demo-sites demo-days demo-restore demo-install demo-usage demo-budget demo-grid demo-grid-days demo-watch clean
 
 build:
 	go build -o bin/ ./cmd/...
@@ -229,6 +229,16 @@ demo-install:
 # docs/console.md.
 demo-live:
 	hack/demo/check-live.sh
+
+# Three real sites on one WattPlane, beside the simulated side: a Solar +
+# battery site read through evcc, a rack and a venue with an external
+# cap, each with a GPU server of its own, and a replay on the simulated
+# side while they are live. It needs four GPU servers: the h100 fleet has
+# them as it comes, and the l40s fleet with make kind-up FLEET=l40s
+# SERVERS=4. About 12 minutes. Needs the cluster up with its agents
+# (make kind-check). See docs/live.md.
+demo-sites:
+	hack/demo/sites.sh
 
 # Idle GPUs give up their power: the mixed workloads through three recorded
 # days, with controller.idle_release off and then on, and a report that

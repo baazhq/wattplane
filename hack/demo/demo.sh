@@ -71,12 +71,26 @@ state() {
 }
 # restore leaves the cluster as make kind-check left it.
 restore() {
+  RESTORED=1
   "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= >/dev/null || true
   sim_config sim.yaml || true
   "${KCTL[@]}" -n wattplane rollout status deployment/wattplane-sim --timeout 3m >/dev/null || true
   "${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- \
     /usr/local/bin/wattplane-ctl scenario midday_surplus >/dev/null || true
 }
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "demo: FAILED: $1" >&2
   state >&2 || true
@@ -197,6 +211,7 @@ MARGIN_PCT=$("${KCTL[@]}" -n wattplane get configmap wattplane-controller -o 'js
   | sed -n 's/^ *reserve_margin_pct: *\([0-9.]*\).*/\1/p')
 MARGIN_PCT="${MARGIN_PCT:-0}"
 
+ARMED=1
 echo "== The workloads: four firm pods and four flexible ones, one GPU each"
 # The mixed sample pods of make kind-up hold the GPUs: the all-busy set
 # takes their place.

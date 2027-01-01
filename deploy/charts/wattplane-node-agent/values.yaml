@@ -75,7 +75,10 @@ redfish:
   existingSecret: ""
 
 # The GPU operator puts this label on every node it runs a DCGM exporter
-# on.
+# on. Where several real sites share one cluster, install the chart once
+# for each site, under a release name of its own, and add a label that
+# sets that site's servers apart, such as wattplane-site: lab-rack. The
+# console's Add GPU servers page gives both commands (docs/install.md).
 nodeSelector:
   nvidia.com/gpu.deploy.dcgm-exporter: "true"
 

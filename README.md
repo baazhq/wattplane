@@ -31,7 +31,7 @@
 
 WattPlane is open-source power management for NVIDIA GPUs on Kubernetes. It is built for distributed compute at energy sites, where solar panels, a battery, EV chargers or a grid connection decide how much power the GPUs may use. It works the same way under the fixed limit of a data center rack, a room or a venue.
 
-Outside a large data center, power is the first constraint, not the last. WattPlane takes the limit the place gives and turns it into a power limit for every GPU. It reads the power side of your site, and it writes one thing: GPU power limits.
+Outside a large data center, power is the first constraint, not the last. WattPlane takes the limit the place gives and turns it into a power limit for every GPU. It reads the power side of each site, and it writes one thing: GPU power limits.
 
 ## Where GPUs run
 
@@ -48,7 +48,16 @@ A cap set once by hand is too low for most of a day that moves, or too high for 
 
 GPUs can go where the power already is: a site with solar panels and a battery, an EV charging site, or any site with room left on its grid connection. That is distributed compute: many sites, each with its own power limit, in place of one large data center. At each of them the power moves through the day.
 
-WattPlane runs at each site, beside that site's GPUs, and keeps them inside what the site can give at that moment.
+### Centralized power management
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/many-sites-dark.svg">
+    <img src="docs/img/many-sites-light.svg" alt="One WattPlane, on a management node, linked to three sites. It sets the GPU power limit at each: a solar + battery site in full sun, a temporary venue under a cap from the venue's energy management system, and a data center rack on fixed power." width="880">
+  </picture>
+</p>
+
+One WattPlane looks after all your sites. It runs once, on a management node, which is the cluster you install its server on. At a site, the only part of WattPlane is a node agent on each GPU server. Every site has its own power source, its own limit and its own settings, and WattPlane keeps each site's GPUs inside what that site can give at that moment. If a site loses its link to WattPlane, its GPUs drop to a safe limit by themselves, and the other sites carry on.
 
 ## What it does
 
@@ -80,7 +89,7 @@ On real GPUs the agents start in Recommend only. They show the limit WattPlane w
 
 <table>
   <tr>
-    <td width="33%" valign="top"><b>Fails safe</b><br>If the site's readings go missing or limits stop arriving, every GPU drops to a safe limit by itself.</td>
+    <td width="33%" valign="top"><b>Fails safe</b><br>If a site's readings go missing or limits stop arriving, that site's GPUs drop to a safe limit by themselves.</td>
     <td width="33%" valign="top"><b>Knows the fleet</b><br>Every GPU server reports its GPUs, their limit range, their work and their draw.</td>
     <td width="33%" valign="top"><b>Compares with a fixed cap</b><br>Replay the same day with one fixed cap on every GPU, and set the two replays side by side.</td>
   </tr>
@@ -100,7 +109,7 @@ On real GPUs the agents start in Recommend only. They show the limit WattPlane w
   </picture>
 </p>
 
-A solar + battery site is read through [evcc](https://evcc.io), a separate open-source program that reads inverters and batteries of many makers. WattPlane asks evcc for the site's numbers and writes nothing to it.
+A solar + battery site is read through [evcc](https://evcc.io), a separate open-source program that reads inverters and batteries of many makers. WattPlane asks evcc for the site's numbers and writes nothing to it. Each solar + battery site has an evcc of its own.
 
 WattPlane never commands a battery, an inverter, a charger or the grid connection. Your site's own equipment and software stay in charge of electrical safety. [Architecture](docs/architecture.md) has the parts and how they talk.
 
@@ -116,7 +125,7 @@ wattplane.SetBudget(
 )
 ```
 
-The API is three gRPC calls: set a cap, read the status, clear the cap. A cap always ends, so an EMS that stops sending is not obeyed forever. [`examples/ems`](examples/ems/README.md) is a working bridge to copy, and [External cap](docs/external-cap.md) has the rules.
+The API is three gRPC calls: set a cap, read the status, clear the cap. Each real site has a cap token of its own, so a cap is for one site. A cap always ends, so an EMS that stops sending is not obeyed forever. [`examples/ems`](examples/ems/README.md) is a working bridge to copy, and [External cap](docs/external-cap.md) has the rules.
 
 ## Get started
 
@@ -131,6 +140,8 @@ make console     # prints the address and the sign-in
 
 Open the site "Apartment garage", pick a recorded day and press "Start replay". [Quick start](docs/quick-start.md) has the rest, and [the sample charging site, number by number](docs/charging-site-numbers.md) shows how every number on the page is worked out.
 
+To see one WattPlane run three real sites at once on that cluster, run `make demo-sites`. It makes a solar + battery site, a rack and a venue, and checks that a fault or a cap at one site changes nothing at the others. It removes what it made when it ends, after about 8 minutes.
+
 ### On your GPUs
 
 You need a Kubernetes cluster whose GPU servers are run by the NVIDIA GPU operator, with its DCGM exporter, and Helm.
@@ -142,13 +153,13 @@ helm install wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
   --set console.password='<a password>'
 ```
 
-Make a site in the console, choose "Add your GPU servers" and run the command it shows. WattPlane then reads your GPUs and, once you turn it on, sets their limits.
+Make a real site in the console. Its Add GPU servers page shows a command with that site's own token: run it on the cluster that holds the site's GPU servers. WattPlane then reads those GPUs and, once you turn it on for that site, sets their limits. Every further site is added the same way.
 
-A site is simulated or real, and you choose which when you make it. A simulated site replays a recorded day, so you can see how your GPUs would run before anything is wired. A real site follows the place's power as it is now: a rack, a room or a venue on the limit you type, and a solar + battery site through evcc. An EV charging site is replayed from recorded days only. Every page says which kind of site is open.
+A site is simulated or real, and you choose which when you make it. A simulated site replays a recorded day, so you can see how your GPUs would run before anything is wired. A real site follows the place's power as it is now: a rack, a room or a venue on the limit you type, and a solar + battery site through evcc. One install runs many real sites at once, with simulated sites beside them. An EV charging site is replayed from recorded days only. Every page says which site is open, and of which kind.
 
 [Install](docs/install.md) has every step and the first-run check. [Run a real site](docs/live.md) and [Connect evcc](docs/evcc.md) come after it.
 
-The agents and the server talk without TLS in this version. Keep them on one cluster network.
+The agents and the server talk without TLS in this version. Keep every site and the management node on one private network.
 
 ## Docs
 
@@ -159,11 +170,11 @@ The agents and the server talk without TLS in this version. Keep them on one clu
 | [A site with a fixed limit](docs/rack-room-venue.md) | A rack, a room or a venue |
 | [EV charging site](docs/ev-charging.md) | GPUs and chargers on one grid connection, replayed from recorded days, and [the sample site, number by number](docs/charging-site-numbers.md) |
 | [Solar + battery site](docs/solar-battery.md) | GPUs on the sun by day and the battery by night |
-| [Run a real site](docs/live.md) | A real rack, room, venue or solar + battery site, and what the Live page says |
+| [Run a real site](docs/live.md) | Real racks, rooms, venues and solar + battery sites, many on one install, and what the Live page says |
 | [Connect evcc](docs/evcc.md) | The separate program a real solar + battery site is read through |
 | [External cap](docs/external-cap.md) | A cap from your EMS or other software: the rules and the three calls |
 | [Console](docs/console.md) | Every page, and what its numbers mean |
-| [Install](docs/install.md) | Real GPUs: the two charts and the first-run check |
+| [Install](docs/install.md) | Real GPUs: the two charts, several real sites and the first-run check |
 | [Reports](docs/report.md) | Exporting a run, and reading its numbers |
 | [Datasets](docs/datasets.md) | Where the recorded days come from |
 | [Architecture](docs/architecture.md) | The parts, and how they talk |

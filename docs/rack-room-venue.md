@@ -70,9 +70,10 @@ Run the day once following the site and once with the fixed cap, and Compare set
 
 A real rack, room or venue needs no device and no evcc. The typed limit is the only number, and nothing is read. The steps:
 
-1. Install WattPlane and add your GPU servers ([install.md](install.md)).
-2. On New site choose "Real site", the site type, and type the limit.
-3. Live opens in Recommend only and shows what WattPlane wants for each GPU. "Set limits" on the GPUs page turns limits on.
+1. Install WattPlane ([install.md](install.md)).
+2. On New site choose "Real site" and the site type, and type the limit.
+3. "Create site" opens the site's "Add GPU servers": run its command where the site's servers are.
+4. Live shows the site in Recommend only. "Set limits" on its GPUs page turns limits on, for this site alone.
 
 With no limit stored, every GPU goes to its safe limit. [live.md](live.md) has the rules of a real site and what Live says. An [external cap](external-cap.md) works on these sites as on every site: the lowest number wins.
 

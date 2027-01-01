@@ -147,15 +147,21 @@ console:
   resources: {}
 
 # evcc, the separate program a real "Solar + battery" site is read
-# through (docs/evcc.md). WattPlane only reads it. Set url for an evcc
-# that already runs, or enabled for one the chart runs: never both.
+# through (docs/evcc.md). WattPlane only reads it. Each real site is read
+# at the evcc address stored with that site, which is typed on New site
+# and on the Site page. This block gives the address that New site
+# offers: set url for an evcc that already runs, or enabled for one the
+# chart runs, never both. Leave both out and New site offers nothing.
 evcc:
   # Where an evcc that already runs answers, such as
-  # http://192.168.1.20:7070. It becomes the site controller's evcc.url.
+  # http://192.168.1.20:7070. It becomes the console's evcc_url: the
+  # address New site offers for a real Solar + battery site. A site keeps
+  # the address it was made with, so a change here changes no site.
   url: ""
   # true: the chart runs evcc, release 0.321.1 of the image evcc/evcc,
-  # with a volume claim for /root/.evcc and a Service on port 7070. The
-  # site controller then reads that Service.
+  # with a volume claim for /root/.evcc and a Service on port 7070. New
+  # site then offers that Service's address. One evcc reads one site's
+  # devices: every further real site needs an evcc of its own.
   enabled: false
   # The address a person's browser opens for evcc's own pages. It becomes
   # the console's evcc_link, and the button "Open evcc".

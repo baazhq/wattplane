@@ -5,6 +5,8 @@
 // inventory manager, sets the budget from outside, switches the scenario
 // of the mock inverter, and exports a run and reports on it.
 //
+//	wattplane-ctl sites                          list the sites with their ids
+//	wattplane-ctl -site 3 settings               a real site's settings, by its id
 //	wattplane-ctl settings                       list every setting
 //	wattplane-ctl set gpu.safe_limit=150         store a value
 //	wattplane-ctl set agent.report_interval=1s agent.limit_mode=autonomous
@@ -30,8 +32,13 @@
 // A change to a setting reaches the node agents and the site controller
 // with their next call to the inventory manager. Nothing is restarted.
 //
-// The budget commands need $WATTPLANE_BUDGET_TOKEN, the inventory
-// manager's budget token.
+// With no -site a command is about the simulated side. With -site and a
+// real site's id, settings, set, gpus, await and export are about that
+// site.
+//
+// The budget commands need $WATTPLANE_BUDGET_TOKEN: a real site's cap
+// token, or the inventory manager's budget token for the simulated side.
+// The token names the site, so they need no -site.
 package main
 
 import (
@@ -51,7 +58,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 
 	inventoryv1 "github.com/baazhq/wattplane/gen/wattplane/inventory/v1"
@@ -86,13 +92,20 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		"address of the inventory manager's gRPC API (default: $"+_inventoryEnv+", then localhost:9090)")
 	simURL := fs.String("sim", envOr(_simEnv, "http://localhost:8020"),
 		"URL of the mock inverter's HTTP control (default: $"+_simEnv+", then http://localhost:8020)")
+	site := fs.Int64("site", 0,
+		"id of the real site the command is about, as `wattplane-ctl sites` lists it (default: the simulated side)")
 	fs.Usage = func() {
-		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] settings | set KEY=VALUE... | budget set|clear|status ... | gpus | await FLAGS | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
+		_, _ = fmt.Fprintln(fs.Output(), "usage: wattplane-ctl [flags] sites | settings | set KEY=VALUE... | budget set|clear|status ... | gpus | await FLAGS | scenario [ID] | export FLAGS | report [-html FILE] DIR...")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+
+	if *site < 0 {
+		return fmt.Errorf("-site %d: want a site's id, as `wattplane-ctl sites` lists it", *site)
+	}
+	ctx = withSite(ctx, *site)
 
 	// An export reads a whole run and takes its own, longer, time.
 	whole := ctx
@@ -100,6 +113,8 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	defer cancel()
 
 	switch cmd, rest := fs.Arg(0), fs.Args(); cmd {
+	case "sites":
+		return sites(ctx, out, *inventoryAddr, rest[1:])
 	case "settings":
 		if len(rest) != 1 {
 			return errors.New("settings takes no argument")
@@ -150,14 +165,13 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		fs.Usage()
 		return errors.New("no command")
 	default:
-		return fmt.Errorf("unknown command %q: want settings, set, budget, gpus, await, scenario, export or report", cmd)
+		return fmt.Errorf("unknown command %q: want sites, settings, set, budget, gpus, await, scenario, export or report", cmd)
 	}
 }
 
 // withSettings calls fn with a client of the inventory manager's settings.
 func withSettings(addr string, fn func(inventoryv1.SettingsServiceClient) error) error {
-	// Unencrypted: docs/install.md says so under "What it does not do".
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, dialOptions()...)
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", addr, err)
 	}

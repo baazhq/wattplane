@@ -4,8 +4,8 @@ This page is for a person who puts WattPlane on a Kubernetes cluster with real G
 
 | Chart | What it installs | Where |
 |---|---|---|
-| `wattplane-server`, installed as the release `wattplane` | Postgres, the inventory manager, the site controller, the simulator and the web console | Once, on any nodes |
-| `wattplane-node-agent` | The node agent | On every GPU server, with the command the console shows |
+| `wattplane-server`, installed as the release `wattplane` | Postgres, the inventory manager, the site controller, the simulator and the web console | Once, on a management node or cluster |
+| `wattplane-node-agent` | The node agent | On every GPU server, once for each site, with the command that site's page in the console shows |
 
 The image and both charts are on Docker Hub, under the account `baazhq`: the image `baazhq/wattplane` and the charts `oci://registry-1.docker.io/baazhq/wattplane-server` and `oci://registry-1.docker.io/baazhq/wattplane-node-agent`. [CONTRIBUTING.md](../CONTRIBUTING.md#building-and-publishing) says how to build them yourself.
 
@@ -24,7 +24,7 @@ helm install wattplane oci://registry-1.docker.io/baazhq/wattplane-server \
   --set console.password='<a password>'
 ```
 
-The account is all the chart must be told. Helm hashes the password, and only the hash reaches the cluster. The chart makes every other secret itself, once: the database's password, the key that signs the console's cookies, the key the site's token is made with, and the token of an [external cap](external-cap.md#the-token).
+The account is all the chart must be told. Helm hashes the password, and only the hash reaches the cluster. The chart makes every other secret itself, once: the database's password, the key that signs the console's cookies, the key the sites' tokens are made with, and the token of an [external cap](external-cap.md#the-token) on the simulated side.
 
 When the pods are ready, open the console:
 
@@ -36,7 +36,7 @@ and sign in at `http://localhost:8090`. The install starts with no site and no G
 
 ## Add your GPU servers
 
-Make a site in the console, then open "Add servers" on the GPUs page. The page shows a command with the site's token:
+Make a site in the console. For a real site "Create site" leads to its "Add GPU servers" page; later it is "Add servers" on the site's GPUs page. The page shows a command with the site's token:
 
 ```sh
 helm install wattplane-agent \
@@ -46,13 +46,22 @@ helm install wattplane-agent \
   --set site.token=<the site's token>
 ```
 
-Run it as it is shown. The servers appear in the console within a minute. One agent runs on every node the GPU operator runs a DCGM exporter on. It runs as root, because the driver lets only root change a GPU's power limit.
+Run it as it is shown, where the site's servers are. A server that sends this token joins this site and no other. The servers appear in the console within a minute. One agent runs on every node the GPU operator runs a DCGM exporter on. It runs as root, because the driver lets only root change a GPU's power limit.
 
 **Set the DCGM exporter's interval to 2 seconds or less.** The agent reports every 2 seconds and can only report what the exporter last collected. NVIDIA's exporter commonly collects every 30 seconds. With the GPU operator, add `DCGM_EXPORTER_INTERVAL=1000`, in milliseconds, under `dcgmExporter.env`.
 
+### Several real sites
+
+One WattPlane runs many real sites ([live.md](live.md#many-real-sites)). Nothing more is installed on the management node for a further site: make the site in the console and run its command.
+
+- **A site on a cluster of its own.** Run the command as shown, on that cluster. `inventory.address` must be an address at which that cluster reaches the management node's inventory manager, so replace the one shown when the site is elsewhere. Give each cluster a name with `--set cluster=NAME`: a server is known by its cluster's name and its node name.
+- **Sites that share a cluster.** On the site's page choose "A cluster shared with other sites". It shows two commands: one labels the site's servers, `kubectl label node <server> <server> wattplane-site=lab-rack`, and one installs the chart under a release of the site's own, `wattplane-agent-lab-rack`, with `--set nodeSelector.wattplane-site=lab-rack` beside the site's token. Each site's agents then run only on that site's servers.
+
+A server belongs to one site at a time. To move one, remove it from its site's release or label and add it to the other's: the other site takes it once the first has not heard from it for its `inventory.node_stale_after` ([settings.md](settings.md#a-real-site)).
+
 ## Recommend only, Set limits, and putting limits back
 
-The agents start in Recommend only. They read your GPUs, store the limit WattPlane wants for each, and set nothing. "Set limits" on the console's GPUs page turns limits on, and "Stop setting limits" turns them off, with the choice to leave the limits or put every GPU back to its default ([console.md](console.md#set-limits)).
+The agents start in Recommend only. They read your GPUs, store the limit WattPlane wants for each, and set nothing. "Set limits" on a site's GPUs page turns limits on for that site's GPUs and for no other site's, and "Stop setting limits" turns them off, with the choice to leave the limits or put every GPU back to its default ([console.md](console.md#set-limits)).
 
 A GPU is put back to its default limit, the one the driver reports as the default, in three ways:
 
@@ -97,7 +106,7 @@ The GPUs are real. The site is simulated or real, and you choose which when you 
 - **A simulated site** replays a recorded day on your GPUs. The chart's simulator plays the power side, and the limits that reach your GPUs are the ones that day asks for. The tag reads "Simulated site, real GPUs".
 - **A real site** follows the place's power as it is now. [live.md](live.md) has the steps.
 
-A real Solar + battery site is read through evcc. The chart's `evcc` block names an evcc that runs already (`evcc.url`) or lets the chart run one (`evcc.enabled`). [evcc.md](evcc.md) has both.
+A real Solar + battery site is read through an evcc of its own, at the address typed for that site on New site. The chart's `evcc` block gives the address New site offers: an evcc that runs already (`evcc.url`) or one the chart runs (`evcc.enabled`). [evcc.md](evcc.md) has both.
 
 ## Base power
 
@@ -182,12 +191,12 @@ Every program reads one config file from its ConfigMap ([configuration.md](confi
 | Value | As installed | What it does |
 |---|---|---|
 | `inventory.address` | none | `host:port` of the inventory manager, as the agents reach it. Required |
-| `site.token`, `site.existingSecret` | none | The site's token, or a Secret with it under the key `token`. One is required |
+| `site.token`, `site.existingSecret` | none | The site's token, or a Secret with it under the key `token`. One is required. The token says which site the servers join |
 | `cluster` | `default` | The name WattPlane knows this cluster by. A server is known by this name and its node name, so two clusters of one site need two names |
 | `config` | `limit_mode: recommend`, the driver's library on, base power 0 W | Keys of the agent's config file ([configuration.md](configuration.md#node-agent)) |
 | `uninstall.timeoutSeconds` | 120 | How long `helm uninstall` waits for the agents to put every limit back |
 | `redfish.existingSecret` | none | A Secret with the BMC's account under `username` and `password` |
-| `nodeSelector` | `nvidia.com/gpu.deploy.dcgm-exporter: "true"` | The nodes that get an agent |
+| `nodeSelector` | `nvidia.com/gpu.deploy.dcgm-exporter: "true"` | The nodes that get an agent. Where sites share a cluster, add the label that sets one site's servers apart, such as `wattplane-site: lab-rack`, and install the chart once for each site ([Several real sites](#several-real-sites)) |
 | `tolerations` | `nvidia.com/gpu` `NoSchedule` | |
 | `runtimeClassName` | none | Such as `nvidia`, where the NVIDIA runtime is not the node's default |
 | `registry`, `image.*`, `imagePullSecrets` | as the server chart | |
@@ -208,11 +217,11 @@ helm uninstall wattplane-agent --namespace wattplane
 helm uninstall wattplane --namespace wattplane
 ```
 
-Remove the agents first: that is what puts every GPU back to its default limit. If that step fails, `helm uninstall` says so and the release stays: read `kubectl -n wattplane logs job/wattplane-agent-uninstall` and run it again.
+Remove the agents first, every site's release of them: that is what puts every GPU back to its default limit. If that step fails, `helm uninstall` says so and the release stays: read `kubectl -n wattplane logs job/wattplane-agent-uninstall` and run it again.
 
 `helm uninstall wattplane` leaves three things on the cluster, so that the next install of the same release finds its data and its agents' token again: the database's volume `data-wattplane-postgres-0`, the Secret `wattplane-database` and the Secret `wattplane-console`. Delete them by hand to start over.
 
 ## What it does not do
 
-- **No TLS between the agents and the server.** The node agents and the inventory manager talk in the clear, and so do the site's token and the token of an external cap. Keep them on one cluster network. This holds for every site, simulated or real.
+- **No TLS between the agents and the server.** The node agents and the inventory manager talk in the clear, and so do the site's token and the token of an external cap. Keep them on one cluster network, and carry the connection from a site elsewhere to the management node over a private network of your own. This holds for every site, simulated or real.
 - **The charts are checked on a local cluster.** `make demo-install` installs the server chart on the local cluster with nothing set but the account, runs the console's install command as shown, upgrades and uninstalls. It has not met a real cluster yet.

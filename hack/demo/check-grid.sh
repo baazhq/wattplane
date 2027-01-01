@@ -123,6 +123,7 @@ stored() {
 }
 # restore stops what runs and puts the settings back as they were.
 restore() {
+  RESTORED=1
   "${CTL[@]}" budget clear >/dev/null 2>&1 || true
   post /replay/stop '{}' >/dev/null 2>&1 || true
   "${CTL[@]}" set controller.battery_until= controller.ready_by= controller.hold_limit= \
@@ -136,7 +137,20 @@ cleanup() {
   [[ -n "${FORWARD_PID}" ]] && kill "${FORWARD_PID}" 2>/dev/null || true
   rm -rf "${WORK}"
 }
-trap cleanup EXIT
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  cleanup
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "demo-grid: FAILED: $1" >&2
   state >&2 || true
@@ -274,6 +288,16 @@ main_says() {
 exact() {
   grep -o "data-card=\"$1\" data-exact=\"[^\"]*\"" "${WORK}/body" | head -1 | sed 's/.*data-exact="//; s/"$//'
 }
+# sign_in signs this check in to the console, unless it is signed in.
+sign_in() {
+  local code
+  code=$(status GET /sites)
+  [[ "${code}" == 200 ]] && return 0
+  status GET /sign-in >/dev/null
+  code=$(status POST /sign-in --data-urlencode "token=$(token)" \
+    --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
+  [[ "${code}" == 303 && "$(location)" == /sites ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+}
 last_run() {
   sql "SELECT $1 FROM replay_runs ORDER BY id DESC LIMIT 1"
 }
@@ -297,11 +321,18 @@ grep -q '^site\.connection_limit ' <<<"${settings}" \
 [[ "$(sql "SELECT count(*) FROM replay_runs WHERE outcome = 'running'")" == 0 ]] \
   || fail "a run started from the console is going. Stop it before make demo-grid"
 
+# A new cluster has no site until the console is first visited: it makes
+# its sites then. So the console is visited before the site is read.
+sign_in
+code=$(status GET /sites)
+[[ "${code}" == 200 ]] || fail "GET /sites: status ${code}, want 200"
+
 # What is stored of the site now, as KEY=VALUE words for wattplane-ctl set.
 # The site's name is put back by the console: a name can hold a space.
 NAME_BEFORE=$(stored site.name)
 BEFORE="site.kind=$(stored site.kind) site.place=$(stored site.place) site.connection_limit=$(stored site.connection_limit) site.other_load_peak=$(stored site.other_load_peak)"
 
+ARMED=1
 echo "== The workloads: every GPU busy"
 hack/demo/usage.sh busy || fail "the all-busy workloads did not start"
 
@@ -531,10 +562,7 @@ else
 fi
 
 # The console says why, on the Replay page of the site.
-status GET /sign-in >/dev/null
-code=$(status POST /sign-in --data-urlencode "token=$(token)" \
-  --data-urlencode "email=${EMAIL}" --data-urlencode "password=${PASSWORD}")
-[[ "${code}" == 303 && "$(location)" == /sites ]] || fail "sign-in: status ${code} to \"$(location)\", want 303 to /sites"
+sign_in
 code=$(status GET /replay)
 [[ "${code}" == 200 ]] || fail "GET /replay: status ${code}, want 200"
 if grep -q 'data-limit-missing' "${WORK}/body" && says "No grid connection is stored, so every GPU is held at its safe limit."; then

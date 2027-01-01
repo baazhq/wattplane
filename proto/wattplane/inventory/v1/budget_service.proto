@@ -17,10 +17,11 @@ option go_package = "github.com/baazhq/wattplane/gen/wattplane/inventory/v1;inve
 // plus its GPUs. It is a cap on top of what the site's own supply allows:
 // it can lower the limits, never raise them above what the supply gives.
 //
-// Every call must carry the budget token, as the gRPC metadata
-// "authorization: Bearer <token>". The token is part of the inventory
-// manager's configuration. It is not the site's token: a GPU server cannot
-// set the site's budget.
+// Every call must carry a cap token, as the gRPC metadata
+// "authorization: Bearer <token>", and the token names the site: a real
+// site's own cap token is for that site alone, and the token in the
+// inventory manager's configuration is for the simulated side. It is not
+// the agents' token: a GPU server cannot set a site's budget.
 service BudgetService {
   // SetBudget stores a budget and makes it the one in force. The budget
   // before it is not in force any more and does not come back.

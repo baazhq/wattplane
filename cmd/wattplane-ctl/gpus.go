@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -65,8 +64,7 @@ type inventory struct {
 }
 
 func withInventory(addr string, fn func(inventory) error) error {
-	// Unencrypted: docs/install.md says so under "What it does not do".
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	conn, err := grpc.NewClient(addr, dialOptions()...)
 	if err != nil {
 		return fmt.Errorf("inventory manager at %s: %w", addr, err)
 	}

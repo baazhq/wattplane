@@ -315,7 +315,8 @@ for round in 1 2; do
       ! grep -qE 'href="/(live|gpus|site|settings)["/?]' "${WORK}/body" || fail "${base}${page} has a link that does not carry the site in its address"
     done
     status GET "${base}/gpus" >/dev/null
-    grep -q ">${node}<" "${WORK}/body" && says "Reporting GPUs ${HALF_GPUS} " || fail "${base}/gpus does not list ${node} with ${HALF_GPUS} GPUs: $(text | sed 's/.*Sign out//' | cut -c1-300)"
+    # One server is "Reporting", two are "Both reporting".
+    grep -q ">${node}<" "${WORK}/body" && says "eporting GPUs ${HALF_GPUS} " || fail "${base}/gpus does not list ${node} with ${HALF_GPUS} GPUs: $(text | sed 's/.*Sign out//' | cut -c1-300)"
     status GET "${base}/settings" >/dev/null
     says "${own}'s settings." || fail "${base}/settings does not say \"${own}'s settings.\""
   done

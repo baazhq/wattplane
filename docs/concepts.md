@@ -22,7 +22,7 @@ Pages for each: [a site with a fixed limit](rack-room-venue.md), [EV charging si
 
 An energy site is a place whose own power supply sets the limit: solar panels and a battery behind an inverter, or a grid connection shared with other load such as EV chargers. Distributed compute at energy sites means GPUs at many such sites, each with its own limit, in place of one large data center.
 
-WattPlane runs once at each site: one installation beside that site's GPU servers, following that site's power. Nothing at one site depends on another site.
+One WattPlane looks after all of them. It runs once, on a management node: the cluster you install its server on. At a site there are only the GPU servers, each with a node agent, and the site's own power equipment. Every site has its own limit, its own settings and its own external cap, and a fault at one site changes nothing at another.
 
 ## Available to GPUs
 
@@ -66,11 +66,11 @@ When less power is available, limits come down on the next reading. When more is
 
 ## The safe limit
 
-Each node agent keeps its GPUs' limits only while they are renewed. If limits stop arriving for 15 seconds, every GPU drops to its safe limit by itself, with no network needed. The same happens when a number of the site goes missing or is too old: WattPlane sends every GPU to its safe limit, and the console names the number. The safe limit is the lowest each GPU accepts, unless you set another.
+Each node agent keeps its GPUs' limits only while they are renewed. If limits stop arriving for 15 seconds, every GPU on that server drops to its safe limit by itself, with no network needed. So a site that loses its link to the management node goes to its safe limit and stays there until the link is back, and no other site is touched. The same happens when a number of a site goes missing or is too old: WattPlane sends every GPU of that site to its safe limit, and the console names the number. The safe limit is the lowest each GPU accepts, unless you set another.
 
 ## Recommend only, and Set limits
 
-On real GPUs the agents start in Recommend only: they read the GPUs and store the limit WattPlane wants for each, and change nothing. You turn on Set limits in the console, on one page that says how many GPUs it touches and how to undo it. When you stop, you choose to leave the limits or put every GPU back to its default. Removing the agents puts them back too.
+On real GPUs the agents start in Recommend only: they read the GPUs and store the limit WattPlane wants for each, and change nothing. You turn on Set limits in the console, for one site at a time, on a page that names the site, says how many GPUs it touches and how to undo it. When you stop, you choose to leave the limits or put every GPU back to its default. Removing the agents puts them back too.
 
 ## Simulated sites and real sites
 
@@ -85,11 +85,11 @@ A recorded day is a day of real readings from a public dataset, or from a file o
 
 The GPUs are a second question: yours, or simulated ones on a laptop. That comes from the servers, not from a switch. The tag at the top of the side menu says both: "Simulation", "Simulated site, real GPUs", "Live" or "Live site, simulated GPUs".
 
-An install has one real site. While it exists no other site is open and no recorded day is replayed. [Run a real site](live.md) has the rules, and [Connect evcc](evcc.md) the program a solar + battery site is read through.
+An install has as many real sites as you make, and they all run at once. A GPU server belongs to one site: the one whose token its agent was installed with. Simulated sites share GPU servers of their own, beside the real sites, and replay one recorded day at a time. [Run a real site](live.md) has the rules, and [Connect evcc](evcc.md) the program a solar + battery site is read through.
 
 ## An external cap
 
-If your site already has an energy management system, or other software that decides how much power compute may use, it can hand WattPlane that number, with an end time. WattPlane then shares the lower of the two: the cap, or what it works out itself. See [external cap](external-cap.md).
+If your site already has an energy management system, or other software that decides how much power compute may use, it can hand WattPlane that number, with an end time. WattPlane then shares the lower of the two: the cap, or what it works out itself. Each real site has a cap token of its own, so a cap is for one site. See [external cap](external-cap.md).
 
 ## The words on a result
 

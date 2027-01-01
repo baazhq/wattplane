@@ -50,10 +50,24 @@ field() {
   sed -n "s/^ *\"$1\": \"\{0,1\}\([^\",]*\)\"\{0,1\},\{0,1\}\$/\1/p"
 }
 restore() {
+  RESTORED=1
   sim_config sim.yaml || true
   "${KCTL[@]}" -n wattplane exec deployment/wattplane-sim -- \
     /usr/local/bin/wattplane-ctl scenario midday_surplus >/dev/null || true
 }
+# ARMED is set when the check starts to change the cluster. From then on
+# what it changed is put back however it ends: a step that stops the
+# check without a word of its own leaves nothing behind for the next one.
+ARMED=""
+RESTORED=""
+on_exit() {
+  local status=$?
+  if [[ -n "${ARMED}" && -z "${RESTORED}" ]]; then
+    restore
+  fi
+  exit "${status}"
+}
+trap on_exit EXIT
 fail() {
   echo "check-replay: FAILED: $1" >&2
   state >&2 || true
@@ -65,6 +79,7 @@ fail() {
   exit 1
 }
 
+ARMED=1
 echo "== Replay of the sample day at speed ${SPEED}"
 sim_config replay.yaml
 # The controller was connected to the pod that served the scenarios. Its
