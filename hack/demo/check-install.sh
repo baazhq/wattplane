@@ -220,7 +220,10 @@ sleep 20
 echo "check-install: OK: ${WANT_GPUS} GPUs on ${WANT_SERVERS} servers report, and no limit changed in 20 seconds"
 
 echo "== Check: the site controller reads the simulator"
-"${KCTL[@]}" -n "${NS}" logs "deployment/${RELEASE}-controller" | grep -q "inverters=${RELEASE}-sim.${NS}:5020" \
+# The whole log is read before it is searched: grep -q stops reading at
+# the first match, and kubectl then fails on a closed pipe.
+controller_log=$("${KCTL[@]}" -n "${NS}" logs "deployment/${RELEASE}-controller") || fail "the site controller's log cannot be read"
+grep -q "inverters=${RELEASE}-sim.${NS}:5020" <<<"${controller_log}" \
   || fail "the site controller does not read the chart's simulator"
 first=$(sql "SELECT count(*) FROM supply_readings")
 sleep 8
