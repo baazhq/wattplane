@@ -1,12 +1,7 @@
-<p align="center">
-  <a href="https://baaz.dev/wattplane">
-    <img src="docs/img/logo.svg" alt="WattPlane" width="250">
-  </a>
-</p>
-
-<p align="center">
-  <a href="https://baaz.dev/wattplane">WattPlane</a> (<span lang="pa">ਵਾਟਪਲੇਨ</span>)
-</p>
+<h1 align="center">
+  <a href="https://baaz.dev/wattplane"><img src="docs/img/logo.svg" alt="WattPlane" width="250" align="absmiddle"></a>
+  (<span lang="pa">ਵਾਟਪਲੇਨ</span>)
+</h1>
 
 <p align="center">
   <b>More work from every kWh.</b><br>
