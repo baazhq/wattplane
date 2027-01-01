@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <b lang="pa">ਵਾਟਪਲੇਨ</b>
+  <a href="https://baaz.dev/wattplane">WattPlane</a> (<span lang="pa">ਵਾਟਪਲੇਨ</span>)
 </p>
 
 <p align="center">
